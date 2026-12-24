@@ -17,7 +17,7 @@
 
 use super::input::{Manifest, Node, Way};
 use super::line::{self, P2};
-use super::network::LinkLine;
+use super::network::{self, LinkLine};
 use crate::format::{prop, Scene};
 use crate::geo::LocalFrame;
 
@@ -26,6 +26,84 @@ pub const TERRAIN_MARGIN: f64 = 400.0;
 /// Roads are kept this far beyond the box (their barriers and turning areas stand in this
 /// margin, and the profiles' end effects stay in it) [m].
 pub const ROUTE_MARGIN: f64 = 200.0;
+
+/// Chosen bricks: the ground is read this far beyond what they hold [m]. A brick keeps 2 m
+/// ground up to 128 m past its edge in whole tiles of 256 m, kept or not by what stands within
+/// 500 m of them (`ground::sparsify`), and the grids start on whole multiples of 256 m.
+pub const BRICKS_MARGIN: f64 = 1000.0 + crate::world::GRID_ANCHOR;
+
+/// The box [x0, z0, x1, z1] of the ground to read for scene bricks `cells`: `BRICKS_MARGIN`
+/// round what is made or stored whole and so needs all of its ground, taken from the bricks
+/// grown by `GRID_ANCHOR`:
+/// - every road and track of the map that reaches them (a minor road is stored as one line),
+///   a road of a link's class on to its next junction with another (its heights are held at
+///   those and carried from one to the next; what the other road's own height there takes
+///   from junctions further on is not followed);
+/// - every stretch of railway in the open that does (one line from tunnel to tunnel);
+/// - every bridge and tunnel that reaches these, one after the other where they join (a deck
+///   or a bore runs straight from end to end, so both ends are read);
+/// - every lake in `waters` that does (its level is the median of its ground), and every one
+///   that touches it (one lake then: `water::make`).
+pub fn bricks_window(f: &crate::s2frame::S2Frame, cells: &[crate::s2cell::Cell], ways: &[Way], waters: &[super::input::WaterArea]) -> [f64; 4] {
+    type Box4 = [f64; 4];
+    const NONE: Box4 = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let union = |a: Box4, b: Box4| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+    let meets = |a: &Box4, b: &Box4| a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+    let of = |pts: &[P2]| pts.iter().fold(NONE, |b, p| union(b, [p[0], p[1], p[0], p[1]]));
+    let on = |w: &Way, k: &str| w.tag(k).is_some_and(|v| v != "no");
+    let g = crate::world::GRID_ANCHOR;
+    let core = cells.iter().map(|&c| f.bbox(c)).fold(NONE, |b, c| union(b, [c[0] - g, c[2] - g, c[1] + g, c[3] + g]));
+    // The railway in the open, its ways joined end to end.
+    let mut open: Vec<(Vec<P2>, Box4)> = Vec::new();
+    for w in ways.iter().filter(|w| w.tag("railway") == Some("rail") && !on(w, "tunnel") && w.pts.len() > 1) {
+        let (mut ends, mut b) = (vec![w.pts[0], w.pts[w.pts.len() - 1]], of(&w.pts));
+        open.retain(|(e, eb)| {
+            let joined = e.iter().any(|p| ends.iter().any(|q| line::dist(*p, *q) < 0.5));
+            if joined {
+                b = union(b, *eb);
+                ends.extend(e);
+            }
+            !joined
+        });
+        open.push((ends, b));
+    }
+    let lines = ways.iter().filter(|w| on(w, "highway") || on(w, "railway")).map(|w| of(&w.pts)).chain(open.into_iter().map(|o| o.1));
+    let mut b = lines.filter(|l| meets(l, &core)).fold(core, union);
+    // The roads that reach the bricks, followed through the ways joined to them (a point
+    // where only two ends meet is no junction).
+    let roads: Vec<&Way> = ways.iter().filter(|w| w.tag("highway").is_some_and(network::is_link_class) && w.pts.len() > 1).collect();
+    let mut at: std::collections::HashMap<_, Vec<usize>> = Default::default();
+    for (i, w) in roads.iter().enumerate() {
+        for (k, p) in w.pts.iter().enumerate() {
+            // (a point along a way counts twice: the road goes on both sides of it)
+            let n = if k == 0 || k + 1 == w.pts.len() { 1 } else { 2 };
+            at.entry(network::key(*p)).or_default().extend(std::iter::repeat_n(i, n));
+        }
+    }
+    let mut todo: Vec<usize> = (0..roads.len()).filter(|&i| meets(&of(&roads[i].pts), &core)).collect();
+    let mut seen: std::collections::HashSet<usize> = todo.iter().copied().collect();
+    while let Some(i) = todo.pop() {
+        b = union(b, of(&roads[i].pts));
+        for p in [roads[i].pts[0], roads[i].pts[roads[i].pts.len() - 1]] {
+            let here = &at[&network::key(p)];
+            if here.len() == 2 {
+                todo.extend(here.iter().copied().filter(|&j| seen.insert(j)));
+            }
+        }
+    }
+    let mut left: Vec<Box4> = ways.iter().filter(|w| (on(w, "highway") || on(w, "railway")) && (on(w, "bridge") || on(w, "tunnel"))).map(|w| of(&w.pts)).collect();
+    loop {
+        let (now, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|w| meets(w, &b));
+        if now.is_empty() {
+            break;
+        }
+        b = now.into_iter().fold(b, union);
+        left = rest;
+    }
+    let shore = |w: &super::input::WaterArea| w.outer.iter().fold(NONE, |b, r| union(b, of(r)));
+    b = super::water::whole_lakes(waters, |w| meets(&shore(w), &core)).into_iter().fold(b, |b, w| union(b, shore(w)));
+    [b[0] - BRICKS_MARGIN, b[1] - BRICKS_MARGIN, b[2] + BRICKS_MARGIN, b[3] + BRICKS_MARGIN]
+}
 
 /// A region to bake: the scene name and title it is written under, and the box
 /// [x0, z0, x1, z1] in the scene's local frame [m].
@@ -362,6 +440,47 @@ mod tests {
         let presets_only = spec::Spec { region_scene: None, ..spec::TUSA_CEFALU };
         assert!(parse("cefalu", &presets_only).is_ok());
         assert!(parse("10400,1200,10900,1500", &presets_only).is_err());
+    }
+
+    #[test]
+    fn a_bricks_window_holds_whole_what_is_made_whole() {
+        let f = crate::s2frame::busa_frame_fixed();
+        let c = f.cell(101_500.0, -8_900.0, 11);
+        let k = f.bbox(c);
+        let way = |id, tags: &[(&str, &str)], x: [f64; 2]| Way { id, tags: tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), pts: x.map(|x| [k[1] + x, 0.5 * (k[2] + k[3])]).to_vec() };
+        let m = BRICKS_MARGIN + crate::world::GRID_ANCHOR;
+        // How far past the brick's east edge the window reaches, less its margin.
+        let east = |ways: &[Way], waters: &[super::super::input::WaterArea]| {
+            let b = bricks_window(&f, &[c], ways, waters);
+            assert_eq!([b[0], b[1], b[3]], [k[0] - m, k[2] - m, k[3] + m]);
+            (b[2] - BRICKS_MARGIN - k[1]).round()
+        };
+        let bare = crate::world::GRID_ANCHOR;
+        let (road, rail) = (("highway", "track"), ("railway", "rail"));
+        assert_eq!(east(&[way(1, &[road], [300.0, 5000.0]), way(2, &[("waterway", "river")], [0.0, 5000.0])], &[]), bare);
+        assert_eq!(east(&[way(1, &[road], [200.0, 5000.0]), way(2, &[road], [5000.0, 6000.0])], &[]), 5000.0);
+        // A road in three pieces to its junction with another, not past it.
+        let main = ("highway", "secondary");
+        let mut on = vec![way(1, &[main], [0.0, 1000.0]), way(2, &[main], [3000.0, 1000.0]), way(3, &[main], [3000.0, 4000.0]), way(4, &[main], [4000.0, 5000.0]), way(5, &[main], [4000.0, 4000.0])];
+        on[4].pts[1][1] += 100.0;
+        assert_eq!(east(&on, &[]), 4000.0);
+        // A tunnel out of the brick, a bridge joined to its far end, one further on its own.
+        let (bridge, tunnel) = (("bridge", "yes"), ("tunnel", "yes"));
+        assert_eq!(east(&[way(2, &[road, bridge], [900.0, 1400.0]), way(3, &[road, tunnel], [-10.0, 900.0]), way(4, &[road, bridge], [1500.0, 1900.0])], &[]), 1400.0);
+        // The railway to the far end of the tunnel that ends its open stretch.
+        let line = [way(5, &[rail], [2000.0, 3000.0]), way(6, &[rail], [0.0, 1000.0]), way(7, &[rail, bridge], [1000.0, 2000.0]), way(8, &[rail, tunnel], [3000.0, 3500.0]), way(9, &[rail], [3500.0, 9000.0])];
+        assert_eq!(east(&line, &[]), 3500.0);
+        let z = k[3] - 10.0;
+        let lake = |x: f64| super::super::input::WaterArea { id: 1, name: String::new(), kind: "lake".into(), outer: vec![vec![[k[1] + x, z], [k[1] + 4000.0, z], [k[1] + 4000.0, z - 50.0]]], inner: vec![] };
+        assert_eq!((east(&[], &[lake(100.0)]), east(&[], &[lake(300.0)])), (4000.0, bare));
+        // A lake that touches one in the brick is part of it; one 100 m further is not.
+        let mut on = [lake(100.0), lake(4020.0), lake(6100.0)];
+        on[1].outer[0].iter_mut().skip(1).for_each(|p| p[0] += 2000.0);
+        on[2].outer[0].iter_mut().skip(1).for_each(|p| p[0] += 4000.0);
+        assert_eq!(east(&[], &on), 6000.0);
+        // (a river is no lake: its level is not measured)
+        on[1].kind = "river".into();
+        assert_eq!(east(&[], &on), 4000.0);
     }
 
     #[test]

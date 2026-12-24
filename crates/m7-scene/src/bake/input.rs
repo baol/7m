@@ -360,12 +360,19 @@ impl Dem {
         self.h[k * self.nx + i]
     }
 
+    /// The sample before `x` along an axis of `n` samples from `x0`, and how far past it `x`
+    /// lies [cells]. Where the samples lie on whole multiples of the cell the share is taken
+    /// from the frame's own zero: measured from `x0`, its last digits change with the window.
+    fn part(x: f64, x0: f64, cell: f64, n: usize) -> (usize, f64) {
+        let first = x0 / cell;
+        let (at, first) = if first.fract() == 0.0 { (x / cell, first) } else { ((x - x0) / cell, 0.0) };
+        let i = (at.floor() - first).clamp(0.0, (n - 2) as f64);
+        (i as usize, (at - (first + i)).clamp(0.0, 1.0 - 1e-9))
+    }
+
     /// Bilinear sample ignoring missing data (NaN if all four are missing).
     pub fn sample(&self, x: f64, z: f64) -> f64 {
-        let fx = ((x - self.x0) / self.cell).clamp(0.0, (self.nx - 1) as f64 - 1e-9);
-        let fz = ((z - self.z0) / self.cell).clamp(0.0, (self.nz - 1) as f64 - 1e-9);
-        let (i, k) = (fx as usize, fz as usize);
-        let (u, v) = (fx - i as f64, fz - k as f64);
+        let ((i, u), (k, v)) = (Self::part(x, self.x0, self.cell, self.nx), Self::part(z, self.z0, self.cell, self.nz));
         let mut acc = 0.0;
         let mut w = 0.0;
         for (di, dk, ww) in [(0, 0, (1.0 - u) * (1.0 - v)), (1, 0, u * (1.0 - v)), (0, 1, (1.0 - u) * v), (1, 1, u * v)] {
@@ -380,6 +387,17 @@ impl Dem {
         } else {
             f64::NAN
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_height_is_the_same_whatever_window_was_read() {
+    let ground = |x0: f64, n: usize| Dem { x0, z0: x0, cell: 2.0, nx: n, nz: n, h: (0..n * n).map(|j| ((x0 + 2.0 * (j % n) as f64) * 0.013).sin() * 40.0 + ((x0 + 2.0 * (j / n) as f64) * 0.007).cos() * 90.0).collect() };
+    let (whole, part) = (ground(-2560.0, 2561), ground(-512.0, 513));
+    for j in 0..5000 {
+        let p = [0.1931 * j as f64 - 480.0, 480.0 - 0.1877 * j as f64];
+        assert_eq!(whole.sample(p[0], p[1]).to_bits(), part.sample(p[0], p[1]).to_bits(), "at {p:?}");
     }
 }
 

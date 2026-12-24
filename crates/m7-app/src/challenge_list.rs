@@ -14,8 +14,8 @@
 //! The list is read once and kept; `--watch-challenges` reads it again when the user's
 //! copy changes (`reload`), and each reading of it or of a challenge's file moves the
 //! `generation` on, by which what is built from them is built again. Its readers: the
-//! courses' marks in a scene (`course_view`), the globe's rings (`globe`) and the records
-//! pane (`road_board`).
+//! courses' marks in a scene file and in a world scene (`course_view`), the places G goes
+//! through (`globe_jump`), the globe's rings (`globe`) and the records pane (`road_board`).
 
 use crate::challenge_file::{bearing_yaw, Kind, ToLocal};
 use crate::data_file::{self, join, key, FileError, Seg};
@@ -248,6 +248,30 @@ pub fn on_scene(scene: &m7_scene::Scene) -> Vec<(Entry, Marks)> {
         .filter(|e| e.on_earth() && e.ground == scene.name)
         .filter_map(|e| Some((e.clone(), e.marks(Some(&f))?)))
         .collect()
+}
+
+/// The entries a world scene holds, with their marks in its frame's metres: those on the
+/// earth whose start box lies where the open world has ground (`world_store::AreaFrame::
+/// holds`: in a folder or zip of scene bricks, a brick of it there). A world has no areas
+/// to match the entry's `ground` by: the place is the earth's.
+pub fn in_world(w: &crate::world_store::World) -> Vec<(Entry, Marks)> {
+    list()
+        .iter()
+        .filter_map(|e| Some((e.clone(), world_marks(w, e)?)))
+        .collect()
+}
+
+/// One entry's marks in the open world (as `in_world`), if the world holds its start box.
+pub fn world_marks(w: &crate::world_store::World, e: &Entry) -> Option<Marks> {
+    if !e.on_earth() {
+        return None;
+    }
+    let area = w.areas.iter().find(|a| a.name == w.area)?;
+    let xyz = m7_scene::s2cell::xyz_of_latlon(e.start.at[0], e.start.at[1]);
+    area.holds(xyz)?;
+    let g = m7_scene::geo::Georef::World(w.frame);
+    let f = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
+    e.marks(Some(&f))
 }
 
 /// Where an entry lies, in a few words: its scene's (`SceneId::short`; its key for a scene

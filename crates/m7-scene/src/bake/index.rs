@@ -79,6 +79,21 @@ impl SegIndex {
         best
     }
 
+    /// The nearest point of every segment within `r` of p.
+    pub fn near(&self, p: P2, r: f64) -> Vec<Near> {
+        let (a, b) = (key(self.cell, p[0] - r, p[1] - r), key(self.cell, p[0] + r, p[1] + r));
+        let mut out: Vec<Near> = Vec::new();
+        for &(li, si) in (a.0..=b.0).flat_map(|i| (a.1..=b.1).map(move |k| (i, k))).filter_map(|c| self.cells.get(&c)).flatten().filter(|q| q.1 != u32::MAX) {
+            let (line, seg) = (li as usize, si as usize);
+            let (q, t) = closest(self.lines[line][seg], self.lines[line][seg + 1], p);
+            let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if d <= r && !out.iter().any(|n| (n.line, n.seg) == (line, seg)) {
+                out.push(Near { line, seg, t, p: q, d });
+            }
+        }
+        out
+    }
+
     /// Every segment (line, start index) as near p as `h`, the nearest, to 1e-6 m: two where
     /// p is nearest a corner.
     pub fn as_near(&self, p: P2, h: &Near) -> Vec<(usize, usize)> {

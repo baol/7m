@@ -39,7 +39,7 @@ pub struct SimCar {
     pub fault: Option<String>,
     pub(crate) contacts: Vec<ContactForce>,
     /// The car's crush and its contacts in progress (`contact::resolve`; the rails'
-    /// deflection is the world's, `Sim::rails`).
+    /// deflection is the world's, `Sim::changes`).
     pub contact_state: ContactState,
     /// The cones' pushes on the car in the last tick (world force, world point).
     pub(crate) cone_forces: Vec<(Vector3<f64>, Point3<f64>)>,

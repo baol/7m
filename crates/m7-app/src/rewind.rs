@@ -756,7 +756,7 @@ mod tests {
         let mut o = snapped(15_000.0, -2_000.0);
         let mut old: Vec<Vec3> = Vec::new();
         let mut worlds: Vec<[f64; 3]> = Vec::new();
-        let mut skids: crate::effects::SkidQuads = Default::default();
+        let mut skids: Vec<crate::effects::Mark> = Vec::new();
         let mut rebases = 0;
         let mut before_first = None;
         for k in 0..(60 * 90) {
@@ -800,7 +800,7 @@ mod tests {
             worlds.push(w);
             if k % 30 == 0 {
                 let c = DVec3::from_array(w);
-                skids.push_back(crate::effects::Mark {
+                skids.push(crate::effects::Mark {
                     a: c,
                     b: c + DVec3::Z,
                     half: 0.1,
@@ -843,7 +843,7 @@ mod tests {
         for oo in [o, [o[0] + 256.0, o[1] - 512.0]] {
             let mut got: Vec<[u32; 3]> = [false, true]
                 .into_iter()
-                .flat_map(|prints| crate::effects::skid_builder(&skids, oo, prints).pos)
+                .flat_map(|prints| crate::effects::skid_builder(skids.iter(), oo, prints).pos)
                 .map(|p| p.map(f32::to_bits))
                 .collect();
             let mut want: Vec<[u32; 3]> = Vec::new();

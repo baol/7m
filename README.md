@@ -27,6 +27,8 @@ moves the hour.
 
 ![Via Vittorio Emanuele in Cefalù, paved in granite setts laid in fans: the stones drawn are the stones the tyres meet](docs/img/stone-street.png)
 
+![A guard rail bent where a car hit it at 100 km/h, its posts pushed back with it, the car farther down the road](docs/img/bent-rail.png)
+
 ![The minimap, top right: the road ahead from above, heading up, the compass's red needle pointing north; above it the scene, its scene pack and format; along the top the car, its engine and the input](docs/img/minimap.png)
 
 ## Download and first run

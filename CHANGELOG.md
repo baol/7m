@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- In the world scene (bricks from a folder, a zip or a download) the challenges' start
+  boxes and flags stand where they stand on the scene files, and the records pane opens on
+  the challenge whose box is nearest the car. Bricks baked from now on carry no painted
+  box of their own: the game paints it from the list of challenges.
+- In the world scene a place reached with G is drawn in full sooner: the loader's threads
+  share out the ground nearest the car and leave the ground the car has left. On `low` the
+  houses near the car are no longer drawn half faded.
+- In the world scene no brown wall stands across a tunnel any more: the earth drawn under
+  the ground's edges hung through thin hillsides into the bore. It now stops at the
+  tunnel's roof. Nothing solid stood there: the car always drove through it.
+- In the world scene one folder or zip can hold scenes far apart, such as the coast road and
+  the Busa, and G goes through the places of them all. On the way from one to the
+  other the screen names the place and says its ground is being loaded.
+- A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
+  posts with it, and it stays so for the drive. The car already felt it bent; the picture
+  drew it straight. Nothing changes in the driving. (In a world scene in the
+  older format v10 the rails are drawn straight until it is baked again.)
+- A replay shows the place as it was at that moment: guard rails straight before the hit that
+  bent them, of the tyre marks still kept only those laid by then, and knocked cones where they last lay still.
+- In scenes baked from now on, signs, guard rails, barriers, lamps and trees stand on the
+  ground as it is drawn and driven, signs stand clear of walls where there is room, and no wall's foot hangs in
+  the air.
+- For developers: `m7-bake --scene NAME --bricks CELL,CELL` bakes only the ground round the
+  scene bricks named, and `7m --bake-world` cuts those bricks from it, byte for byte as from
+  the whole scene (see docs/real-roads.md).
+- World scene (beta): a folder of scene bricks can be one file. `7m --zip-bricks DIR
+  --zip-out FILE` writes it as a zip, and `--baked-url` and `M7_WORLD` take the zip as they
+  take the folder. The scene packs and the scenes the game starts with stay as they are.
+- In the world scene (a beta) G goes from place to place: the next town, village or
+  challenge start whose ground is there, always in the same order, with its name on the
+  screen. Everywhere else it goes to the next scene, as before. The places come from
+  a list beside the bricks, made from the map and corrected by a file edited by hand
+  (`assets/places.json`); with bricks baked before the lists, G goes by the places their
+  headers name.
 - The scene no longer changes during a timed run: from the start pressed until the finish or
   lap card is gone, G, the touch menu's scene rows and a Go to a challenge on another scene
   leave the run alone and say so (a refused Go in the records pane itself, which stays
@@ -34,6 +68,12 @@
 - A ghost to race: the best timed run of each car in each place is recorded and drives
   along on the next one, see-through and never in the way. The records pane's Ghost
   row chooses this car's best, the best of any car, or none.
+- On `low` everything within 50 m of the car is drawn as on `high`: the ground, the roads,
+  the walls and buildings, the trees. Farther out it is coarser, as before.
+- The graphics levels are settings in one file (`assets/quality.json`): picture, light,
+  shadows and what casts them, how far each kind of thing and the fine detail reach. Each
+  view chooses its detail and its shadows by distance and leaves out what the ground hides
+  from it. `M7_QUALITY=FILE` tries other settings without a build.
 - A replay now runs through a reset both ways wherever the reset took the car. After a
   reset to a place far along the road, the drive before it played over empty country: the
   road was loaded round the parked live car only. It is now loaded round the car shown, so
@@ -158,8 +198,6 @@
   - The coast railway lies on its ground: east of Castel di Tusa its track stood about a
     metre too high.
   - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
-  - On `low` three short stretches of the main road by Cefalù draw up to 2.3 % over the
-    triangle limit; the Busa's main road, up to 24 % over it before, keeps to it but for 4 m.
 - The coast road's timed run is read from a file, `coast.json`, with every point a place on
   the earth: the same course, the same splits, gates and cones. A copy in `challenges/`, beside
   your folder of saved setups, is read instead, so a split or the finish can be moved by

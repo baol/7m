@@ -45,35 +45,7 @@ pub enum Preset {
     High = 2,
 }
 
-/// Sun shadow settings of a preset.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shadow {
-    pub cascades: usize,
-    pub size: usize,
-    pub first: f32,
-    pub distance: f32,
-}
-
-/// How far from the camera the sun's shadows are drawn on `high` under the real sky [m]:
-/// as far as the trees are (`road_view::layer_range` of the tree layer, 650 m; test
-/// `high_shadows_reach_as_far_as_the_trees`), so no tree, and no road or slope nearer than
-/// the last tree drawn, stands in the sun where a hill, a house or a tree row hides it.
-/// Past the last cascade Bevy draws everything sunlit, with no fade: at the 140 m this
-/// was, road 150-600 m ahead showed in the dawn sun and fell into the hill's shade as
-/// the car came within 140 m of it (the owner's note, 19 December 2026; renders at
-/// station 2000 of the coast road at 07:45, `docs/design.md`).
-pub const HIGH_SHADOW_REACH: f32 = 650.0;
-
-/// The side of each cascade's shadow map on `high` [px]. With the reach at 650 m the three
-/// cascades end at 14, 95 and 650 m (Bevy spaces them geometrically), and a texel is the
-/// cascade's bounding diameter (35, 234 and 1594 m at the chase camera's 62-degree field
-/// of view, `camera.rs`, 16:9; Bevy's `calculate_cascade`) over this: 0.85, 5.7 and 39 cm.
-/// At 2048, as it was to 140 m (1.7, 5.3, 16.8 cm), they would be 1.7, 11 and 78 cm: the
-/// shadows of trees and houses 15-95 m ahead twice as coarse as before. Three maps of this
-/// size are 201 MB of depth (4 bytes a texel), where three of 2048 were 50 MB. Four
-/// cascades of 2048 to 400 m (67 MB) cost about the same frame time in the runs but reach
-/// only 400 m (`docs/design.md`, "The ground's shadows").
-pub const HIGH_SHADOW_MAP: usize = 4096;
+pub use crate::levels::Shadow;
 
 impl Preset {
     pub const ALL: [Preset; 3] = [Preset::Low, Preset::Medium, Preset::High];
@@ -116,13 +88,17 @@ impl Preset {
         }
     }
 
+    /// This level's settings (`levels`, `assets/quality.json`).
+    pub fn level(self) -> &'static crate::levels::Level {
+        crate::levels::level(self as usize)
+    }
+
     pub fn msaa(self) -> Msaa {
-        match self {
-            Preset::Low => Msaa::Off,
+        match self.level().samples {
+            4 => Msaa::Sample4,
             // (WebGL2 offers 4x only: the web build has no 2x step.)
-            Preset::Medium if cfg!(target_arch = "wasm32") => Msaa::Off,
-            Preset::Medium => Msaa::Sample2,
-            Preset::High => Msaa::Sample4,
+            2 if !cfg!(target_arch = "wasm32") => Msaa::Sample2,
+            _ => Msaa::Off,
         }
     }
 
@@ -132,132 +108,112 @@ impl Preset {
     }
 
     /// The sun's shadows of this preset under the real sky (`real_sky`) or the painted one.
+    ///
+    /// Under the real sky `high` shades as far as the trees are drawn (650 m; test
+    /// `high_shadows_reach_as_far_as_the_trees`), so nothing nearer than the last tree
+    /// stands in the sun where a hill, a house or a tree row hides it: past the last cascade
+    /// everything is sunlit, with no fade. Its three cascades end at 14, 95 and 650 m, and
+    /// with maps of 4096 a texel is 0.85, 5.7 and 39 cm (the cascade's bounding diameter, 35,
+    /// 234 and 1594 m at the chase camera's 62 degrees and 16:9, over the map); at 2048 they
+    /// would be twice that. Three such maps are 201 MB of depth (`docs/design.md`, "The
+    /// ground's shadows").
+    ///
     /// The painted sky's midday sun throws short shadows and its ground does not cast
-    /// (`stream::chunk_casts`), and the web build has one cascade: there `high` keeps its
+    /// (`stream::chunk_casts`), and the web build has one cascade: there `high` keeps to
     /// 140 m on 2048 texels, which a 650 m reach in one cascade of 2048 would blur to 78 cm
-    /// a texel under the car (at the chase camera's 62 degrees).
+    /// a texel under the car.
     pub fn shadow_under(self, real_sky: bool) -> Option<Shadow> {
-        match self {
-            Preset::Low => None,
-            Preset::Medium => Some(Shadow {
-                cascades: 2,
-                size: 1024,
-                first: 18.0,
-                distance: 100.0,
-            }),
-            Preset::High if real_sky => Some(Shadow {
-                cascades: 3,
-                size: HIGH_SHADOW_MAP,
-                first: 14.0,
-                distance: HIGH_SHADOW_REACH,
-            }),
-            Preset::High => Some(Shadow {
-                cascades: 3,
-                size: 2048,
-                first: 14.0,
-                distance: 140.0,
-            }),
-        }
+        self.level().shadows[!real_sky as usize]
     }
 
     /// Streamed chunks: loaded within, dropped beyond [m].
     pub fn radii(self) -> (f64, f64) {
-        match self {
-            Preset::Low => (350.0, 550.0),
-            Preset::Medium => (700.0, 900.0),
-            Preset::High => (crate::stream::LOAD, crate::stream::UNLOAD),
-        }
+        self.level().reach.loaded
     }
 
     /// The most pixels the 3D views are drawn at together, each its share by area
-    /// (`views::share`) (`low` 1280x720, `medium` 1920x1080, `high`
-    /// the window's own); scaled up under the full-resolution HUD.
+    /// (`views::share`); scaled up under the full-resolution HUD.
     pub fn pixel_cap(self) -> Option<u64> {
-        match self {
-            Preset::Low => Some(1280 * 720),
-            Preset::Medium => Some(1920 * 1080),
-            Preset::High => None,
-        }
+        self.level().pixels
     }
 
-    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`) in a
-    /// scene drawn with the town work's look (`town`, `scene::town_look`) or without it.
+    /// Visibility range of a chunk draw group [m] in a scene drawn with the town work's look
+    /// (`town`, `scene::town_look`) or without it; `None`: to any distance.
+    ///
+    /// On `low` with that look, buildings and walls to 200 m (Cefalù's 1 450 town houses: in
+    /// the full bake of 2026-12-17 their group took 77 k triangles of the worst view at 350 m,
+    /// 46 k at 200 m) and the minor roads' strips to 200 m (56 k of the worst view in the town
+    /// bake of 2026-12-19, drawn to any distance), counted by
+    /// `stream::tests::low_quality_budget`.
     pub fn range(self, group: u8, town: bool) -> Option<f32> {
-        // (the minor roads' strips, `road_view::LAYER_MINOR`: on `low` with the town work's
-        // look drawn to 200 m, elsewhere to any distance as before. In the town bake of
-        // 2026-12-19 they were 56 k of the worst `low` view, drawn to any distance,
-        // counted by `stream::tests::low_quality_budget`)
-        if group == crate::road_view::LAYER_MINOR {
-            return (self == Preset::Low && town).then_some(200.0);
+        use crate::{parking as p, road_view as r, scenery_view as s};
+        let reach = &self.level().reach;
+        match group {
+            3 => Some(reach.trees),
+            s::LAYER_PROPS => Some(reach.props),
+            p::LAYER_VEHICLES | p::LAYER_VEHICLE_GLASS => Some(reach.parked),
+            r::LAYER_VERGE => Some(reach.verges),
+            s::LAYER_MASONRY => Some(reach.masonry),
+            // (the minor roads' strip where it lies on the earth behind a wall: as far as
+            // that earth, drawn with the walls)
+            s::LAYER_BUILDINGS | s::LAYER_WALLS | r::LAYER_MINOR_EARTH => Some(reach.buildings[town as usize]),
+            r::LAYER_MINOR => reach.minor_roads[town as usize],
+            _ => None,
         }
-        // (the strip where it lies on the earth behind a wall: as far as that earth, drawn
-        // with the walls, `road_view::LAYER_MINOR_EARTH`)
-        if group == crate::road_view::LAYER_MINOR_EARTH {
-            return self.range(crate::scenery_view::LAYER_BUILDINGS, town);
-        }
-        let r = crate::road_view::layer_range(group)?;
-        Some(match self {
-            Preset::High => r,
-            Preset::Medium => r * 0.7,
-            // Trees 200 m, props 80 m, the rest 350 m; buildings and walls 200 m with the
-            // town work's look. (Cefalù's 1 450 town houses: in the full bake of 2026-12-17
-            // their group took 77 k triangles of the worst `low` view at 350 m, 46 k at
-            // 200 m, counted by `stream::tests::low_quality_budget`.)
-            Preset::Low => match group {
-                3 => 200.0,
-                crate::scenery_view::LAYER_BUILDINGS if town => 200.0,
-                6 => 80.0,
-                _ => 350.0,
-            },
-        })
     }
 
     /// The setts' pattern (`setts_view`): its size [texels for one 4.8 m period] and how
     /// many samples it is read with along the steepest direction (anisotropic filtering).
     pub fn setts(self) -> (usize, u16) {
-        match self {
-            Preset::Low => (256, 1),
-            Preset::Medium | Preset::High => (1024, 16),
-        }
+        self.level().setts
     }
 
     pub fn smoke(self) -> usize {
-        match self {
-            Preset::Low => 40,
-            Preset::Medium => 100,
-            Preset::High => 160,
-        }
+        self.level().smoke
     }
 
     pub fn skid_quads(self) -> usize {
-        match self {
-            Preset::Low => 800,
-            Preset::Medium => 2000,
-            Preset::High => 3000,
-        }
+        self.level().skid_marks
     }
 
-    /// Lighter chunk geometry (`road_view::LOW_GEOMETRY`).
-    pub fn coarse_terrain(self) -> bool {
-        self == Preset::Low
+    /// The practice lot, the start flags and boards in their lighter meshes.
+    pub fn light_lot(self) -> bool {
+        self.level().light_lot
     }
 
-    /// Whether the painted sky is drawn in place of the real one (`sky::set_painted`):
-    /// on `low`, for old integrated graphics, whose frame is bound by per-pixel work.
+    /// Whether the painted sky is drawn in place of the real one (`sky::set_painted`): on
+    /// `low`, for old integrated graphics, whose frame is bound by per-pixel work.
     pub fn painted_sky(self) -> bool {
-        self == Preset::Low
-    }
-
-    /// Whether the road surface casts shadows (bridge decks over the ground below).
-    pub fn road_casts(self) -> bool {
-        self == Preset::High
+        self.level().painted_sky
     }
 }
 
 /// The preset in force, for code outside the ECS (streaming, effects).
 static CURRENT: AtomicU8 = AtomicU8::new(Preset::High as u8);
 
+#[cfg(test)]
+thread_local! {
+    static HERE: std::cell::Cell<Option<Preset>> = const { std::cell::Cell::new(None) };
+}
+
+/// A test's own preset on its thread, until what it returns is dropped.
+#[cfg(test)]
+pub(crate) fn here(p: Preset) -> impl Drop {
+    struct Back;
+    impl Drop for Back {
+        fn drop(&mut self) {
+            HERE.with(|h| h.set(None));
+        }
+    }
+    HERE.with(|h| h.set(Some(p)));
+    Back
+}
+
 pub fn current() -> Preset {
+    #[cfg(test)]
+    if let Some(p) = HERE.with(|h| h.get()) {
+        return p;
+    }
     Preset::from_u8(CURRENT.load(Ordering::Relaxed))
 }
 
@@ -801,12 +757,11 @@ mod tests {
     use super::*;
 
     /// `high` under the real sky shades everything out to the last tree drawn, and its
-    /// cascades end where `HIGH_SHADOW_MAP`'s texel figures say.
+    /// cascades end where the texel figures at `shadow_under` say.
     #[test]
     fn high_shadows_reach_as_far_as_the_trees() {
         let s = Preset::High.shadow_under(true).unwrap();
-        assert_eq!(Some(s.distance), crate::road_view::layer_range(3));
-        assert_eq!(s.distance, HIGH_SHADOW_REACH);
+        assert_eq!(Some(s.distance), Preset::High.range(3, true));
         assert_eq!(s.size, 4096);
         let c = CascadeShadowConfigBuilder {
             num_cascades: s.cascades,

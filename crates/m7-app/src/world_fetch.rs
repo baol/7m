@@ -14,6 +14,8 @@
 //!   places the game knows to be in the world (`seeds`), each one's level-5 cell, then the
 //!   neighbours of every directory found, a neighbour that is not there answering 404.
 //! - From a folder: read as it is (the bake checked it), nothing copied.
+//! - From a zip of scene bricks (a scene pack as one file, `m7_scene::brick_zip`): each
+//!   object read from it when asked for, nothing unpacked (`zip`).
 //! - Over HTTP (native: ureq, rustls): a cached object is used without asking the network
 //!   (its name carries its checksum). Otherwise it is downloaded (10 s to connect, 30 s for
 //!   the object, at most `DOWNLOADS` at once, three tries 1 and 2 s apart; a 4xx answer is
@@ -54,6 +56,30 @@ const MAX_OBJECT: u64 = 64 << 20;
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get(rel: &str) -> Result<Vec<u8>, String> {
     fetcher()?.get(rel)
+}
+
+type Zip = m7_scene::brick_zip::BrickZip<std::fs::File>;
+
+/// The zip of scene bricks at `root`, opened once per run; None when `root` is no file (a
+/// folder, or nothing there).
+pub fn zip(root: &std::path::Path) -> Option<Result<std::sync::Arc<Zip>, String>> {
+    static OPEN: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<Zip>)>> = std::sync::Mutex::new(Vec::new());
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, z)) = open.iter().find(|(p, _)| p == root) {
+        return Some(Ok(z.clone()));
+    }
+    if !root.is_file() {
+        return None;
+    }
+    let z = std::fs::File::open(root).map_err(|e| e.to_string()).and_then(Zip::open);
+    Some(match z {
+        Ok(z) => {
+            let z = std::sync::Arc::new(z);
+            open.push((root.to_path_buf(), z.clone()));
+            Ok(z)
+        }
+        Err(e) => Err(format!("{}: {e}", root.display())),
+    })
 }
 
 /// Whether a directory was taken from the cache because the network did not answer (the
@@ -206,6 +232,7 @@ pub fn ready() -> bool {
     // one whose index is in the cache)
     fetcher().is_ok_and(|f| match f.source() {
         Source::Folder(root) => root.join("5").is_dir() || root.join(m7_scene::bricks::INDEX).is_file(),
+        Source::Zip(file) => zip(file).is_some_and(|z| z.is_ok()),
         Source::Http(_) if f.home().ends_with(m7_scene::bricks::FOLDER) => given().is_some() || f.home().join(m7_scene::bricks::INDEX).is_file(),
         Source::Http(_) => f.has_directory(),
     })
@@ -232,7 +259,7 @@ fn fetcher() -> Result<&'static Fetcher, String> {
         if let Some(e) = given().as_deref().and_then(wrong_version) {
             return Err(e);
         }
-        let source = source().ok_or("no world: set M7_WORLD to a baked folder or to an http(s) address, or put a baked world in assets/world (packaging/world.txt names no bucket)")?;
+        let source = source().ok_or("no world: set M7_WORLD to a baked folder, a zip of scene bricks or an http(s) address, or put a baked world in assets/world (packaging/world.txt names no bucket)")?;
         Ok(Fetcher::new(source, crate::paths::dirs().data.join("scenes").join("world"), CACHE_LIMIT))
     })
     .as_ref()
@@ -429,18 +456,21 @@ pub fn verify(name: &Name, bytes: &[u8]) -> Result<(), String> {
 pub enum Source {
     /// A version folder on this disk (holding `5/`, `9/`, ...).
     Folder(PathBuf),
+    /// A zip of scene bricks on this disk.
+    Zip(PathBuf),
     /// The `http(s)://` address of a version folder.
     Http(String),
 }
 
-/// The source: `given` when set (`--baked-url`, else `M7_WORLD`: a folder or an
-/// `http(s)://` address), else `local` (a baked world beside the game: its version folder),
+/// The source: `given` when set (`--baked-url`, else `M7_WORLD`: a folder, a zip of scene
+/// bricks or an `http(s)://` address), else `local` (a baked world beside the game: its version folder),
 /// else the `base = URL` line of `packaging/world.txt`; an address or a folder in its
 /// version folder (`version_url`, `version_root`).
 pub fn choose_source(given: Option<&str>, local: Option<PathBuf>, list: &str) -> Option<Source> {
     let http = |s: &str| Source::Http(version_url(s));
     match given.map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) if s.starts_with("http://") || s.starts_with("https://") => Some(http(s)),
+        Some(s) if std::path::Path::new(s).is_file() => Some(Source::Zip(s.into())),
         Some(s) => Some(Source::Folder(version_root(std::path::Path::new(s)))),
         None if local.is_some() => local.map(Source::Folder),
         None => list
@@ -543,6 +573,9 @@ mod native {
 
         /// An object's bytes by its name under the version folder, checked.
         pub fn get(&self, rel: &str) -> Result<Vec<u8>, String> {
+            if let Source::Zip(file) = &self.source {
+                return zip(file).ok_or_else(|| format!("{}: not there any more", file.display()))??.read(rel);
+            }
             if self.cache.ends_with(m7_scene::bricks::FOLDER) {
                 return self.get_brick(rel);
             }
@@ -553,6 +586,7 @@ mod native {
                     return std::fs::read(root.join(rel))
                         .map_err(|e| format!("{rel}: {e}"))
                 }
+                Source::Zip(_) => unreachable!("read above"),
                 Source::Http(base) => base,
             };
             let file = self.cache.join(rel);
@@ -580,13 +614,15 @@ mod native {
         fn get_brick(&self, rel: &str) -> Result<Vec<u8>, String> {
             use m7_scene::bricks;
             let named = bricks::parse_path(rel);
-            let list = rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(".list")).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
-            let fixed = rel == bricks::INDEX || list;
+            let of_five = |end: &str| rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(end)).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
+            let places = of_five(".places");
+            let fixed = rel == bricks::INDEX || places || of_five(".list");
             if named.is_none() && !fixed {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
             let base = match &self.source {
                 Source::Folder(root) => return std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}")),
+                Source::Zip(_) => unreachable!("read in `get`"),
                 Source::Http(base) => base,
             };
             let file = self.cache.join(rel);
@@ -595,6 +631,7 @@ mod native {
             let good = |b: &[u8]| match named {
                 Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
                 None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
+                None if places => m7_scene::places::List::from_bytes(b).is_ok(),
                 None => bricks::List::from_bytes(b).is_ok(),
             };
             if !fixed || asked {
@@ -609,9 +646,11 @@ mod native {
             }
             let url = format!("{base}/{rel}");
             let mut last = String::new();
-            for k in 0..=self.waits.len() {
+            // (places are asked for once: without them the headers' are there)
+            let waits = if places { &[][..] } else { &self.waits[..] };
+            for k in 0..=waits.len() {
                 if k > 0 {
-                    std::thread::sleep(self.waits[k - 1]);
+                    std::thread::sleep(waits[k - 1]);
                 }
                 let got = {
                     let _slot = self.slot();
@@ -634,8 +673,11 @@ mod native {
                     Err(Fail::Again(e)) => last = e,
                 }
             }
-            // (a list or the index the address does not give: the cache's, if any)
-            if fixed {
+            // (a list or the index the address does not give: the cache's, if any; an address
+            // that says it has no places has none, whatever another left in the cache)
+            if places && last == "HTTP 404" {
+                let _ = std::fs::remove_file(&file);
+            } else if fixed {
                 if let Ok(b) = std::fs::read(&file) {
                     return Ok(b);
                 }
@@ -650,14 +692,17 @@ mod native {
         /// The version folder this reads: the source's, or the cache's.
         pub fn home(&self) -> PathBuf {
             match &self.source {
-                Source::Folder(root) => root.clone(),
+                Source::Folder(root) | Source::Zip(root) => root.clone(),
                 Source::Http(_) => self.cache.clone(),
             }
         }
 
         /// Whether an object is at hand without the network.
         pub fn has(&self, rel: &str) -> bool {
-            self.home().join(rel).is_file()
+            match &self.source {
+                Source::Zip(file) => zip(file).is_some_and(|z| z.is_ok_and(|z| z.has(rel))),
+                _ => self.home().join(rel).is_file(),
+            }
         }
 
         /// Whether a directory is at hand without the network (the index alone is not
@@ -694,7 +739,7 @@ mod native {
                     Ok(b)
                 }
                 Err(e) => match &self.source {
-                    Source::Folder(_) => Err(format!("{rel}: {e}")),
+                    Source::Folder(_) | Source::Zip(_) => Err(format!("{rel}: {e}")),
                     Source::Http(base) => {
                         let url = format!("{base}/{rel}");
                         let mut last = String::new();
@@ -766,7 +811,7 @@ mod native {
             };
             let mut found: BTreeMap<Cell, Vec<u8>> = BTreeMap::new();
             // (scene bricks have no directories: as a folder of them, none)
-            if self.cache.ends_with(m7_scene::bricks::FOLDER) {
+            if self.cache.ends_with(m7_scene::bricks::FOLDER) || matches!(self.source, Source::Zip(_)) {
                 return Err(format!("{}: no directory", dir.display()));
             }
             if matches!(self.source, Source::Folder(_)) {
@@ -1392,6 +1437,46 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         d
     }
+    /// A zip of scene bricks as the source: chosen for a file, its objects those of the
+    /// folder it was made from, nothing kept in the cache; another file, and a zip cut
+    /// short, refused by name.
+    #[test]
+    fn scene_bricks_come_from_a_zip() {
+        use m7_scene::bricks::{self, Kind, List, Row};
+        let base = scratch("bricks-zip");
+        let v11 = base.join(bricks::FOLDER);
+        let c = Cell::from_token("1317274").unwrap();
+        let five = c.parent(bricks::LIST_LEVEL);
+        let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: 5 }]);
+        std::fs::create_dir_all(v11.join(bricks::OPEN)).unwrap();
+        let objects = [(bricks::path(Kind::Brick, c, 5), b"any bytes".to_vec()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five]))];
+        for (r, b) in &objects {
+            std::fs::create_dir_all(v11.join(r).parent().unwrap()).unwrap();
+            std::fs::write(v11.join(r), b).unwrap();
+        }
+        let file = base.join("pack.zip");
+        m7_scene::brick_zip::pack(&v11, &file).unwrap();
+        let source = choose_source(file.to_str(), None, "").unwrap();
+        assert_eq!(source, Source::Zip(file.clone()));
+        let cache = base.join("cache");
+        let f = Fetcher::new(source, cache.clone(), 1 << 30);
+        assert_eq!(f.home(), file);
+        for (r, b) in &objects {
+            assert!(f.has(r));
+            assert_eq!(&f.get(r).unwrap(), b, "{r}");
+        }
+        assert!(!f.has("osm/11/none.m7z") && f.get("osm/11/none.m7z").is_err());
+        assert!(f.directories(&[]).is_err() && !cache.exists());
+        let bytes = std::fs::read(&file).unwrap();
+        for (name, b, why) in [("short.zip", &bytes[..bytes.len() - 9], "cut short"), ("other.m7scene", &b"M7SCENE\0"[..], "not a zip")] {
+            std::fs::write(base.join(name), b).unwrap();
+            let e = zip(&base.join(name)).unwrap().err().unwrap();
+            assert!(e.contains(name) && e.contains(why), "{e}");
+        }
+        assert!(zip(&v11).is_none() && zip(&base.join("gone.zip")).is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Scene bricks (`v11/`) from an address: an object downloaded, checked and kept; the
     /// index and a list asked once a run, the cache's copy used when the address is gone;
     /// a damaged object and a name of no brick refused.
@@ -1407,7 +1492,9 @@ mod tests {
         let rel = o.path(&ob);
         let five = c.parent(bricks::LIST_LEVEL);
         let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: Object::checksum(&ob) }]);
-        for (r, b) in [(rel.clone(), ob.clone()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five]))] {
+        use m7_scene::places::{List as Places, Place};
+        let places = Places::default().rebaked(five, &[c], &[Place { brick: c, ..Place::new("Cefalù", "town", [38.03, 14.02], None) }], &[]);
+        for (r, b) in [(rel.clone(), ob.clone()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five])), (Places::path(five), places.to_bytes())] {
             let f = v11.join(&r);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, b).unwrap();
@@ -1421,6 +1508,14 @@ mod tests {
         assert!(cache.join(bricks::FOLDER).join(&rel).is_file(), "kept in the cache");
         assert_eq!(bricks::index_of(&f.get(bricks::INDEX).unwrap()).unwrap(), vec![five]);
         assert_eq!(List::from_bytes(&f.get(&List::path(five)).unwrap()).unwrap(), list);
+        assert_eq!(Places::from_bytes(&f.get(&Places::path(five)).unwrap()).unwrap(), places);
+        assert!(f.get("osm/11/1317274.places").is_err(), "places of no level-5 cell");
+        // (a cell the address has no places for: a copy another address left is not its)
+        let other = Places::path(Cell::from_token("4784").unwrap());
+        let left = cache.join(bricks::FOLDER).join(&other);
+        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+        std::fs::write(&left, places.to_bytes()).unwrap();
+        assert!(f.get(&other).unwrap_err().ends_with("HTTP 404") && !left.is_file());
         assert!(f.get("osm/11/../../etc.m7z").is_err());
         // (a damaged object is refused)
         let mut bad = ob.clone();

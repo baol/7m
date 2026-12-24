@@ -3,8 +3,9 @@
 //! Plain Rust (no Bevy), shared by the windowed app and the self-test.
 
 use crate::cars::CarKind;
+use crate::changes::{At, Changes, Id, Rest, What};
 use crate::cones::Cone;
-use crate::contact::{resolve, CarKin, ContactState, Rails};
+use crate::contact::{resolve, CarKin, ContactState};
 use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
@@ -71,6 +72,8 @@ pub struct Sim {
     /// since when it waits. Any other move of the car drops it (`place`,
     /// `teleport_level`).
     pub world_place: Option<(String, Goal, bevy::platform::time::Instant)>,
+    /// Where G last went in a scene of bricks (`globe_jump::go_to`).
+    pub went: Option<crate::globe_jump::Went>,
     /// How long a place asked for waits for the bricks the nearest road is looked for in
     /// (`globe_jump::ROAD_REACH`) before it makes do with those round the place itself
     /// (`HOLD_REACH`) [s]: `globe_jump::GIVE_UP` (the tests shorten it).
@@ -95,9 +98,9 @@ pub struct Sim {
     hint_spots: Vec<[f64; 2]>,
     /// Bumped when the hint cones are put out or taken in (the view follows).
     pub hint_gen: u32,
-    /// The guard rails' permanent deflection (`contact::resolve`): the world's, so a rail
-    /// bent by one car is bent for every car; straight again in a new scene.
-    pub rails: Rails,
+    /// What the drive has changed in this scene, by any car: bent rails, tyre marks, cones
+    /// come to rest (`changes`).
+    pub changes: Changes,
     /// The driver's aids that are on: one pair, the player's, handed to every car's
     /// controller each tick, as `raw` is (`tick`).
     pub aids: Aids,
@@ -109,6 +112,19 @@ pub struct Sim {
 
 /// Low-pass cutoff for the force-feedback signals [Hz].
 pub const FFB_CUTOFF_HZ: f64 = 35.0;
+
+/// A name as `--at` compares it.
+fn place_name(n: &str) -> String {
+    n.trim().to_lowercase().replace(['-', '_'], " ")
+}
+
+/// The place of `list` that `at` names, whole or by its beginning; of several, one in the
+/// area of `w` that is open.
+fn listed<'a>(w: &crate::world_store::World, list: &'a [m7_scene::places::Place], at: &str) -> Option<&'a m7_scene::places::Place> {
+    let low = place_name(at);
+    let named = list.iter().filter(|p| place_name(&p.name).starts_with(&low));
+    named.min_by_key(|p| (place_name(&p.name) != low, w.area_of(p.brick).is_none_or(|a| a.name != w.area)))
+}
 
 /// The names `--at` takes in scene `id` without building it (`--help`): the lot's named
 /// start points, a road scene's places (read from its baked file, `scene::place_names`).
@@ -126,6 +142,14 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             v.extend(names);
             v
         }),
+    }
+}
+
+/// Writes that the cone of `spot` is back on it as `cone`, if it was ever knocked off.
+fn put_back(changes: &mut Changes, spot: [f64; 2], cone: &Cone) {
+    let (id, back) = (Id::cone(spot), What::Rest(cone.rest()));
+    if changes.get(id, At::Now).is_some_and(|w| *w != back) {
+        changes.put(id, back);
     }
 }
 
@@ -159,6 +183,7 @@ impl Sim {
             world_hold: false,
             world_note: None,
             world_place: None,
+            went: None,
             world_give_up: crate::globe_jump::GIVE_UP,
             world_said: None,
             scene_gen: 0,
@@ -168,7 +193,7 @@ impl Sim {
             hint_cones: Vec::new(),
             hint_spots: Vec::new(),
             hint_gen: 0,
-            rails: Rails::default(),
+            changes: Changes::default(),
             aids: Aids::default(),
             ticks: 0,
             accumulator: 0.0,
@@ -193,8 +218,24 @@ impl Sim {
 
     /// The world scene in its area `area` (a jump to a place of another area than the one
     /// open: `globe_jump`): that area's frame, ground and obstacles, as on a scene switch.
+    /// The cars' starts in the area before are dropped: they are in its metres.
     pub fn set_world_area(&mut self, area: &str) -> Result<(), String> {
-        self.enter_scene(SceneId::World, Some(area))
+        let world = |s: &(SceneId, String)| s.0 == SceneId::World;
+        let before: Vec<_> = self.cars.iter_mut().map(|c| c.start_at.take_if(|s| world(s))).collect();
+        self.enter_scene(SceneId::World, Some(area)).inspect_err(|_| {
+            for (c, s) in self.cars.iter_mut().zip(before) {
+                c.start_at = s.or(c.start_at.take());
+            }
+        })
+    }
+
+    /// The area of the open folder of bricks that the place called `at` is in, when it is
+    /// another than the one open.
+    fn other_area(&self, at: &str) -> Option<String> {
+        let w = self.world.as_ref().filter(|w| w.areas.len() > 1)?;
+        let list = crate::scene::places(w)?;
+        let a = w.area_of(listed(w, &list, at)?.brick)?;
+        (a.name != w.area).then(|| a.name.clone())
     }
 
     fn enter_scene(&mut self, id: SceneId, area: Option<&str>) -> Result<(), String> {
@@ -213,7 +254,10 @@ impl Sim {
                 self.world = None;
             }
             SceneId::World => {
-                let w = crate::world_store::world(area)?;
+                let w = match (&self.world, area) {
+                    (Some(w), Some(a)) => crate::world_store::beside(w, a)?,
+                    _ => crate::world_store::world(area)?,
+                };
                 self.layout = w.layout();
                 self.terrain = w.terrain.clone();
                 self.road = None;
@@ -224,8 +268,7 @@ impl Sim {
         self.world_place = None;
         self.world_said = None;
         self.take_in_hint_cones();
-        // New obstacles: no rail is bent yet.
-        self.rails = Rails::default();
+        self.changes.clear();
         for c in &mut self.cars {
             c.contact_state = ContactState::default();
         }
@@ -266,7 +309,7 @@ impl Sim {
         self.layout = Layout::road_scene(&road);
         self.terrain = road.terrain.clone();
         self.road = Some(road);
-        self.rails = Rails::default();
+        self.changes.clear();
         for c in &mut self.cars {
             c.contact_state = ContactState::default();
         }
@@ -374,6 +417,14 @@ impl Sim {
         if i == 0 {
             self.world_place = None;
         }
+        // (a place by name in another area of the folder: that one opened first, for player 1,
+        // round whom the world is read)
+        if let Some(area) = self.other_area(at) {
+            if i != 0 {
+                return Err(format!("{at}: too far away for this car: only player 1's goes there"));
+            }
+            self.set_world_area(&area)?;
+        }
         let (label, goal) = self.goal(at)?;
         // The world scene: its ground there may not be read yet (it is read round the car):
         // put the car there once it is (`advance`). (It reads its ground round player 1's
@@ -400,7 +451,7 @@ impl Sim {
             let goal = Goal::At { p: [x, z], yaw: yaw.to_radians(), free };
             return Ok((format!("at {x:.0}, {z:.0}"), goal));
         }
-        let norm = |n: &str| n.trim().to_lowercase().replace(['-', '_'], " ");
+        let norm = place_name;
         let low = norm(at);
         let starts = &self.layout.starts;
         if let Some((name, p, yaw)) = starts.iter().find(|(n, _, _)| norm(n) == low) {
@@ -432,6 +483,11 @@ impl Sim {
                 (format!("station {s:.0} m"), s, roads.route_point(None, s, [car.x, car.z]))
             }
             _ => {
+                // (bricks with their places listed: those alone, each with its own start)
+                if let Some((w, list)) = self.world.as_ref().and_then(|w| Some((w, crate::scene::places(w)?))) {
+                    let p = listed(w, &list, at).ok_or_else(unknown)?;
+                    return Ok((p.name.clone(), self.goal(&crate::globe_jump::place_words(w, p))?.1));
+                }
                 let full = named_places(roads).find(|p| norm(&p.name) == low);
                 let p = full
                     .or_else(|| named_places(roads).find(|p| norm(&p.name).starts_with(&low)))
@@ -486,7 +542,9 @@ impl Sim {
             // (The timed run's start, when its file fits this scene, `road_course::for_scene`.)
             v.extend(crate::road_course::for_scene(r).map(|c| c.start.name.clone()));
         }
-        if let Some(r) = self.roads() {
+        if let Some(list) = self.world.as_ref().and_then(|w| crate::scene::places(w)) {
+            v.extend(list.into_iter().map(|p| p.name));
+        } else if let Some(r) = self.roads() {
             v.extend(named_places(r).map(|p| p.name.clone()));
         }
         v
@@ -615,8 +673,12 @@ impl Sim {
                 w.directory.sea_level - h
             ));
         }
-        let level = landing
-            .filter(|l| (l.0[0] - p[0]).hypot(l.0[1] - p[1]) < 0.5)
+        // (or of its other lane, the one a listed place's start is in)
+        let lanes = [landing.map(|l| (l.0, l.1, l.2)), self.road_reset_point(p, yaw)];
+        let level = lanes
+            .into_iter()
+            .flatten()
+            .find(|l| (l.0[0] - p[0]).hypot(l.0[1] - p[1]) < 0.5)
             .map_or(f64::INFINITY, |l| l.2);
         self.teleport_level(i, p, yaw, level);
         Ok(())
@@ -699,6 +761,9 @@ impl Sim {
             .iter()
             .map(|c| Cone::on_road(*c, self.terrain.height(c[0], c[1])))
             .collect();
+        for (cone, &spot) in self.hint_cones.iter().zip(spots) {
+            put_back(&mut self.changes, spot, cone);
+        }
         self.hint_gen = self.hint_gen.wrapping_add(1);
     }
 
@@ -720,6 +785,9 @@ impl Sim {
             .iter()
             .map(|&c| Cone::on_spot(c, self.terrain.as_ref()))
             .collect();
+        for (cone, &spot) in self.cones.iter().zip(&self.layout.cones) {
+            put_back(&mut self.changes, spot, cone);
+        }
         let lot = self.layout.lot_cones;
         if self.cones_out.len() != self.cones.len() {
             self.cones_out = (0..self.cones.len()).map(|i| i < lot).collect();
@@ -738,6 +806,7 @@ impl Sim {
             *flag = out;
             if let (true, Some(cone)) = (out, self.cones.get_mut(i)) {
                 *cone = Cone::on_spot(c, self.terrain.as_ref());
+                put_back(&mut self.changes, c, cone);
             }
         }
     }
@@ -754,7 +823,25 @@ impl Sim {
                 continue;
             }
             self.cones[i] = Cone::on_spot(c, self.terrain.as_ref());
+            put_back(&mut self.changes, c, &self.cones[i]);
         }
+    }
+
+    /// How cone `i` of the layout's list (of the route hints: `hint`) stands or lies at that
+    /// moment: now, the body itself; earlier, as it last lay still before.
+    pub fn cone_at(&self, i: usize, hint: bool, at: At) -> Option<Rest> {
+        let (cones, spots) = match hint {
+            false => (&self.cones, &self.layout.cones),
+            true => (&self.hint_cones, &self.hint_spots),
+        };
+        let (cone, &spot) = (cones.get(i)?, spots.get(i)?);
+        if at == At::Now {
+            return Some(cone.rest());
+        }
+        Some(match self.changes.get(Id::cone(spot), at) {
+            Some(What::Rest(r)) => *r,
+            _ => Cone::on_road(spot, self.terrain.height(spot[0], spot[1])).rest(),
+        })
     }
 
     /// A step the physics refused (or a non-finite state): car `i` stays frozen at its
@@ -806,6 +893,7 @@ impl Sim {
         if live.is_empty() {
             return;
         }
+        self.changes.from_tick(self.ticks + 1);
         // Each car: its controls, then the static world contacts against its outline (the
         // rails bent by the cars before it this tick are bent for it).
         let mut controls = Vec::with_capacity(live.len());
@@ -819,7 +907,7 @@ impl Sim {
             resolve(
                 &kin,
                 &self.layout,
-                &mut self.rails,
+                &mut self.changes,
                 &mut sc.contact_state,
                 &mut sc.contacts,
             );
@@ -836,14 +924,20 @@ impl Sim {
                 f
             })
             .collect();
-        for (cone, out) in self.cones.iter_mut().zip(&self.cones_out) {
-            if *out {
-                cone.step_among(DT, &kins, self.terrain.as_ref(), &mut cone_forces);
-            }
-        }
+        let out = self
+            .cones
+            .iter_mut()
+            .zip(&self.layout.cones)
+            .zip(&self.cones_out)
+            .filter(|(_, out)| **out);
         // (The route hints are out while they exist.)
-        for cone in &mut self.hint_cones {
+        let hints = self.hint_cones.iter_mut().zip(&self.hint_spots);
+        for (cone, &spot) in out.map(|(c, _)| c).chain(hints) {
+            let (moving, awake) = (!cone.resting(), !cone.asleep);
             cone.step_among(DT, &kins, self.terrain.as_ref(), &mut cone_forces);
+            if (moving && cone.resting()) || (awake && cone.asleep) {
+                self.changes.put(Id::cone(spot), What::Rest(cone.rest()));
+            }
         }
         for ((&i, f), c) in live.iter().zip(cone_forces).zip(controls) {
             let sc = &mut self.cars[i];
@@ -1358,6 +1452,162 @@ mod tests {
                     h.car_force,
                 );
             }
+        }
+    }
+
+    /// A cone knocked off and come to rest is written, once; at a moment before it stands on
+    /// its spot, and put back it stands there again.
+    #[test]
+    fn a_cones_rest_is_written_and_seen_at_its_time() {
+        let mut sim = Sim::new();
+        sim.reset_cones();
+        assert_eq!(sim.changes.seq(), 0, "cones never moved write nothing");
+        let stood = sim.cone_at(0, false, At::Now).unwrap();
+        let p = sim.layout.cones[0];
+        sim.cones[0].asleep = false;
+        sim.cones[0].v = Vector3::new(1.5, 0.0, 0.0);
+        sim.cones[0].w = Vector3::new(0.0, 0.0, -6.0);
+        let mut ticks = 0;
+        while !sim.cones[0].asleep && ticks < 20_000 {
+            sim.tick(&RawInput::default());
+            ticks += 1;
+        }
+        let lies = sim.cone_at(0, false, At::Now).unwrap();
+        assert!(sim.cones[0].asleep && lies != stood);
+        let id = Id::cone(p);
+        assert_eq!(
+            sim.changes.since(0).unwrap().filter(|i| *i == id).count(),
+            1
+        );
+        assert_eq!(sim.cone_at(0, false, At::Tick(sim.ticks)), Some(lies));
+        assert_eq!(sim.cone_at(0, false, At::Tick(sim.ticks / 4)), Some(stood));
+        for _ in 0..100 {
+            sim.tick(&RawInput::default());
+        }
+        sim.reset_cones();
+        assert_eq!(sim.cone_at(0, false, At::Tick(sim.ticks)), Some(stood));
+        assert_eq!(sim.cone_at(0, false, At::Tick(sim.ticks - 1)), Some(lies));
+        assert_eq!(sim.cone_at(0, false, At::Now), Some(stood));
+    }
+
+    /// A cone lying still beside a stopped car, which keeps it awake, is written too.
+    #[test]
+    fn a_cone_still_beside_a_car_is_written() {
+        let mut sim = Sim::new();
+        let p = sim.layout.cones[0];
+        sim.teleport(0, [p[0] + 1.8, p[1]], std::f64::consts::FRAC_PI_2);
+        sim.cones[0].asleep = false;
+        let raw = RawInput {
+            brake: 1.0,
+            ..Default::default()
+        };
+        for _ in 0..3000 {
+            sim.tick(&raw);
+        }
+        assert!(
+            !sim.cones[0].asleep && sim.cones[0].resting(),
+            "the car keeps it awake"
+        );
+        assert!(sim.changes.get(Id::cone(p), At::Now).is_some());
+    }
+
+    /// So is one held between two cars nose to nose, which touch it at every tick.
+    #[test]
+    fn a_cone_held_by_cars_is_written() {
+        let d = 1.8;
+        let mut sim = Sim::new();
+        let p = sim.layout.cones[0];
+        let second = SimCar::new(sim.cars[0].kind, sim.terrain.clone(), Settings::fixture());
+        sim.cars.push(second);
+        sim.teleport(0, [p[0] - d, p[1]], 0.0);
+        sim.teleport(1, [p[0] + d, p[1]], std::f64::consts::PI);
+        let raw = RawInput {
+            brake: 1.0,
+            ..Default::default()
+        };
+        let mut touching = 0;
+        for _ in 0..4000 {
+            sim.tick(&raw);
+            let touched = sim.cars.iter().any(|c| !c.cone_forces.is_empty());
+            touching = if touched { touching + 1 } else { 0 };
+        }
+        assert!(touching > 1000 && !sim.cones[0].asleep, "the cars hold it");
+        assert!(sim.changes.get(Id::cone(p), At::Now).is_some());
+    }
+
+    /// Bends, marks and cones over the resets: R, back to the start, a jump, another car and
+    /// the cones put back (as a run does) leave the bends and the marks; a scene chosen, or
+    /// read again, clears all.
+    #[test]
+    fn what_each_reset_leaves() {
+        use bevy::math::DVec3;
+        let mut sim = Sim::new();
+        let rail = crate::changes::RailId::of(&crate::layout::Obstacle {
+            shape: crate::layout::Shape::Segment {
+                a: [0.0; 2],
+                b: [1.0, 0.0],
+                r: 0.1,
+                y: [0.4, 0.8],
+            },
+            kind: crate::layout::ObstacleKind::Rail,
+        });
+        sim.changes.put(Id::Node(rail.unwrap(), 0), What::Bend(0.3));
+        let mark = crate::effects::Mark {
+            a: DVec3::ZERO,
+            b: DVec3::X,
+            half: 0.1,
+            colour: [0.0; 4],
+            lines: 1,
+            print: false,
+        };
+        sim.changes.lay(mark, 100);
+        let kept = |sim: &Sim| {
+            (
+                sim.changes.bends().count(),
+                sim.changes.marks(At::Now).count(),
+            )
+        };
+        let (p, yaw) = sim.layout.spawn;
+        let resets: [(&str, fn(&mut Sim, [f64; 2], f64)); 6] = [
+            ("R", |s, _, _| s.reset_in_place(0)),
+            ("back to the start", |s, _, _| s.reset_to_start(0)),
+            ("a jump", |s, p, yaw| s.teleport(0, p, yaw)),
+            ("another car", |s, _, _| s.set_car(0, CarKind::CityCar)),
+            ("another car where it stands", |s, _, _| {
+                s.change_car_in_place(0, CarKind::Roadster)
+            }),
+            ("the cones", |s, _, _| s.reset_cones()),
+        ];
+        let spot = sim.layout.cones[0];
+        for (name, reset) in resets {
+            reset(&mut sim, p, yaw);
+            sim.tick(&RawInput::default());
+            assert_eq!(kept(&sim), (1, 1), "{name}");
+        }
+        // The hint cones and the lot's are written the same way when put back.
+        let lies = What::Rest(Rest {
+            base: [1.0; 3],
+            q: [0.0, 0.0, 0.0, 1.0],
+        });
+        sim.changes.put(Id::cone(spot), lies);
+        sim.changes.put(Id::cone([5.0, 5.0]), lies);
+        sim.reset_cones();
+        sim.put_out_hint_cones(&[[5.0, 5.0]]);
+        assert_eq!(
+            sim.changes.get(Id::cone(spot), At::Now),
+            Some(&What::Rest(sim.cones[0].rest()))
+        );
+        assert_eq!(
+            sim.changes.get(Id::cone([5.0, 5.0]), At::Now),
+            Some(&What::Rest(sim.hint_cones[0].rest()))
+        );
+        sim.set_scene(crate::scene::SceneId::Lot).unwrap();
+        assert_eq!(kept(&sim), (0, 0), "a scene chosen");
+        if let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) {
+            sim.set_scene(crate::scene::SceneId::TusaCefalu).unwrap();
+            sim.changes.lay(mark, 100);
+            sim.reload_scene(road);
+            assert_eq!(kept(&sim), (0, 0), "a scene read again");
         }
     }
 

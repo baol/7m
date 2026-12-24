@@ -25,6 +25,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Seat>()
             .init_resource::<FiguresUnsaved>()
+            .init_resource::<crate::globe_jump::Going>()
             .add_systems(Last, save_figures_on_exit.in_set(bevy::app::OnAppExitSystems))
             .add_systems(
                 Update,
@@ -32,6 +33,7 @@ impl Plugin for InputPlugin {
                     crate::wheel::track_raw,
                     gather_input,
                     act,
+                    crate::globe_jump::arrive,
                     crate::cars::options::save_on_change,
                     save_figures_on_change,
                 )
@@ -479,6 +481,7 @@ pub(crate) fn act(
     choice: Res<crate::cars::CarChoice>,
     menu: Res<crate::touch_menu::TouchMenu>,
     runs: Res<crate::course_run::Runs>,
+    mut going: ResMut<crate::globe_jump::Going>,
     // (One parameter for these: a system takes at most 16.)
     (mut run_ask, mut start_ask, mut reset_ask): (
         ResMut<crate::course_run::RestartAsk>,
@@ -552,11 +555,13 @@ pub(crate) fn act(
         }
     }
     if pressed(Function::NextScene) && live {
-        // Next scene: parking lot -> Tusa-Cefalù (those that are baked); not during a timed
-        // run, which the toast says.
-        let next = sim.0.scene.next();
-        if let Err(e) = choose_scene(&mut sim.0, &runs, next) {
-            scene_msg.toast(e, scene_msg_now(&time) + 6.0);
+        let said = match next_scene(&mut sim.0, &runs, &mut going) {
+            Ok(None) => None,
+            Ok(Some(place)) => Some((crate::hud::ascii(&place), 3.0)),
+            Err(e) => Some((e, 6.0)),
+        };
+        if let Some((text, seconds)) = said {
+            scene_msg.toast(text, scene_msg_now(&time) + seconds);
         }
     }
     if pressed(Function::InputAids) {
@@ -626,6 +631,31 @@ pub(crate) fn choose_scene(
             Err(e)
         }
     }
+}
+
+/// The next-scene key: in a scene of bricks the next place, whose name is returned (in
+/// another area of the folder: what the screen says while it opens, `going`); else
+/// the next scene: parking lot -> Tusa-Cefalù (those that are baked). During a timed run
+/// neither (`choose_scene`'s rule and words).
+pub(crate) fn next_scene(
+    sim: &mut crate::sim::Sim,
+    runs: &crate::course_run::Runs,
+    going: &mut crate::globe_jump::Going,
+) -> Result<Option<String>, String> {
+    if let Some(why) = crate::course_run::scene_held(runs) {
+        return Err(crate::course_run::held_text(runs, why));
+    }
+    if going.pending() {
+        return Ok(None);
+    }
+    if let Some(stop) = crate::globe_jump::next_stop(sim) {
+        if sim.world.as_ref().is_some_and(|w| w.area != stop.area) {
+            return Ok(Some(going.ask(sim, stop)));
+        }
+        return crate::globe_jump::go_to(sim, &stop).map(Some);
+    }
+    let next = sim.scene.next();
+    choose_scene(sim, runs, next).map(|_| None)
 }
 
 /// The car back at the scene's start and the cones put back (the restart key, the touch
@@ -855,7 +885,7 @@ fn autodrive_road(sim: &mut crate::sim::Sim) -> RawInput {
 fn area_lane(sim: &crate::sim::Sim) -> Option<f64> {
     use std::sync::atomic::{AtomicU64, Ordering};
     // NaN: not in the area. Process-wide, like the lot script's state (the game's systems
-    // run on any thread): tests that drive it in parallel can disturb each other.
+    // run on any thread): tests that drive it hold `the_script`.
     static LANE: AtomicU64 = AtomicU64::new(0x7ff8_0000_0000_0000);
     if sim.ticks < 100 {
         let p = sim.cars[0].car.cg_position();
@@ -987,6 +1017,14 @@ fn autodrive_reverse(sim: &mut crate::sim::Sim) -> RawInput {
     r
 }
 
+/// Held by a test for as long as it drives on `autodrive` in the lot: the script's state is
+/// the process's, and two tests that drive it at the same time disturb each other.
+#[cfg(test)]
+pub(crate) fn the_script() -> std::sync::MutexGuard<'static, ()> {
+    static SCRIPT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SCRIPT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Scripted driving for `--autodrive` (demo / screenshots): pull away, take second, turn
 /// in and hold a power slide on the throttle with opposite lock. Inputs go in directly,
 /// like a steering wheel and pedals (no shaping, no aids). On a road scene: follow the
@@ -1092,6 +1130,7 @@ mod tests {
         w.init_resource::<crate::touch_menu::TouchMenu>();
         w.init_resource::<crate::course_run::RestartAsk>();
         w.init_resource::<crate::course_run::StartAsk>();
+        w.init_resource::<crate::globe_jump::Going>();
         w.init_resource::<crate::name_prompt::NamePrompt>();
         w.init_resource::<crate::records_pane::RecordsPane>();
         w.init_resource::<crate::esc::QuitCard>();

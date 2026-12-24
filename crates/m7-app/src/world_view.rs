@@ -25,6 +25,7 @@
 //! resolutions.
 
 use crate::origin::Rebased;
+use crate::place::Place;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
 use bevy::mesh::PrimitiveTopology;
@@ -32,7 +33,7 @@ use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use m7_scene::meshfile::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -150,13 +151,14 @@ impl Mats {
         }
     }
     fn of(&self, group: u8) -> Handle<StandardMaterial> {
-        match group {
-            crate::structures_view::LAYER_LIGHTS => self.lamp.clone(),
-            crate::parking::LAYER_VEHICLES => self.paint.clone(),
-            crate::parking::LAYER_VEHICLE_GLASS => self.glass.clone(),
-            crate::road_view::LAYER_WATER => self.water.clone(),
-            crate::world_bake::LAKE_GROUP => self.lake.clone(),
-            _ => self.ground.clone(),
+        use crate::stream::Surface;
+        match crate::stream::surface(group) {
+            _ if group == crate::world_bake::LAKE_GROUP => self.lake.clone(),
+            Surface::Lamp => self.lamp.clone(),
+            Surface::Paint => self.paint.clone(),
+            Surface::Glass => self.glass.clone(),
+            Surface::Water => self.water.clone(),
+            Surface::Ground | Surface::Setts => self.ground.clone(),
         }
     }
 }
@@ -168,15 +170,58 @@ impl Mats {
 pub struct ViewEntity;
 
 type ChunkKey = (u32, u32);
-/// A chunk read: its cell, geometry, reference point and meshes by group.
-type Read = (Cell, Kind, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb)>, String>);
+/// A chunk read: its cell, the round it was asked in (`WorldView::round`), reference point
+/// and meshes by group.
+type Read = (Cell, u32, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb)>, String>);
+/// What is asked of a reader: a chunk's picture (root, chunk, kind, checksum, the origin its
+/// picture is drawn from, the round), or a chunk cut in bricks (with the scene's town look).
+enum Ask {
+    Whole(Arc<std::path::PathBuf>, Cell, Kind, u64, [f64; 2], u32),
+    Cut(Arc<crate::world_bricks::Bricks>, Cell, [f64; 2], bool, CutFor),
+}
+/// The level bricks are cut for, and how often that changed (`stream::Streamer::cut_for`).
+type CutFor = (crate::quality::Preset, u32);
+/// A chunk cut in bricks: its cell, the question it answers, reference point and parts.
+type CutRead = (Cell, u32, [f64; 3], Result<Vec<(Place, u8, Mesh, usize)>, String>);
+
+/// The bricks of chunk `c` (`world_bricks::Bricks::cut`) as meshes round one reference point.
+fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], town: bool, (preset, gen): CutFor) -> CutRead {
+    let mut at = [0.0; 3];
+    let parts = b.cut(c).map(|places| {
+        if let Some(o) = places.iter().flat_map(|p| &p.1).next() {
+            // (stood at the chunk's middle, as a whole one: `centre`)
+            let bb = b.frame.bbox(c);
+            let mid = |r: f64, lo: f64, hi: f64| r + ((0.5 * (lo + hi) - r) / 64.0).round() * 64.0;
+            at = [mid(o.reference[0], bb[0], bb[1]), o.reference[1], mid(o.reference[2], bb[2], bb[3])];
+        }
+        let mut out = Vec::new();
+        for (place, pictures) in places {
+            let mut one: BTreeMap<u8, m7_scene::meshfile::Part> = BTreeMap::new();
+            for mut o in pictures {
+                crate::world_bake::expand(&mut o, origin);
+                let off = [0, 2].map(|a| (o.reference[a] - at[a]) as f32);
+                for p in o.parts {
+                    let to = one.entry(p.group).or_default();
+                    to.pos.extend(p.pos.into_iter().map(|v| [v[0] + off[0], v[1], v[2] + off[1]]));
+                    to.nor.extend(p.nor);
+                    to.col.extend(p.col);
+                }
+            }
+            let o = MeshObject { cell: c, kind: Kind::ChunkFull, reference: at, parts: one.into_iter().map(|(group, p)| m7_scene::meshfile::Part { group, ..p }).collect(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() };
+            let list = (0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, _)| (o.parts[k].group, m, n))).collect();
+            out.extend(crate::stream::merge_place(&place, list, preset, town).into_iter().map(|(g, m, n)| (place.clone(), g, m, n)));
+        }
+        out
+    });
+    (c, gen, at, parts)
+}
 
 /// The threads that read chunks: started when a world is first shown, so a run without one
 /// (the lot, a road scene, every run in the browser) starts none.
 struct Readers {
-    /// (root, chunk, kind, checksum, the origin its picture is drawn from)
-    jobs: Sender<(Arc<std::path::PathBuf>, Cell, Kind, u64, [f64; 2])>,
+    jobs: Sender<Ask>,
     done: Mutex<Receiver<Read>>,
+    cuts: Mutex<Receiver<CutRead>>,
     /// Since when they have been there (the clock of `WorldView::failed`).
     started: Instant,
 }
@@ -188,7 +233,17 @@ pub struct WorldView {
     readers: Option<Readers>,
     /// Chunks shown: their entities and triangles.
     chunks: HashMap<ChunkKey, (Vec<Entity>, usize)>,
+    /// The bricks of those near a car (`stream::Cut`; none: asked for), with their reference
+    /// point.
+    cuts: HashMap<ChunkKey, Option<(crate::stream::Cut, [f64; 3])>>,
+    cut_for: Option<CutFor>,
+    cuts_asked: u32,
+    /// Those that could not be cut, as `failed`.
+    uncut: HashMap<ChunkKey, (u32, f64)>,
     pending: HashSet<ChunkKey>,
+    /// Counts the times everything asked for was dropped (another scene, another geometry):
+    /// an answer from an earlier round is not used.
+    round: u32,
     ready: Vec<Read>,
     /// Chunks that could not be read: how often, and when they are asked for again (the
     /// store's pauses, `world_store::retry_wait`).
@@ -206,16 +261,27 @@ pub struct WorldView {
 
 impl Readers {
     fn start() -> Readers {
-        let (jtx, jrx) = channel::<(Arc<std::path::PathBuf>, Cell, Kind, u64, [f64; 2])>();
+        let (jtx, jrx) = channel::<Ask>();
         let (dtx, drx) = channel::<Read>();
+        let (ctx, crx) = channel::<CutRead>();
         let jrx = Arc::new(Mutex::new(jrx));
         for _ in 0..WORKERS {
-            let (jrx, dtx) = (jrx.clone(), dtx.clone());
+            let (jrx, dtx, ctx) = (jrx.clone(), dtx.clone(), ctx.clone());
             std::thread::spawn(move || loop {
-                let Ok((root, c, kind, sum, origin)) = jrx.lock().unwrap().recv() else { return };
+                let ask = jrx.lock().unwrap().recv();
+                let (root, c, kind, sum, origin, round) = match ask {
+                    Ok(Ask::Whole(root, c, kind, sum, origin, round)) => (root, c, kind, sum, origin, round),
+                    Ok(Ask::Cut(b, c, origin, town, of)) => {
+                        if ctx.send(cut_read(&b, c, origin, town, of)).is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                    Err(_) => return,
+                };
                 let rel = format!("{}/{}.{sum:016x}.{}.m7m", c.level, c.token(), kind.name());
                 // (a folder of scene bricks: the picture built from its brick, `world_bricks`)
-                let r = if let Some(b) = crate::world_bricks::of(&root) { b.and_then(|b| b.chunk(c, kind)) } else { crate::world_store::read_object(&root, &rel).and_then(|b| {
+                let r = if let Some(b) = crate::world_bricks::of(&root, c) { b.and_then(|b| b.chunk(c, kind)) } else { crate::world_store::read_object(&root, &rel).and_then(|b| {
                     let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
                     if o.cell != c || o.kind != kind || MeshObject::checksum(&b) != sum {
                         return Err(format!("{rel}: not the object listed"));
@@ -231,26 +297,29 @@ impl Readers {
                             warn!("world: {rel}: {unknown} drawing calls of a kind this build does not know, left out");
                         }
                         centre(&mut o);
-                        (c, kind, o.reference, Ok((0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, b)| (o.parts[k].group, m, n, b))).collect()))
+                        (c, round, o.reference, Ok((0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, b)| (o.parts[k].group, m, n, b))).collect()))
                     }
-                    Err(e) => (c, kind, [0.0; 3], Err(e)),
+                    Err(e) => (c, round, [0.0; 3], Err(e)),
                 };
                 if dtx.send(d).is_err() {
                     return;
                 }
             });
         }
-        Readers { jobs: jtx, done: Mutex::new(drx), started: Instant::now() }
+        Readers { jobs: jtx, done: Mutex::new(drx), cuts: Mutex::new(crx), started: Instant::now() }
     }
+}
+
+/// Whether what failed (how often, when it is asked for again) has had all its tries.
+fn tried_out(f: &(u32, f64)) -> bool {
+    f.0 as usize > crate::world_store::RETRY_WAITS.len()
 }
 
 impl WorldView {
     /// A chunk that could not be read and has had all its tries again (`RETRY_WAITS`): it
     /// is still asked for now and then, but nothing waits for it any more.
     fn given_up(&self, k: &ChunkKey) -> bool {
-        self.failed
-            .get(k)
-            .is_some_and(|f| f.0 as usize > crate::world_store::RETRY_WAITS.len())
+        self.failed.get(k).is_some_and(tried_out)
     }
 
     /// A chunk shown, or given up (`given_up`): settled, nothing to wait for.
@@ -290,7 +359,7 @@ fn at(reference: [f64; 3]) -> Transform {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>) {
+pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>, views: Query<&crate::views::Follows>) {
     let wv = &mut *wv;
     let Some(w) = sim.0.world.clone().filter(|_| wv.gen.is_none_or(|g| g.0 == sim.0.scene_gen)) else {
         // Another scene (or the world again, anew): everything of ours goes.
@@ -300,9 +369,11 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
             }
             wv.gen = None;
             wv.chunks.clear();
+            wv.cuts.clear();
             wv.mids.clear();
             wv.fars.clear();
             wv.sea = None;
+            wv.round += 1;
             wv.pending.clear();
             wv.ready.clear();
             wv.failed.clear();
@@ -311,7 +382,9 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         return;
     };
     let preset = crate::quality::current();
-    let kind = if preset.coarse_terrain() { Kind::ChunkLow } else { Kind::ChunkFull };
+    // (as in `stream`: a level whose near detail has a reach has its chunks in the mid one)
+    let near = preset.level().near;
+    let kind = if near.is_some() { Kind::ChunkLow } else { Kind::ChunkFull };
     let gen = (sim.0.scene_gen, kind == Kind::ChunkLow);
     if wv.gen != Some(gen) {
         if wv.gen.is_some_and(|g| g.0 == gen.0) {
@@ -322,6 +395,8 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
                 }
             }
         }
+        wv.cut_for = None;
+        wv.round += 1;
         wv.pending.clear();
         wv.ready.clear();
         wv.failed.clear();
@@ -341,14 +416,11 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
     let readers = wv.readers.get_or_insert_with(Readers::start);
     let clock = readers.started.elapsed().as_secs_f64();
 
-    // Chunks read: kept while still wanted at this geometry.
+    // Chunks read: those of this round are kept.
     let done: Vec<Read> = readers.done.lock().unwrap().try_iter().collect();
-    for d in done {
+    for d in done.into_iter().filter(|d| d.1 == wv.round) {
         let key = (d.0.i, d.0.j);
         wv.pending.remove(&key);
-        if d.1 != kind {
-            continue;
-        }
         match &d.3 {
             Ok(_) => {
                 wv.failed.remove(&key);
@@ -378,11 +450,16 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         v.sort_by(|a, b| crate::world_store::dist_to(&w.frame, a.0, p).total_cmp(&crate::world_store::dist_to(&w.frame, b.0, p)));
         v
     };
+    // (A few at a time, as in `stream`: a car that jumps is not kept waiting for the ground
+    // it has left.)
     for &(c, sum) in &wanted {
+        if wv.pending.len() >= crate::stream::MAX_JOBS {
+            break;
+        }
         let key = (c.i, c.j);
         if !wv.chunks.contains_key(&key) && !wv.pending.contains(&key) && wv.failed.get(&key).is_none_or(|f| f.1 <= clock) && !wv.ready.iter().any(|r| (r.0.i, r.0.j) == key) {
             wv.pending.insert(key);
-            let _ = readers.jobs.send((root.clone(), c, kind, sum, crate::world_bake::build_origin(&w.frame, c)));
+            let _ = readers.jobs.send(Ask::Whole(root.clone(), c, kind, sum, crate::world_bake::build_origin(&w.frame, c), wv.round));
         }
     }
     // Shown: a few read chunks (nearest first), at most `SPAWN_TRIS` triangles a frame.
@@ -402,6 +479,12 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         for (group, m, _, bb) in list.unwrap_or_default() {
             let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(r), bb, crate::stream::ChunkGroup(group)));
             crate::stream::style_chunk_entity(&mut e, group, preset, crate::scene::town_look(&w.directory));
+            if group == crate::road_view::LAYER_RAILS {
+                // (as in `stream`: beside the bricks)
+                e.insert(crate::rails_view::ChunkRails::new(crate::rails_view::Ground::cell(&w.frame, c, r)));
+            } else if near.is_some() {
+                e.insert(Place::whole(w.frame.bbox(c)));
+            }
             es.push(e.id());
         }
         wv.chunks.insert((c.i, c.j), (es, n));
@@ -409,8 +492,73 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
     // Let go of chunks beyond the unload radius.
     let gone: Vec<ChunkKey> = wv.chunks.keys().copied().filter(|&(i, j)| crate::world_store::dist_to(&w.frame, Cell { face: w.face, level: lvl, i, j }, p) > unload).collect();
     for k in gone {
-        for e in wv.chunks.remove(&k).unwrap().0 {
+        let bricks = wv.cuts.remove(&k).flatten().into_iter().flat_map(|c| c.0.parts).map(|p| p.0);
+        for e in wv.chunks.remove(&k).unwrap().0.into_iter().chain(bricks) {
             commands.entity(e).despawn();
+        }
+    }
+    // The bricks of the chunks near a car a view follows, as `stream`'s. (The stored pictures
+    // of format v10 are whole chunks: they stay in the mid detail.)
+    let cut_for = match wv.cut_for {
+        Some(f) if f.0 == preset => f,
+        _ => {
+            // (the bricks of another level: what shares a mesh follows its rules)
+            wv.cuts_asked += 1;
+            for (e, _) in wv.cuts.drain().filter_map(|c| c.1).flat_map(|c| c.0.parts) {
+                commands.entity(e).despawn();
+            }
+            wv.uncut.clear();
+            *wv.cut_for.insert((preset, wv.cuts_asked))
+        }
+    };
+    for (c, _, at, parts) in readers.cuts.lock().unwrap().try_iter().filter(|r| r.1 == cut_for.1) {
+        let key = (c.i, c.j);
+        match (parts, wv.cuts.get_mut(&key)) {
+            (Ok(parts), Some(slot)) if slot.is_none() => {
+                wv.uncut.remove(&key);
+                *slot = Some((crate::stream::Cut::of(parts), at));
+            }
+            (Err(e), _) => {
+                let tries = wv.uncut.get(&key).map_or(0, |f| f.0) + 1;
+                let wait = crate::world_store::retry_wait(tries);
+                warn!("world: {e}: not cut in bricks (try {tries}; again in {wait:.0} s)");
+                wv.uncut.insert(key, (tries, clock + wait));
+                wv.cuts.remove(&key);
+            }
+            _ => {}
+        }
+    }
+    let mut all_cut = true;
+    if let (Some(near), Some(bricks)) = (near, crate::world_bricks::area(&w.root, &w.area)) {
+        let town = crate::scene::town_look(&w.directory);
+        let cars: Vec<[f64; 2]> = views.iter().filter_map(|f| crate::choice::followed(&sim.0, &rewind, f.car)).chain([p]).collect();
+        let mut budget = SPAWN_TRIS / 4;
+        let mut asked = wv.cuts.values().filter(|c| c.is_none()).count();
+        let cell = |key: &ChunkKey| Cell { face: w.face, level: lvl, i: key.0, j: key.1 };
+        let far = |key: &ChunkKey| cars.iter().map(|p| crate::world_store::dist_to(&w.frame, cell(key), *p)).fold(f64::INFINITY, f64::min) - near as f64;
+        let mut order: Vec<(ChunkKey, f64)> = wv.chunks.keys().map(|k| (*k, far(k))).collect();
+        order.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        for (key, d) in order {
+            let (c, key) = (cell(&key), &key);
+            match wv.cuts.get_mut(key) {
+                Some(Some(_)) if d > crate::stream::CUT_KEPT => {
+                    for (e, _) in wv.cuts.remove(key).flatten().unwrap().0.parts {
+                        commands.entity(e).despawn();
+                    }
+                }
+                Some(Some((cut, r))) => cut.advance(&mut commands, &mut budget, |commands, group, m, _| {
+                    let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(*r), crate::stream::ChunkGroup(group), Visibility::Hidden));
+                    crate::stream::style_chunk_entity(&mut e, group, preset, town);
+                    vec![e.id()]
+                }),
+                None if asked < WORKERS && d <= crate::stream::CUT_AHEAD && wv.uncut.get(key).is_none_or(|f| clock >= f.1) => {
+                    asked += 1;
+                    wv.cuts.insert(*key, None);
+                    let _ = readers.jobs.send(Ask::Cut(bricks.clone(), c, crate::world_bake::build_origin(&w.frame, c), town, cut_for));
+                }
+                _ => {}
+            }
+            all_cut &= d > crate::stream::CUT_AHEAD || wv.cuts.get(key).is_some_and(|c| c.as_ref().is_some_and(|c| c.0.shown)) || wv.uncut.get(key).is_some_and(tried_out);
         }
     }
 
@@ -531,7 +679,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
 
     // (a chunk that could not be read is waited for while it is still being tried again at
     // the growing pauses, then no longer: it is asked for every `RETRY_EVERY` meanwhile)
-    let waiting = wanted.iter().any(|(c, _)| !wv.settled_chunk(&(c.i, c.j))) || sim.0.world_hold || !w.ready_near(p);
+    let waiting = wanted.iter().any(|(c, _)| !wv.settled_chunk(&(c.i, c.j))) || sim.0.world_hold || !all_cut || !w.ready_near(p);
     SETTLED.store(!waiting, Ordering::Relaxed);
     let now = time.elapsed_secs_f64();
     if now - wv.last_log > 10.0 {
@@ -551,6 +699,37 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A chunk cut in bricks stands at its own middle, as a whole one does: the engine
+    /// measures how far a mesh has faded out from where its entity stands, and from a corner
+    /// 450 m away houses beside the car were drawn half gone.
+    #[test]
+    fn a_cut_chunk_stands_at_its_middle() {
+        use crate::world_bricks::tests::{made_up_area, scratch, two_places};
+        let (ta, qa, _) = two_places();
+        let (road, heights, f) = made_up_area(ta, qa, 1024.0, true, (qa, [1.0, 0.0], 1e6));
+        let root = scratch("cut-middle");
+        crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
+        let b = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
+        for (dx, dz) in [(0.0, 0.0), (150.0, 0.0), (0.0, 150.0), (-150.0, -150.0)] {
+            let c = f.cell(qa[0] + dx, qa[1] + dz, crate::world_bake::CHUNK_LEVEL);
+            let bb = f.bbox(c);
+            let (_, _, at, parts) = cut_read(&b, c, crate::world_bake::build_origin(&f, c), false, (crate::quality::Preset::Low, 0));
+            let parts = parts.unwrap();
+            assert!(!parts.is_empty());
+            for (a, lo, hi) in [(at[0], bb[0], bb[1]), (at[2], bb[2], bb[3])] {
+                assert!((a - 0.5 * (lo + hi)).abs() <= 32.0, "{a} in {lo} to {hi}");
+            }
+            // (its triangles are where they were: inside the chunk, but for what leans over)
+            use bevy::camera::primitives::MeshAabb;
+            for (_, _, m, _) in &parts {
+                let Some(b) = m.get_aabb() else { continue };
+                let (x, z) = (at[0] + b.center.x as f64, at[2] + b.center.z as f64);
+                assert!(x > bb[0] - 20.0 && x < bb[1] + 20.0 && z > bb[2] - 20.0 && z < bb[3] + 20.0, "{x} {z} in {bb:?}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// A chunk that failed every try again is settled, as for the world's settled check
     /// so for the ground a paused game waits for (`there`): one being tried still is not.

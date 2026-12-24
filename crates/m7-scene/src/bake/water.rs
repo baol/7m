@@ -66,6 +66,20 @@ fn touches(w: &WaterArea, other: &WaterArea) -> bool {
     false
 }
 
+/// Of `areas`, the lakes that `reaches` holds for and every one that touches one of them,
+/// one after the other: one lake with one level when they are made (`make`).
+pub(super) fn whole_lakes<'a>(areas: &'a [WaterArea], reaches: impl Fn(&WaterArea) -> bool) -> Vec<&'a WaterArea> {
+    let (mut taken, mut left): (Vec<_>, Vec<_>) = areas.iter().filter(|w| !flowing(&w.kind) && area(w) >= MIN_AREA).partition(|w| reaches(w));
+    let mut k = 0;
+    while let Some(&w) = taken.get(k) {
+        let (now, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|o| touches(o, w) || touches(w, o));
+        taken.extend(now);
+        left = rest;
+        k += 1;
+    }
+    taken
+}
+
 fn flowing(kind: &str) -> bool {
     matches!(kind, "river" | "stream" | "canal" | "ditch" | "drain" | "moat" | "lock" | "fish_pass" | "wastewater" | "rapids" | "stream_pool" | "tidal_channel")
 }

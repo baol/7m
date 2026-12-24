@@ -15,6 +15,7 @@
 //! down when the contact started, along that face's normal. Each face's normal force
 //! gives back no more work than it took in (see `resolve`). The physics owns the ground.
 
+use crate::changes::{At, Changes, Id, RailId, What};
 use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::Car;
@@ -216,20 +217,55 @@ struct Stick {
     dir: [f64; 3],
 }
 
-/// Permanent deflection of rail obstacles at `RAIL_NODE` spacing, by obstacle index [m]:
-/// the world's, kept for the drive in this scene (a rail bent by one car is bent for every
-/// car, `sim::Sim::rails`).
-pub type Rails = std::collections::BTreeMap<u32, Vec<f64>>;
-
 /// Largest permanent deflection of any guard rail [m].
 #[cfg(test)]
-pub fn max_rail_deflection(rails: &Rails) -> f64 {
-    rails.values().flatten().cloned().fold(0.0, f64::max)
+pub fn max_rail_deflection(changes: &Changes) -> f64 {
+    changes.bends().fold(0.0, |m, (_, q)| q.abs().max(m))
+}
+
+/// The unit ground direction to the left of a rail piece from `a` to `b` (x, z; up is
+/// +y): the side `What::Bend` counts up to.
+pub fn rail_left(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+    let len = dx.hypot(dz);
+    [dz / len, -dx / len]
+}
+
+/// The rail pieces joined to an end of rail obstacle `o` (`end` 0: its a, 1: its b), in
+/// obstacle order: (obstacle, its node at the joint, whether it runs the same way as
+/// `o`, on from it or up to it; the other way round it meets `o` end to like end).
+pub fn rail_joined(layout: &Layout, o: u32, end: usize) -> Vec<(u32, usize, bool)> {
+    let Shape::Segment { a, b, .. } = layout.obstacles[o as usize].shape else {
+        return Vec::new();
+    };
+    let end_at = [a, b][end];
+    let near: Vec<u32> = match &layout.grid {
+        Some(g) => g.query(end_at[0], end_at[1]).to_vec(),
+        None => (0..layout.obstacles.len() as u32).collect(),
+    };
+    let mut out = Vec::new();
+    for i in near {
+        let ob = &layout.obstacles[i as usize];
+        let (ObstacleKind::Rail, Shape::Segment { a: na, b: nb, .. }) = (ob.kind, ob.shape) else {
+            continue;
+        };
+        if i == o {
+            continue;
+        }
+        let nlen = (nb[0] - na[0]).hypot(nb[1] - na[1]);
+        let close = |p: [f64; 2]| (p[0] - end_at[0]).hypot(p[1] - end_at[1]) < 0.05;
+        if close(na) {
+            out.push((i, 0, end == 1));
+        } else if close(nb) {
+            out.push((i, (nlen / RAIL_NODE).round() as usize, end == 0));
+        }
+    }
+    out
 }
 
 /// A car's contact memory: permanent crush of every car piece face (reset with the car)
 /// and the sides / faces of the contacts in progress. (The rails' deflection is the
-/// world's: `Rails`.)
+/// world's: `changes::Changes`.)
 #[derive(Clone, Debug, Default)]
 pub struct ContactState {
     /// Permanent crush per car piece and face (`N_FACES`) [m].
@@ -891,16 +927,12 @@ fn continues_straight(layout: &Layout, oi: u32, e: ([f64; 2], [f64; 2])) -> bool
 }
 
 /// The permanent crush per car piece face and the guard rails' deflection
-/// (`ContactState::crush`, `Rails`).
-type Memory<'a> = (&'a [[f64; N_FACES]; 5], &'a Rails);
+/// (`ContactState::crush`, `Changes::bend`).
+type Memory<'a> = (&'a [[f64; N_FACES]; 5], &'a Changes);
 
-/// Permanent deflection of rail obstacle `oi` (length `len`) at the parameter `t` [m].
-fn rail_deflection(rails: &Rails, oi: u32, len: f64, t: f64) -> f64 {
-    rails
-        .get(&oi)
-        .and_then(|v| v.get((t * len / RAIL_NODE).round() as usize))
-        .copied()
-        .unwrap_or(0.0)
+/// Permanent deflection of node `k` of the rail obstacle `ob` [m].
+fn rail_deflection(changes: &Changes, ob: &Obstacle, k: usize) -> f64 {
+    RailId::of(ob).map_or(0.0, |r| changes.bend(r, k, At::Now).abs())
 }
 
 /// Per-tick scratch geometry of the car: piece boxes and the body's ground centre.
@@ -1035,7 +1067,11 @@ fn obstacle_hits(
                                     let q = match ob.kind {
                                         ObstacleKind::Rail => {
                                             let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-                                            rail_deflection(memory.1, oi, len, t)
+                                            rail_deflection(
+                                                memory.1,
+                                                ob,
+                                                (t * len / RAIL_NODE).round() as usize,
+                                            )
                                         }
                                         _ => 0.0,
                                     };
@@ -1108,61 +1144,46 @@ fn obstacle_hits(
     }
 }
 
-/// Raise the deflection of rail obstacle `o` at node `k` to `top` and spread the dent
-/// along the beam (at most `RAIL_SLOPE`), on into the rail segments joined to its ends.
-fn spread_dent(layout: &Layout, rails: &mut Rails, o: u32, k: usize, top: f64, level: u32) {
-    let Shape::Segment { a, b, .. } = layout.obstacles[o as usize].shape else {
+/// Raise the deflection of rail obstacle `o` at node `k` to `top`, pushed to `side`
+/// (+1 to the left of the piece, -1 to the right: `What::Bend`), and spread the dent along
+/// the beam (at most `RAIL_SLOPE`), on into the rail segments joined to its ends: to the
+/// same side of the rail, which is the other side of a piece that runs the other way
+/// (`rail_joined`). A node keeps the side of the push that last pushed it further.
+pub(crate) fn spread_dent(
+    layout: &Layout,
+    changes: &mut Changes,
+    o: u32,
+    k: usize,
+    top: f64,
+    side: f64,
+    level: u32,
+) {
+    let Some(rail) = RailId::of(&layout.obstacles[o as usize]) else {
         return;
     };
+    let [a, b] = rail.ends();
     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-    let v = rails
-        .entry(o)
-        .or_insert_with(|| vec![0.0; (len / RAIL_NODE).round() as usize + 1]);
-    if v.len() <= k {
-        v.resize(k + 1, 0.0);
-    }
-    if v[k] >= top {
+    if changes.bend(rail, k, At::Now).abs() >= top {
         return;
     }
-    for (j, x) in v.iter_mut().enumerate() {
-        *x = x.max(top - RAIL_SLOPE * RAIL_NODE * (j as f64 - k as f64).abs());
+    for j in 0..=k.max((len / RAIL_NODE).round() as usize) {
+        let y = top - RAIL_SLOPE * RAIL_NODE * (j as f64 - k as f64).abs();
+        if y > changes.bend(rail, j, At::Now).abs() {
+            changes.put(Id::Node(rail, j as u32), What::Bend(side * y));
+        }
     }
     if level > 64 {
         return;
     }
     let kpos = (k as f64 * RAIL_NODE).min(len);
-    for (end, dist) in [(a, kpos), (b, len - kpos)] {
+    for (end, dist) in [kpos, len - kpos].into_iter().enumerate() {
         let rest = top - RAIL_SLOPE * dist;
         if rest <= 1e-4 {
             continue;
         }
-        let near: Vec<u32> = match &layout.grid {
-            Some(g) => g.query(end[0], end[1]).to_vec(),
-            None => (0..layout.obstacles.len() as u32).collect(),
-        };
-        for i in near {
-            let ob = &layout.obstacles[i as usize];
-            let (ObstacleKind::Rail, Shape::Segment { a: na, b: nb, .. }) = (ob.kind, ob.shape)
-            else {
-                continue;
-            };
-            if i == o {
-                continue;
-            }
-            let nlen = (nb[0] - na[0]).hypot(nb[1] - na[1]);
-            let close = |p: [f64; 2]| (p[0] - end[0]).hypot(p[1] - end[1]) < 0.05;
-            if close(na) {
-                spread_dent(layout, rails, i, 0, rest, level + 1);
-            } else if close(nb) {
-                spread_dent(
-                    layout,
-                    rails,
-                    i,
-                    (nlen / RAIL_NODE).round() as usize,
-                    rest,
-                    level + 1,
-                );
-            }
+        for (i, node, same) in rail_joined(layout, o, end) {
+            let side = if same { side } else { -side };
+            spread_dent(layout, changes, i, node, rest, side, level + 1);
         }
     }
 }
@@ -1186,7 +1207,7 @@ fn solve_down(x0: f64, span: f64, g: impl Fn(f64) -> f64) -> f64 {
 
 /// All contacts between the car's pieces and the static obstacles (through the layout's
 /// broad-phase grid if it has one, else every obstacle in order), with the crush of the
-/// car (in `st`, the car's) and the deflection of guard rails (`rails`, the world's).
+/// car (in `st`, the car's) and the deflection of guard rails (`changes`, the world's).
 ///
 /// Each contact is the car piece face in series with the obstacle: overlap = permanent
 /// crush + permanent rail deflection + elastic part, force = stiffness x elastic part.
@@ -1200,7 +1221,7 @@ fn solve_down(x0: f64, span: f64, g: impl Fn(f64) -> f64) -> f64 {
 pub fn resolve(
     kin: &CarKin,
     layout: &Layout,
-    rails: &mut Rails,
+    changes: &mut Changes,
     st: &mut ContactState,
     out: &mut Vec<ContactForce>,
 ) {
@@ -1230,7 +1251,7 @@ pub fn resolve(
                     &layout.obstacles[i as usize],
                     car_pos,
                     &old,
-                    (&st.crush, &*rails),
+                    (&st.crush, &*changes),
                     &mut st.sticks,
                     &mut hits,
                 );
@@ -1246,7 +1267,7 @@ pub fn resolve(
                     ob,
                     car_pos,
                     &old,
-                    (&st.crush, &*rails),
+                    (&st.crush, &*changes),
                     &mut st.sticks,
                     &mut hits,
                 );
@@ -1299,20 +1320,11 @@ pub fn resolve(
             })
         }));
     }
-    for &(oi, k) in &nodes {
-        let len = match layout.obstacles[oi as usize].shape {
-            Shape::Segment { a, b, .. } => (b[0] - a[0]).hypot(b[1] - a[1]),
-            _ => 0.0,
-        };
-        let v = rails
-            .entry(oi)
-            .or_insert_with(|| vec![0.0; (len / RAIL_NODE).round() as usize + 1]);
-        if v.len() <= k {
-            v.resize(k + 1, 0.0);
-        }
-    }
     let c0: Vec<f64> = groups.iter().map(|&(p, f)| st.crush[p][f]).collect();
-    let q0: Vec<f64> = nodes.iter().map(|&(o, k)| rails[&o][k]).collect();
+    let q0: Vec<f64> = nodes
+        .iter()
+        .map(|&(o, k)| rail_deflection(changes, &layout.obstacles[o as usize], k))
+        .collect();
     let k_rail = K_CAR * K_RAIL / (K_CAR + K_RAIL);
     let stiff: Vec<f64> = bi
         .iter()
@@ -1357,7 +1369,23 @@ pub fn resolve(
         st.crush[p][f] = c[g];
     }
     for (b, &(o, k)) in nodes.iter().enumerate() {
-        spread_dent(layout, rails, o, k, q[b], 0);
+        // The side the node is pushed to: the way its deepest contact pushes the rail,
+        // against the contact's normal (the first of the deepest; for the picture only).
+        let side = (0..hits.len())
+            .filter(|&i| bi[i] == Some(b))
+            .reduce(|x, y| if hits[y].depth > hits[x].depth { y } else { x })
+            .map_or(1.0, |i| {
+                let Shape::Segment { a, b, .. } = layout.obstacles[o as usize].shape else {
+                    return 1.0;
+                };
+                let left = rail_left(a, b);
+                if -(hits[i].n.x * left[0] + hits[i].n.z * left[1]) >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            });
+        spread_dent(layout, changes, o, k, q[b], side, 0);
     }
     let first = out.len();
     let mut group_of = Vec::new();
@@ -1434,7 +1462,7 @@ pub fn static_contacts(kin: &CarKin, layout: &Layout, out: &mut Vec<ContactForce
     resolve(
         kin,
         layout,
-        &mut Rails::default(),
+        &mut Changes::default(),
         &mut ContactState::default(),
         out,
     );
@@ -1753,7 +1781,7 @@ mod tests {
                 st.sticks.push(((1, 12, 0), side));
             }
             let mut out = Vec::new();
-            resolve(&kin, &layout, &mut Rails::default(), &mut st, &mut out);
+            resolve(&kin, &layout, &mut Changes::default(), &mut st, &mut out);
             let up: f64 = out.iter().filter(|c| c.piece == 0).map(|c| c.force.y).sum();
             let across: f64 = out
                 .iter()

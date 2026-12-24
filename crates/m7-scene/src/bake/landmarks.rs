@@ -1093,9 +1093,10 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
     let mut slope = vec![[9898.0, 1100.0], [9928.0, 1096.0], [9960.0, 1104.0], [9962.0, 1150.0], [9900.0, 1150.0]];
     ccw(&mut slope);
     let mut changed = 0;
-    for (k, tr) in trees.iter_mut().enumerate() {
+    for tr in trees.iter_mut() {
         if inside(&slope, [tr.p[0] as f64, tr.p[2] as f64]) && tr.kind != 3 {
-            tr.kind = if k % 3 == 0 { 2 } else { 1 };
+            // (counted on the slope: a tree's number in the scene is the bake's, not the place's)
+            tr.kind = if changed % 3 == 0 { 2 } else { 1 };
             tr.height = tr.height.max(7.0);
             changed += 1;
         }
@@ -1430,7 +1431,7 @@ pub fn props(lm: &Landmarks, t: &Hand, camping: Option<usize>) -> (Vec<Prop>, Ve
             let (ahead, _, _) = t.road_point(0, s + 2.0, 0.0);
             let along = [ahead[0] - c[0], ahead[1] - c[1]];
             let l = along[0].hypot(along[1]).max(1e-9);
-            out.push(Prop { kind: prop::NAME_SIGN, p: [side[0], t.height_at(side[0], side[1]).max(t.height_at(c[0], c[1]) - 0.3), side[1]], yaw: yaw_of([along[0] / l, along[1] / l]), value: idx as f32 });
+            out.push(Prop { kind: prop::NAME_SIGN, p: [side[0], t.height_at(side[0], side[1]), side[1]], yaw: yaw_of([along[0] / l, along[1] / l]), value: idx as f32 });
         }
     }
     // Beached: in rows on the sand, bows up the beach.

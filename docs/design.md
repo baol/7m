@@ -1684,7 +1684,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   which is unchanged. The Test Yard's two cars of the reversing challenge are drawn the
   same way on their unchanged boxes, the tail on the box's end towards the line the
   driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
-  shows 3 to 4 cm past its box. On `low` (its lighter geometry, `coarse_terrain`) each
+  shows 3 to 4 cm past its box. On `low` (the lot in its mid detail, `lot` in `assets/quality.json`) each
   car is its body with its glass drawn opaque and dark, in the body mesh
   (`parking::append_low`), as on the road scenes.
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
@@ -2780,7 +2780,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     in shade as the car comes near. The probe below (ground toward the sun, from the
     scene's heights) puts that stretch in the shade too. So the cause was the reach alone,
     not missing casters: the hill that shades it already cast within 140 m. The reach is
-    now 650 m, the trees' draw range (`road_view::layer_range`, the tree layer): no tree,
+    now 650 m, the trees' draw range (`trees` under `reach` in `assets/quality.json`): no tree,
     and no road nearer than the last tree, is drawn sunlit in a hill's shade (test
     `quality::tests::high_shadows_reach_as_far_as_the_trees`). Under the painted sky (web,
     iPad: a high sun, the ground not casting, one cascade on the web, where 650 m would
@@ -2973,8 +2973,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   mesh draws from about 1050 to 600 at the unchanged `high` look. Chunk meshes keep no
   CPU copy (`RenderAssetUsages::RENDER_WORLD`). The presets (`quality::Preset`) set MSAA,
   the shadow cascades, the load radius (`stream::Plan::load` / `unload`), the visibility
-  ranges (`Preset::range`), `low`'s lighter chunk geometry (`road_view::LOW_GEOMETRY`; a
-  change re-streams the scene), the render scale (`Preset::pixel_cap`) and the smoke /
+  ranges (`Preset::range`), how far the near detail reaches
+  (`near`; a change between a reach and none re-streams the scene), the render scale (`Preset::pixel_cap`) and the smoke /
   skid-mark counts.
 - **Shadow views.** Bevy builds the sun's cascades for every active camera and culls every
   caster against each of them: the two 2D cameras (HUD, egui), which never draw shadows,
@@ -3010,10 +3010,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   shadows, the paving stays in the terrain's group, so `low` draws exactly as before. In
   sunlit views at 15:30 in December the pictures differ in 0.12 % of their pixels, along
   kerb edges and the foot of the sea wall; in the shaded streets not at all.
-- **`low` geometry.** Measured per draw group in view at `low` (`--bench` prints the
+- **The mid detail** (`road_view::low_geometry`: what `low` draws beyond 50 m of the car, "Near and
+  mid bricks" below). Measured per draw group in view at `low` (`--bench` prints the
   main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
   ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road
-  and the rest trees, buildings and structures. `LOW_GEOMETRY` changes only drawn meshes
+  and the rest trees, buildings and structures. The mid detail changes only drawn meshes
   (the physics surface and the scene are untouched): terrain at 2 m in the 32 m pieces a
   road or street runs through, elsewhere at most 8 m within 160 m of one, 16 m within
   420 m, 32 m beyond, each piece as coarse as its bound (0.5 m in road pieces, 1.5 m
@@ -3030,7 +3031,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
   (`scenes-3`) and 366-382 k in Cefalù's old town with its streets and the town work's
   look (full bake of 2026-12-19, over the limit of then); the open road 150-250 k. Scene
-  pack 6's figures and today's limit are further down (`stream_tests::LOW_OVER`).
+  pack 6's figures and today's limit are further down ("Budgets").
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -3200,15 +3201,14 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   -10237.58,-2160.62 of that pack), which that drive along the route does not pass: such a view is over the limit, and a
   `--bench` run there would fail; accepted for now (that machine's cost per triangle above
   puts those 47 k at about 0.1 ms), to be settled with the old town's own work.
-  Scene pack 6 (2026-12-22): four stretches of the main roads are over the limit and accepted
-  by name, each with its figure (`stream_tests::LOW_OVER`): by Cefalù s 3 468-3 498 (460.3 k),
+  Scene pack 6 (2026-12-22): four stretches of the main roads were over the limit: by Cefalù s 3 468-3 498 (460.3 k),
   s 3 819-3 809 (451.4 k) and s 3 857 (454.1 k), and the Busa's s 704-708 (463.7 k; 556.2 k at
-  worst on pack 5, which no test held to the limit; `low_quality_budget_busa` does now). A row
-  goes when its stretch keeps to the limit; all of them with the precise ground drawn as a
-  ring round the car. Every other street is counted by `low_over_limit_report` and not held:
-  3 399 of 31 202 views on the coast road's (3 416 of 31 170 on pack 5), 1 242 of 33 646 on the
-  Busa's, 1 001 of them in Arco's centre, which pack 5 has not (941 of 24 126). The worst are
-  629.9 k in Cefalù (667.7 k on pack 5) and 580.1 k in Arco's centre.
+  worst on pack 5, which no test held to the limit; `low_quality_budget_busa` does now). Since
+  2026-12-24 `low` draws near and mid bricks ("Near and mid bricks" under "Terrain
+  resolution"): 442.6 k at worst on the coast's main road (s 3 809) and 439.7 k on the Busa's
+  (s 538), at most 86 draws, and both roads are held to the limit without exception; 158 of
+  their 39 234 views are over the target. The other streets are counted by
+  `low_over_limit_report` and not held.
   Before, the target was 300 k and the limit 380 k (set earlier on 2026-12-19), an
   assumption: on the low-end
   reference machine (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
@@ -3219,8 +3219,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   Before, 360 k, the owner's decision of 2026-12-16: about 4 %
   headroom over the worst view on the route with the tight off-road ground bounds
   ("Terrain resolution"), 345.5 k at s 27.0 km driving towards Cefalù, at Castel di Tusa (main: about 301 k
-  there, 312 k at its worst anywhere). `low_quality_budget` (no window, `LOW_GEOMETRY` for
-  its own thread) counts what the bench counts on a drive along the whole route both ways
+  there, 312 k at its worst anywhere). `low_quality_budget` (no window) counts what the bench counts on a drive along the whole route both ways
   every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
   draws and the limit, and prints every kilometre over the target (300 k then: only
   Castel di Tusa at km 26-27, by 43-50 k, `scenes-3`). Cefalù's streets (full bake of 2026-12-17)
@@ -3383,6 +3382,10 @@ reach of the side roads).
   0.5 m over the crown (`Portals::over_bore` in `terrain_y`); a triangle from the raised
   ground over a shallow bore to a low vertex beside it had cut through the vault's upper
   corner, hill through the roof seen from inside (test `no_terrain_in_tunnel_bores`).
+  The strips of earth under the edges of the drawn ground, 20 m deep under a cell's, end
+  at the tunnel's roof (`Portals::strip_foot`): through a hill thinner than that they had
+  hung into the bore (test `every_tunnel_is_clear_to_drive_and_see_through`, over every
+  tunnel of a folder of bricks).
   `height(x, z)` is the top level; `height_near(x, z, y)` the highest level not more
   than 0.6 m above `y`, else the lowest; the car queries every contact point with its own
   height, so on a deck it stays on the deck, off the deck's edge it falls to the valley,
@@ -3601,6 +3604,7 @@ reach of the side roads).
   - *Bounds.* 5 cm on medium and high (`GROUND_BOUND`): what grass and a sidewall hide at a
     wheel, a choice. On `low`: 0.5 m in the pieces a road runs through, and so at most
     0.5 m for a vertex on their border (`LOW_ROAD_BOUND`), 1.5 m elsewhere (`LOW_BOUND`).
+    These are the mid detail's; near the car (below) `low` keeps to the 5 cm.
     They cost triangles: `low` had a triangle target of 300 k (the original budget,
     `bench::BUDGET_TRIS_TARGET`, 400 k now) and a limit of 360 k (450 k now; `BUDGET_TRIS_LIMIT`, the owner's
     decision of 2026-12-16, rather than looser bounds that let the car float over the
@@ -3638,8 +3642,8 @@ reach of the side roads).
     10 m), from its streets, junction paving and buildings; no bound brings it under. The
     test asserts the limit on the whole route both ways and prints every kilometre over
     the target with its margin. In scene pack 6 three stretches of the main road by Cefalù
-    (460.3 k at worst) and one of the Busa's (463.7 k) are over the limit: the tests name
-    each and hold it to its figures (`stream_tests::LOW_OVER`), until the precise ground is drawn as a ring round the car.
+    (460.3 k at worst) and one of the Busa's (463.7 k) were over the limit. With near and mid bricks (below) no view of either main
+    road is over it.
 
     The 2 m lidar is rough (field walls, terraces, rock, town edges), so most pieces need
     2 m for any bound under half a metre. On full geometry the bound hardly changes the
@@ -3647,6 +3651,60 @@ reach of the side roads).
     triangles by distance alone, and 1.85 M at 5 cm, 1.84 M at 10 cm, 1.82 M at 20 cm,
     1.79 M at 30 cm (terrain 0.73 M before, 1.03 M at 5 cm). Its frame rate has not been
     measured on a window (`--bench`).
+  - *Near and mid bricks (`place`, `choice`).* A level whose near detail has a reach (`near` in
+    `assets/quality.json`: 50 m on `low`, none on medium and high, which are near everywhere)
+    draws everything within it as `high` does: the ground, the roads and paving, walls,
+    buildings, trees. Beyond it is in the mid detail, and past the loaded chunks the far field.
+    A chunk near a car is cut in 4 by 4 bricks of 64 m (S2 cells of level 17 in the world scene),
+    each built near and mid; each thing stands in one brick, the same in both. A view draws a
+    brick near while any of it is within the reach of the car it follows, and until 16 m
+    farther out (`HYSTERESIS`, assumed). Within 150 m of the car (`place::OPEN`) the mid detail is
+    drawn in bricks too, farther out in quarters or whole chunks. Bricks are built within
+    150 m beyond the reach (`stream::CUT_AHEAD`, assumed: 3 s at 50 m/s), uploaded over several
+    frames and shown together; until then the chunk is drawn whole, in the mid detail.
+    Cutting a chunk takes 0.65 s of a worker's time in Cefalù, 0.4 s at Castel di Tusa and
+    0.1 s in the country (this Mac, caches warm), in three parts none longer than building a
+    chunk whole; the browser runs them between frames.
+    Counted on scene pack 6 along both main roads both ways, every 2 m (`low_drive`; target 400 k,
+    limit 450 k, 150 draws):
+
+    | mid ground in bricks to | coast: worst, views over target, draws | Busa: worst, views over target, draws |
+    |---|---|---|
+    | 150 m (chosen) | 434.6 k, 83, 89 | 433.8 k, 58, 78 |
+    | 100 m | 437.9 k, 88, 81 | 433.8 k, 70, 70 |
+    | 75 m | 437.9 k, 99, 76 | 442.9 k, 126, 68 |
+    | 50 m and less | 437.9 k, 104, 76 | 455.3 k, 162, 65 |
+
+    With a building's fronts the same in both details (counted after this table, at 150 m): the
+    coast 441.5 k, 86 views over the target, 89 draws; the Busa 439.7 k, 72, 78. With each
+    chunk's guard rails one mesh beside its bricks (`rails_view`): the coast 442.6 k, 86 views,
+    86 draws; the Busa 439.7 k, 72, 77; with every rail of the scene bent, 445.0 k and 439.7 k
+    (`low_with_every_rail_bent`).
+
+    An earlier count, every 10 m and without skirts, chose the size: with the near detail to
+    50 m, bricks of 128 m drew 503 k at worst on the Busa and 523 k on the coast, bricks of
+    64 m 366 k and 401 k.
+    Two details side by side leave no hole: every brick hangs skirts on all its sides, road
+    pieces and paving are drawn in their finest pieces where they cross a border, and the
+    ground is at most 1.5 m under the lattice on it. Tests: the near bricks are the near chunk,
+    triangle for triangle (`the_near_bricks_are_the_near_chunk`); seen from above no spot by a
+    border is bare (`bricks_in_two_details_leave_no_hole`); each view has one place over every
+    spot (`each_view_has_its_own_detail_of_the_same_bricks`). Skid marks off the road are laid on
+    the near ground, so far behind the car they can stand up to 1.5 m over the mid one. The
+    detail follows the car, not the camera: a camera set down elsewhere sees the mid detail.
+    The stored pictures of the older world format (v10) have no bricks and stay in the mid
+    detail on `low`.
+  - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
+    picture what the ground hides from its camera, and from its shadow maps what is hidden
+    along with the ground its shadow falls on, or is farther from the camera than the rules
+    let its kind cast (`casts`). Only the ground hides, read every 16 m along at least nine lines to
+    the top of a brick, 2 m of clearance asked; in doubt it is seen. The ground read is the
+    height grid, opened where a road runs lower through it (`sight::Openings`: tunnels,
+    cuttings); a piece that touches a bore is never hidden, and nothing is from an eye in a
+    tunnel or within 150 m of its mouth (assumed). A map, which looks straight down on every
+    spot, asks no line of sight. An answer counts while the eye is within 4 m
+    of where it was asked from, so a view that jumps shows everything at once and hides
+    again as the answers come in, 10 000 heights a frame. The counts above do not use it: they err high.
   - *Scenery.* `ChunkGround::below` is how far the drawn terrain lies under the surface
     of the 2 m lattice of terrain heights at a point (0 in a 2 m piece none of whose
     vertices is lowered). Trees move down by it (`place_tree`), so they stand on the drawn
@@ -4609,8 +4667,9 @@ reach of the side roads).
   of its front; no roof overhang, eave or coping over a party wall (`offset_edges`:
   per-edge offsets; an overhang stood 0.35 m over the lower neighbour with no underside,
   a yellow sliver; the flat roofs' coping is mitred and ends on the party wall's line).
-  `buildings_are_closed` allows no failure (59 houses failed before). On `low` (same triangles) the whole block takes one palette colour
-  and a flat roof the terracotta tint. Drawn only: footprints, floors and colliders stay
+  `buildings_are_closed` allows no failure (59 houses failed before). The mid
+  detail draws the same fronts, colours and heights and leaves out the shutters
+  (`a_building_looks_the_same_near_and_mid`). Drawn only: footprints, floors and colliders stay
   as baked.
 - **Markings where carriageways overlap.** Outside the junction patches (beside a node,
   on and off a shared group deck, e.g. km 11.6) a ribbon's section whose carriageway
@@ -4765,7 +4824,22 @@ reach of the side roads).
     at 0.9 m (post bending, beam tension), then 2e6 N/m (taut on flattened posts: about
     1 m at most). Deflection is kept at 0.5 m nodes per rail segment for the drive in
     that scene; a dent spreads along the beam with a slope of at most 0.2, across joints
-    into the next segments.
+    into the next segments. Each node also keeps the side it was last pushed further to
+    (against the contact's normal; the other sign in a piece built the other way round),
+    which no force reads.
+  - *Rails as drawn* (`rails_view`): a bent piece is split at its nodes, each drawn at its
+    deflection across the piece. The end two pieces share is drawn at the mean of what the
+    two say there, which differ by up to 5 cm (0.2 times half a node: pieces are not whole
+    numbers of 0.5 m, and a dent crosses a joint by the metres of beam); so the drawn end of
+    a piece can be up to 2.5 cm off the line the car meets. At each point two spans share,
+    inside a piece or between two, the beam's faces stand off it along one direction, across
+    the mean of the two spans (`shared_side`), so the beam has no slit where it kinks (three
+    rails meeting at one point, which neither scene has, keep each its own). A hundred
+    dents 1 m deep add 10 390 triangles on the coast road and 10 640 at Busa, about 105 each
+    (`rails_view::tests::a_hundred_dents_and_their_triangles`). Making the rails of the
+    chunk with most of them again (Busa, 569 m, 8 860 triangles) takes 0.4 ms on an Apple
+    laptop, and looking up its pieces' obstacles, once, 0.2 ms
+    (timed on 2026-12-24).
   - *Geometry.* A contact keeps the side of the line and the car face it was made on
     while it lasts (a deep crush does not flip to the far face). A line contact whose
     piece no longer has a corner within the segment's span becomes a contact with the
@@ -5210,8 +5284,8 @@ does in the bakes for scene pack 6, which a test counts.)
   front faces culled, emissive on black, same visibility range), except the draw groups
   made of open panels on purpose (`stream::two_sided_by_design`: trees, palms and
   hillside crowns, props and sleepers, lamps, verge tufts, parked vehicles and glass, and
-  `road_view::LAYER_THIN`: guard rails, the contact wire, level crossing signs, drawn
-  with group 2 otherwise), and the main camera has no tone mapping so the flags come out
+  `road_view::LAYER_THIN`: the contact wire, level crossing signs, drawn with group 2
+  otherwise; and the guard rails, `road_view::LAYER_RAILS`), and the main camera has no tone mapping so the flags come out
   pure. Two faces on one plane facing opposite ways (the plate girders' webs were drawn
   so) flag too: the back one wins the depth test. `7m --shots FILE` takes many
   screenshots in one run (lines `OUT AT CAMERA [YAW,PITCH,DIST]`, CAMERA `chase`, `top`,

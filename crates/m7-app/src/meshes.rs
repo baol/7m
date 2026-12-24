@@ -69,7 +69,7 @@ pub fn wz(z: f32) -> f64 {
 }
 
 /// Accumulates flat-shaded triangles (one normal per face, optional vertex colours).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct MeshBuilder {
     pub pos: Vec<[f32; 3]>,
     pub nor: Vec<[f32; 3]>,
@@ -90,6 +90,14 @@ impl MeshBuilder {
             colour: [1.0; 4],
             ..Default::default()
         }
+    }
+
+    /// Takes over the triangles of `o` (placed setts with them).
+    pub fn append(&mut self, o: MeshBuilder) {
+        self.pos.extend(o.pos);
+        self.nor.extend(o.nor);
+        self.col.extend(o.col);
+        self.uv.extend(o.uv);
     }
 
     /// Triangle; if `outside` is given the winding is flipped so the normal points away

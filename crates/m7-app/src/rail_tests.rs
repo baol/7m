@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 const KINDS: [CarKind; CarKind::ALL.len()] = CarKind::ALL;
 
-fn none() -> RawInput {
+pub(crate) fn none() -> RawInput {
     RawInput {
         direct_pedals: true,
         direct_steer: true,
@@ -96,7 +96,7 @@ fn run(sim: &mut Sim, secs: f64, past: impl Fn([f64; 2]) -> f64, out: [f64; 2]) 
     h.end_past = past([cg.x, cg.z]);
     h.end_out_kmh = (v.x * out[0] + v.z * out[1]) * 3.6;
     h.final_kmh = v.x.hypot(v.z) * 3.6;
-    h.rail_m = crate::contact::max_rail_deflection(&sim.rails);
+    h.rail_m = crate::contact::max_rail_deflection(&sim.changes);
     h.faults = sim.cars[0].faults;
     assert!(first.is_some(), "never touched the rail");
     h
@@ -112,15 +112,26 @@ fn show(name: &str, h: &Hit) {
 /// A straight rail of 1 m pieces along X at z = 0 on flat ground, its base `base` m above
 /// the car's ground; the car from z < 0 at `kmh`, heading `angle` degrees into it.
 fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
+    let mut sim = flat_sim(kind, kmh, angle, base, |_| false);
+    run(&mut sim, 3.0, |p| p[1], [0.0, 1.0])
+}
+
+/// `flat`'s rail and car, before the hit. The pieces `turned` names are built the other
+/// way round (from their far end back), as a rail line drawn against the others is.
+pub(crate) fn flat_sim(kind: CarKind, kmh: f64, angle: f64, base: f64, turned: fn(usize) -> bool) -> Sim {
     let obstacles: Vec<Obstacle> = (0..300)
-        .map(|k| Obstacle {
-            shape: Shape::Segment {
-                a: [-150.0 + k as f64, 0.0],
-                b: [-149.0 + k as f64, 0.0],
-                r: 0.12,
-                y: [RAIL_BEAM[0] + base, RAIL_BEAM[1] + base],
-            },
-            kind: ObstacleKind::Rail,
+        .map(|k| {
+            let (a, b) = ([-150.0 + k as f64, 0.0], [-149.0 + k as f64, 0.0]);
+            let (a, b) = if turned(k) { (b, a) } else { (a, b) };
+            Obstacle {
+                shape: Shape::Segment {
+                    a,
+                    b,
+                    r: 0.12,
+                    y: [RAIL_BEAM[0] + base, RAIL_BEAM[1] + base],
+                },
+                kind: ObstacleKind::Rail,
+            }
         })
         .collect();
     let mut sim = Sim::new();
@@ -142,7 +153,7 @@ fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
     sim.cars[0]
         .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
-    run(&mut sim, 3.0, |p| p[1], [0.0, 1.0])
+    sim
 }
 
 /// Contained along the rail:
@@ -349,7 +360,7 @@ fn rail_owner_stretch_s21300_to_21960() {
                 sim.tick(&none());
             }
             sim.cars[0].contact_state = Default::default();
-            sim.rails = Default::default();
+            sim.changes.clear();
             sim.cars[0]
                 .car
                 .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
@@ -421,7 +432,7 @@ fn wall_at_the_cefalu_note() {
                     sim.tick(&none());
                 }
                 sim.cars[0].contact_state = Default::default();
-                sim.rails = Default::default();
+                sim.changes.clear();
                 sim.cars[0]
                     .car
                     .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
@@ -527,4 +538,112 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
             assert!(lift < 0.5, "{kind:?} at {p:?}: lifted {lift:.2} m");
         }
     }
+}
+
+/// `flat_sim` with a car more for each of `behind`, that many metres before the first on its
+/// line, at its speed.
+fn flat_cars(kmh: f64, angle: f64, behind: &[f64]) -> Sim {
+    let mut sim = flat_sim(CarKind::Hatchback4x4, kmh, angle, 0.0, |_| false);
+    let a = angle.to_radians();
+    let p = sim.cars[0].car.chassis_pose().translation;
+    for (i, d) in behind.iter().enumerate() {
+        let car = crate::sim_car::SimCar::new(
+            CarKind::Hatchback4x4,
+            sim.terrain.clone(),
+            crate::controls::settings::Settings::fixture(),
+        );
+        sim.cars.push(car);
+        sim.teleport(i + 1, [p.x - d * a.cos(), p.z - d * a.sin()], -a);
+        sim.cars[i + 1]
+            .car
+            .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
+    }
+    sim
+}
+
+/// The rail is one for all the cars: the second and the third meet it as the ones before left
+/// it, and it is bent as if each had come in a drive of its own to a rail so bent.
+#[test]
+fn two_and_three_cars_meet_one_rail() {
+    use crate::changes::At;
+    let deepest = |sim: &Sim| crate::contact::max_rail_deflection(&sim.changes);
+    let mut one = flat_cars(100.0, 25.0, &[]);
+    let mut many = [
+        flat_cars(100.0, 25.0, &[60.0]),
+        flat_cars(100.0, 25.0, &[60.0, 120.0]),
+    ];
+    // The first car's hit, the others still on their way: the same rail to the bit.
+    for sim in many.iter_mut().chain([&mut one]) {
+        for _ in 0..1500 {
+            sim.tick(&none());
+        }
+    }
+    let bends = |sim: &Sim| {
+        sim.changes
+            .bends()
+            .map(|(r, q)| (r, q.to_bits()))
+            .collect::<Vec<_>>()
+    };
+    assert!(deepest(&one) > 0.2);
+    for sim in &many {
+        assert!(sim.cars[1].contacts.is_empty() && bends(sim) == bends(&one));
+    }
+    let hit = one.changes.seq();
+    for (n, sim) in many.iter_mut().enumerate() {
+        let read = sim.changes.seq();
+        let mut left = Vec::new();
+        for car in 1..n + 2 {
+            left.push(deepest(sim));
+            let mut touched = false;
+            for _ in 0..2300 {
+                sim.tick(&none());
+                touched |= !sim.cars[car].contacts.is_empty();
+            }
+            assert!(touched, "car {car} met the rail");
+        }
+        assert!(deepest(sim) >= left[0], "never straighter");
+        eprintln!(
+            "{} cars: the rail bent {left:.3?}, then {:.3} m",
+            n + 2,
+            deepest(sim)
+        );
+        // A second reader of the list is told what the later cars added.
+        assert!(sim.changes.since(read).unwrap().next().is_some() && sim.changes.seq() > hit);
+        // As it was after the first car.
+        for (r, _) in one.changes.bends() {
+            for k in 0..3 {
+                assert_eq!(
+                    sim.changes.bend(r, k, At::Tick(1500)),
+                    one.changes.bend(r, k, At::Now)
+                );
+            }
+        }
+        assert_eq!(
+            sim.changes
+                .bends()
+                .filter(|(r, _)| (0..3).any(|k| sim.changes.bend(*r, k, At::Tick(0)) != 0.0))
+                .count(),
+            0,
+            "straight before the hit"
+        );
+    }
+    // The second car goes as one alone does to a rail bent so before, and not as one alone
+    // to a straight rail.
+    let alone = |bent: bool| {
+        let mut sim = flat_cars(100.0, 25.0, &[60.0]);
+        let second = sim.cars.remove(1);
+        sim.cars[0] = second;
+        if bent {
+            for id in one.changes.since(0).unwrap() {
+                sim.changes.put(id, *one.changes.get(id, At::Now).unwrap());
+            }
+        }
+        for _ in 0..1500 + 2300 {
+            sim.tick(&none());
+        }
+        sim.cars[0].car.chassis_pose()
+    };
+    let second = many[0].cars[1].car.chassis_pose();
+    assert_eq!(second, alone(true));
+    assert_ne!(second, alone(false));
 }

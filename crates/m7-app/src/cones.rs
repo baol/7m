@@ -53,6 +53,9 @@ const F_FOLD: f64 = 819.0;
 #[cfg(test)]
 const WALL: f64 = 0.003;
 
+/// Still for this long, a cone is at rest [s].
+const QUIET: f64 = 0.4;
+
 #[derive(Clone, Debug)]
 pub struct Cone {
     /// Centre of mass, world.
@@ -63,6 +66,9 @@ pub struct Cone {
     pub w: Vector3<f64>,
     pub asleep: bool,
     quiet: f64,
+    /// How long it has not moved, also held or touched by a car [s] (`resting`; no force
+    /// reads it).
+    still: f64,
     pub hit: bool,
     /// The walls of its own place (x0, x1, z0, z1): lot, yard or loop.
     bounds: [f64; 4],
@@ -99,6 +105,7 @@ impl Cone {
             w: Vector3::zeros(),
             asleep: true,
             quiet: 0.0,
+            still: 0.0,
             hit: false,
             bounds,
             fold: 0.0,
@@ -135,6 +142,20 @@ impl Cone {
     /// World position of the base centre (the mesh origin).
     pub fn base_position(&self) -> Vector3<f64> {
         self.x - self.q * Vector3::new(0.0, COM_Y, 0.0)
+    }
+
+    /// Still for a while: asleep, or awake by a car close by or against it.
+    pub fn resting(&self) -> bool {
+        self.asleep || self.still > QUIET
+    }
+
+    /// How it stands or lies.
+    pub fn rest(&self) -> crate::changes::Rest {
+        let (p, q) = (self.base_position(), self.q.quaternion());
+        crate::changes::Rest {
+            base: [p.x, p.y, p.z],
+            q: [q.i, q.j, q.k, q.w],
+        }
     }
 
     /// Lowest point of the cone above ground (negative means sunk).
@@ -342,13 +363,15 @@ impl Cone {
         // Sleep when quiet for a while.
         if self.v.norm() < 0.04 && self.w.norm() < 0.12 && self.x.y - ground < 0.4 {
             self.quiet += dt;
-            if self.quiet > 0.4 && !near {
+            self.still += dt;
+            if self.quiet > QUIET && !near {
                 self.asleep = true;
                 self.v = Vector3::zeros();
                 self.w = Vector3::zeros();
             }
         } else {
             self.quiet = 0.0;
+            self.still = 0.0;
         }
     }
 

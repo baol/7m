@@ -3,10 +3,10 @@
 //! nearest first as queued, within a time budget per frame (at least one job a frame so
 //! the scene always fills in). A child module of `stream`, so it sees the job types.
 
-use super::{far_mesh, merge_groups, road_view, Done, Job};
+use super::{Done, Job};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -19,43 +19,13 @@ const BUDGET_MS: f64 = 6.0;
 thread_local! {
     static QUEUE: RefCell<Option<(Arc<Mutex<Receiver<Job>>>, Sender<Done>)>> =
         const { RefCell::new(None) };
+    /// The rest of a job of several parts (`Job::step`).
+    static REST: Cell<Option<Job>> = const { Cell::new(None) };
 }
 
 /// Called by `Streamer::new` in place of starting the worker threads.
 pub(super) fn install(jobs: Arc<Mutex<Receiver<Job>>>, done: Sender<Done>) {
     QUEUE.with(|q| *q.borrow_mut() = Some((jobs, done)));
-}
-
-fn run(job: Job) -> Done {
-    let t0 = Instant::now();
-    match job {
-        Job::Chunk { gen, key, road, sh } => {
-            let meshes = merge_groups(road_view::build_chunk(&road, &sh, key));
-            Done::Chunk {
-                gen,
-                key,
-                meshes,
-                ms: t0.elapsed().as_secs_f64() * 1e3,
-            }
-        }
-        Job::Far {
-            gen,
-            id,
-            centre,
-            holes,
-            road,
-            sh,
-        } => {
-            let (mesh, tris) = far_mesh(&road, &sh, centre, &holes);
-            Done::Far {
-                gen,
-                id,
-                mesh,
-                tris,
-                ms: t0.elapsed().as_secs_f64() * 1e3,
-            }
-        }
-    }
 }
 
 /// Build queued jobs (runs just before the streaming system, which collects the results).
@@ -65,10 +35,15 @@ fn pump() {
         let Some((jobs, done)) = q.as_ref() else { return };
         let t0 = Instant::now();
         loop {
-            let job = { jobs.lock().ok().and_then(|rx| rx.try_recv().ok()) };
+            let job = REST.take().or_else(|| jobs.lock().ok().and_then(|rx| rx.try_recv().ok()));
             let Some(job) = job else { break };
-            if done.send(run(job)).is_err() {
-                break;
+            match job.step() {
+                Ok(d) => {
+                    if done.send(d).is_err() {
+                        break;
+                    }
+                }
+                Err(rest) => REST.set(Some(rest)),
             }
             if t0.elapsed().as_secs_f64() * 1e3 > BUDGET_MS {
                 break;
