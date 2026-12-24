@@ -20,6 +20,8 @@ mod challenge_watch;
 mod challenge_fix;
 mod data_file;
 mod challenges;
+mod changes;
+mod choice;
 mod circuit;
 mod circuit_view;
 mod city_cabin;
@@ -121,6 +123,7 @@ mod junction_view;
 mod keymap;
 mod laps;
 mod layout;
+mod levels;
 mod meshes;
 mod minimap;
 mod model_car;
@@ -144,9 +147,11 @@ mod results;
 mod results_demo;
 #[cfg(test)]
 mod rail_tests;
+mod rails_view;
 mod esc;
 mod records_pane;
 mod rewind;
+mod place;
 mod road_board;
 mod road_course;
 #[cfg(test)]
@@ -169,6 +174,7 @@ mod sim;
 mod setts_drive_tests;
 mod setts_view;
 mod sim_car;
+mod sight;
 mod sky;
 mod sky_clock;
 mod snapshot;
@@ -499,6 +505,18 @@ fn run(args: Vec<String>) {
         }
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--zip-bricks") {
+        // A folder of scene bricks as one file (`m7_scene::brick_zip`); no window.
+        let out = args.iter().position(|a| a == "--zip-out").map(|k| std::path::Path::new(&args[k + 1]));
+        match out.ok_or("--zip-bricks needs --zip-out FILE".to_string()).and_then(|out| m7_scene::brick_zip::pack(std::path::Path::new(&args[i + 1]), out)) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--merge-world") {
         // An area's baked folder put into a folder of other areas (`world_merge`); no window.
         let into = args.iter().position(|a| a == "--merge-into").map(|k| args[k + 1].as_str());
@@ -530,7 +548,14 @@ fn run(args: Vec<String>) {
         let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
         let v11 = args.iter().position(|a| a == "--world-format").is_some_and(|k| args[k + 1] == "v11");
         // (v11: the scene bricks, `world_bricks`)
-        let r = if v11 { world_bricks::bake(file, out).map(|said| println!("{said}")) } else { world_bake::run(file, out) };
+        let some_bricks = std::path::Path::new(file).with_extension(m7_scene::bricks::CHOSEN).is_file();
+        let r = if v11 {
+            world_bricks::bake(file, out).map(|said| println!("{said}"))
+        } else if some_bricks {
+            Err(format!("{file} was baked for some scene bricks only: --world-format v11"))
+        } else {
+            world_bake::run(file, out)
+        };
         if let Err(e) = r {
             eprintln!("7m: {e}");
             std::process::exit(1);
@@ -854,6 +879,7 @@ fn run(args: Vec<String>) {
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
     .add_plugins(stream::StreamPlugin)
+    .add_plugins(choice::ChoicePlugin)
     .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,

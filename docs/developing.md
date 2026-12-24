@@ -179,7 +179,12 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
 - Scene bricks, format v11 (on trial beside `v10`; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --scene NAME` bakes
   the scene pack's file and, beside it, its ground as measured (`NAME.heights`); the two
-  are what the bricks are cut from, so the pack and the bricks are one bake. `7m --bake-world
+  are what the bricks are cut from, so the pack and the bricks are one bake. To bake a few
+  bricks again, `m7-bake --scene NAME --bricks 478210c,4782114 DATA_DIR OUT_DIR/` reads the
+  ground round those alone and writes `NAME-bricks.m7scene`, `.heights` and the list
+  `NAME-bricks.bricks`; `7m --bake-world` cuts the listed bricks and no others from it, each
+  the same bytes as from the whole scene's bake ([real-roads.md](real-roads.md#chosen-bricks)).
+  `7m --bake-world
   NAME.m7scene --bake-out OUT_DIR --world-format v11` writes the scene's bricks into
   `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
@@ -199,10 +204,17 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   M7_WINDOW_OUT=DIR cargo test --release -p m7-app two_windows_measured -- --ignored
   --nocapture`, which empties both DIR and `DIR-alone` (the second scene's
   bricks baked on their own) first, and fails unless the bricks 1 km or more inside both windows (their map and
-  heights; not the coarse cells, which reach past the cut) are the same bytes in both. A folder whose
-  bricks are in another frame (another level-5 cell, or an older bake's frame) it
-  refuses; the coarse cells it shares with
+  heights; not the coarse cells, which reach past the cut) are the same bytes in both. Scenes in different
+  level-5 cells go into one folder, each in its own cells' frame (the coast road and the Busa: one
+  pack); a level-5 cell the folder already holds in another frame it refuses: an older
+  bake's, or a neighbouring scene's whose distant ground reaches into that cell (such a scene goes
+  into a folder of its own). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
+  every_listed_place_has_ground -- --ignored --nocapture` puts the car at every place such
+  folders and packs list. The coarse cells it shares with
   bricks there it writes over them (its own ground's values, the published ones beyond).
+  The places G and `--at NAME` go to are listed per level-5 cell in
+  `osm/5/<token>.places` (`m7_scene::places`, JSON), written with the bricks
+  (`places::lists`): the places on the map in those just baked or starting there, the others kept.
   `7m --bake-world NAME.m7scene --bake-out REF_DIR` bakes the `v10` reference of the same
   file. `7m --check-bricks OUT_DIR --against REF_DIR [--sample N] [--payloads
   DIR]` reads the bricks back against that reference: each felt tile equal to its brick
@@ -227,6 +239,16 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   kerbs, railway bed, platforms or decks a brick lacks (seconds, no heights needed).
   `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
   OUT_DIR [--codecs]` measures how the heights and the carving compress.
+- A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
+  coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
+  `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
+  deflated (the bricks are already), under their names in `v11/` (`index.m7i`,
+  `osm/...`, `open/...`), in the order of their names and with one fixed time, so the same
+  folder gives the same bytes. The zip takes the index and everything in the two sets (the
+  lists, the bricks, a `LICENCE.txt` if one is there) but the objects no brick list names;
+  a listed brick that is missing stops it. The game reads the zip's directory, at its end,
+  then each object when it is needed; a zip that is cut short, damaged, compressed or
+  without bricks is refused and says which. A zip holds less than 4 GB and 65,535 files.
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the
   area into `OUT_DIR/v10/` (one area a folder; no window; about 2.5 min and 3 GB for the Busa,
   1.6 GB of objects): its chunks (S2 level 15, about 250 m) at `low` and full geometry,
@@ -410,8 +432,9 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder; a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
+| `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
@@ -440,7 +463,32 @@ driver (`mesa-vulkan-drivers`, and `libxkbcommon-x11-0` for the X11 window), at 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
 ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
-see another machine's first choice; the governor still steps from there).
+see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
+(the quality levels' settings from this file instead of the built-in one, below).
+
+### The quality levels' settings
+
+`low`, `medium` and `high` are data: [`assets/quality.json`](../assets/quality.json), built
+into the game. To try other settings without a build, copy the file, change it and start
+with `M7_QUALITY=FILE`. A mistake is named with its line and field, and the built-in file is
+used. Distances are in metres; `null` is no limit (for a sun's shadows: none).
+
+| Under | Field | Says |
+| --- | --- | --- |
+| `picture` | `pixels`, `samples` | the most pixels the 3D view is drawn at; samples a pixel (1, 2, 4) |
+| | `setts`, `smoke`, `skid_marks` | the stone setts' pattern; how many smoke puffs and skid-mark pieces |
+| `light` | `sky` | `real` or `painted` |
+| | `shadows` | the sun's shadows, under each of the two skies: cascades, map size, where the first cascade ends, how far they reach |
+| | `casts` (in each sky's `shadows`) | what casts them, by kind: `true`, `false`, or within so many metres of the camera |
+| `reach` | `loaded`, `dropped` | how far round a car the scene is loaded, and beyond which it is dropped |
+| | `near` | how far from the car a view follows the near detail reaches, the mid one beyond; `null`: near everywhere |
+| | `trees`, `buildings`, ... | how far from the camera each kind is drawn; `town`: with the town work's look |
+| (the level itself) | `lot` | the practice lot's detail, `near` or `mid` |
+
+For example, `"casts": { "trees": 60, ... }` under `high`'s `real` shadows lets only the
+trees within 60 m of the camera cast. The distance is to the piece of the scene they stand in: 64 m
+square near the car on a level with a `near`, 256 m on the others, where trees farther off in
+the camera's own piece still cast.
 
 ## Live tuning with an MCP client
 

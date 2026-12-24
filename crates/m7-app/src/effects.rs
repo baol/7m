@@ -9,11 +9,11 @@
 //! rubber); on rock and ballast faint scuffs of a sliding tyre only. Look only: the
 //! physics never reads them.
 
+use crate::changes::At;
 use crate::meshes::{ball, MeshBuilder};
 use crate::SimRes;
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use std::collections::VecDeque;
 
 pub struct EffectsPlugin;
 
@@ -62,7 +62,7 @@ const SMOKE_BUCKETS: usize = 8;
 /// exact wherever the render origin goes), `half` its half width [m], drawn in `colour`
 /// (sRGB with opacity) as one band or, for gravel, as `lines` thin lines across it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Mark {
+pub struct Mark {
     pub a: DVec3,
     pub b: DVec3,
     pub half: f64,
@@ -110,35 +110,36 @@ impl Mark {
     }
 }
 
-/// The marks, oldest first.
-pub(crate) type SkidQuads = VecDeque<Mark>;
-
-#[derive(Resource)]
-struct Skids {
-    quads: SkidQuads,
-    /// Quads in `quads` (`Mark::quads` summed).
-    count: usize,
-    /// Marks ever pushed (the id of the next one; the front's id is `pushed - len`).
-    pushed: u64,
+/// Where a car's wheels last were, to lay their next marks from.
+#[derive(Clone, Copy, Default)]
+struct Wheels {
     /// Each wheel's last point, and the print it last laid with the direction of that
     /// print's first step (to extend a straight print).
     last: [Option<DVec3>; 4],
     last_mark: [Option<(u64, DVec3)>; 4],
-    /// The rubber marks' mesh and the prints' (lit); whether each needs rebuilding.
-    mesh: Handle<Mesh>,
-    print_mesh: Handle<Mesh>,
-    dirty: bool,
-    print_dirty: bool,
-    /// Render origin the meshes were built for.
-    origin: [f64; 2],
+}
+
+/// The marks on screen (the marks themselves are the world's: `changes`).
+#[derive(Resource)]
+struct Skids {
+    /// Per car (`Sim::cars`).
+    wheels: Vec<Wheels>,
+    /// The rubber marks' mesh and the prints' (lit), and what each was built for: the marks
+    /// (`Changes::marks_seq`) and the render origin.
+    mesh: [Handle<Mesh>; 2],
+    built: [Option<((u64, u64), [f64; 2])>; 2],
 }
 
 /// The mesh of the rubber marks (`prints` false) or of the prints for render origin `o`:
 /// every corner at (world - origin), the same arithmetic as `origin::to_render` (the live
 /// car and the replayed one).
-pub(crate) fn skid_builder(quads: &SkidQuads, o: [f64; 2], prints: bool) -> MeshBuilder {
+pub(crate) fn skid_builder<'a>(
+    marks: impl Iterator<Item = &'a Mark>,
+    o: [f64; 2],
+    prints: bool,
+) -> MeshBuilder {
     let mut b = MeshBuilder::new();
-    for m in quads.iter().filter(|m| m.print == prints) {
+    for m in marks.filter(|m| m.print == prints) {
         b.colour = m.colour;
         m.corners(|q| {
             let q = q.map(|v| crate::rewind::render(v.to_array(), o));
@@ -335,16 +336,9 @@ fn setup_effects(
         bevy::light::NotShadowCaster,
     ));
     commands.insert_resource(Skids {
-        quads: VecDeque::new(),
-        count: 0,
-        pushed: 0,
-        last: [None; 4],
-        last_mark: [None; 4],
-        mesh,
-        print_mesh,
-        dirty: false,
-        print_dirty: false,
-        origin: [0.0; 2],
+        wheels: Vec::new(),
+        mesh: [mesh, print_mesh],
+        built: [None; 2],
     });
 
     let mut b = MeshBuilder::new();
@@ -382,17 +376,18 @@ fn setup_effects(
 }
 
 fn skid_marks(
-    sim: Res<SimRes>,
+    mut sim: ResMut<SimRes>,
     streamer: Option<Res<crate::stream::Streamer>>,
     flags: Res<crate::UiFlags>,
+    rewind: Res<crate::telemetry::Rewind>,
     mut skids: ResMut<Skids>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut scene: Local<u32>,
 ) {
     if *scene != sim.0.scene_gen {
-        // Marks belong to the world they were laid in.
+        // Marks belong to the world they were laid in (`Changes::clear`).
         *scene = sim.0.scene_gen;
-        skids.clear();
+        skids.wheels.clear();
     }
     // Paused / replaying: the live car does not move, nothing new to lay down.
     if !flags.paused && !flags.frozen {
@@ -401,30 +396,19 @@ fn skid_marks(
             None => y,
         };
         let max = crate::quality::current().skid_quads().min(MAX_SKID_QUADS);
-        lay_skids(&sim.0, &mut skids, &ground, max);
+        lay_skids(&mut sim.0, &mut skids.wheels, &ground, max);
     }
-    // Rebuilt when marks were added or the render origin moved (also while replaying).
-    let o = crate::origin::get();
-    let moved = skids.origin != o;
-    skids.origin = o;
-    for prints in [false, true] {
-        let dirty = if prints {
-            &mut skids.print_dirty
-        } else {
-            &mut skids.dirty
-        };
-        if !(*dirty || moved) {
+    // Rebuilt when marks were added, a replay shows others or the render origin moved.
+    let (o, at) = (crate::origin::get(), At::shown(&rewind));
+    let changes = &sim.0.changes;
+    for (k, prints) in [false, true].into_iter().enumerate() {
+        let want = Some((changes.marks_seq(prints, at), o));
+        if skids.built[k] == want {
             continue;
         }
-        *dirty = false;
-        let b = skid_builder(&skids.quads, o, prints);
-        let h = if prints {
-            &skids.print_mesh
-        } else {
-            &skids.mesh
-        };
-        if let Some(mut m) = meshes.get_mut(h) {
-            *m = b.build();
+        skids.built[k] = want;
+        if let Some(mut m) = meshes.get_mut(&skids.mesh[k]) {
+            *m = skid_builder(changes.marks(at), o, prints).build();
         }
     }
 }
@@ -432,60 +416,30 @@ fn skid_marks(
 /// The longest a straight print is drawn as one strip [m].
 const PRINT_RUN: f64 = 3.0;
 
-impl Skids {
-    fn clear(&mut self) {
-        self.quads.clear();
-        self.count = 0;
-        self.last = [None; 4];
-        self.last_mark = [None; 4];
-        self.dirty = true;
-        self.print_dirty = true;
-    }
-
-    fn touch(&mut self, print: bool) {
-        if print {
-            self.print_dirty = true;
-        } else {
-            self.dirty = true;
-        }
-    }
-
-    /// The mark with id `id`, if it is still kept.
-    fn mark_mut(&mut self, id: u64) -> Option<&mut Mark> {
-        let front = self.pushed - self.quads.len() as u64;
-        let i = id.checked_sub(front)?;
-        self.quads.get_mut(i as usize)
-    }
-
-    /// Add a mark (dropping the oldest past `max` quads); its id.
-    fn push(&mut self, m: Mark, max: usize) -> u64 {
-        self.count += m.quads();
-        self.quads.push_back(m);
-        self.pushed += 1;
-        self.touch(m.print);
-        while self.count > max {
-            match self.quads.pop_front() {
-                Some(old) => {
-                    self.count -= old.quads();
-                    self.touch(old.print);
-                }
-                None => break,
-            }
-        }
-        self.pushed - 1
-    }
-}
-
 /// `ground(x, z, y)`: the height a mark on the ground under a tyre (at height `y`) is
 /// drawn at (`stream::Streamer::mark_ground`). `max`: the quads kept.
 fn lay_skids(
-    sim: &crate::sim::Sim,
-    skids: &mut Skids,
+    sim: &mut crate::sim::Sim,
+    wheels: &mut Vec<Wheels>,
     ground: &dyn Fn(f64, f64, f64) -> f64,
     max: usize,
 ) {
-    let t = sim.cars[0].car.telemetry();
-    let p = sim.cars[0].car.params();
+    wheels.resize(sim.cars.len(), Wheels::default());
+    for (i, w) in wheels.iter_mut().enumerate() {
+        lay_car_skids(sim, i, w, ground, max);
+    }
+}
+
+/// The marks of car `car`.
+fn lay_car_skids(
+    sim: &mut crate::sim::Sim,
+    car: usize,
+    skids: &mut Wheels,
+    ground: &dyn Fn(f64, f64, f64) -> f64,
+    max: usize,
+) {
+    let t = sim.cars[car].car.telemetry();
+    let p = sim.cars[car].car.params();
     for i in 0..4 {
         let w = &t.wheels[i];
         let feel = crate::feel::at(sim, w.contact.x, w.contact.z, w.contact.y);
@@ -551,7 +505,7 @@ fn lay_skids(
                     (ground(m.x, m.z, h) + SKID_Y - m.y).abs() < 0.004
                 })
             };
-            if let Some(m) = run.and_then(|(id, _)| skids.mark_mut(id)) {
+            if let Some(m) = run.and_then(|(id, _)| sim.changes.mark(id)) {
                 // Straight: the strip from its start to the new point within 1.8 degrees
                 // of the run's first step (against the first step, not the last chord, so
                 // a bend cannot be swallowed a little at a time; on a 10 m radius the
@@ -563,19 +517,15 @@ fn lay_skids(
                 let straight =
                     new.length() <= PRINT_RUN && first.dot(new.normalize()) > 0.9995 && m.b == l;
                 if same && straight {
-                    let a = m.a;
-                    if ground_ok(a) {
-                        if let Some(m) = skids.mark_mut(run.unwrap().0) {
-                            m.b = pt;
-                        }
+                    if ground_ok(m.a) {
+                        sim.changes.grow(run.unwrap().0, pt);
                         skids.last[i] = Some(pt);
-                        skids.print_dirty = true;
                         continue;
                     }
                 }
             }
         }
-        let id = skids.push(
+        let id = sim.changes.lay(
             Mark {
                 a: l,
                 b: pt,
@@ -719,6 +669,86 @@ mod tests {
         0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]
     }
 
+    /// The marks one car lays, on five grounds, driving and spinning its wheels in turn: every
+    /// mark kept after each of 720 frames, hashed as raw bits. The figures are those of the
+    /// build before the marks moved into the shared list, so the move changed none of them.
+    /// Of a macOS build, as the roadster's trace: another maths library differs in the last digits.
+    #[test]
+    #[cfg_attr(
+        not(all(target_os = "macos", target_arch = "aarch64")),
+        ignore = "its hashes are of a macOS build"
+    )]
+    fn one_cars_marks_are_the_same_to_the_bit() {
+        use crate::cars::CarKind::{self, Hatchback4x4, Roadster};
+        const GROUNDS: [&str; 5] = ["asphalt", "gravel", "dry-sand", "mud-pit", "sand-20"];
+        // (the hash, the marks hashed over all frames, the most kept at once)
+        type Want = [(u64, u64, usize); 5];
+        const WANT: [(CarKind, Want); 2] = [
+            (
+                Hatchback4x4,
+                [
+                    (0xa5b908b3f299e6c0, 78426, 214),
+                    (0xd6cb4163c23ba458, 60633, 137),
+                    (0x16816903cbc87371, 32329, 60),
+                    (0x109e91a4be6ead32, 32139, 79),
+                    (0x8fba279e5e269d4c, 26518, 48),
+                ],
+            ),
+            (
+                Roadster,
+                [
+                    (0x592d2288d604c1c1, 111939, 261),
+                    (0xe47dc13df8a4cea7, 76531, 162),
+                    (0xc6419b8f31e61172, 37014, 65),
+                    (0xc6585cfb5d81e0f7, 21103, 36),
+                    (0x9b016b778ab1b206, 31801, 54),
+                ],
+            ),
+        ];
+        let _script = crate::input::the_script();
+        let area = crate::training::Area::new();
+        let mut wrong = Vec::new();
+        for (kind, wants) in WANT {
+            for (ground, want) in GROUNDS.into_iter().zip(wants) {
+                let mut sim = crate::sim::Sim::new();
+                sim.set_car(0, kind);
+                let (p, yaw) = area.start(ground).unwrap();
+                sim.teleport(0, p, yaw);
+                sim.ticks = 0;
+                let mut wheels = Vec::new();
+                let mut got = (0xcbf2_9ce4_8422_2325u64, 0, 0);
+                for f in 0..720 {
+                    for _ in 0..16 {
+                        let mut raw = crate::input::autodrive(&mut sim);
+                        if f % 240 > 150 {
+                            raw = crate::rail_tests::none();
+                            (raw.throttle, raw.steer) = (1.0, 0.8);
+                        }
+                        sim.tick(&raw);
+                    }
+                    lay_skids(&mut sim, &mut wheels, &|_, _, y| y, 400);
+                    let mut kept = 0;
+                    for m in sim.changes.marks(At::Now) {
+                        kept += 1;
+                        let [r, _, _, alpha] = m.colour.map(f64::from);
+                        let (half, lines, print) = (m.half, m.lines as f64, m.print as u8 as f64);
+                        for v in [
+                            m.a.x, m.a.y, m.a.z, m.b.x, m.b.y, m.b.z, half, r, alpha, lines, print,
+                        ] {
+                            got.0 = (got.0 ^ v.to_bits()).wrapping_mul(0x100_0000_01b3);
+                        }
+                    }
+                    got.1 += kept as u64;
+                    got.2 = got.2.max(kept);
+                }
+                if got != want {
+                    wrong.push(format!("{kind:?} on {ground}: {got:x?}, was {want:x?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// What each ground keeps of a tyre.
     #[test]
     fn marks_per_surface_kind() {
@@ -799,6 +829,57 @@ mod tests {
         assert!(g1[0] > g0[0] && g1[1] < g0[1]);
     }
 
+    /// Two cars leave marks, each the ones it leaves alone, to the bit; a replay shows those
+    /// laid by its moment.
+    #[test]
+    fn every_car_leaves_its_own_marks() {
+        let area = crate::training::Area::new();
+        let starts = ["gravel", "dry-sand"].map(|k| area.start(k).unwrap());
+        let drive = |on: &[usize]| {
+            let mut sim = crate::sim::Sim::new();
+            sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+            while sim.cars.len() < on.len() {
+                let car = crate::sim_car::SimCar::new(
+                    sim.cars[0].kind,
+                    sim.terrain.clone(),
+                    crate::controls::settings::Settings::fixture(),
+                );
+                sim.cars.push(car);
+            }
+            for (i, &s) in on.iter().enumerate() {
+                sim.teleport(i, starts[s].0, starts[s].1);
+            }
+            let raw = crate::controls::shaping::RawInput {
+                throttle: 0.6,
+                ..crate::rail_tests::none()
+            };
+            let mut wheels = Vec::new();
+            for _ in 0..300 {
+                for _ in 0..16 {
+                    sim.tick(&raw);
+                }
+                lay_skids(&mut sim, &mut wheels, &|_, _, y| y, MAX_SKID_QUADS);
+            }
+            sim.changes
+        };
+        let bits = |m: &Mark| [m.a, m.b].map(|p| p.to_array().map(f64::to_bits));
+        let both = drive(&[0, 1]);
+        let all: Vec<_> = both.marks(At::Now).map(bits).collect();
+        let mut n = 0;
+        for s in [0, 1] {
+            let alone: Vec<_> = drive(&[s]).marks(At::Now).map(bits).collect();
+            assert!(alone.len() > 8, "car {s}: {} marks", alone.len());
+            assert!(
+                all.iter().filter(|m| alone.contains(m)).eq(alone.iter()),
+                "car {s}'s marks, in order"
+            );
+            n += alone.len();
+        }
+        assert_eq!(all.len(), n, "and no others");
+        let early = both.marks(At::Tick(2000)).count();
+        assert!(early > 0 && early < n, "{early} of {n} by 2 s");
+    }
+
     /// The hatchback 4x4 driven on to each material (`test_ground::SoftDriver`), and up a
     /// 20 % grade of dry sand: prints on loose ground from the first metre (no sliding
     /// needed), lying on the ground, straight stretches joined into long strips, the caps
@@ -806,6 +887,8 @@ mod tests {
     /// own 20 % ramp of sand on `--autodrive` (no grade given): on its triangles.
     #[test]
     fn prints_on_each_material() {
+        // (the last case drives on the shared script)
+        let _script = crate::input::the_script();
         for (key, grade, feel) in [
             ("asphalt", Some(0.0), Feel::Rubber),
             ("gravel", Some(0.0), Feel::Gravel),
@@ -823,18 +906,7 @@ mod tests {
                 sim.ticks = 0;
             }
             let mut driver = crate::test_ground::SoftDriver::default();
-            let mut skids = Skids {
-                quads: VecDeque::new(),
-                count: 0,
-                pushed: 0,
-                last: [None; 4],
-                last_mark: [None; 4],
-                mesh: Handle::default(),
-                print_mesh: Handle::default(),
-                dirty: false,
-                print_dirty: false,
-                origin: [0.0; 2],
-            };
+            let mut wheels = Vec::new();
             let max = 400;
             let mut slid = 0usize;
             for _ in 0..(12 * 60) {
@@ -852,11 +924,11 @@ mod tests {
                     .iter()
                     .filter(|w| w.sliding > 0.3)
                     .count();
-                lay_skids(&sim, &mut skids, &|_, _, y| y, max);
-                assert!(skids.count <= max);
+                lay_skids(&mut sim, &mut wheels, &|_, _, y| y, max);
+                assert!(sim.changes.quads() <= max);
                 assert_eq!(
-                    skids.count,
-                    skids.quads.iter().map(|m| m.quads()).sum::<usize>()
+                    sim.changes.quads(),
+                    sim.changes.marks(At::Now).map(|m| m.quads()).sum::<usize>()
                 );
             }
             if grade.is_none() {
@@ -869,9 +941,9 @@ mod tests {
                 );
                 assert!(c.telemetry().speed < 0.5, "{key}: not stopped");
             }
-            let marks: Vec<&Mark> = skids
-                .quads
-                .iter()
+            let marks: Vec<&Mark> = sim
+                .changes
+                .marks(At::Now)
                 .filter(|m| {
                     crate::feel::at(&sim, m.a.x, m.a.z, m.a.y) == feel
                         && crate::feel::at(&sim, m.b.x, m.b.z, m.b.y) == feel
@@ -924,7 +996,7 @@ mod costs {
     fn feel_costs() {
         // The worst case for the marks: a full buffer (3000 quads, gravel's three lines
         // among them) rebuilt every frame, as when a print grows each frame.
-        let mut q: SkidQuads = VecDeque::new();
+        let mut c = crate::changes::Changes::default();
         let mut n = 0;
         let mut k = 0;
         while n < MAX_SKID_QUADS {
@@ -938,28 +1010,39 @@ mod costs {
                 print: k % 2 == 0,
             };
             n += m.quads();
-            q.push_back(m);
+            c.from_tick(16 * k as u64);
+            let laid = c.lay(m, usize::MAX);
+            for i in 1..60 {
+                c.from_tick(16 * (k as u64 + i));
+                c.grow(laid, m.b + DVec3::X * 0.01 * i as f64);
+            }
             k += 1;
         }
         let reps = 200;
-        let t0 = Instant::now();
-        let mut verts = 0;
-        for _ in 0..reps {
-            for prints in [false, true] {
-                let b = skid_builder(&q, [0.0, 0.0], prints);
-                verts += b.pos.len();
-                std::hint::black_box(b.build());
+        // (live, and as a replay asks for them)
+        for at in [At::Now, At::Tick(16 * (k as u64 - 30))] {
+            let t0 = Instant::now();
+            let mut verts = 0;
+            for _ in 0..reps {
+                for prints in [false, true] {
+                    std::hint::black_box(c.marks_seq(prints, at));
+                    let b = skid_builder(c.marks(at), [0.0, 0.0], prints);
+                    verts += b.pos.len();
+                    std::hint::black_box(b.build());
+                }
             }
+            let rebuild = t0.elapsed().as_secs_f64() * 1e3 / reps as f64;
+            println!(
+                "both meshes rebuilt, {at:?}: {rebuild:.3} ms ({} vertices)",
+                verts / reps
+            );
         }
-        let rebuild = t0.elapsed().as_secs_f64() * 1e3 / reps as f64;
         println!(
-            "marks: {} marks, {} quads, {} bytes kept ({} per mark); both meshes rebuilt: {:.3} ms ({} vertices)",
-            q.len(),
+            "marks: {} marks, {} quads, {} bytes kept ({} per mark)",
+            k,
             n,
-            q.len() * std::mem::size_of::<Mark>(),
+            k * std::mem::size_of::<Mark>(),
             std::mem::size_of::<Mark>(),
-            rebuild,
-            verts / reps
         );
         // Laying marks and feeding the voices on gravel (the feel
         // queries, the styles, the joins).
@@ -967,18 +1050,7 @@ mod costs {
         sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
         let _sounding = crate::test_ground::stand(&mut sim, "gravel", 0.0, 0.0);
         let mut driver = crate::test_ground::SoftDriver::default();
-        let mut skids = Skids {
-            quads: VecDeque::new(),
-            count: 0,
-            pushed: 0,
-            last: [None; 4],
-            last_mark: [None; 4],
-            mesh: Handle::default(),
-            print_mesh: Handle::default(),
-            dirty: false,
-            print_dirty: false,
-            origin: [0.0; 2],
-        };
+        let mut wheels = Vec::new();
         let mut st = crate::audio::GroundState::default();
         let (mut lay, mut feed, mut frames) = (0.0, 0.0, 0);
         for _ in 0..(10 * 60) {
@@ -987,7 +1059,7 @@ mod costs {
                 sim.tick(&raw);
             }
             let t0 = Instant::now();
-            lay_skids(&sim, &mut skids, &|_, _, y| y, MAX_SKID_QUADS);
+            lay_skids(&mut sim, &mut wheels, &|_, _, y| y, MAX_SKID_QUADS);
             lay += t0.elapsed().as_secs_f64();
             let t0 = Instant::now();
             std::hint::black_box(crate::audio::live_inputs(&sim, &mut st, 1.0 / 60.0));
@@ -998,7 +1070,7 @@ mod costs {
             "per frame on gravel: laying marks {:.1} us, ground voice inputs {:.1} us; {} marks after 10 s",
             lay * 1e6 / frames as f64,
             feed * 1e6 / frames as f64,
-            skids.quads.len()
+            sim.changes.marks(At::Now).count()
         );
     }
 }

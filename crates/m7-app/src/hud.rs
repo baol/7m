@@ -1108,6 +1108,8 @@ pub enum WorldSource {
     Online,
     /// A folder on this computer.
     Folder,
+    /// A zip of scene bricks on this computer.
+    Zip,
     /// None set.
     None,
 }
@@ -1154,6 +1156,7 @@ pub fn scene_label(key: &str, from: &SceneFrom) -> String {
                 (WorldSource::Online, false) => "online",
                 (WorldSource::Online, true) => "offline: cached copy",
                 (WorldSource::Folder, _) => "from a folder",
+                (WorldSource::Zip, _) => "from a zip",
                 (WorldSource::None, _) => "no source",
             }
         ),
@@ -1208,6 +1211,7 @@ fn world_source_now() -> WorldSource {
     match crate::world_fetch::source() {
         Some(crate::world_fetch::Source::Http(_)) => WorldSource::Online,
         Some(crate::world_fetch::Source::Folder(_)) => WorldSource::Folder,
+        Some(crate::world_fetch::Source::Zip(_)) => WorldSource::Zip,
         None => WorldSource::None,
     }
 }
@@ -1924,6 +1928,8 @@ mod tests {
         assert_eq!(world_format(false), m7_scene::world::version_folder());
         let bricks = SceneFrom::World { format: world_format(true), source: WorldSource::Folder, stale: false };
         assert_eq!(scene_label("world", &bricks), "world | from a folder | format v11 (scene bricks)");
+        let zip = SceneFrom::World { format: world_format(true), source: WorldSource::Zip, stale: false };
+        assert_eq!(scene_label("world", &zip), "world | from a zip | format v11 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps

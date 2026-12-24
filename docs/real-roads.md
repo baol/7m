@@ -332,6 +332,12 @@ SHA-256 sums (`packaging/scenes.txt` says how; a test checks every file has one)
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
+A scene's bricks (`7m --bake-world ... --world-format v11`) can also be one file, a zip
+that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-out FILE`
+(`docs/developing.md`). The packs are to become such zips; the published ones are still
+the scene files above. The bake writes each set's credits into the
+folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
+
 ## The Busa (in the making)
 
 `busa` is the first stage of a larger scene round the north end of Lake Garda: the SS45bis
@@ -686,6 +692,39 @@ The presets are `village` (Castel di Tusa, written as `tusa-village`, about 9 s)
 scene format v9 is drawn without the town work's look (its file carries no drawing rules):
 bake it again.
 
+### Chosen bricks
+
+A place is mended in the world scene by baking the few scene bricks (S2 cells of level 11,
+about 4.5 km) it lies in:
+
+```sh
+cargo run --release -p m7-scene --bin m7-bake -- --scene busa --bricks 478210c,4782114 data/busa /tmp/scenes/
+./target/release/7m --bake-world /tmp/scenes/busa-bricks.m7scene --bake-out /tmp/world --world-format v11
+```
+
+The map and the photo are read whole, so every road keeps its width, its line, its stations
+and its rank; the ground is read round the chosen bricks only: their box, the whole of every
+road (on to its next junction), bridge, tunnel, open stretch of railway and lake that reaches
+it (with the lakes that touch that one), and 1256 m more. A brick then has the same bytes as
+when the whole scene is baked, as long as the height of a road at that next junction does not
+itself hang on a junction beyond the ground read.
+`cargo test --release -p m7-app chosen_bricks_are_the_whole_scenes -- --ignored` checks it on
+the folders in `M7_BRICKS_FEW` and `M7_BRICKS_WHOLE`. The file is for cutting bricks:
+`busa-bricks.bricks` beside it lists them, and it is not a scene to drive.
+
+### Where things stand
+
+The baker's last step (`bake/stand.rs`) reads the height of every guard rail, barrier,
+sign, other prop and tree from the finished ground, the one the game makes, and brings down
+the foot of a wall that hangs over it. Signs are placed once all walls are known: 20 cm
+clear of a wall's face and in front of the earth it holds, moved up to 15 m back along
+their road (a milestone either way) to the first such spot; the report counts those with none. A guard rail ends where it would run into a wall. The bake's report
+says how many things moved and how far. On scenes baked with it:
+
+```sh
+M7_SCENES=/tmp/scenes cargo test --release -p m7-scene --test tusa baked_things_stand -- --ignored --nocapture
+```
+
 ### The edit loop
 
 Two terminals: the baker watching the map files, the game watching the scene file.
@@ -711,3 +750,30 @@ latest bake. From the save to the new picture takes the bake's time plus a secon
 
 How a new place is declared, built and checked, and how a branch with a map in progress
 is brought up to date: [building-a-town.md](building-a-town.md).
+
+### The places by hand
+
+Where G stops in the world scene, and the names `--at` takes there, come from the map: its
+towns, villages, suburbs and hamlets beside the route, the names on town signs and the
+landmarks. The car starts where `--at` puts it in the scene file. `assets/places.json`
+corrects them, for every scene in one file:
+
+```json
+{"edits": [
+{"do": "add", "name": "The pass", "kind": "village", "at": [45.87, 10.9], "heading_deg": 90},
+{"do": "move", "name": "Arco", "near": [45.917, 10.886], "at": [45.92, 10.88], "heading_deg": 180},
+{"do": "rename", "name": "Riva", "near": [45.885, 10.842], "to": "Riva del Garda"},
+{"do": "stop", "name": "Nago", "near": [45.876, 10.89], "stop": true},
+{"do": "hide", "name": "Varone", "near": [45.9, 10.84]}
+]}
+```
+
+Points are latitude and longitude. `near` says which place of that name: the nearest
+that starts within 1.5 km of it. `heading_deg` is a compass bearing; without one the car goes
+onto the road nearest `at`. The changes are made in order, each on the names as the one before
+left them. G stops at a `town` or a `village` unless a `stop` says otherwise. The file is built
+into the baker: build it again, then bake any brick of the level-5 cell, and the changes
+hold for all of that cell's bricks. A place belongs to the brick it lies in on the map; its
+start, on the road beside it, may lie in the next one, and the bake of either brings it up
+to date. The globe's labels do not follow the changes by hand: they come from the bricks'
+headers.

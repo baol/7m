@@ -27,6 +27,7 @@ pub mod region;
 pub mod road;
 pub mod room;
 pub mod spec;
+pub mod stand;
 pub mod street;
 pub mod steep;
 pub mod underpass;
@@ -34,7 +35,7 @@ pub mod water;
 pub mod structures;
 pub mod terraces;
 
-use crate::format::{flags, Cover, Line3, Road, RoadKind, RoadSample, Scene, StructKind};
+use crate::format::{flags, prop, Cover, Line3, Road, RoadKind, RoadSample, Scene, StructKind};
 use crate::geo::LocalFrame;
 use crate::terrain::{shoulder, SceneTerrain};
 use line::P2;
@@ -520,6 +521,9 @@ pub struct Options<'a> {
     pub lidar: Option<&'a Path>,
     /// Bake only this region (`region`), written under its own scene name.
     pub region: Option<region::Region>,
+    /// Bake the ground round these scene bricks only (`region::bricks_window`, with `cells`),
+    /// for the bricks alone: each has the same bytes as cut from the whole scene's bake.
+    pub bricks: &'a [crate::s2cell::Cell],
     /// A region bake: the full scene baked before, for what a region cannot make the same
     /// from its own data (the railway's level, a profile over the whole line).
     pub reference: Option<&'a Path>,
@@ -670,6 +674,20 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         }
         None => (None, (0, 0)),
     };
+    // Chosen bricks: the ground is read round them alone. The map stays whole, so every road
+    // keeps its line, its stations and its rank; and the photo's tiles, so it is as wide.
+    let mut window_line = None;
+    if !o.bricks.is_empty() {
+        let f = frame.tangent.filter(|_| o.cells && region.is_none()).map(|t| crate::s2frame::S2Frame::of(&t)).ok_or("chosen bricks are baked of a whole scene, in its bricks' metres")?;
+        let b = region::bricks_window(&f, o.bricks, &ways, &input::read_water(dir, &frame)?);
+        let tiles = m.tiles.clone();
+        let size = |b: [f64; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+        let all = size(m.bbox);
+        region::crop_manifest(&mut m, &frame, b)?;
+        m.tiles = tiles;
+        window_line = Some(format!("CHOSEN BRICKS of {} (not the full scene): {}; ground read in x {:.0}..{:.0}, z {:.0}..{:.0}, {:.0} % of the scene's", spec.name, o.bricks.iter().map(|c| c.token()).collect::<Vec<_>>().join(" "), b[0], b[2], b[1], b[3], 100.0 * size(m.bbox) / all));
+        prog(window_line.as_deref().unwrap_or_default());
+    }
     prog("reading the lidar");
     let mut lidar = match o.inputs {
         Some(c) => c.lidar(dir, &frame, &m)?,
@@ -700,6 +718,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, &ortho_cache_name, region.as_ref().map(|r| r.bbox), &o.ortho)?;
     eprintln!("m7-bake: {ortho_note}");
     let mut report = Vec::new();
+    report.extend(window_line);
     for (name, n, len) in &opened {
         report.push(format!("drivable area {name}: its pedestrian ways are streets: {n} OSM ways ({len:.0} m) opened to motor vehicles"));
     }
@@ -1839,8 +1858,6 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         }
         trees.extend(terr.trees);
     }
-    let (props, rep) = features::props(&nodes, &ways, &minor_lines, &t);
-    report.extend(rep);
     // Kerbed pavements in town (after the trees: the trees keep off the formations anyway).
     let (kerbs, rep) = features::pavements(&t, &ways, &buildings, &scene.rails);
     report.extend(rep);
@@ -1887,6 +1904,14 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     walls.extend(rail_wings);
     scene.walls = walls;
     scene.trees = trees;
+    // (the signs last, clear of every wall made above, on the terrain with the earth behind
+    // them)
+    let walled = SceneTerrain::new(&scene).without_ground_set();
+    let walls = scene.walls.clone();
+    let spots = stand::Spots::new(&walled, &walls);
+    let free = |p: P2| spots.free(p);
+    let (props, rep) = features::props(&nodes, &ways, &minor_lines, &walled, &free);
+    report.extend(rep);
     scene.props = props;
     // --- end of OSM extras ---
 
@@ -1979,10 +2004,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     // Town-name and speed-limit signs (the town signs name a place: after the places),
     // zebra crossings.
     {
-        let (signs, rep) = features::town_signs(&limits, &t, &mut scene.places);
+        let (signs, rep) = features::town_signs(&limits, &walled, &free, &mut scene.places);
         report.extend(rep);
         scene.props.extend(signs);
-        let (signs, rep) = features::speed_signs(&t, &scene.roads, &ways, &limits);
+        let (signs, rep) = features::speed_signs(&walled, &free, &scene.roads, &ways, &limits);
         report.extend(rep);
         scene.props.extend(signs);
         if let Some(lm) = lm {
@@ -2038,6 +2063,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         report.extend(rep);
         scene.props.extend(signs);
     }
+    let walled_in = scene.props.iter().filter(|p| matches!(p.kind, prop::STOP | prop::GIVE_WAY | prop::SPEED_LIMIT | prop::CROSSING | prop::MILESTONE | prop::TOWN_IN | prop::TOWN_OUT) && !free([p.p[0], p.p[2]])).count();
+    report.push(format!("signs: {walled_in} with no spot clear of a wall within {:.0} m, left on the earth there", features::WALL_REACH));
     // (listed by kind and place, as the patches: by every point in turn, then the width)
     scene.paint.sort_by(|a, b| {
         let mut along = a.pts.iter().flatten().zip(b.pts.iter().flatten()).map(|(x, y)| x.total_cmp(y));
@@ -2074,6 +2101,9 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     report.push(format!(
         "terrain stored at 2 m in {kept} of {all} tiles of 256 m (within 500 m of a road, building or minor road), elsewhere a 16 m far field; land cover likewise at 4 m / 32 m"
     ));
+    // (last: on the ground as it is stored, its far field too)
+    prog("things on the finished ground");
+    report.extend(stand::stand(&mut scene));
     let heights = match (measured.take(), measured_panorama) {
         (Some(g), Some(p)) => Some(ground::heights_scene(&scene, &g, p)?),
         _ => None,

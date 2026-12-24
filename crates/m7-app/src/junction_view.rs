@@ -391,9 +391,23 @@ fn patch_surface(
     };
     let bnx = (nx - 1).div_ceil(coarse);
     let mut walled: Vec<Option<bool>> = vec![None; bnx * (nz - 1).div_ceil(coarse)];
-    for k in (0..nz - 1).step_by(fine) {
-        for i in (0..nx - 1).step_by(fine) {
+    // (a block whose cells are filed in more than one brick is drawn in its smallest cells
+    // there: the brick beside may be in the near detail)
+    let apart = |tiles: &Tiles, i: usize, k: usize, n: usize| {
+        let at = |a: usize, b: usize| {
+            let (x, z) = node(a, b);
+            [x + 0.25, z + 0.25]
+        };
+        n > 1 && tiles.apart(&[at(i, k), at(i + n - 1, k), at(i, k + n - 1), at(i + n - 1, k + n - 1)])
+    };
+    let mut split: Vec<Option<bool>> = vec![None; walled.len()];
+    for k in 0..nz - 1 {
+        for i in 0..nx - 1 {
             let (bi, bk) = (i / coarse, k / coarse);
+            let split = *split[bk * bnx + bi].get_or_insert_with(|| apart(tiles, bi * coarse, bk * coarse, coarse));
+            if !split && (i % fine != 0 || k % fine != 0) {
+                continue;
+            }
             let wall = *walled[bk * bnx + bi].get_or_insert_with(|| {
                 coarse > fine && (0..coarse).step_by(fine).any(|dk| {
                     (0..coarse).step_by(fine).any(|di| {
@@ -403,7 +417,11 @@ fn patch_surface(
                     })
                 })
             });
-            let st = if wall { fine } else { coarse };
+            let st = match (split, wall) {
+                (true, _) if apart(tiles, i / fine * fine, k / fine * fine, fine) => 1,
+                (true, _) | (_, true) => fine,
+                _ => coarse,
+            };
             if i % st != 0 || k % st != 0 {
                 continue;
             }

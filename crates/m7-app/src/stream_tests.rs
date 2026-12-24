@@ -4,6 +4,7 @@
 //! tusa-cefalu scene and are skipped without it.
 
 use super::*;
+use crate::place::Place;
 use crate::road_view::{self, Tiles};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
@@ -931,59 +932,48 @@ fn seam_colours_match() {
 /// A chunk draw group as the renderer culls it: (draw group, triangles, its bounding box
 /// on the ground in world coordinates: x0, z0, x1, z1).
 type GroupBox = (u8, usize, [f64; 4]);
+/// A chunk on `low`: drawn whole, and its bricks if it is ever near.
+type ChunkBoxes = (Vec<GroupBox>, Vec<(Place, GroupBox)>);
 
-/// The draw groups of chunk `k` on `low`, with their meshes' bounding boxes (what Bevy's
-/// frustum culling and the visibility ranges, `use_aabb`, are measured against).
-fn group_boxes(road: &RoadScene, sh: &road_view::Shared, k: Key) -> Vec<GroupBox> {
+/// The meshes of chunk `k` with their bounding boxes (what Bevy's frustum culling and the
+/// visibility ranges, `use_aabb`, are measured against).
+fn boxes(k: Key, list: Vec<(u8, Mesh, usize)>) -> Vec<GroupBox> {
     let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
-    merge_groups(road_view::build_chunk(road, sh, k))
-        .into_iter()
+    list.into_iter()
         .filter_map(|(g, m, n)| {
-            let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) =
-                m.attribute(Mesh::ATTRIBUTE_POSITION)
-            else {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
                 return None;
             };
-            // (A mesh without vertices has no box and is not drawn.)
-            let mut r = [
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ];
-            for v in pos {
+            let r = pos.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, v| {
                 let (x, z) = (x0 + v[0] as f64, z0 + v[2] as f64);
-                r = [r[0].min(x), r[1].min(z), r[2].max(x), r[3].max(z)];
-            }
+                [r[0].min(x), r[1].min(z), r[2].max(x), r[3].max(z)]
+            });
+            // (A mesh without vertices has no box and is not drawn.)
             (!pos.is_empty()).then_some((g, n, r))
         })
         .collect()
 }
 
-/// Builds the draw groups of `keys` not in `cache` on all cores (`low` geometry).
-fn build_boxes(
-    road: &RoadScene,
-    sh: &road_view::Shared,
-    keys: Vec<Key>,
-    cache: &mut HashMap<Key, Vec<GroupBox>>,
-) {
-    let keys: Vec<Key> = keys
-        .into_iter()
-        .filter(|k| !cache.contains_key(k))
-        .collect();
+/// Builds what is not in `cache` yet of the chunks `keys` on all cores, the ones in `cut` with
+/// their bricks.
+fn build_boxes(road: &RoadScene, sh: &road_view::Shared, keys: Vec<Key>, cut: &BTreeSet<Key>, cache: &mut HashMap<Key, ChunkBoxes>) {
+    let town = crate::scene::town_look(&road.scene);
+    let keys: Vec<Key> = keys.into_iter().filter(|k| cache.get(k).is_none_or(|c| c.1.is_empty() && cut.contains(k))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out = Mutex::new(Vec::new());
-    let n = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|sc| {
-        for _ in 0..n {
-            sc.spawn(|| {
-                road_view::LOW_HERE.with(|c| c.set(true));
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&k) = keys.get(i) else { break };
-                    let b = group_boxes(road, sh, k);
-                    out.lock().unwrap().push((k, b));
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&k) = keys.get(i) else { break };
+                let whole = boxes(k, road_view::with_low(true, || merge_groups(road_view::build_chunk(road, sh, k))));
+                let mut bricks = Vec::new();
+                if cut.contains(&k) {
+                    for (p, l) in road_view::cut_places(road, k, road_view::chunk_bricks(road, sh, k, false), road_view::chunk_bricks(road, sh, k, true)) {
+                        bricks.extend(boxes(k, merge_place(&p, l, crate::quality::Preset::Low, town)).into_iter().map(|b| (p.clone(), b)));
+                    }
                 }
+                out.lock().unwrap().push((k, (whole, bricks)));
             });
         }
     });
@@ -1057,7 +1047,7 @@ fn low_drive(
     sh: &road_view::Shared,
     ri: usize,
     forward: bool,
-    cache: &mut HashMap<Key, Vec<GroupBox>>,
+    cache: &mut HashMap<Key, ChunkBoxes>,
 ) -> Vec<LowView> {
     let preset = crate::quality::Preset::Low;
     let (load, unload) = preset.radii();
@@ -1072,7 +1062,7 @@ fn low_drive(
     // The loaded chunks along the drive (first pass), then their groups (built once).
     let step = 2.0;
     let mut loaded: BTreeSet<Key> = BTreeSet::new();
-    let mut at: Vec<(f64, [f64; 2], [f64; 2], Vec<Key>)> = Vec::new();
+    let mut at: Vec<(f64, [f64; 2], [f64; 2], [f64; 2], Vec<Key>)> = Vec::new();
     let mut s = if forward { 0.0 } else { len };
     while (0.0..=len).contains(&s) {
         let (p, yaw, _) = t.road_point(ri, s, 0.0);
@@ -1085,13 +1075,16 @@ fn low_drive(
         loaded.extend(wanted_from(grid, p[0], p[1], load, p));
         loaded.retain(|k| dist_to(*k, p[0], p[1]) <= unload);
         let cam = [p[0] - dir[0] * back, p[1] - dir[1] * back];
-        at.push((s, cam, dir, loaded.iter().copied().collect()));
+        at.push((s, p, cam, dir, loaded.iter().copied().collect()));
         s += if forward { step } else { -step };
     }
-    let all: BTreeSet<Key> = at.iter().flat_map(|a| a.3.iter().copied()).collect();
-    build_boxes(road, sh, all.into_iter().collect(), cache);
+    let all: BTreeSet<Key> = at.iter().flat_map(|a| a.4.iter().copied()).collect();
+    // (a brick is taken as near to the far side of the hysteresis)
+    let reach = preset.level().near.expect("near detail with a reach") + crate::choice::HYSTERESIS as f32;
+    let cut: BTreeSet<Key> = at.iter().flat_map(|a| a.4.iter().filter(|k| dist_to(**k, a.1[0], a.1[1]) <= crate::place::OPEN.max(reach as f64))).copied().collect();
+    build_boxes(road, sh, all.into_iter().collect(), &cut, cache);
     at.into_iter()
-        .map(|(s, cam, dir, keys)| {
+        .map(|(s, p, cam, dir, keys)| {
             let mut v = LowView {
                 s,
                 draws: 0,
@@ -1099,7 +1092,14 @@ fn low_drive(
                 by: [0; 32],
             };
             for k in keys {
-                for &(g, n, r) in &cache[&k] {
+                let (whole, bricks) = &cache[&k];
+                let places = bricks.iter().map(|b| &b.0);
+                let chosen = crate::place::Chosen::default().next(places, |a, _| crate::choice::near(a, p, Some(reach), false), |a| crate::choice::distance(a, p) <= crate::place::OPEN);
+                let whole_place = Place::whole([k.0 as f64 * CHUNK, (k.0 + 1) as f64 * CHUNK, k.1 as f64 * CHUNK, (k.1 + 1) as f64 * CHUNK]);
+                // (the rails stand beside the bricks, once a chunk)
+                let whole = whole.iter().filter(|g| g.0 == road_view::LAYER_RAILS || chosen.shows(&whole_place));
+                let shown = whole.chain(bricks.iter().filter(|(b, _)| chosen.shows(b)).map(|b| &b.1));
+                for &(g, n, r) in shown {
                     if let Some(range) = preset.range(g, crate::scene::town_look(&road.scene)) {
                         let c = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
                         if (c[0] - cam[0]).hypot(c[1] - cam[1]) > (range + 240.0) as f64 {
@@ -1154,99 +1154,22 @@ fn the_sea_reaches_the_horizon_all_round() {
 /// the start; widened to 26 100-26 700.
 const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 
-/// A stretch of a scene's main road, driven one way, where `low` draws more than its limit.
-struct LowOver {
-    scene: crate::scene::SceneId,
-    name: &'static str,
-    /// A place on it, metres of the scene, and how far from it the car may be [m].
-    at: [f64; 2],
-    within: f64,
-    /// Driven with road 0's stations rising.
-    forward: bool,
-    /// The most triangles a view of it may draw: what it draws in scene pack 6, rounded up.
-    most: usize,
-    /// How many views of it, one every 2 m, are over the limit in scene pack 6, at most.
-    views: usize,
-}
-
-/// The stretches accepted by the owner for scene pack 6 (2026-12-22). To be removed with the
-/// precise ground drawn as a ring round the car: `hold_low_limit` fails when a stretch keeps
-/// to the limit, when it draws more than its figure or over the limit in more views, and
-/// anywhere else over the limit.
-const LOW_OVER: &[LowOver] = &[
-    // s 3 468-3 498 facing north-east: 460 307 at worst
-    LowOver {
-        scene: crate::scene::SceneId::TusaCefalu,
-        name: "the coast's main road by Cefalù, s 3490 towards Tusa",
-        at: [-88_607.0, -39_111.0],
-        within: 25.0,
-        forward: true,
-        most: 460_500,
-        views: 16,
-    },
-    // s 3 819-3 809 facing west: 451 446 at worst
-    LowOver {
-        scene: crate::scene::SceneId::TusaCefalu,
-        name: "the coast's main road by Cefalù, s 3814 towards Cefalù",
-        at: [-88_322.0, -39_232.0],
-        within: 15.0,
-        forward: false,
-        most: 451_500,
-        views: 6,
-    },
-    // s 3 857 facing west: 454 070, one view
-    LowOver {
-        scene: crate::scene::SceneId::TusaCefalu,
-        name: "the coast's main road by Cefalù, s 3857 towards Cefalù",
-        at: [-88_280.0, -39_239.0],
-        within: 15.0,
-        forward: false,
-        most: 454_500,
-        views: 1,
-    },
-    // s 704-708 facing north: 463 696 at worst
-    LowOver {
-        scene: crate::scene::SceneId::Busa,
-        name: "the Busa's main road, s 706 facing north",
-        at: [97_719.0, -9_647.0],
-        within: 15.0,
-        forward: true,
-        most: 464_000,
-        views: 3,
-    },
-];
-
 /// Holds a scene's main road to `low`'s limit (`bench::BUDGET_TRIS_LIMIT`), given its views
-/// driven with rising stations and with falling ones: no view over it but on the accepted
-/// stretches (`LOW_OVER`), and each of those over it still, in no more views and by no more
-/// than its figures.
-fn hold_low_limit(scene: crate::scene::SceneId, t: &m7_scene::SceneTerrain, drives: [&[LowView]; 2]) {
+/// driven with rising stations and with falling ones: no view over it.
+fn hold_low_limit(t: &m7_scene::SceneTerrain, drives: [&[LowView]; 2]) {
     let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
-    let rows: Vec<&LowOver> = LOW_OVER.iter().filter(|r| r.scene == scene).collect();
-    let mut most = vec![(0usize, 0usize); rows.len()];
     let mut faults: Vec<String> = Vec::new();
-    for (forward, views) in [true, false].into_iter().zip(drives) {
+    let over = drives.iter().flat_map(|d| d.iter()).filter(|v| v.tris + OTHER_LOW_TRIS > crate::bench::BUDGET_TRIS_TARGET as usize).count();
+    eprintln!("low budget: {over} of {} views over the target", drives[0].len() + drives[1].len());
+    for (way, views) in ["rising", "falling"].into_iter().zip(drives) {
+        if let Some(v) = views.iter().max_by_key(|v| v.tris) {
+            eprintln!("low budget: worst {} triangles at s {:.0}, stations {way}; most draws {}", v.tris + OTHER_LOW_TRIS, v.s, views.iter().map(|v| v.draws).max().unwrap());
+        }
         for v in views {
             let (n, (p, _, _)) = (v.tris + OTHER_LOW_TRIS, t.road_point(0, v.s, 0.0));
-            let on = |r: &&LowOver| r.forward == forward && (p[0] - r.at[0]).hypot(p[1] - r.at[1]) <= r.within;
-            if let Some(k) = rows.iter().position(on) {
-                most[k] = (most[k].0.max(n), most[k].1 + (n > limit) as usize);
-            } else if n > limit {
-                let way = if forward { "rising" } else { "falling" };
+            if n > limit {
                 faults.push(format!("{n} triangles at s {:.0}, stations {way} ({:.0}, {:.0})", v.s, p[0], p[1]));
             }
-        }
-    }
-    for (r, (n, views)) in rows.iter().zip(most) {
-        eprintln!("low budget: {n} triangles on {}, {views} views over (accepted: {}, {})", r.name, r.most, r.views);
-        if n == 0 {
-            faults.push(format!("no view on {}: its place is no longer on the main road", r.name));
-        } else if n <= limit {
-            faults.push(format!("{n} triangles on {}, within the limit: remove its row", r.name));
-        } else if n > r.most {
-            faults.push(format!("{n} triangles on {}, {} accepted", r.name, r.most));
-        } else if views > r.views {
-            faults.push(format!("{views} views over the limit on {}, {} accepted", r.name, r.views));
         }
     }
     assert!(faults.is_empty(), "low's limit of {limit} triangles, {} faults: {faults:#?}", faults.len());
@@ -1275,8 +1198,8 @@ fn hold_low_limit(scene: crate::scene::SceneId, t: &m7_scene::SceneTerrain, driv
 /// 4, 2026-12-19): 448.1 k at Castel di Tusa (s 27 026 driving towards Cefalù), margin
 /// 1.9 k; over the 400 k target at km 26-27 both ways (by up to 48 k) and at km 3-4 (by
 /// 11-13 k).
-/// Scene pack 6 (2026-12-22): 460.3 k by Cefalù; three stretches there are over the limit
-/// (`LOW_OVER`).
+/// Scene pack 6: 459.7 k by Cefalù with the ground precise everywhere; with near and mid
+/// bricks (`place`, 2026-12-24) 442.6 k at worst, by Cefalù (s 3 809), and at most 86 draws.
 /// The target (`BUDGET_TRIS_TARGET`, 400 k) is reported, not asserted: every kilometre
 /// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
@@ -1390,12 +1313,12 @@ fn low_quality_budget() {
         target / 1000,
         over_target.len()
     );
-    hold_low_limit(crate::scene::SceneId::TusaCefalu, &road.terrain, [&drives[0], &drives[1]]);
+    hold_low_limit(&road.terrain, [&drives[0], &drives[1]]);
 }
 
 /// The Busa's main road (road 0) held to `low`'s limit and draw calls on the whole route both ways, every
 /// 2 m, as the coast road's is (`low_quality_budget`, `hold_low_limit`). Scene pack 6
-/// (2026-12-22): 463.7 k at worst, at s 708 facing north (`LOW_OVER`); 556.2 k in pack 5.
+/// (2026-12-24): 439.7 k at worst, at s 538, with near and mid bricks (`place`); 463.7 k with the ground precise everywhere, 556.2 k in pack 5.
 #[test]
 fn low_quality_budget_busa() {
     let id = crate::scene::SceneId::Busa;
@@ -1409,7 +1332,41 @@ fn low_quality_budget_busa() {
     let drives = [true, false].map(|forward| low_drive(&road, &sh, 0, forward, &mut cache));
     let draws = drives.iter().flatten().map(|v| v.draws).max().unwrap();
     assert!(draws as u64 <= crate::bench::BUDGET_DRAWS, "{draws} draw calls, over the low budget");
-    hold_low_limit(id, &road.terrain, [&drives[0], &drives[1]]);
+    hold_low_limit(&road.terrain, [&drives[0], &drives[1]]);
+}
+
+/// `low` with every rail of each road scene bent 1 m deep, counted as `low_quality_budget`
+/// counts, each chunk's rails in the box they were built with: no view of the main road is
+/// over the limit.
+#[test]
+fn low_with_every_rail_bent() {
+    road_view::LOW_HERE.with(|c| c.set(true));
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    for (name, id) in [("tusa-cefalu", crate::scene::SceneId::TusaCefalu), ("busa", crate::scene::SceneId::Busa)] {
+        let Ok(road) = crate::scene::road(id) else {
+            eprintln!("{name} scene not baked: skipped");
+            continue;
+        };
+        let sh = road_view::shared(road.terrain.as_ref(), &road.scene);
+        let layout = crate::layout::Layout::road_scene(&road);
+        let mut changes = crate::changes::Changes::default();
+        for (o, _) in (0u32..).zip(&layout.obstacles).filter(|(_, ob)| ob.kind == crate::layout::ObstacleKind::Rail) {
+            crate::contact::spread_dent(&layout, &mut changes, o, 0, 1.0, 1.0, 0);
+        }
+        let mut cache = HashMap::new();
+        let was = [true, false].map(|forward| low_drive(&road, &sh, 0, forward, &mut cache));
+        // (the chunks' rail groups with the bent mesh's triangles)
+        for (key, (groups, _)) in &mut cache {
+            let Some(g) = groups.iter_mut().find(|g| g.0 == road_view::LAYER_RAILS) else { continue };
+            let ground = crate::rails_view::Ground::chunk(&road, *key);
+            g.1 = ground.mesh(&ground.linked_from(&road.scene.rails, &layout), (&changes, crate::changes::At::Now)).1;
+        }
+        let now = [true, false].map(|forward| low_drive(&road, &sh, 0, forward, &mut cache));
+        let more = was.iter().flatten().zip(now.iter().flatten()).map(|(a, b)| b.tris - a.tris).max().unwrap();
+        let worst = |v: &[Vec<LowView>; 2]| v.iter().flatten().map(|v| v.tris + OTHER_LOW_TRIS).max().unwrap();
+        eprintln!("low, {name}, every rail bent: worst view {} triangles, {} with the rails straight; at most {more} more in a view", worst(&now), worst(&was));
+        assert!(more > 0 && worst(&now) <= limit, "{name}: {} triangles", worst(&now));
+    }
 }
 
 /// Every stretch where `low` draws more than its limit, counted as `low_quality_budget` counts
@@ -2810,7 +2767,7 @@ fn drawn_against_felt_survey() {
             }
         }
     }
-    const LAYERS: [u8; 12] = [0, 1, 2, 5, 6, 7, 8, 9, 10, 14, 17, road_view::LAYER_MINOR];
+    const LAYERS: [u8; 13] = [0, 1, 2, 5, 6, 7, 8, 9, 10, 14, 17, road_view::LAYER_MINOR, road_view::LAYER_RAILS];
     // The upward faces of one chunk, in the world.
     let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
@@ -2838,8 +2795,8 @@ fn drawn_against_felt_survey() {
                 if nl < 1e-9 || n[1] / nl < 0.5 {
                     continue;
                 }
-                // (details and the rail layer away from the track: chimneys, guard rails)
-                if matches!(layer, 6 | 17) {
+                // (details, thin things and guard rails away from the track)
+                if matches!(layer, 6 | 17 | road_view::LAYER_RAILS) {
                     let m = [
                         (q[0][0] + q[1][0] + q[2][0]) / 3.0,
                         (q[0][2] + q[1][2] + q[2][2]) / 3.0,
@@ -3279,14 +3236,23 @@ fn chunk_shadow_casters() {
         crate::stream::layer_group(road_view::LAYER_MINOR_EARTH),
         road_view::LAYER_MINOR_EARTH
     );
-    use crate::quality::Preset;
+    use crate::{levels::Cast, quality::Preset};
     assert!(!far_casts(false));
     assert!(far_casts(true));
     for p in Preset::ALL {
-        assert!(!chunk_casts(0, p, false), "{p:?}");
-        assert!(chunk_casts(0, p, true), "{p:?}");
-        assert_eq!(chunk_casts(1, p, false), p == Preset::High, "{p:?}");
-        assert!(chunk_casts(1, p, true), "{p:?}");
+        // (`low` has no shadow map, so nothing of it casts)
+        let on = p != Preset::Low;
+        let casts = |g, sky| match chunk_casts(g, p, sky) {
+            Cast::Never => false,
+            c => {
+                assert_eq!(c, Cast::Always, "{g} {p:?}");
+                true
+            }
+        };
+        assert!(!casts(0, false), "{p:?}");
+        assert_eq!(casts(0, true), on, "{p:?}");
+        assert_eq!(casts(1, false), p == Preset::High, "{p:?}");
+        assert_eq!(casts(1, true), on, "{p:?}");
         for sky in [false, true] {
             for g in [
                 road_view::LAYER_WATER,
@@ -3297,10 +3263,10 @@ fn chunk_shadow_casters() {
                 LAYER_JUNCTION,
                 crate::scenery_view::LAYER_MASONRY,
             ] {
-                assert!(!chunk_casts(g, p, sky), "{g} {p:?}");
+                assert!(!casts(g, sky), "{g} {p:?}");
             }
             for g in [2, 3, crate::scenery_view::LAYER_BUILDINGS, 6] {
-                assert!(chunk_casts(g, p, sky), "{g} {p:?}");
+                assert_eq!(casts(g, sky), on, "{g} {p:?}");
             }
         }
     }
@@ -4105,7 +4071,7 @@ fn setts_draw_group() {
     road_view::LOW_HERE.with(|c| c.set(false));
     for p in Preset::ALL {
         for sky in [false, true] {
-            assert!(!chunk_casts(road_view::LAYER_SETTS, p, sky), "{p:?}");
+            assert_eq!(chunk_casts(road_view::LAYER_SETTS, p, sky), crate::levels::Cast::Never, "{p:?}");
         }
         for town in [false, true] {
             assert_eq!(p.range(road_view::LAYER_SETTS, town), p.range(1, town), "{p:?}");
@@ -4380,4 +4346,226 @@ fn a_replay_across_a_far_reset_has_its_ground() {
     assert!(w.resource::<Streamer>().there(p[0], p[2]));
     // (The frame the resume was asked in ran before the wait began.)
     assert!(sim.ticks - ticks <= 17, "{} ticks driven over no ground", sim.ticks - ticks);
+}
+
+/// A bent rail beside the car is drawn bent, where it is bent, on every quality level, once.
+/// To and from `low` the chunks are made anew (`stream`); the rail's bend is the world's. No
+/// brick draws a rail.
+#[test]
+fn a_bent_rail_stays_bent_when_the_level_changes() {
+    use crate::quality::Preset;
+    use crate::rails_view::{bend_rails, ChunkRails, Ground};
+    use crate::telemetry::drive;
+    let mut sim = crate::sim::Sim::new();
+    if let Err(e) = sim.set_scene(crate::scene::SceneId::TusaCefalu) {
+        eprintln!("*** SKIPPED a_bent_rail_stays_bent_when_the_level_changes: {e} ***");
+        return;
+    }
+    // The rail piece nearest to the start, and the chunk that draws it.
+    let start = sim.layout.spawn.0;
+    let (o, a) = (0u32..)
+        .zip(&sim.layout.obstacles)
+        .filter(|(_, ob)| ob.kind == crate::layout::ObstacleKind::Rail)
+        .filter_map(|(i, ob)| match ob.shape {
+            crate::layout::Shape::Segment { a, .. } => Some((i, a)),
+            _ => None,
+        })
+        .min_by(|p, q| (p.1[0] - start[0]).hypot(p.1[1] - start[1]).total_cmp(&(q.1[0] - start[0]).hypot(q.1[1] - start[1])))
+        .unwrap();
+    let key = key_of(a[0], a[1]);
+    let road = sim.road.clone().unwrap();
+    sim.teleport(0, a, 0.0);
+    crate::contact::spread_dent(&sim.layout, &mut sim.changes, o, 0, 1.0, 1.0, 0);
+    let ground = Ground::chunk(&road, key);
+    let (want, _, bent) = ground.mesh(&ground.linked_from(&road.scene.rails, &sim.layout), (&sim.changes, crate::changes::At::Now));
+    let points = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+    assert!(bent > 5);
+    let mut w = drive::world(sim);
+    w.init_resource::<Streamer>();
+    w.init_resource::<Assets<Mesh>>();
+    w.init_resource::<Assets<StandardMaterial>>();
+    w.init_resource::<Assets<Image>>();
+    let (streamed, bend) = (w.register_system(stream), w.register_system(bend_rails));
+    let mut was = Vec::new();
+    for level in [Preset::Low, Preset::High, Preset::Medium, Preset::Low] {
+        let _level = crate::quality::here(level);
+        let t0 = std::time::Instant::now();
+        let mut after = 0;
+        while after < 60 && t0.elapsed().as_secs() < 120 {
+            w.resource_mut::<Time>().advance_by(std::time::Duration::from_millis(20));
+            w.run_system(streamed).unwrap();
+            w.run_system(bend).unwrap();
+            // (the chunks' rails are made again one a frame)
+            after += w.resource::<Streamer>().settled() as usize;
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(after, 60, "{level:?}: the scene is there");
+        let st = w.resource::<Streamer>();
+        let group = |e: &Entity| w.get::<ChunkGroup>(*e).unwrap().0;
+        let c = &st.spawned[&key];
+        assert_eq!(c.cut.is_some(), level.level().near.is_some(), "{level:?}: bricks where near has a reach");
+        assert!(c.cut.iter().flat_map(|c| &c.parts).all(|(e, _)| group(e) != road_view::LAYER_RAILS), "{level:?}: no rail in a brick");
+        let rails: Vec<Entity> = c.entities.iter().copied().filter(|e| group(e) == road_view::LAYER_RAILS).collect();
+        let [e] = rails[..] else { panic!("{level:?}: {} meshes of rails", rails.len()) };
+        assert!(w.get::<ChunkRails>(e).is_some() && w.get::<Place>(e).is_none(), "{level:?}: beside the bricks, in any detail");
+        let m = w.resource::<Assets<Mesh>>().get(&w.get::<Mesh3d>(e).unwrap().0).unwrap();
+        assert!(points(m) == points(&want), "{level:?}: drawn as it is bent");
+        was.push(e);
+    }
+    assert!(was[0] != was[1] && was[2] != was[3], "the chunks were made anew");
+}
+
+/// Both road scenes with chunks along their main road, one every `every` metres.
+fn chunks_along(every: f64) -> Vec<(Arc<RoadScene>, road_view::Shared, BTreeSet<Key>)> {
+    [crate::scene::SceneId::TusaCefalu, crate::scene::SceneId::Busa]
+        .into_iter()
+        .filter_map(|id| {
+            let road = crate::scene::road(id).ok()?;
+            let sh = road_view::shared(&road.terrain, &road.scene);
+            let t = road.terrain.as_ref();
+            let n = (t.road_length(0) / every) as usize;
+            // (the place each scene draws the most at first)
+            let first = if id == crate::scene::SceneId::Busa { 704.0 } else { 3486.0 };
+            let keys = (0..n).map(|i| i as f64 * every).chain([first]).map(|s| t.road_point(0, s, 0.0).0).map(|p| key_of(p[0], p[1])).collect();
+            Some((road, sh, keys))
+        })
+        .collect()
+}
+
+/// A chunk's triangles by layer and brick, built whole (one brick) or cut.
+fn bricks_of(road: &RoadScene, sh: &road_view::Shared, k: Key, low: bool, cut: usize) -> Vec<((i32, i32, u8), Vec<[[f32; 3]; 3]>)> {
+    let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+    let tiles = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]).cut(cut);
+    crate::meshes::with_origin([x0, z0], || road_view::with_low(low, || road_view::chunk_tiles(road, sh, k, tiles)))
+        .into_layers()
+        .map(|(l, b)| (l, b.pos.chunks(3).map(|c| [c[0], c[1], c[2]]).collect()))
+        .collect()
+}
+
+/// The bricks of a chunk go to the graphics card a few a frame, and none is shown before all
+/// are there.
+#[test]
+fn a_cut_chunk_is_shown_whole_until_its_last_brick_is_there() {
+    let mut w = World::new();
+    let place = |x: f64| Place::whole([x, x + 64.0, 0.0, 64.0]);
+    let mesh = || crate::meshes::MeshBuilder::new().build();
+    let mut cut = Cut::of((0..3).map(|k| (place(64.0 * k as f64), 0, mesh(), 100)).collect());
+    for frame in 1..=3 {
+        let mut budget = 100;
+        cut.advance(&mut w.commands(), &mut budget, |c, _, _, _| vec![c.spawn(Visibility::Hidden).id()]);
+        w.flush();
+        let there = w.query::<(&Place, &Visibility)>().iter(&w).filter(|q| *q.1 == Visibility::Inherited).count();
+        assert_eq!((cut.parts.len(), there, cut.shown), if frame < 3 { (frame, 0, false) } else { (3, 3, true) });
+    }
+}
+
+/// Every job of the browser's queue comes in parts that end in what a worker makes of it: a
+/// chunk is cut in three. Printed: their times. Needs the baked scene (skipped without it).
+#[test]
+fn a_chunk_is_cut_in_three_parts() {
+    let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+        eprintln!("no tusa-cefalu scene: skipped");
+        return;
+    };
+    let sh = Arc::new(road_view::shared(&road.terrain, &road.scene));
+    let (p, _, _) = road.terrain.road_point(0, 3809.0, 0.0);
+    let key = ((p[0] / CHUNK).floor() as i32, (p[1] / CHUNK).floor() as i32);
+    let mut job = Job::Cut { gen: 1, key, preset: crate::quality::Preset::Low, made: Vec::new(), road, sh };
+    let mut ms = Vec::new();
+    loop {
+        let t = std::time::Instant::now();
+        let r = job.step();
+        ms.push(t.elapsed().as_secs_f64() * 1e3);
+        match r {
+            Ok(Done::Cut { parts, .. }) => {
+                assert!(!parts.is_empty());
+                break;
+            }
+            Ok(_) => panic!("another job's answer"),
+            Err(rest) => job = rest,
+        }
+    }
+    eprintln!("a chunk by Cefalu cut in {ms:.0?} ms");
+    assert_eq!(ms.len(), 3);
+}
+
+/// Round a car on `low` stands what `high` draws: a chunk's near bricks hold its triangles,
+/// each once, bit for bit.
+#[test]
+fn the_near_bricks_are_the_near_chunk() {
+    let mut n = 0;
+    for (road, sh, keys) in chunks_along(3000.0) {
+        for k in keys {
+            let all = |cut: usize| {
+                let mut out: std::collections::BTreeMap<u8, Vec<[u32; 9]>> = Default::default();
+                for ((_, _, l), t) in bricks_of(&road, &sh, k, false, cut) {
+                    out.entry(l).or_default().extend(t.iter().map(|t| std::array::from_fn(|i| t[i / 3][i % 3].to_bits())));
+                }
+                out.values_mut().for_each(|t| t.sort_unstable());
+                out
+            };
+            let (whole, bricks) = (all(1), all(crate::place::SIDE));
+            assert!(whole == bricks, "chunk {k:?}: the near bricks differ from the chunk");
+            n += whole.values().map(Vec::len).sum::<usize>();
+        }
+    }
+    eprintln!("bricks: {n} near triangles the same");
+}
+
+/// Bricks in different details side by side leave no hole in the ground, the roads or the
+/// paving: with every other brick of a chunk near and the rest mid, and the other way round,
+/// every spot within 6 m of a border that the chunk covers in both details is covered.
+#[test]
+fn bricks_in_two_details_leave_no_hole() {
+    use crate::junction_view::{LAYER_JPAINT, LAYER_JUNCTION};
+    const SIDE: f32 = CHUNK as f32 / crate::place::SIDE as f32;
+    let (mut spots, mut holes) = (0, Vec::new());
+    for (road, sh, keys) in chunks_along(3000.0) {
+        for k in keys {
+            type Tri = (i32, i32, [[f32; 3]; 3]);
+            // The triangles facing up near each 4 m square, with their brick.
+            let index = |low: bool| {
+                let mut at: HashMap<(i32, i32), Vec<Tri>> = HashMap::new();
+                for ((i, j, l), tris) in bricks_of(&road, &sh, k, low, crate::place::SIDE) {
+                    if !matches!(l, 0 | 1 | LAYER_JUNCTION | LAYER_JPAINT | road_view::LAYER_SETTS) {
+                        continue;
+                    }
+                    for t in tris {
+                        let e = |a: usize| ((t.iter().map(|p| p[a]).fold(f32::MAX, f32::min) / 4.0).floor() as i32, (t.iter().map(|p| p[a]).fold(f32::MIN, f32::max) / 4.0).floor() as i32);
+                        let (x, z) = (e(0), e(2));
+                        for c in (x.0..=x.1).flat_map(|a| (z.0..=z.1).map(move |b| (a, b))) {
+                            at.entry(c).or_default().push((i, j, t));
+                        }
+                    }
+                }
+                at
+            };
+            let (near, mid) = (index(false), index(true));
+            let covered = |at: &HashMap<(i32, i32), Vec<Tri>>, x: f32, z: f32, want: &dyn Fn(i32, i32) -> bool| {
+                at.get(&((x / 4.0).floor() as i32, (z / 4.0).floor() as i32)).is_some_and(|l| {
+                    l.iter().any(|(i, j, t)| {
+                        let s = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0]);
+                        let d = [s(t[0], t[1]), s(t[1], t[2]), s(t[2], t[0])];
+                        want(*i, *j) && (d.iter().all(|v| *v >= -1e-3) || d.iter().all(|v| *v <= 1e-3)) && d.iter().any(|v| v.abs() > 1e-2)
+                    })
+                })
+            };
+            for n in 0..256 * (crate::place::SIDE - 1) * 24 {
+                let (along, line, off) = ((n % 256) as f32 + 0.37, (n / 256 % (crate::place::SIDE - 1) + 1) as f32, (n / 256 / (crate::place::SIDE - 1)) as f32 * 0.5 - 5.77);
+                for (x, z) in [(along, line * SIDE + off), (line * SIDE + off, along)] {
+                    if !covered(&near, x, z, &|_, _| true) || !covered(&mid, x, z, &|_, _| true) {
+                        continue;
+                    }
+                    spots += 1;
+                    for odd in [0, 1] {
+                        if !covered(&near, x, z, &|i, j| (i + j) & 1 == odd) && !covered(&mid, x, z, &|i, j| (i + j) & 1 != odd) {
+                            holes.push((k, x, z, odd));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("bricks: {spots} spots by the borders, {} holes", holes.len());
+    assert!(holes.is_empty(), "{} holes, the first: {:?}", holes.len(), &holes[..holes.len().min(20)]);
 }

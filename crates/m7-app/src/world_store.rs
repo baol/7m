@@ -21,7 +21,7 @@
 //! Contact: each tile read adds its obstacles (walls, buildings, rails, barriers, parked
 //! vehicles) to the scene's layout, once (the same wall is whole in several tiles: equal
 //! obstacles are added once). The list only grows while the scene is driven, so the
-//! obstacles keep their indexes (a bent rail is known by its index). *Flagged: a long drive
+//! obstacles keep their indexes (the contacts in progress are kept by them). *Flagged: a long drive
 //! keeps every obstacle it passed.*
 
 use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
@@ -108,8 +108,8 @@ struct Failed {
 pub struct AreaFrame {
     pub name: String,
     pub frame: S2Frame,
-    /// A folder of scene bricks: the level-11 cells its bricks are of (its areas' ground,
-    /// one frame for them all). None for an area of format v10.
+    /// A region of a folder of scene bricks: the level-11 cells its bricks are
+    /// of. None for an area of format v10.
     pub bricks: Option<Arc<std::collections::HashSet<u64>>>,
 }
 
@@ -185,8 +185,11 @@ impl m7_scene::roads::Roads for World {
 /// `13/<token>.<sum>.m7t`, `15/<token>.<sum>.full.m7m`, ...). Every read of the world's
 /// objects goes through here. `root` is the version folder: the cache of this run's
 /// download, and the object is fetched when it is not there yet (`world_fetch::get`:
-/// checked, kept); or a baked folder, read as it is.
+/// checked, kept); or a baked folder, read as it is; or a zip of scene bricks.
 pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    if let Some(z) = crate::world_fetch::zip(root) {
+        return z?.read(rel);
+    }
     if crate::world_fetch::is_fetched(root) {
         return crate::world_fetch::get(rel);
     }
@@ -195,7 +198,7 @@ pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
 
 fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObject>, String> {
     // (a folder of scene bricks: built from its coarse cells, `world_bricks`)
-    if let Some(b) = crate::world_bricks::of(root) {
+    if let Some(b) = crate::world_bricks::of(root, c) {
         return b?.distant(c).map(Arc::new);
     }
     let rel = format!("{}/{}.{sum:016x}.mid.m7m", c.level, c.token());
@@ -208,7 +211,7 @@ fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObj
 }
 
 fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
-    let t = match crate::world_bricks::of(root) {
+    let t = match crate::world_bricks::of(root, c) {
         Some(b) => b?.tile(c)?,
         None => {
             let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
@@ -250,6 +253,11 @@ fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
 }
 
 impl World {
+    /// The area whose bricks hold cell `brick` (level 11).
+    pub fn area_of(&self, brick: Cell) -> Option<&AreaFrame> {
+        self.areas.iter().find(|a| a.bricks.as_ref().is_some_and(|b| b.contains(&brick.id())))
+    }
+
     /// Open area `area` of the world in `folder` (a version folder; None: the first area
     /// of `m7_scene::bake::spec::WORLD` there, else the first by name), with the ground
     /// round its start read.
@@ -289,7 +297,7 @@ impl World {
                     .iter()
                     .map(|&(fc, sum)| {
                         sc.spawn(move || {
-                            if let Some(b) = crate::world_bricks::of(root) {
+                            if let Some(b) = crate::world_bricks::of(root, fc) {
                                 return b?.distant(fc);
                             }
                             let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
@@ -664,10 +672,11 @@ fn default_area(areas: &[AreaFrame]) -> Option<String> {
 /// sorted by name. Listed in a baked folder; of a download, which cannot be listed, found
 /// through its index or from the places known to be in the world (`world_fetch`).
 fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>), String> {
-    // (a folder of scene bricks: one directory, of no area, `world_bricks`)
-    if let Some(b) = crate::world_bricks::of(folder) {
-        let b = b?;
-        return Ok((vec![(crate::world_bricks::AREA.to_string(), b.directory())], vec![AreaFrame { name: crate::world_bricks::AREA.to_string(), frame: b.frame, bricks: Some(Arc::new(b.brick_cells())) }]));
+    // (a folder of scene bricks: an area per frame, `world_bricks`)
+    if let Some(r) = crate::world_bricks::regions(folder) {
+        let r = r?;
+        let areas = r.iter().map(|b| AreaFrame { name: b.area.clone(), frame: b.frame, bricks: Some(Arc::new(b.brick_cells())) }).collect();
+        return Ok((r.iter().map(|b| (b.area.clone(), (*b.directory()).clone())).collect(), areas));
     }
     let root = folder.to_path_buf();
     let dir_level = crate::world_bake::DIR_LEVEL;
@@ -721,6 +730,13 @@ pub fn world(area: Option<&str>) -> Result<Arc<World>, String> {
     Ok(opened)
 }
 
+/// Area `area` of the folder the world `from` is of, opened as the world's (`world`).
+pub fn beside(from: &World, area: &str) -> Result<Arc<World>, String> {
+    let opened = Arc::new(World::open(&from.root, Some(area))?);
+    *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(opened.clone());
+    Ok(opened)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -734,6 +750,50 @@ mod tests {
         for (k, c) in p.children(2).enumerate() {
             assert_eq!(child_index(p, c), k);
         }
+    }
+
+    /// A brick of the coast road (the start's, cut from the scene file, whose ground stands
+    /// for the measured one) read from its folder and from a zip of it: every object the
+    /// same bytes, and the same world opened, ground, obstacles and pictures.
+    #[test]
+    fn a_zip_of_bricks_opens_as_its_folder() {
+        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+            eprintln!("the coast road is not baked: skipped");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("m7-store-zip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (root, file) = (dir.join(m7_scene::bricks::FOLDER), dir.join("pack.zip"));
+        let f = m7_scene::world::s2frame(&road.scene).unwrap();
+        let s = road.scene.start;
+        let home = f.cell(s[0], s[1], crate::world_bricks::BRICK_LEVEL);
+        crate::world_bricks::bake_road(&road, &road.scene, &f, &root, Some(&[home])).unwrap();
+        m7_scene::brick_zip::pack(&root, &file).unwrap();
+
+        let of_folder = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
+        let of_zip = crate::world_bricks::Bricks::open_uncached(&file).unwrap();
+        assert!(of_folder.rows == of_zip.rows && !of_zip.rows.is_empty());
+        for (&(id, kind), &sum) in &of_zip.rows {
+            let rel = m7_scene::bricks::path(kind, Cell::from_id(id).unwrap(), sum);
+            assert!(read_object(&file, &rel).unwrap() == std::fs::read(root.join(&rel)).unwrap(), "{rel}");
+        }
+        let (a, b) = (World::open(&root, None).unwrap(), World::open(&file, None).unwrap());
+        assert!(a.areas[0].bricks.is_some() && a.areas[0].bricks == b.areas[0].bricks);
+        let tiles = |w: &World| w.terrain.loaded().into_iter().map(|c| (c.i, c.j)).collect::<std::collections::BTreeSet<_>>();
+        assert!(!tiles(&a).is_empty());
+        assert_eq!(tiles(&a), tiles(&b));
+        let obstacles = |w: &World| w.layout().obstacles.iter().map(bits).collect::<HashSet<_>>();
+        assert!(obstacles(&a) == obstacles(&b));
+        let height = |w: &World| m7_physics::Terrain::height(&*w.terrain, s[0], s[1]).to_bits();
+        assert_eq!(height(&a), height(&b));
+        let picture = |root: &Path| crate::world_bricks::of(root, home).unwrap().unwrap().distant(home).unwrap().to_bytes();
+        assert!(picture(&root) == picture(&file));
+        // (cut short: refused in words, not taken for a folder)
+        let short = dir.join("short.zip");
+        std::fs::write(&short, &std::fs::read(&file).unwrap()[..100_000]).unwrap();
+        let e = World::open(&short, None).err().unwrap();
+        assert!(e.matches("short.zip").count() == 1 && e.contains("cut short"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A small world on face 0 (the coast road's frame point) with two far objects 19 km

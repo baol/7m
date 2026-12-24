@@ -37,7 +37,12 @@ impl Plugin for WorldPlugin {
         .add_systems(Startup, (spawn_sun, spawn_sky))
         .add_systems(
             Update,
-            (sync_world, update_cones, update_start_marks)
+            (
+                sync_world,
+                crate::course_view::world_starts,
+                update_cones,
+                update_start_marks,
+            )
                 .chain()
                 .in_set(crate::Stage::View),
         )
@@ -102,7 +107,7 @@ pub fn layer_flag(layer: u8) -> [f32; 3] {
     const P: [[f32; 3]; 20] = [
         [1.0, 0.0, 0.0], // 0 terrain
         [0.0, 1.0, 0.0], // 1 road surfaces
-        [0.0, 0.0, 1.0], // 2 rails, barriers, railway
+        [0.0, 0.0, 1.0], // 2 barriers, railway
         [0.5, 0.5, 1.0], // 3
         [1.0, 1.0, 0.0], // 4 buildings
         [0.0, 1.0, 1.0], // 5 walls
@@ -121,6 +126,7 @@ pub fn layer_flag(layer: u8) -> [f32; 3] {
         [0.5, 0.5, 0.0], // 18 minor roads
         [0.5, 0.0, 0.5], // 19 minor roads on the earth behind walls
     ];
+    // (20 the setts, 21 the guard rails: the colours of 0 and 1 again)
     P[layer as usize % 20]
 }
 
@@ -511,7 +517,7 @@ fn sync_world(
                     b.mid,
                     b.board,
                     Some(b.flag),
-                    crate::quality::current().coarse_terrain(),
+                    crate::quality::current().light_lot(),
                 );
             }
             // The flags of the list's other challenges on this scene (`challenge_list`):
@@ -522,7 +528,7 @@ fn sync_world(
                     &mut meshes,
                     &mut materials,
                     b.flag,
-                    crate::quality::current().coarse_terrain(),
+                    crate::quality::current().light_lot(),
                 );
             }
             // Aerial perspective: next to nothing within a few hundred metres, a clear tint
@@ -548,7 +554,7 @@ fn sync_world(
 /// and the runs are not the world's. A road scene follows the quality itself
 /// (`stream`).
 fn world_key(scene_gen: u32, road: bool, q: crate::quality::Preset) -> (u32, bool) {
-    (scene_gen, !road && q.coarse_terrain())
+    (scene_gen, !road && q.light_lot())
 }
 
 /// The scene's fog (the top-down camera thins it with its height).
@@ -1916,39 +1922,41 @@ pub(crate) fn spawn_start_mark(
 
 /// A flag that stands at all times (`StartMark::always`): a challenge of the list with no
 /// run in the game yet. Its pole's foot and turn as `spawn_start_mark`'s.
-fn spawn_flag(
+pub(crate) fn spawn_flag(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     (pole, fly): ([f64; 3], f32),
     coarse: bool,
-) {
+) -> Entity {
     let (mesh, cloth) = flag_mesh(coarse);
-    commands.spawn((
-        WorldEntity,
-        StartMark {
-            // (Not read for a flag that always stands.)
-            place: crate::courses::Place::Coast,
-            always: true,
-            part: Part::Flag {
-                cloth,
-                coarse,
-                wave: 0.0,
+    commands
+        .spawn((
+            WorldEntity,
+            StartMark {
+                // (Not read for a flag that always stands.)
+                place: crate::courses::Place::Coast,
+                always: true,
+                part: Part::Flag {
+                    cloth,
+                    coarse,
+                    wave: 0.0,
+                },
+                at: pole,
             },
-            at: pole,
-        },
-        Mesh3d(meshes.add(mesh)),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            perceptual_roughness: 0.9,
-            double_sided: true,
-            cull_mode: None,
-            ..default()
-        })),
-        Transform::from_translation(crate::origin::to_render(pole[0], pole[1], pole[2]))
-            .with_rotation(Quat::from_rotation_y(fly)),
-        Visibility::Hidden,
-    ));
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                perceptual_roughness: 0.9,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            })),
+            Transform::from_translation(crate::origin::to_render(pole[0], pole[1], pole[2]))
+                .with_rotation(Quat::from_rotation_y(fly)),
+            Visibility::Hidden,
+        ))
+        .id()
 }
 
 /// The places outside the walls (x0, x1, z0, z1): the training area, the circuit, the
@@ -2046,6 +2054,7 @@ pub struct SkyFill;
 #[allow(clippy::type_complexity)]
 fn update_cones(
     sim: Res<SimRes>,
+    rewind: Res<crate::telemetry::Rewind>,
     runs: Res<crate::course_run::Runs>,
     look: Option<Res<ConeLook>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -2061,6 +2070,7 @@ fn update_cones(
     let Some(look) = look else {
         return;
     };
+    let at = crate::changes::At::shown(&rewind);
     // Each place's cones: not there, coming or going (see-through, by so much), or out.
     fades.clear();
     fades.extend(
@@ -2081,7 +2091,7 @@ fn update_cones(
         }
     }
     for (cv, mut t, mut vis, mut mat) in &mut q {
-        let Some(c) = sim.0.cones.get(cv.0) else {
+        let Some(c) = sim.0.cone_at(cv.0, false, at) else {
             continue;
         };
         let (show, lift, want) = match look.place(cv.0) {
@@ -2106,10 +2116,9 @@ fn update_cones(
         if mat.0 != *want {
             mat.0 = want.clone();
         }
-        let p = c.base_position();
-        let r = c.q.quaternion();
-        t.translation = Vec3::new(p.x as f32, p.y as f32 + lift, p.z as f32);
-        t.rotation = Quat::from_xyzw(r.i as f32, r.j as f32, r.k as f32, r.w as f32);
+        let [x, y, z] = c.base;
+        t.translation = Vec3::new(x as f32, y as f32 + lift, z as f32);
+        t.rotation = Quat::from_array(c.q.map(|v| v as f32));
     }
 }
 

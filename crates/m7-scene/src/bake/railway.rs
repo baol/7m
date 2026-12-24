@@ -300,6 +300,10 @@ pub fn build(ways: &[Way], grid: &mut Grid, inside: &dyn Fn(P2) -> bool, road_ga
         }
         chains.push(pts);
     }
+    // The longest first, by the map's own length: which of two tracks side by side leads
+    // (below) is the same whatever ground is read.
+    let length = |c: &[(P2, On, u64)]| c.windows(2).map(|w| line::dist(w[0].0, w[1].0)).sum::<f64>();
+    chains.sort_by(|a, b| length(b).total_cmp(&length(a)));
     // Sampled every STEP m (each sample takes the kind of the segment it falls on), split
     // where the track leaves the area.
     let mut lines: Vec<Vec<Sample>> = Vec::new();
@@ -326,7 +330,6 @@ pub fn build(ways: &[Way], grid: &mut Grid, inside: &dyn Fn(P2) -> bool, road_ga
         }
     }
     lines.retain(|l| l.len() >= 10);
-    lines.sort_by_key(|l| std::cmp::Reverse(l.len()));
     // Horizontal: smoothed over 10 m (the OSM line's kinks).
     for l in lines.iter_mut() {
         let pts: Vec<P2> = l.iter().map(|s| s.p).collect();

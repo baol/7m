@@ -29,6 +29,7 @@
 
 use crate::meshes::MeshBuilder;
 use crate::origin::Rebased;
+use crate::place::Place;
 use crate::road_view::{self, CHUNK};
 use crate::scene::RoadScene;
 use crate::world::WorldEntity;
@@ -84,12 +85,25 @@ enum Job {
     Chunk {
         gen: u32,
         key: Key,
+        /// In the mid detail (`place::Detail`), or the near one.
+        mid: bool,
+        road: Arc<RoadScene>,
+        sh: Arc<road_view::Shared>,
+    },
+    /// The chunk cut in bricks (`road_view::cut_places`), for the views near it.
+    Cut {
+        gen: u32,
+        key: Key,
+        preset: crate::quality::Preset,
+        /// Its bricks built so far: the near ones, then the mid ones.
+        made: Vec<road_view::Bricks>,
         road: Arc<RoadScene>,
         sh: Arc<road_view::Shared>,
     },
     Far {
         gen: u32,
         id: u32,
+        mid: bool,
         centre: [f64; 2],
         holes: BTreeSet<Key>,
         road: Arc<RoadScene>,
@@ -104,6 +118,11 @@ enum Done {
         meshes: Vec<(u8, Mesh, usize)>,
         ms: f64,
     },
+    Cut {
+        gen: u32,
+        key: Key,
+        parts: Vec<(Place, u8, Mesh, usize)>,
+    },
     Far {
         gen: u32,
         id: u32,
@@ -111,6 +130,47 @@ enum Done {
         tris: usize,
         ms: f64,
     },
+}
+
+impl Job {
+    /// The job's work, on a worker thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run(self) -> Done {
+        let mut job = self;
+        loop {
+            match job.step() {
+                Ok(done) => return done,
+                Err(rest) => job = rest,
+            }
+        }
+    }
+
+    /// A part of it, and the rest of the job if there is one: cutting a chunk takes three (in
+    /// the browser they run between frames).
+    fn step(self) -> Result<Done, Job> {
+        let t0 = bevy::platform::time::Instant::now();
+        let ms = || t0.elapsed().as_secs_f64() * 1e3;
+        match self {
+            Job::Chunk { gen, key, mid, road, sh } => {
+                let meshes = road_view::with_low(mid, || merge_groups(road_view::build_chunk(&road, &sh, key)));
+                Ok(Done::Chunk { gen, key, meshes, ms: ms() })
+            }
+            Job::Cut { gen, key, preset, mut made, road, sh } if made.len() < 2 => {
+                made.push(road_view::chunk_bricks(&road, &sh, key, !made.is_empty()));
+                Err(Job::Cut { gen, key, preset, made, road, sh })
+            }
+            Job::Cut { gen, key, preset, mut made, road, .. } => {
+                let town = crate::scene::town_look(&road.scene);
+                let (mid, near) = (made.pop().unwrap(), made.pop().unwrap());
+                let parts = road_view::cut_places(&road, key, near, mid).into_iter().flat_map(|(p, l)| merge_place(&p, l, preset, town).into_iter().map(move |(g, m, n)| (p.clone(), g, m, n))).collect();
+                Ok(Done::Cut { gen, key, parts })
+            }
+            Job::Far { gen, id, mid, centre, holes, road, sh } => {
+                let (mesh, tris) = road_view::with_low(mid, || far_mesh(&road, &sh, centre, &holes));
+                Ok(Done::Far { gen, id, mesh, tris, ms: ms() })
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -337,7 +397,55 @@ impl Plan {
 struct Spawned {
     entities: Vec<Entity>,
     tris: usize,
+    /// Its bricks, while a car is near.
+    cut: Option<Cut>,
 }
+
+impl Spawned {
+    fn despawn(self, commands: &mut Commands) {
+        for e in self.entities.into_iter().chain(self.cut.into_iter().flat_map(|c| c.parts.into_iter().map(|p| p.0))) {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+/// A chunk's bricks and the larger places round them, uploaded a few a frame and shown
+/// together: until then the views draw the chunk whole (`choice`).
+#[derive(Default)]
+pub(crate) struct Cut {
+    pub parts: Vec<(Entity, Place)>,
+    /// Built, not uploaded yet.
+    pub waiting: Vec<(Place, u8, Mesh, usize)>,
+    pub shown: bool,
+}
+
+impl Cut {
+    pub fn of(waiting: Vec<(Place, u8, Mesh, usize)>) -> Cut {
+        Cut { waiting, ..default() }
+    }
+
+    /// Uploads parts with `spawn` while `budget` triangles last, and shows them all after the
+    /// last one.
+    pub fn advance(&mut self, commands: &mut Commands, budget: &mut usize, mut spawn: impl FnMut(&mut Commands, u8, Mesh, usize) -> Vec<Entity>) {
+        while *budget > 0 {
+            let Some((place, group, m, n)) = self.waiting.pop() else { break };
+            *budget = budget.saturating_sub(n);
+            self.parts.extend(spawn(commands, group, m, n).into_iter().map(|e| (e, place.clone())));
+        }
+        if self.waiting.is_empty() && !self.shown {
+            self.shown = true;
+            event(3, self.parts.len() as u64);
+            for (e, p) in &self.parts {
+                commands.entity(*e).insert((p.clone(), Visibility::Inherited));
+            }
+        }
+    }
+}
+
+/// How far beyond the near detail's reach a chunk is cut in bricks [m]: 3 s at 50 m/s, to
+/// build and upload them before they are wanted. An assumed figure. Dropped 100 m farther.
+pub(crate) const CUT_AHEAD: f64 = 150.0;
+pub(crate) const CUT_KEPT: f64 = CUT_AHEAD + 100.0;
 
 #[derive(Default)]
 pub struct Stats {
@@ -360,6 +468,12 @@ pub struct Streamer {
     plan: Plan,
     built: HashMap<Key, Vec<(u8, Mesh, usize)>>,
     spawned: HashMap<Key, Spawned>,
+    /// Chunks being cut in bricks, and whether all wanted are.
+    cutting: BTreeSet<Key>,
+    all_cut: bool,
+    /// The level the bricks are cut for, and how often that changed (a job's answer to an
+    /// older question is dropped): what shares a mesh follows its ranges and shadow rules.
+    cut_for: (crate::quality::Preset, u32),
     far: Option<Entity>,
     mat: Option<Handle<StandardMaterial>>,
     /// The setts' material (`road_view::LAYER_SETTS`), which follows the quality.
@@ -421,36 +535,7 @@ impl Streamer {
                 .spawn(move || loop {
                     let job = { jrx.lock().unwrap().recv() };
                     let Ok(job) = job else { return };
-                    let t0 = std::time::Instant::now();
-                    let out = match job {
-                        Job::Chunk { gen, key, road, sh } => {
-                            let meshes = merge_groups(road_view::build_chunk(&road, &sh, key));
-                            Done::Chunk {
-                                gen,
-                                key,
-                                meshes,
-                                ms: t0.elapsed().as_secs_f64() * 1e3,
-                            }
-                        }
-                        Job::Far {
-                            gen,
-                            id,
-                            centre,
-                            holes,
-                            road,
-                            sh,
-                        } => {
-                            let (mesh, tris) = far_mesh(&road, &sh, centre, &holes);
-                            Done::Far {
-                                gen,
-                                id,
-                                mesh,
-                                tris,
-                                ms: t0.elapsed().as_secs_f64() * 1e3,
-                            }
-                        }
-                    };
-                    if dtx.send(out).is_err() {
+                    if dtx.send(job.run()).is_err() {
                         return;
                     }
                 })
@@ -465,6 +550,9 @@ impl Streamer {
             plan: Plan::default(),
             built: HashMap::new(),
             spawned: HashMap::new(),
+            cutting: BTreeSet::new(),
+            all_cut: false,
+            cut_for: (crate::quality::current(), 0),
             far: None,
             mat: None,
             setts: Default::default(),
@@ -476,6 +564,74 @@ impl Streamer {
             stats: Stats::default(),
             last_log: 0.0,
         }
+    }
+
+    /// The entities of a chunk's mesh of draw group `group` (`n` triangles), hidden: one, and
+    /// with the hole detector (`M7_HOLE_CHECK`) its back faces' too.
+    fn spawn_mesh(
+        &mut self,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+        images: &mut Assets<Image>,
+        (key, group, m, n): (Key, u8, Mesh, usize),
+        walls: Option<bevy::camera::primitives::Aabb>,
+    ) -> Vec<Entity> {
+        let o = crate::origin::get();
+        let pos = Vec3::new((key.0 as f64 * CHUNK - o[0]) as f32, 0.0, (key.1 as f64 * CHUNK - o[1]) as f32);
+        let (preset, town) = (crate::quality::current(), self.town_look());
+        // (`M7_HOLE_CHECK=3` keeps every layer its own mesh, `group` is then the layer)
+        let layer = group;
+        let group = layer_group(layer);
+        let mat = match surface(group) {
+            Surface::Lamp => self.lamp.clone().unwrap(),
+            Surface::Paint => self.paint.clone().unwrap(),
+            Surface::Glass => self.glass.clone().unwrap(),
+            Surface::Water => self.water.clone().unwrap(),
+            Surface::Setts => self.setts.handle(preset, materials, images),
+            Surface::Ground => self.mat.clone().unwrap(),
+        };
+        let shared = match (group, walls, bevy::camera::primitives::MeshAabb::get_aabb(&m)) {
+            (road_view::LAYER_MINOR_EARTH, Some(w), Some(own)) => Some(walls_centred(w, own)),
+            _ => None,
+        };
+        let mh = meshes.add(m);
+        let mut out = Vec::new();
+        let mut spawn = |mat, back: bool| {
+            let mut e = commands.spawn((WorldEntity, Rebased, Mesh3d(mh.clone()), MeshMaterial3d(mat), Transform::from_translation(pos), Visibility::Hidden, ChunkGroup(group)));
+            style_chunk_entity(&mut e, group, preset, town);
+            if back {
+                e.insert(bevy::light::NotShadowCaster);
+            }
+            if let Some(b) = shared {
+                e.insert((b, bevy::camera::visibility::NoAutoAabb));
+            }
+            out.push(e.id());
+        };
+        if crate::world::hole_check() >= 2 && !two_sided_by_design(group) {
+            // (the hole detector: the chunk's back faces drawn in its flag colour, with the
+            // same visibility range as the chunk's own mesh: else far trees past their range
+            // showed as yellow)
+            let key = if crate::world::hole_check() == 3 { layer } else { 255 };
+            let back = self.back.entry(key).or_insert_with(|| {
+                let c = if key == 255 { crate::world::BACK_FACE } else { crate::world::layer_flag(layer) };
+                // (emissive on black: the base colour would be multiplied by the vertex colours)
+                materials.add(StandardMaterial {
+                    base_color: Color::BLACK,
+                    emissive: LinearRgba::rgb(c[0], c[1], c[2]),
+                    perceptual_roughness: 1.0,
+                    reflectance: 0.0,
+                    fog_enabled: false,
+                    cull_mode: Some(bevy::render::render_resource::Face::Front),
+                    ..default()
+                })
+            });
+            spawn(back.clone(), true);
+        }
+        spawn(mat, false);
+        event(0, 1);
+        event(1, n as u64);
+        out
     }
 
     /// Loaded chunks (built and spawned), and the triangles they and the far field hold.
@@ -505,7 +661,7 @@ impl Streamer {
 
     /// Nothing waiting: every chunk in range is built and shown with its far mesh.
     pub fn settled(&self) -> bool {
-        (self.road.is_none() || (self.plan.settled() && self.far.is_some())) && crate::world_view::settled()
+        (self.road.is_none() || (self.plan.settled() && self.far.is_some() && self.all_cut)) && crate::world_view::settled()
     }
 }
 
@@ -520,7 +676,7 @@ pub struct StreamPlugin;
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Streamer>()
-            .add_systems(Update, stream.in_set(crate::Stage::View));
+            .add_systems(Update, (stream, crate::rails_view::bend_rails).chain().in_set(crate::Stage::View));
     }
 }
 
@@ -580,14 +736,16 @@ pub(crate) fn stream(
     mut images: ResMut<Assets<Image>>,
     mut vis: Query<&mut Visibility>,
     rewind: Res<crate::telemetry::Rewind>,
+    views: Query<&crate::views::Follows>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Stream);
     let st = &mut *st;
     // Scene change: forget everything (the world's entities were despawned already).
-    // Chunk geometry follows the quality (`low`: `road_view::LOW_GEOMETRY`); a change
-    // rebuilds every chunk and the far field (their seams must match), like a scene change.
-    let coarse = crate::quality::current().coarse_terrain();
-    let want_gen = (sim.0.scene_gen & 0x7fff_ffff) | ((coarse as u32) << 31);
+    // A level whose near detail has a reach has its chunks in the mid one, with bricks near
+    // the cars; the others have them in the near one. A change between the two rebuilds every
+    // chunk and the far field (their seams must match), like a scene change.
+    let near = crate::quality::current().level().near;
+    let want_gen = (sim.0.scene_gen & 0x7fff_ffff) | ((near.is_some() as u32) << 31);
     let road = sim.0.road.clone();
     let same = match (&st.road, &road) {
         (Some(a), Some(b)) => Arc::ptr_eq(a, b) && st.gen == want_gen,
@@ -597,16 +755,13 @@ pub(crate) fn stream(
     if !same {
         if st.gen & 0x7fff_ffff == sim.0.scene_gen & 0x7fff_ffff && st.road.is_some() {
             // Same scene, new resolution: the world's entities are still there.
-            for c in st.spawned.values() {
-                for &e in &c.entities {
-                    commands.entity(e).despawn();
-                }
+            for (_, c) in st.spawned.drain() {
+                c.despawn(&mut commands);
             }
             if let Some(e) = st.far.take() {
                 commands.entity(e).despawn();
             }
         }
-        road_view::LOW_GEOMETRY.store(coarse, std::sync::atomic::Ordering::Relaxed);
         st.gen = want_gen;
         st.road = road.clone();
         st.shared = road
@@ -615,6 +770,8 @@ pub(crate) fn stream(
         st.plan = Plan::default();
         st.built.clear();
         st.spawned.clear();
+        st.cutting.clear();
+        st.cut_for.1 += 1;
         st.far = None;
         st.stats = Stats::default();
         if road.is_some() {
@@ -685,6 +842,12 @@ pub(crate) fn stream(
                     st.built.insert(key, m);
                 }
             }
+            Done::Cut { gen, key, parts } if gen == st.cut_for.1 => {
+                st.cutting.remove(&key);
+                if let Some(c) = st.spawned.get_mut(&key) {
+                    c.cut = Some(Cut::of(parts));
+                }
+            }
             Done::Far {
                 gen,
                 id,
@@ -722,9 +885,7 @@ pub(crate) fn stream(
                 // Show the chunks it was cut for; drop the ones it was built without.
                 for k in &swap.drop {
                     if let Some(c) = st.spawned.remove(k) {
-                        for e in c.entities {
-                            commands.entity(e).despawn();
-                        }
+                        c.despawn(&mut commands);
                     }
                 }
                 for k in &swap.show {
@@ -743,7 +904,6 @@ pub(crate) fn stream(
     }
 
     // Spawn a few built chunks (hidden until their far mesh is ready).
-    let o = crate::origin::get();
     // (At most `SPAWN_TRIS` triangles a frame, at least one chunk: a frame that uploads
     // several village chunks at once misses the display's refresh.)
     let batch = {
@@ -755,119 +915,67 @@ pub(crate) fn stream(
         };
         st.plan.spawn_batch_within(cost, SPAWN_TRIS)
     };
+    let whole = |key: Key| near.map(|_| Place::whole([key.0 as f64 * CHUNK, (key.0 + 1) as f64 * CHUNK, key.1 as f64 * CHUNK, (key.1 + 1) as f64 * CHUNK]));
     for key in batch {
         let list = st.built.remove(&key).unwrap_or_default();
-        let mut ents = Vec::new();
-        let mut tris = 0;
-        let pos = Vec3::new(
-            (key.0 as f64 * CHUNK - o[0]) as f32,
-            0.0,
-            (key.1 as f64 * CHUNK - o[1]) as f32,
-        );
-        let preset = crate::quality::current();
-        let town = st.town_look();
+        let mut c = Spawned { entities: Vec::new(), tris: 0, cut: None };
         // (the box of the walls' group, the earth behind walls with it: the strip on that
         // earth is measured for its range from the same centre, `walls_centred`)
         let walls = walls_box(&list);
-        for (group, m, nt) in list {
+        for (group, m, n) in list {
             // (the junction surfaces are ground, not detail: without them the road has holes)
-            if group > 1
-                && layer_group(group) != crate::junction_view::LAYER_JUNCTION
-                && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed)
-            {
+            if group > 1 && layer_group(group) != crate::junction_view::LAYER_JUNCTION && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
                 continue;
             }
-            tris += nt;
-            // (`M7_HOLE_CHECK=3` keeps every layer its own mesh, `group` is then the layer)
-            let layer = group;
-            let group = layer_group(layer);
-            let mat = match group {
-                crate::structures_view::LAYER_LIGHTS => st.lamp.clone().unwrap(),
-                crate::parking::LAYER_VEHICLES => st.paint.clone().unwrap(),
-                crate::parking::LAYER_VEHICLE_GLASS => st.glass.clone().unwrap(),
-                road_view::LAYER_WATER => st.water.clone().unwrap(),
-                road_view::LAYER_SETTS => st.setts.handle(crate::quality::current(), &mut materials, &mut images),
-                _ => st.mat.clone().unwrap(),
-            };
-            let shared = match (
-                group,
-                walls,
-                bevy::camera::primitives::MeshAabb::get_aabb(&m),
-            ) {
-                (road_view::LAYER_MINOR_EARTH, Some(w), Some(own)) => Some(walls_centred(w, own)),
-                _ => None,
-            };
-            let mh = meshes.add(m);
-            if crate::world::hole_check() >= 2 && !two_sided_by_design(group) {
-                // (the hole detector: the chunk's back faces drawn in its flag colour)
-                let key = if crate::world::hole_check() == 3 {
-                    layer
-                } else {
-                    255
-                };
-                let back = st
-                    .back
-                    .entry(key)
-                    .or_insert_with(|| {
-                        let c = if key == 255 {
-                            crate::world::BACK_FACE
-                        } else {
-                            crate::world::layer_flag(layer)
-                        };
-                        // (emissive on black: the base colour would be multiplied by the vertex colours)
-                        materials.add(StandardMaterial {
-                            base_color: Color::BLACK,
-                            emissive: LinearRgba::rgb(c[0], c[1], c[2]),
-                            perceptual_roughness: 1.0,
-                            reflectance: 0.0,
-                            fog_enabled: false,
-                            cull_mode: Some(bevy::render::render_resource::Face::Front),
-                            ..default()
-                        })
-                    })
-                    .clone();
-                let mut e = commands.spawn((
-                    WorldEntity,
-                    Rebased,
-                    Mesh3d(mh.clone()),
-                    MeshMaterial3d(back),
-                    Transform::from_translation(pos),
-                    Visibility::Hidden,
-                    ChunkGroup(group),
-                ));
-                // (the same visibility range as the chunk's own mesh: else far trees past
-                // their range showed as yellow)
-                style_chunk_entity(&mut e, group, preset, town);
-                e.insert(bevy::light::NotShadowCaster);
-                if let Some(b) = shared {
-                    e.insert((b, bevy::camera::visibility::NoAutoAabb));
+            let es = st.spawn_mesh(&mut commands, &mut meshes, &mut materials, &mut images, (key, group, m, n), walls);
+            for e in &es {
+                if group == road_view::LAYER_RAILS {
+                    // (no place: drawn beside the bricks, whichever the views choose)
+                    commands.entity(*e).insert(crate::rails_view::ChunkRails::new(crate::rails_view::Ground::chunk(&road, key)));
+                } else if let Some(p) = whole(key) {
+                    commands.entity(*e).insert(p);
                 }
-                ents.push(e.id());
             }
-            let mut e = commands.spawn((
-                WorldEntity,
-                Rebased,
-                Mesh3d(mh),
-                MeshMaterial3d(mat),
-                Transform::from_translation(pos),
-                Visibility::Hidden,
-                ChunkGroup(group),
-            ));
-            style_chunk_entity(&mut e, group, preset, town);
-            if let Some(b) = shared {
-                e.insert((b, bevy::camera::visibility::NoAutoAabb));
-            }
-            ents.push(e.id());
-            event(0, 1);
-            event(1, nt as u64);
+            c.tris += n;
+            c.entities.extend(es);
         }
-        st.spawned.insert(
-            key,
-            Spawned {
-                entities: ents,
-                tris,
-            },
-        );
+        st.spawned.insert(key, c);
+    }
+
+    // The bricks of the chunks near a car a view follows (none while the detail groups are
+    // left out: a brick's meshes hold them with its ground).
+    st.all_cut = true;
+    if st.cut_for.0 != crate::quality::current() {
+        st.cut_for = (crate::quality::current(), st.cut_for.1 + 1);
+        st.cutting.clear();
+        for (e, _) in st.spawned.values_mut().filter_map(|c| c.cut.take()).flat_map(|c| c.parts) {
+            commands.entity(e).despawn();
+        }
+    }
+    if let Some(near) = near.filter(|_| !SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed)) {
+        let cars: Vec<[f64; 2]> = views.iter().filter_map(|f| crate::choice::followed(&sim.0, &rewind, f.car)).chain([[x, z]]).collect();
+        let far = |k: &Key| cars.iter().map(|c| dist_to(*k, c[0], c[1])).fold(f64::INFINITY, f64::min) - near as f64;
+        let mut order: Vec<(Key, f64)> = st.spawned.keys().map(|k| (*k, far(k))).collect();
+        order.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        // (a quarter of a frame's upload: chunks may come in the same one)
+        let mut budget = SPAWN_TRIS / 4;
+        for (key, d) in order {
+            let mut c = st.spawned.remove(&key).unwrap();
+            match &mut c.cut {
+                Some(_) if d > CUT_KEPT => {
+                    for (e, _) in c.cut.take().unwrap().parts {
+                        commands.entity(e).despawn();
+                    }
+                }
+                Some(cut) => cut.advance(&mut commands, &mut budget, |commands, group, m, n| st.spawn_mesh(commands, &mut meshes, &mut materials, &mut images, (key, group, m, n), None)),
+                None if d <= CUT_AHEAD && st.plan.chunks.get(&key).is_some_and(|c| c.shown) && st.cutting.len() < WORKERS && st.cutting.insert(key) => {
+                    let _ = st.jobs.send(Job::Cut { gen: st.cut_for.1, key, preset: st.cut_for.0, made: Vec::new(), road: road.clone(), sh: sh.clone() });
+                }
+                None => {}
+            }
+            st.all_cut &= d > CUT_AHEAD || c.cut.as_ref().is_some_and(|c| c.shown);
+            st.spawned.insert(key, c);
+        }
     }
 
     (st.plan.load, st.plan.unload) = crate::quality::current().radii();
@@ -876,6 +984,7 @@ pub(crate) fn stream(
         let _ = st.jobs.send(Job::Chunk {
             gen: st.gen,
             key,
+            mid: near.is_some(),
             road: road.clone(),
             sh: sh.clone(),
         });
@@ -884,6 +993,7 @@ pub(crate) fn stream(
         let _ = st.jobs.send(Job::Far {
             gen: st.gen,
             id: f.id,
+            mid: near.is_some(),
             centre: f.centre,
             holes: f.holes,
             road: road.clone(),
@@ -920,8 +1030,9 @@ pub struct ChunkGroup(pub u8);
 /// 0: terrain (shadow under the real sky); 7: junction surfaces and paint (no shadow; on
 /// `low`, which has no shadows, drawn with the terrain in group 0, no draw of its own);
 /// 12: the shallow-water band (alpha-blended over the sea plane, no shadow);
-/// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway,
-/// structures, scenery; 18: minor roads (no shadow); 19: minor roads on the earth behind
+/// 1: road surfaces (shadow on `high`: bridge decks); 2: barriers, railway, structures,
+/// scenery; 21: guard rails (drawn and casting as 2; made again when one is bent,
+/// `rails_view`); 18: minor roads (no shadow); 19: minor roads on the earth behind
 /// walls (no shadow, the walls' range); 3: trees; 4: buildings and walls;
 /// 6: props; 11: lights; 15, 16: parked vehicles' bodies and glass (`parking`).
 pub fn layer_group(layer: u8) -> u8 {
@@ -936,18 +1047,20 @@ pub fn layer_group(layer: u8) -> u8 {
         2 | st::LAYER_STRUCTURES | st::LAYER_SCENERY => 2,
         sc::LAYER_BUILDINGS | sc::LAYER_WALLS => sc::LAYER_BUILDINGS,
         r::LAYER_THIN if crate::world::hole_check() < 2 => 2,
+        // (`r::LAYER_RAILS`: a group of its own, the mesh `rails_view` makes again)
         other => other,
     }
 }
 
 /// Draw groups made of open panels on purpose, whose back faces the hole detector does
 /// not flag: trees, palms and hillside crowns (3), props and sleepers (6), lamps (11),
-/// verge tufts and delineators (13), parked vehicles and their glass (15, 16), guard
-/// rails, the contact wire and level crossing signs (`road_view::LAYER_THIN`).
+/// verge tufts and delineators (13), parked vehicles and their glass (15, 16), the
+/// contact wire and level crossing signs (`road_view::LAYER_THIN`), guard rails
+/// (`road_view::LAYER_RAILS`).
 pub fn two_sided_by_design(group: u8) -> bool {
     matches!(
         group,
-        3 | 6 | 11 | 13 | 15 | 16 | crate::road_view::LAYER_THIN
+        3 | 6 | 11 | 13 | 15 | 16 | crate::road_view::LAYER_THIN | crate::road_view::LAYER_RAILS
     )
 }
 
@@ -980,6 +1093,62 @@ pub fn merge_groups(list: Vec<(u8, Mesh, usize)>) -> Vec<(u8, Mesh, usize)> {
     }
     for o in &mut out {
         o.1.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+    }
+    out
+}
+
+/// What a draw group's material is made of (`Streamer`'s, `world_view`'s).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Surface {
+    Ground,
+    Lamp,
+    Paint,
+    Glass,
+    Water,
+    Setts,
+}
+
+pub(crate) fn surface(group: u8) -> Surface {
+    match group {
+        crate::structures_view::LAYER_LIGHTS => Surface::Lamp,
+        crate::parking::LAYER_VEHICLES => Surface::Paint,
+        crate::parking::LAYER_VEHICLE_GLASS => Surface::Glass,
+        road_view::LAYER_WATER => Surface::Water,
+        road_view::LAYER_SETTS => Surface::Setts,
+        _ => Surface::Ground,
+    }
+}
+
+/// The meshes of a place in a cut chunk, in as few as its rules allow: draw groups of one
+/// material that cast their shadows alike under either sky and are drawn as far (a near brick
+/// is never seen from its groups' ranges) are one mesh, named after its first group.
+/// The guard rails are left out: a chunk has them once, beside its bricks (`rails_view`), so a
+/// bend is made once whatever details the views draw the place in.
+pub(crate) fn merge_place(p: &Place, list: Vec<(u8, Mesh, usize)>, preset: crate::quality::Preset, town: bool) -> Vec<(u8, Mesh, usize)> {
+    let mid = p.detail == crate::place::Detail::Mid;
+    // (as far from a camera as a near brick can be drawn: across it, and behind the car)
+    let across = (p.area[1] - p.area[0]).hypot(p.area[3] - p.area[2]);
+    let most = preset.level().near.map_or(0.0, |r| r as f64) + crate::choice::HYSTERESIS + across + 20.0;
+    let kind = |g: u8| {
+        let range = preset.range(g, town).filter(|r| mid || (*r as f64) < most).map(f32::to_bits);
+        (surface(g), range, [false, true].map(|sky| chunk_casts(g, preset, sky)))
+    };
+    let mut out: Vec<(u8, Mesh, usize)> = Vec::new();
+    for (g, m, n) in road_view::with_low(mid, || merge_groups(list)) {
+        if g == road_view::LAYER_RAILS {
+            continue;
+        }
+        if let Some(o) = out.iter_mut().find(|o| kind(o.0) == kind(g) && crate::world::hole_check() < 3) {
+            if o.1.merge(&m).is_ok() {
+                // (named after one drawn to any distance, if there is one)
+                if preset.range(o.0, town).is_some() && preset.range(g, town).is_none() {
+                    o.0 = g;
+                }
+                o.2 += n;
+                continue;
+            }
+        }
+        out.push((g, m, n));
     }
     out
 }
@@ -1042,14 +1211,18 @@ pub fn style_chunk_entity(
             e.remove::<bevy::camera::visibility::VisibilityRange>();
         }
     }
-    if chunk_casts(group, preset, crate::sky::enabled()) {
+    let casts = chunk_casts(group, preset, crate::sky::enabled());
+    e.insert(crate::choice::Brick { casts });
+    if casts != crate::levels::Cast::Never {
         e.remove::<bevy::light::NotShadowCaster>();
     } else {
         e.insert(bevy::light::NotShadowCaster);
     }
 }
 
-/// Whether a chunk entity of draw group `group` casts the sun's shadow.
+/// When a chunk entity of draw group `group` casts the sun's shadow: the rule of its kind in
+/// the settings file (`levels::Casters`); never on a level without shadows. Why the file's
+/// values are what they are:
 ///
 /// Under the painted sky (web, iPad) the sun stands high over the coast all day: the ground
 /// (terrain, water) shades nothing a player sees, and the road casts only on `high`, for
@@ -1069,19 +1242,27 @@ pub fn style_chunk_entity(
 /// wall crosses a patch and the skirt under the verge's outer edge (below the ground). In Cefalù's old town, nearly all paving, they were 4.4 to 5.7 M
 /// of the 7.7 to 8.9 M shadow triangles at `high` (three street views, counted offscreen
 /// on 2026-12-20); the walls themselves (group 4) still cast.
-pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> bool {
+pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> crate::levels::Cast {
+    use crate::{levels::Cast, parking as p, road_view as r, scenery_view as s};
+    let Some(c) = preset.shadow_under(real_sky).map(|s| s.casts) else {
+        return Cast::Never;
+    };
     match group {
-        0 => real_sky,
-        1 => real_sky || preset.road_casts(),
-        crate::road_view::LAYER_WATER
-        | crate::road_view::LAYER_SETTS
+        0 => c.ground,
+        1 => c.roads,
+        3 => c.trees,
+        s::LAYER_BUILDINGS | s::LAYER_WALLS => c.buildings,
+        s::LAYER_PROPS => c.props,
+        p::LAYER_VEHICLES | p::LAYER_VEHICLE_GLASS => c.parked,
+        r::LAYER_WATER
+        | r::LAYER_SETTS
         | crate::structures_view::LAYER_LIGHTS
-        | crate::road_view::LAYER_VERGE
-        | crate::road_view::LAYER_MINOR
-        | crate::road_view::LAYER_MINOR_EARTH
+        | r::LAYER_VERGE
+        | r::LAYER_MINOR
+        | r::LAYER_MINOR_EARTH
         | crate::junction_view::LAYER_JUNCTION
-        | crate::scenery_view::LAYER_MASONRY => false,
-        _ => true,
+        | s::LAYER_MASONRY => Cast::Never,
+        _ => c.structures,
     }
 }
 

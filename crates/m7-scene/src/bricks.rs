@@ -35,6 +35,25 @@ pub const OPEN: &str = "open";
 
 const MAGIC: &[u8; 8] = b"M7BRICK\0";
 const HEADER: usize = 8 + 4 + 1 + 1 + 1 + 4 + 4 + 8 + 8;
+/// The bricks' cell level.
+pub const LEVEL: u8 = 11;
+
+/// The list beside a scene file baked for some of its bricks only (`m7-bake --bricks`,
+/// `NAME.bricks`): the game's tool cuts those and no others from it.
+pub const CHOSEN: &str = "bricks";
+
+/// The bricks a list names by their cells' tokens, set apart by commas or white space.
+pub fn chosen(list: &str) -> Result<Vec<Cell>, String> {
+    let mut v = list
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|t| !t.is_empty())
+        .map(|t| Cell::from_token(t).filter(|c| c.level == LEVEL).ok_or(format!("{t}: not a scene brick's cell (S2 level {LEVEL}, such as 478210c)")))
+        .collect::<Result<Vec<_>, _>>()?;
+    v.sort();
+    v.dedup();
+    if v.is_empty() { Err("no brick named".into()) } else { Ok(v) }
+}
+
 /// A height (or level) with no value.
 pub const NONE_Q: i32 = i32::MIN;
 
@@ -863,6 +882,15 @@ pub fn index_of(b: &[u8]) -> Result<Vec<Cell>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chosen_bricks_are_named_by_token() {
+        let two = chosen("478210c, 4782114\r\n\t478210c\r\n").unwrap();
+        assert_eq!(two.iter().map(|c| c.token()).collect::<Vec<_>>(), ["478210c", "4782114"]);
+        assert!(chosen(" \n").is_err() && chosen("478210c,none").is_err());
+        let parent = two[0].parent(LEVEL - 1).token();
+        assert!(chosen(&parent).unwrap_err().contains(&parent), "a cell of another level");
+    }
 
     #[test]
     fn objects_round_trip_and_refuse_damage() {

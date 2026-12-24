@@ -70,7 +70,8 @@ fn put(s: &mut Sim, at: &str) -> Answer {
     }
     let pose = s.cars[0].car.chassis_pose();
     let (p, f) = (pose.translation, pose.rotation * m7_physics::nalgebra::Vector3::x());
-    let said = said.map(|l| l.replace(", once the ground there is read", ""));
+    // (the name alone: bricks that list their places name no station with it)
+    let said = said.map(|l| l.replace(", once the ground there is read", "").split(" (").next().unwrap_or_default().to_string());
     (format!("{said:?}"), vec![p.x, p.y, p.z, f.x, f.z])
 }
 
@@ -93,7 +94,7 @@ fn hit(s: &mut Sim, o: &crate::layout::Obstacle, terrain: &dyn m7_physics::Terra
     let off = |q: &([f64; 2], f64, f64)| if foot.is_nan() { 0.0 } else { (q.1 - foot).abs() };
     let (p, y, k) = [from(1.0), from(-1.0)].into_iter().min_by(|a, b| off(a).total_cmp(&off(b))).unwrap();
     s.teleport_level(0, p, (k * n[1]).atan2(-k * n[0]), y + 0.3);
-    s.rails = Default::default();
+    s.changes.clear();
     s.cars[0].car.set_motion(m7_physics::nalgebra::Vector3::new(12.0, 0.0, 0.0), Default::default());
     let mut peak: f64 = 0.0;
     for _ in 0..(1.0 / crate::sim::DT) as usize {

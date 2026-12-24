@@ -21,11 +21,16 @@
 //! accepted on arrival: the world scene has no runs (the coast run is on the tusa-cefalu
 //! scene of the pack), so the box is where a run will start once it has one there.
 //!
+//! G in a scene of bricks goes from place to place ([`next_stop`], [`go_to`]): the car's start becomes
+//! the next listed place, and the simulation waits for its ground (`Sim::place`).
+//!
 //! The lane is found in the tiles in memory: each tile's surface knows the road pieces in
 //! its cell and 128 m round it (`m7_scene::world::MARGIN`).
 
 use crate::scene::SceneId;
+use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use m7_scene::places::Place;
 use m7_scene::s2cell;
 use m7_scene::roads::{Roads, Which};
 
@@ -68,6 +73,149 @@ pub type Landing = ([f64; 2], f64, f64, f64);
 /// `--at`'s words for a position and heading, exactly there.
 fn at_words(p: [f64; 2], yaw: f64) -> String {
     format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees())
+}
+
+/// `--at`'s words for a listed place, in the metres of the area that holds it: exactly there
+/// with its heading, else on the road nearest it.
+pub fn place_words(w: &crate::world_store::World, p: &Place) -> String {
+    let frame = w.area_of(p.brick).map_or(w.frame, |a| a.frame);
+    let to_local = |la: f64, lo: f64| frame.local_of(s2cell::xyz_of_latlon(la, lo));
+    let q = to_local(p.at[0], p.at[1]);
+    match p.heading_deg {
+        Some(deg) => at_words(q, crate::challenge_file::bearing_yaw(&to_local, p.at[0], p.at[1], deg)),
+        None => format!("{:.3},{:.3}", q[0], q[1]),
+    }
+}
+
+/// Where G went last (`Sim::went`): the words of the place and those of the car's start
+/// before it.
+pub type Went = (String, Option<String>);
+
+/// A place G goes to: the words of the car's start there, its area and its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stop {
+    words: String,
+    pub area: String,
+    pub name: String,
+}
+
+/// A place G goes to in another area of the folder: opening it holds the frame for up to some
+/// seconds, so the screen says where to first ([`Going::ask`]) and [`arrive`] goes there
+/// once that has been drawn.
+#[derive(Resource, Default)]
+pub struct Going(Option<OnTheWay>);
+
+/// Where to, the updates left before the area is opened, and the scene G was pressed in
+/// (`Sim::scene_gen`): changed in between, the newer choice stands.
+struct OnTheWay {
+    stop: Stop,
+    wait: u8,
+    scene: u32,
+}
+
+/// The area is opened this many updates after G: the words are drawn in G's own, and that
+/// frame and the next are through the renderer (a frame behind the simulation) by then.
+const SHOWN_AFTER: u8 = 3;
+
+impl Going {
+    /// Goes to `stop` in a moment; what the screen says until then.
+    pub fn ask(&mut self, sim: &crate::sim::Sim, stop: Stop) -> String {
+        let words = going_words(&stop);
+        self.0 = Some(OnTheWay { stop, wait: SHOWN_AFTER, scene: sim.scene_gen });
+        words
+    }
+
+    pub fn pending(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
+fn going_words(stop: &Stop) -> String {
+    crate::hud::ascii(&format!("{}: loading the ground...", stop.name))
+}
+
+/// The second half of G's way to another area: the area opened, the car at the place, and
+/// the place's name on the screen instead of the words before it (or why it is not there).
+/// A timed run started in between keeps the scene, as ever.
+pub fn arrive(
+    mut going: ResMut<Going>,
+    mut sim: ResMut<crate::SimRes>,
+    runs: Res<crate::course_run::Runs>,
+    mut ui: ResMut<crate::control::ControlUi>,
+    time: Res<Time>,
+) {
+    let Some(OnTheWay { stop, wait, scene }) = going.0.take() else {
+        return;
+    };
+    let before = going_words(&stop);
+    if sim.0.scene_gen != scene {
+        ui.toasts.retain(|t| t.0 != before);
+        return;
+    }
+    if wait > 0 {
+        going.0 = Some(OnTheWay { stop, wait: wait - 1, scene });
+        return;
+    }
+    let t0 = Instant::now();
+    let put = match crate::course_run::scene_held(&runs) {
+        Some(why) => Err(crate::course_run::held_text(&runs, why)),
+        None => go_to(&mut sim.0, &stop),
+    };
+    match &put {
+        Ok(_) => info!("G: {} in {}, opened in {:.2} s", stop.name, stop.area, t0.elapsed().as_secs_f64()),
+        Err(e) => warn!("G: {} in {}: {e}", stop.name, stop.area),
+    }
+    ui.toasts.retain(|t| t.0 != before);
+    let (text, seconds) = match put {
+        Ok(name) => (crate::hud::ascii(&name), 3.0),
+        Err(e) => (e, 6.0),
+    };
+    ui.toast(text, time.elapsed_secs_f64() + seconds);
+}
+
+/// G in a scene of bricks: the next place G stops at (`scene::stops`). Next after the one G went to last, also when the car could not be
+/// put there, unless the car has been given another start since: then after the one
+/// nearest the car. None: no scene of bricks, or one with no such place (G then goes to
+/// the next scene).
+pub fn next_stop(sim: &crate::sim::Sim) -> Option<Stop> {
+    let w = sim.world.clone()?;
+    // (the car's start there, its area, its name)
+    let stop = |p: &Place| Some((place_words(&w, p), w.area_of(p.brick)?.name.clone(), p.name.clone()));
+    let mut stops: Vec<(String, String, String)> = crate::scene::stops(&w)?.iter().filter_map(stop).collect();
+    // (two places with one start are one stop)
+    let mut seen = std::collections::HashSet::new();
+    stops.retain(|s| seen.insert((s.0.clone(), s.1.clone())));
+    let start = sim.cars[0].start_at.as_ref().filter(|s| s.0 == SceneId::World).map(|s| s.1.clone());
+    let went = sim.went.as_ref().filter(|(to, before)| start.is_none() || start.as_ref() == Some(to) || start == *before);
+    let last = went.map(|g| g.0.clone()).or(start);
+    let car = sim.ground_place();
+    // (in the car's own area: another's metres are its own)
+    let far = |s: &(String, String, String)| crate::cli::at_coords(&s.0).filter(|_| s.1 == w.area).and_then(Result::ok).map_or(f64::INFINITY, |(x, z, ..)| (x - car[0]).hypot(z - car[1]));
+    let near = || (0..stops.len()).filter(|&k| far(&stops[k]).is_finite()).min_by(|&a, &b| far(&stops[a]).total_cmp(&far(&stops[b])));
+    let here = stops.iter().position(|s| Some(&s.0) == last.as_ref()).or_else(near);
+    if stops.is_empty() {
+        return None;
+    }
+    let (words, area, name) = stops.swap_remove(here.map_or(0, |k| (k + 1) % stops.len()));
+    Some(Stop { words, area, name })
+}
+
+/// The car at `stop`, which becomes its start; a place in another area of the folder (its
+/// bricks in a frame of their own) opens that one first. Returns the place's name.
+pub fn go_to(sim: &mut crate::sim::Sim, stop: &Stop) -> Result<String, String> {
+    let start = sim.cars[0].start_at.as_ref().filter(|s| s.0 == SceneId::World).map(|s| s.1.clone());
+    let here = sim.world.as_ref().is_some_and(|w| w.area == stop.area);
+    let there = if here { Ok(()) } else { sim.set_world_area(&stop.area) };
+    let put = there.and_then(|_| sim.set_start(0, &stop.words));
+    sim.went = Some((stop.words.clone(), start));
+    put.map(|_| stop.name.clone())
+}
+
+/// G at once, also to another area (the tests').
+#[cfg(test)]
+pub fn next_place(sim: &mut crate::sim::Sim) -> Option<Result<String, String>> {
+    let stop = next_stop(sim)?;
+    Some(go_to(sim, &stop))
 }
 
 /// The first half: the world scene, the car at the place (latitude, longitude [deg]).
@@ -412,5 +560,360 @@ mod tests {
         // Any place of the frame beyond its reach is refused.
         let far_away = s2cell::latlon_of_xyz(w.frame.xyz(40_000.0, 0.0));
         assert!(start(&mut sim, far_away).is_err());
+    }
+
+    /// Bricks round Riva and Arco cut from the Busa's scene file (its ground as measured
+    /// taken as finished: nothing here looks at the ground's shape), without and with their
+    /// places listed: G goes round the towns and villages whose brick is there, always the
+    /// same way, the car on a road at each; `--at` takes the listed names, and only those.
+    #[test]
+    fn g_goes_from_place_to_place_in_a_scene_of_bricks() {
+        use crate::world_bricks as wb;
+        use crate::world_store::World;
+        use m7_scene::{bricks::List as Rows, places::{self, List}};
+        use std::sync::Arc;
+        assert_eq!(places::BRICK_LEVEL, wb::BRICK_LEVEL);
+        assert_eq!(places::REACH, ROAD_REACH);
+        let road = crate::scene::road(SceneId::Busa).unwrap();
+        let f = m7_scene::world::s2frame(&road.scene).unwrap();
+        // What the whole scene lists, and the two bricks of it that are baked.
+        let all = std::env::temp_dir().join(format!("m7-places-{}", std::process::id()));
+        std::fs::remove_dir_all(&all).ok();
+        let every = wb::brick_cells(&road, &f);
+        let put = |root: &std::path::Path, bricks: &[m7_scene::s2cell::Cell]| {
+            let (files, said) = places::lists(root, &f, &road.scene, &road.terrain, bricks).unwrap();
+            println!("{said}");
+            for (rel, b) in files {
+                std::fs::create_dir_all(root.join(&rel).parent().unwrap()).unwrap();
+                std::fs::write(root.join(&rel), b).unwrap();
+            }
+        };
+        put(&all, &every);
+        let list = List::path(every[0].parent(m7_scene::bricks::LIST_LEVEL));
+        let whole = List::from_bytes(&std::fs::read(all.join(&list)).unwrap()).unwrap().places(&[]);
+        let of = |n: &str| whole.iter().find(|p| p.name == n).unwrap();
+        let bricks = [of("Riva del Garda").brick, of("Arco").brick];
+        assert_ne!(bricks[0], bricks[1]);
+        let here: Vec<&Place> = whole.iter().filter(|p| bricks.contains(&p.brick)).collect();
+        let towns: Vec<&str> = here.iter().filter(|p| p.stop).map(|p| p.name.as_str()).collect();
+        let absent = whole.iter().find(|p| p.stop && !bricks.contains(&p.brick)).expect("a place in another brick");
+        assert!(towns.len() >= 2, "{towns:?}");
+
+        let sim_of = |root: &std::path::Path| {
+            let w = Arc::new(World::open(root, None).unwrap());
+            let mut sim = crate::sim::Sim::new();
+            (sim.layout, sim.terrain, sim.scene, sim.world) = (w.layout(), w.terrain.clone(), SceneId::World, Some(w));
+            sim.cars[0].car.set_terrain(sim.terrain.clone());
+            sim.reset_to_start(0);
+            sim
+        };
+        let settle = |sim: &mut crate::sim::Sim| {
+            let t0 = std::time::Instant::now();
+            while sim.world_place.is_some() || sim.world_hold {
+                assert!(t0.elapsed().as_secs() < 120, "the ground was not read");
+                sim.advance(0.0, &Default::default());
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert!(sim.world_said.is_none(), "{:?}", sim.world_said);
+            let p = sim.cars[0].car.cg_position();
+            (sim.world.as_ref().unwrap().street_at(p.x, p.z, 50.0, Which::Any).expect("a road by the car"), [p.x, p.z])
+        };
+        let round = |sim: &mut crate::sim::Sim| -> Vec<String> {
+            (0..crate::scene::stops(sim.world.as_ref().unwrap()).unwrap().len())
+                .map(|_| {
+                    let name = next_place(sim).expect("a place to go to").unwrap();
+                    let (on, _) = settle(sim);
+                    assert!(on.d.abs() < on.at.hw[0].max(on.at.hw[1]), "{name}: {} m off the road's middle", on.d);
+                    name
+                })
+                .collect()
+        };
+
+        // Not listed (baked before the lists): the headers' places.
+        let root = all.join("before");
+        wb::bake_road(&road, &road.scene, &f, &root, Some(&bricks)).unwrap();
+        let baked = all.join("baked.places");
+        std::fs::rename(root.join(&list), &baked).unwrap();
+        let mut sim = sim_of(&root);
+        assert!(crate::scene::places(sim.world.as_ref().unwrap()).is_none());
+        // (those near a road: fewer than the list has)
+        let first = round(&mut sim);
+        assert!(first.iter().any(|n| n == "Riva del Garda") && first.iter().any(|n| n == "Arco"), "{first:?}");
+        assert_eq!(round(&mut sim), first);
+        drop(sim);
+
+        // Listed, as the bake of the bricks lists them.
+        let listed = all.join("listed");
+        std::fs::rename(&root, &listed).unwrap();
+        assert!(listed.join(Rows::path(every[0].parent(5))).is_file());
+        std::fs::rename(&baked, listed.join(&list)).unwrap();
+        let mut sim = sim_of(&listed);
+        let names = sim.start_names();
+        assert_eq!(names, here.iter().map(|p| p.name.clone()).collect::<Vec<_>>());
+        let a = round(&mut sim);
+        // (every one once, in the list's order from where it began; the same again)
+        let k = towns.iter().position(|t| *t == a[0]).unwrap();
+        assert_eq!(a, towns.iter().cycle().skip(k).take(towns.len()).map(|t| t.to_string()).collect::<Vec<_>>());
+        assert_eq!(round(&mut sim), a);
+        // By name: where the scene file puts the car, facing the same way.
+        let mut pack = crate::sim::Sim::new();
+        pack.set_scene(SceneId::Busa).unwrap();
+        for p in &here {
+            sim.set_start(0, &p.name.to_uppercase()).unwrap();
+            pack.set_start(0, &p.name).unwrap();
+            let (_, q) = settle(&mut sim);
+            let (a, b) = (sim.cars[0].car.chassis_pose(), pack.cars[0].car.chassis_pose());
+            assert!((a.translation.vector - b.translation.vector).norm() < 0.01, "{}: {q:?} against {:?}", p.name, b.translation);
+            assert!(a.rotation.angle_to(&b.rotation) < 1e-3, "{}", p.name);
+        }
+        // A place the car could not be put at (its start dropped, the car where it was), or
+        // one refused at once: G goes on from it, not to it again.
+        let gone = next_place(&mut sim).unwrap().unwrap();
+        settle(&mut sim);
+        let k = towns.iter().position(|t| *t == gone).unwrap();
+        sim.cars[0].start_at = None;
+        let q = m7_scene::s2cell::xyz_of_latlon(of(&a[0]).at[0], of(&a[0]).at[1]);
+        let q = f.local_of(q);
+        sim.teleport(0, q, 0.0);
+        assert_eq!(next_place(&mut sim).unwrap().unwrap(), towns[(k + 1) % towns.len()]);
+        settle(&mut sim);
+        let e = sim.set_start(0, &absent.name).unwrap_err();
+        assert!(e.contains("Arco") && !e.contains(&format!("{},", absent.name)), "{e}");
+        assert!(sim.set_start(0, "1000").is_ok(), "a station still");
+        drop(sim);
+
+        // Listed for one brick only (the other baked before the lists): both are offered.
+        let part = all.join("part");
+        std::fs::rename(&listed, &part).unwrap();
+        std::fs::remove_file(part.join(&list)).unwrap();
+        put(&part, &bricks[..1]);
+        let mut sim = sim_of(&part);
+        let mut got = round(&mut sim);
+        let mut want = first.clone();
+        (got.sort(), want.sort());
+        assert_eq!(got, want);
+        drop(sim);
+        std::fs::remove_dir_all(&all).ok();
+    }
+
+    /// A simulation in the first area of the bricks at `root`.
+    fn sim_in(root: &std::path::Path) -> crate::sim::Sim {
+        let w = std::sync::Arc::new(crate::world_store::World::open(root, None).unwrap());
+        let mut sim = crate::sim::Sim::new();
+        (sim.layout, sim.terrain, sim.scene, sim.world) = (w.layout(), w.terrain.clone(), SceneId::World, Some(w));
+        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        sim.reset_to_start(0);
+        sim
+    }
+
+    /// The ground round the car read, then the car where it was put: at latitude and
+    /// longitude, or why it is not on the ground.
+    fn standing(sim: &mut crate::sim::Sim) -> Result<[f64; 2], String> {
+        let t0 = std::time::Instant::now();
+        while sim.world_place.is_some() || sim.world_hold {
+            if t0.elapsed().as_secs() > 120 {
+                return Err("the ground was not read in 120 s".into());
+            }
+            sim.advance(0.0, &Default::default());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        if let Some((e, _)) = &sim.world_said {
+            return Err(e.clone());
+        }
+        let w = sim.world.clone().unwrap();
+        let p = sim.cars[0].car.cg_position();
+        if !w.ready_near([p.x, p.z]) {
+            return Err(format!("no ground at {:.0}, {:.0}", p.x, p.z));
+        }
+        // (a second on its wheels: on the ground, a deck or a tunnel's floor)
+        for _ in 0..60 {
+            sim.advance(1.0 / 60.0, &Default::default());
+        }
+        let q = sim.cars[0].car.cg_position();
+        if !((q.y - p.y).abs() < 1.0) {
+            return Err(format!("the car fell from {:.1} m to {:.1} m", p.y, q.y));
+        }
+        Ok(s2cell::latlon_of_xyz(w.frame.xyz(p.x, p.z)))
+    }
+
+    /// The distance between two places on the earth [m].
+    fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+        let (a, b) = (s2cell::xyz_of_latlon(a[0], a[1]), s2cell::xyz_of_latlon(b[0], b[1]));
+        6_371_000.0 * (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+    }
+
+    /// Every place the folder at `root` lists, reached by its `--at` name or as G puts the
+    /// car there, has ground under the car, within `ROAD_REACH` of the place; G alone goes to
+    /// each stop once and comes back round. Returns the faults, and the places and stops.
+    fn round_trip(root: &std::path::Path) -> (Vec<String>, usize, usize) {
+        let mut sim = sim_in(root);
+        let mut faults = Vec::new();
+        let places = crate::scene::places(sim.world.as_ref().unwrap()).expect("places listed");
+        for p in &places {
+            // (a name two places share is the first one's)
+            let first = places.iter().find(|q| q.name == p.name).unwrap();
+            match sim.set_start(0, &p.name).and_then(|_| standing(&mut sim)) {
+                Ok(q) if apart(q, first.at) <= ROAD_REACH + 1.0 => {}
+                Ok(q) => faults.push(format!("{}: the car {:.0} m from it", p.name, apart(q, first.at))),
+                Err(e) => faults.push(format!("{}: {e}", p.name)),
+            }
+            sim.world_said = None;
+        }
+        let w = sim.world.clone().unwrap();
+        let words: std::collections::BTreeSet<String> = crate::scene::stops(&w).unwrap().iter().map(|p| place_words(&w, p)).collect();
+        let mut went = Vec::new();
+        let mut slowest = (0.0, String::new());
+        for _ in 0..=words.len() {
+            let (t0, area) = (std::time::Instant::now(), sim.world.as_ref().unwrap().area.clone());
+            let put = next_place(&mut sim);
+            let took = t0.elapsed().as_secs_f64();
+            if sim.world.as_ref().unwrap().area != area && took > slowest.0 {
+                slowest = (took, sim.world.as_ref().unwrap().area.clone());
+            }
+            match put.expect("a place to go to").and_then(|n| standing(&mut sim).map(|_| n)) {
+                Ok(n) => went.push((n, sim.cars[0].start_at.clone().unwrap().1)),
+                Err(e) => faults.push(format!("G after {:?}: {e}", went.last())),
+            }
+            sim.world_said = None;
+        }
+        if slowest.0 > 0.0 {
+            println!("the slowest change of region: {:.2} s, to {}", slowest.0, slowest.1);
+        }
+        if went.first() != went.last() || went.iter().map(|w| w.1.clone()).collect::<std::collections::BTreeSet<_>>() != words {
+            faults.push(format!("G's round: {went:?}"));
+        }
+        (faults, places.len(), words.len())
+    }
+
+    /// Two made-up scenes far apart, each baked in its own level-5 cell's frame, put in one
+    /// folder: G and `--at` go to the places of both, each on its own ground, and the restart
+    /// key keeps the car there; a jump by latitude and longitude too.
+    #[test]
+    fn one_folder_holds_scenes_of_several_frames() {
+        use m7_scene::bricks;
+        let base = crate::world_bricks::tests::scratch("frames");
+        let root = base.join("both").join(bricks::FOLDER);
+        let mut at = Vec::new();
+        for (name, lat, lon) in [("South Town", 37.98, 14.23), ("North Town", 45.9, 10.85)] {
+            let t = m7_scene::geo::Tangent::cells(lat, lon);
+            let q = t.latlon_to_local(lat, lon);
+            let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
+            let mut scene = road.scene.clone();
+            scene.places.truncate(1);
+            scene.places[0] = m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) };
+            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene, path: Default::default(), modified: None, file: Default::default() };
+            crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
+            at.push([lat, lon]);
+        }
+
+        let mut sim = sim_in(&root);
+        assert_eq!(sim.world.as_ref().unwrap().areas.len(), 2);
+        let (faults, places, stops) = round_trip(&root);
+        assert!(faults.is_empty(), "{faults:#?}");
+        assert_eq!((places, stops), (2, 2));
+        // By the key: to the other area the place is named first, the area opened
+        // `SHOWN_AFTER` updates later; then the place's name alone. Another scene chosen in
+        // between stands.
+        {
+            use bevy::ecs::system::RunSystemOnce;
+            let mut held = sim_in(&root);
+            held.set_start(0, "South Town").unwrap();
+            standing(&mut held).unwrap();
+            let (area, runs, mut going) = (held.world.as_ref().unwrap().area.clone(), crate::course_run::Runs::for_tests(), Going::default());
+            let mut other = Going::default();
+            crate::input::next_scene(&mut held, &runs, &mut other).unwrap();
+            held.scene_gen += 1;
+            let said = crate::input::next_scene(&mut held, &runs, &mut going).unwrap().unwrap();
+            assert_eq!(said, "North Town: loading the ground...");
+            assert_eq!(crate::input::next_scene(&mut held, &runs, &mut going), Ok(None), "G again: on its way");
+            let mut ui = crate::control::ControlUi::default();
+            ui.toast(said.clone(), 3.0);
+            let mut w = World::new();
+            w.insert_resource(crate::SimRes(held));
+            w.insert_resource(runs);
+            w.insert_resource(other);
+            w.insert_resource(ui);
+            w.insert_resource(Time::<()>::default());
+            w.run_system_once(arrive).unwrap();
+            assert!(!w.resource::<Going>().pending() && w.resource::<crate::control::ControlUi>().toasts.is_empty());
+            w.resource_mut::<crate::control::ControlUi>().toast(said.clone(), 3.0);
+            w.insert_resource(going);
+            for _ in 0..SHOWN_AFTER {
+                w.run_system_once(arrive).unwrap();
+                assert_eq!(w.resource::<crate::SimRes>().0.world.as_ref().unwrap().area, area);
+                assert_eq!(w.resource::<crate::control::ControlUi>().toasts[0].0, said);
+            }
+            w.run_system_once(arrive).unwrap();
+            assert_ne!(w.resource::<crate::SimRes>().0.world.as_ref().unwrap().area, area);
+            let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+            assert_eq!(toasts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["North Town"]);
+            assert!(!w.resource::<Going>().pending());
+        }
+        for (name, at) in ["North Town", "south-town", "north"].iter().zip([at[1], at[0], at[1]]) {
+            sim.set_start(0, name).unwrap();
+            let there = standing(&mut sim).unwrap();
+            assert!(apart(there, at) < ROAD_REACH, "{name}");
+            sim.reset_to_start(0);
+            assert!(apart(standing(&mut sim).unwrap(), at) < ROAD_REACH, "{name}, started again");
+        }
+        start(&mut sim, at[0]).unwrap();
+        assert!(apart(standing(&mut sim).unwrap(), at[0]) < ROAD_REACH, "a jump");
+        // (nowhere: refused, the car and its start as they were)
+        let kept = sim.cars[0].start_at.clone();
+        assert!(sim.set_start(0, "East Town").is_err() && start(&mut sim, [41.9, 12.5]).is_err());
+        assert_eq!(sim.cars[0].start_at, kept);
+
+        // The north's far heights gone: it cannot be opened, and the car, its start and the
+        // area stay as they were, by name and with G.
+        let files = |root: &std::path::Path, set: &str| -> Vec<std::path::PathBuf> { ["5", "9", "11"].iter().filter_map(|l| std::fs::read_dir(root.join(set).join(l)).ok()).flatten().flatten().map(|e| e.path()).collect() };
+        let north = |p: &std::path::Path| {
+            let n = p.file_name().unwrap().to_string_lossy();
+            s2cell::latlon_of_xyz(s2cell::Cell::from_token(n.split('.').next().unwrap()).unwrap().corners_xyz()[0])[0] > 42.0
+        };
+        let copy = |name: &str| {
+            let to = base.join(name).join(bricks::FOLDER);
+            for f in files(&root, bricks::OSM).into_iter().chain(files(&root, bricks::OPEN)).chain([root.join(bricks::INDEX)]) {
+                let t = to.join(f.strip_prefix(&root).unwrap());
+                std::fs::create_dir_all(t.parent().unwrap()).unwrap();
+                std::fs::copy(&f, t).unwrap();
+            }
+            to
+        };
+        let broken = copy("broken");
+        for f in files(&broken, bricks::OPEN).iter().filter(|f| north(f)) {
+            std::fs::remove_file(f).unwrap();
+        }
+        let mut sim = sim_in(&broken);
+        sim.set_start(0, "South Town").unwrap();
+        standing(&mut sim).unwrap();
+        let state = |s: &crate::sim::Sim| (s.cars[0].start_at.clone(), s.world.as_ref().unwrap().area.clone(), s.cars[0].car.cg_position());
+        let before = state(&sim);
+        assert!(before.0.is_some());
+        assert!(sim.set_start(0, "North Town").is_err() && state(&sim) == before);
+        assert!(next_place(&mut sim).unwrap().is_err() && state(&sim) == before);
+
+        // The north's list gone: the south is there without it, and G stays in it.
+        let part = copy("part");
+        for f in files(&part, bricks::OSM).iter().filter(|f| north(f) && f.parent().unwrap().ends_with("5")) {
+            std::fs::remove_file(f).unwrap();
+        }
+        let mut sim = sim_in(&part);
+        assert_eq!(sim.world.as_ref().unwrap().areas.len(), 1);
+        assert_eq!(next_place(&mut sim).unwrap().unwrap(), "South Town");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// Every pack's list: each place it names has ground under the car, and G goes round
+    /// them all (`M7_BRICKS`: folders or zips of scene bricks, comma separated).
+    #[test]
+    #[ignore = "needs folders or zips of scene bricks in $M7_BRICKS; minutes"]
+    fn every_listed_place_has_ground_under_the_car() {
+        let mut faults = Vec::new();
+        for root in std::env::var("M7_BRICKS").expect("M7_BRICKS").split(',') {
+            let (f, places, stops) = round_trip(std::path::Path::new(root));
+            println!("{root}: {places} places, {stops} stops of G, {} faults", f.len());
+            faults.extend(f.into_iter().map(|f| format!("{root}: {f}")));
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 }

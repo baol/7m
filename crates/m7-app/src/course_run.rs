@@ -921,11 +921,16 @@ pub fn go(
 }
 
 /// A list entry's marks in the metres of the scene open now: the lot's as they are, a road
-/// scene's through its georeference; none elsewhere (the world scene, another ground).
+/// scene's through its georeference, a world scene's through its frame where it has ground
+/// under the box (`challenge_list::world_marks`); none on another ground.
 pub fn marks_here(
     sim: &crate::sim::Sim,
     e: &crate::challenge_list::Entry,
 ) -> Option<crate::challenge_list::Marks> {
+    // (a world scene: wherever the world has ground under the box, `challenge_list::in_world`)
+    if let Some(w) = &sim.world {
+        return crate::challenge_list::world_marks(w, e);
+    }
     if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
         return None;
     }
@@ -3371,6 +3376,10 @@ mod tests {
     fn refused(r: &Runs, sim: &mut crate::sim::Sim) -> Option<Held> {
         let was = (sim.scene, sim.scene_gen);
         let why = scene_held(r);
+        if let Some(w) = why {
+            // (the next-scene key asks first, before it looks for a place to go to)
+            assert_eq!(crate::input::next_scene(sim, r, &mut Default::default()), Err(held_text(r, w)));
+        }
         let out = crate::input::choose_scene(sim, r, crate::scene::SceneId::Lot);
         assert_eq!(out.err(), why.map(|w| held_text(r, w)));
         assert_eq!((sim.scene, sim.scene_gen) == was, why.is_some());

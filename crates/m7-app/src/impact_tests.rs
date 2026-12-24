@@ -578,7 +578,7 @@ fn fuzz_setup(sim: &mut Sim, k: usize, u: &[f64; 12]) -> String {
     let w = Vector3::new(u[11] - 0.5, u[10] - 0.5, u[2] - 0.5) * 6.0;
     sim.teleport(0, [0.0, -50.0], 0.0);
     sim.cars[0].contact_state = Default::default();
-    sim.rails = Default::default();
+    sim.changes.clear();
     sim.cars[0].faults = 0;
     // Back off along the path until clear of everything.
     let mut origin = start;

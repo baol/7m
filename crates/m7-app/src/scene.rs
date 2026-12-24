@@ -3,7 +3,8 @@
 //! repository or the release packages (the regional terrain licence is unverified), so it
 //! may be missing: then the road scene is simply not offered.
 
-use m7_scene::{Scene, SceneTerrain};
+use crate::world_store::World;
+use m7_scene::{places::{List, Place}, s2cell::Cell, Scene, SceneTerrain};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -110,6 +111,48 @@ impl SceneId {
             .find(|s| s.offered() && s.available())
             .unwrap_or(SceneId::Lot)
     }
+}
+
+/// The places of the scene of bricks `w`, of every region of its folder, that have their
+/// starting brick there, and every challenge on the earth whose start box does, in G's order
+/// (`m7_scene::places`): the listed ones, with the headers' for bricks no list answers for.
+/// None: not a scene of bricks, or one baked before places were listed.
+pub fn places(w: &World) -> Option<Vec<Place>> {
+    let regions = crate::world_bricks::regions(&w.root)?.ok()?;
+    let headers = header_places(&regions);
+    let lists: Vec<&(Cell, List)> = regions.iter().flat_map(|b| &b.places).collect();
+    let of = |(c, l): &&(Cell, List)| l.places(&headers.iter().filter(|h| c.contains(h.home())).cloned().collect::<Vec<_>>());
+    let unlisted = headers.iter().filter(|h| !lists.iter().any(|(c, _)| c.contains(h.home()))).cloned();
+    (!lists.is_empty()).then(|| offered(lists.iter().flat_map(of).chain(unlisted).collect(), w))
+}
+
+/// The places G stops at in the scene of bricks `w`: of `places`, or, where none are
+/// listed, of the headers'. None: `w` is not a scene of bricks.
+pub fn stops(w: &World) -> Option<Vec<Place>> {
+    let regions = crate::world_bricks::regions(&w.root)?.ok()?;
+    let mut v = places(w).unwrap_or_else(|| offered(header_places(&regions), w));
+    v.retain(|p| p.stop);
+    Some(v)
+}
+
+/// The places with a start the bricks' headers name, each on the road nearest it.
+fn header_places(regions: &[Arc<crate::world_bricks::Bricks>]) -> Vec<Place> {
+    let of = |b: &Arc<crate::world_bricks::Bricks>| -> Vec<Place> {
+        let dir = b.directory();
+        let named = dir.places.iter().filter(|p| p.start.is_some() && p.kind != "start");
+        let at = |p: [f64; 2]| m7_scene::s2cell::latlon_of_xyz(b.frame.xyz(p[0], p[1]));
+        named.map(|p| Place::new(&p.name, &p.kind, at(p.p), None)).collect()
+    };
+    regions.iter().flat_map(of).collect()
+}
+
+/// `v` and the challenges on the earth, those whose brick `w`'s folder holds, in G's order.
+fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
+    let list = crate::challenge_list::list();
+    v.extend(list.iter().filter(|e| e.on_earth()).map(|e| Place::new(&e.name, "challenge", e.start.at, Some(e.start.deg))));
+    v.retain(|p| w.area_of(p.brick).is_some());
+    v.sort_by(|a, b| a.order().cmp(&b.order()));
+    v
 }
 
 /// A loaded road scene: the baked data (for drawing) and the physics surface over it.

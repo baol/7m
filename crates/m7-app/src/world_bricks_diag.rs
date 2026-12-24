@@ -185,7 +185,7 @@ fn why_far_pictures_differ() {
             let mut o = world_bake::CellOut::default();
             for k in (bb[2] / CHUNK).floor() as i32..=(bb[3] / CHUNK).floor() as i32 {
                 for i in (bb[0] / CHUNK).floor() as i32..=(bb[1] / CHUNK).floor() as i32 {
-                    if let Some(co) = world_bake::chunk_pieces(r, sh, (i, k), &f, face).remove(&(kc.i, kc.j)) {
+                    if let Some(co) = world_bake::chunk_pieces(r, sh, (i, k), &f, face, CHUNK_LEVEL).remove(&(kc.i, kc.j)) {
                         o.merge(co);
                     }
                 }
@@ -194,7 +194,7 @@ fn why_far_pictures_differ() {
         })
     };
     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
-    let sum = |kc: Cell, o: world_bake::CellOut| world_bake::cell_object(&f, kc, kind, o).map_or(0, |(m, _)| MeshObject::checksum(&m.to_bytes()));
+    let sum = |kc: Cell, o: world_bake::CellOut, r: &RoadScene, sh: &road_view::Shared| world_bake::cell_object(&f, kc, kind, o, &r.terrain, sh).map_or(0, |(m, _)| MeshObject::checksum(&m.to_bytes()));
     let sh_whole = crate::scenery_view::with_look(None, || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
     let mut ready: BTreeMap<(Cell, String), (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>)> = BTreeMap::new();
     for kc in pieces {
@@ -226,7 +226,7 @@ fn why_far_pictures_differ() {
                     }
                 }
             }
-            let same = sum(kc, crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc))) == sum(kc, crate::scenery_view::with_look(None, || out_of(&road, &sh_whole, kc)));
+            let same = sum(kc, crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc)), r, sh) == sum(kc, crate::scenery_view::with_look(None, || out_of(&road, &sh_whole, kc)), &road, &sh_whole);
             line.push_str(&format!(" | {v}: {} [{}]", if same { "equal" } else { "differs" }, d.join(", ")));
         }
         println!("WHYFAR {line}");

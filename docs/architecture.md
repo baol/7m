@@ -115,14 +115,15 @@ flowchart TB
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
+        changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
-        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
+        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
@@ -133,7 +134,7 @@ flowchart TB
         ffb["ffb: feel → writer → device<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
         audio["audio:<br/>synthesised voice"]
         web["web · stream_web<br/>(wasm32 only)"]
-        qual["quality governor"]
+        qual["quality governor<br/>levels (assets/quality.json)"]
     end
 
     phys[["m7-physics"]]
@@ -155,8 +156,8 @@ flowchart TB
 
 Points that hold the design together:
 
-- **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the guard
-  rails' deflection) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
+- **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the
+  drive's changes) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
   its controller, contacts, crush, filters and faults), player 1's first. A method acting on
   one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
@@ -332,6 +333,17 @@ Points that hold the design together:
   (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer
   are pure code with `libm` maths, so a recorded torque trace (`ffb/trace.rs`,
   `--ffb-record`, `--ffb-trace`) gives the same forces, bit for bit, on every system.
+- **One rendering pipeline, set by rules.** `low`, `medium` and `high` are three sets of
+  settings in `assets/quality.json` (`levels.rs`): picture, sky, shadows and what casts
+  them, how far each kind of thing is drawn, how far the near detail reaches. No drawing
+  code asks which level it is. A chunk near a car is cut in 64 m bricks, each built in the
+  near and the mid detail (`place.rs`, `road_view::chunk_bricks`); the meshes are shared by all
+  views. For each view `choice.rs` then takes, from what Bevy found in its picture and in
+  its shadow maps, the bricks in the other detail, those the ground hides from the eye
+  (`sight.rs`) and those the rules let cast nothing there. The detail follows the distance
+  to the car the view follows, the rest the distance to its camera. The builders take the
+  detail as an input (`road_view::with_low`, for the thread that builds), so near and mid are
+  built side by side.
 - **One paving, drawn, felt and heard.** Stone setts are described once, in
   `m7-scene`'s `setts.rs`: which stone lies at a place on the paving and how high its top
   is. `SceneTerrain` says where a point lies on it (`sett_place`: a street's centre line
@@ -344,6 +356,27 @@ Points that hold the design together:
   their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
   (`Tiles::lay_setts`). A picture stored without pattern coordinates (the world scene's
   bricks) shows them in the paving's mean colour.
+- **One list of what a drive changes.** The scene is as it was baked; what any car has changed
+  in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
+  contact), the tyre marks (by `effects`, since a mark lies at the height of the ground as
+  drawn: the one thing a view writes into the simulation), the cones come to rest (by the
+  tick). A change is named by its place: a rail by its two ends and heights, a cone by its
+  spot, a mark by its number, never by an obstacle's number, which depends on the order the
+  ground was read in. A reader keeps the count it has read up to and asks for what is new. What
+  a thing was before is kept as long as the replay reaches back, and a view asks for the moment
+  it shows (`At::shown`), so a replay shows rails, marks and cones as they were. The list is
+  cleared with the scene. The contact reads bends from it by name.
+- **One rail, bent and drawn.** A guard rail's bend is the world's, for any number of cars
+  (in the list of changes, above): per piece of rail, how far each node (every 0.5 m) is
+  pushed and to which side. The contact writes both in one number and reads only how far, so the side
+  changes no force. `rails_view` reads both: the chunk builder hands it a chunk's rails as
+  pieces (two ends, a post or not), and one function (`rail_mesh`) makes their mesh,
+  straight or bent, in a draw group of its own (`road_view::LAYER_RAILS`). The view asks the
+  list what is new (`Changes::since`), so it makes again only the rails of a chunk near a new bend, one job a frame, on the main thread. That mesh stands
+  beside the chunk's bricks and in none of them (`stream::merge_place`), so a bend is made
+  once whatever details the views draw the place in, and the bricks never change. The world
+  scene's chunks have the same mesh (`rails_view::Ground`), its pieces read from the rail
+  lines of the world tile in memory, the ones its obstacles are made of.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
@@ -384,19 +417,32 @@ Points that hold the design together:
   (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
   larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
-  it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
+  it (`world::GRID_ANCHOR`), and a folder holds one frame per region (`world_bricks::regions`: the
+  level-5 cells baked in it), each an area that G, `--at` and the globe open on the way to a
+  place of it. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
   which seeds a road's look (a building's, a wall's and a tree's come from their places on
   the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
   follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the file
   holds), so a brick draws and parks by the same code as the whole scene, on the ground of
   the same bake: `m7-bake --scene` writes one file in the bricks' metres, the scene pack's
-  and what the bricks are cut from; each brick is baked on its own, and a bake measures and
+  and what the bricks are cut from (with `--bricks` a file of the chosen bricks' ground,
+  `NAME-bricks.m7scene`, and the list of them beside it, which `7m --bake-world` cuts); each brick is baked on its own, and a bake measures and
   reports its borders with bricks already published (`world_bricks_border.rs`); a bake
   writes the coarse cells over the published ones, its
   own ground's values and others' beyond it (`world_bricks::coarse_over`,
   `bricks::over`), and the level-9 headers hold the box of the bakes' 2 m ground (on
   which the near ground is drawn) and list the places, those near a road as starts.
+  The same folder can be one file, a zip of it (`m7_scene::brick_zip`, `7m --zip-bricks`):
+  a third source of `world_fetch` beside the folder and the address, its objects handed
+  out by `world_store::read_object` like the others', read from the file one by one.
+  Beside each level-5 cell's brick list lies its list of places (`m7_scene::places`,
+  `osm/5/<token>.places`): what the map gives, brick by brick, and the changes of the
+  hand-edited `assets/places.json`, put on as the list is read. The game reads it with the
+  brick lists (`Bricks::places`; `scene::places`), leaves out a place whose starting brick is absent, adds the
+  challenges' start boxes from their own list, and G (`globe_jump::next_stop`, `go_to`; to another area `Going`, which names it on the screen first) and
+  `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
+  for the others, and with no list, the headers' places are used.
   The globe lists such a folder through the same door
   (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
   on this disk, with no per-second disk check. `World` and `world_view` read such a folder
@@ -413,7 +459,10 @@ Points that hold the design together:
   `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
   reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
   car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
-  (`course_view`), the globe's rings (`globe`, whose jump lands in a challenge's box,
+  (`course_view`; in a world scene of bricks, `course_view::world_starts` through
+  `challenge_list::in_world`, the entries whose box lies on the open world's ground, drawn
+  on a `course_view::Ground` as a scene file's are, the bricks' tiles answering for the
+  file's terrain), the globe's rings (`globe`, whose jump lands in a challenge's box,
   `globe_jump`) and the records pane (`road_board`, whose Go is `course_run::go`: the entry's scene loaded, then `Sim::put_in_box`, the globe's way into a box too).
   With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
   the coast run's file again when they change, moves `challenge_list`'s generation on (by
@@ -423,7 +472,9 @@ Points that hold the design together:
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
   room for a car between the houses of an area that asks for it, footprints and barriers
-  kept clear of the driven streets).
+  kept clear of the driven streets; `bake/stand.rs`: signs clear of walls, and as the last
+  step the height of every rail, barrier, sign and tree read from the finished ground, as
+  the game makes it, and walls' feet brought down to it).
   What these modules and the feature file place by hand is in the metres it was measured
   in, UTM grid metres about the scene's origin; `bake/hand.rs` carries it into the bake's
   own metres point by point (the modules read the

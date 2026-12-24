@@ -147,10 +147,10 @@ impl CellOut {
 
 pub(crate) type Pieces = BTreeMap<(u32, u32), CellOut>;
 
-/// A triangle (world corners and sRGB colours) clipped to the cells it crosses (its
+/// A triangle (world corners and sRGB colours) clipped to the cells of `level` it crosses (its
 /// corners' cells and their neighbours), a fan in each, into `layer`.
-fn clip_into(out: &mut Pieces, outlines: &mut BTreeMap<(u32, u32), Outline>, f: &S2Frame, layer: u8, v: [V; 3], nor: [f32; 3]) {
-    let cells: Vec<Cell> = v.iter().map(|q| f.cell(q[0], q[2], CHUNK_LEVEL)).collect();
+fn clip_into(out: &mut Pieces, outlines: &mut BTreeMap<(u32, u32), Outline>, f: &S2Frame, level: u8, layer: u8, v: [V; 3], nor: [f32; 3]) {
+    let cells: Vec<Cell> = v.iter().map(|q| f.cell(q[0], q[2], level)).collect();
     if cells[1] == cells[0] && cells[2] == cells[0] {
         push_tri(out.entry((cells[0].i, cells[0].j)).or_default().layers.entry(layer).or_insert_with(MeshBuilder::new), v, nor);
         return;
@@ -182,11 +182,11 @@ fn tris_of(b: &MeshBuilder) -> impl Iterator<Item = ([V; 3], [f32; 3])> + '_ {
     })
 }
 
-/// Build square chunk `key` in split mode: what goes to each cell, the ground clipped to
+/// Build square chunk `key` in split mode: what goes to each cell of `level`, the ground clipped to
 /// the cells (a terrain piece's grid triangles wholly inside one cell kept as its record).
-pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, i32), f: &S2Frame, face: u8) -> Pieces {
+pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, i32), f: &S2Frame, face: u8, level: u8) -> Pieces {
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-    let mut tiles = road_view::chunk_tiles(road, sh, key, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face, level: CHUNK_LEVEL }));
+    let mut tiles = road_view::chunk_tiles(road, sh, key, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face, level }));
     let ground = tiles.take_ground();
     let grids = tiles.take_grids();
     let calls = tiles.take_calls();
@@ -202,7 +202,7 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
     let mut outlines: BTreeMap<(u32, u32), Outline> = BTreeMap::new();
     for (layer, b) in ground {
         for (v, nor) in tris_of(&b) {
-            clip_into(&mut out, &mut outlines, f, layer, v, nor);
+            clip_into(&mut out, &mut outlines, f, level, layer, v, nor);
         }
     }
     // Grid triangles: wholly in one cell, kept in that cell's copy of the piece; across an
@@ -211,7 +211,7 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
         let mut by_cell: BTreeMap<(u32, u32), Vec<(u32, [f32; 4])>> = BTreeMap::new();
         let mut one = MeshBuilder::new();
         for &(idx, col) in &g.tris {
-            let cs = g.corners(idx).map(|p| f.cell(crate::meshes::wx(p.x), crate::meshes::wz(p.z), CHUNK_LEVEL));
+            let cs = g.corners(idx).map(|p| f.cell(crate::meshes::wx(p.x), crate::meshes::wz(p.z), level));
             if cs[1] == cs[0] && cs[2] == cs[0] {
                 by_cell.entry((cs[0].i, cs[0].j)).or_default().push((idx, col));
                 continue;
@@ -221,11 +221,11 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
             one.col.clear();
             g.draw_one(&mut one, idx, col);
             for (v, nor) in tris_of(&one) {
-                clip_into(&mut out, &mut outlines, f, 0, v, nor);
+                clip_into(&mut out, &mut outlines, f, level, 0, v, nor);
             }
         }
         // (the skirts go whole with the piece's middle, as the terrain mesh anchors them)
-        let mid = f.cell(g.ax + 0.5 * road_view::PIECE, g.az + 0.5 * road_view::PIECE, CHUNK_LEVEL);
+        let mid = f.cell(g.ax + 0.5 * road_view::PIECE, g.az + 0.5 * road_view::PIECE, level);
         let mid = (mid.i, mid.j);
         if !g.skirts.is_empty() {
             by_cell.entry(mid).or_default();
@@ -239,8 +239,9 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
 }
 
 /// The skirt under a cell's ground: along each stretch of its outline where the ground's
-/// triangles have an edge on it, `SKIRT_DEPTH` down, facing out.
-fn skirts(ground: &MeshBuilder, o: &Outline, b: &mut MeshBuilder) {
+/// triangles have an edge on it, `SKIRT_DEPTH` down, facing out; `foot` is how far down it
+/// may reach under an edge (`road_view::strip_foot`: a tunnel's roof).
+fn skirts(ground: &MeshBuilder, o: &Outline, foot: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, b: &mut MeshBuilder) {
     let n = ground.pos.len() / 3;
     for t in 0..n {
         for k in 0..3 {
@@ -252,13 +253,19 @@ fn skirts(ground: &MeshBuilder, o: &Outline, b: &mut MeshBuilder) {
                 if on(a) && on(c) && (a[0] - c[0]).hypot(a[2] - c[2]) > 1e-4 {
                     use bevy::math::Vec3;
                     let (va, vc) = (Vec3::from(a), Vec3::from(c));
-                    let down = Vec3::new(0.0, SKIRT_DEPTH as f32, 0.0);
-                    let (va2, vc2) = (va - down, vc - down);
+                    let foot = foot(va, vc);
+                    if foot >= va.y.max(vc.y) {
+                        break;
+                    }
+                    let down = |v: Vec3| Vec3::new(v.x, (v.y - SKIRT_DEPTH as f32).max(foot.min(v.y)), v.z);
+                    let (va2, vc2) = (down(va), down(vc));
                     // (facing away from the cell's middle)
                     let mid = crate::meshes::to_f32(0.5 * (o.k[0][0] + o.k[2][0]), 0.5 * (o.k[0][1] + o.k[2][1]));
                     let mid = Vec3::new(mid[0], 0.0, mid[1]);
                     let out = (va + vc) * 0.5 - mid;
-                    let mut nrm = (vc - va).cross(vc2 - va).normalize_or_zero();
+                    // (an end at the foot has no depth: the other end's then)
+                    let low = if vc2 != vc { vc2 } else { va2 };
+                    let mut nrm = (vc - va).cross(low - va).normalize_or_zero();
                     let tris = if nrm.dot(Vec3::new(out.x, 0.0, out.z)) >= 0.0 {
                         [[va, vc, vc2], [va, vc2, va2]]
                     } else {
@@ -422,7 +429,7 @@ fn pieces_by_brick(road: &RoadScene, sh: &road_view::Shared, key: (i32, i32), f:
             continue;
         }
         done.push(b);
-        let all = crate::meshes::with_origin(build_origin(f, b), || chunk_pieces(road, sh, key, f, face));
+        let all = crate::meshes::with_origin(build_origin(f, b), || chunk_pieces(road, sh, key, f, face, CHUNK_LEVEL));
         for (cell, c) in all {
             let cb = brick(&cell);
             if cb == b {
@@ -439,8 +446,8 @@ fn pieces_by_brick(road: &RoadScene, sh: &road_view::Shared, key: (i32, i32), f:
 /// folder).
 fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::path::Path) -> Result<Report, String> {
     let t0 = std::time::Instant::now();
-    road_view::LOW_GEOMETRY.store(kind == Kind::ChunkLow, Ordering::Relaxed);
-    let sh = road_view::shared(&road.terrain, &road.scene);
+    let low = kind == Kind::ChunkLow;
+    let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
     let cells = in_cell_frame(f);
     let g = crate::stream::grid_box(road);
     let (i0, i1) = ((g[0] / CHUNK).floor() as i32, (g[1] / CHUNK).floor() as i32);
@@ -453,7 +460,7 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
     let write = |cell: Cell, c: CellOut, rep: &mut Report| -> Result<(), String> {
         // (a cell with nothing drawn in it is not written: its parent lists no such child; a
         // cell under a lake may hold only its pieces' skirts)
-        let Some((o, stored)) = crate::meshes::with_origin(build_origin(f, cell), || cell_object(f, cell, kind, c)) else { return Ok(()) };
+        let Some((o, stored)) = crate::meshes::with_origin(build_origin(f, cell), || road_view::with_low(low, || cell_object(f, cell, kind, c, &road.terrain, &sh))) else { return Ok(()) };
         rep.triangles += stored;
         rep.calls += o.calls.len();
         let bytes = o.to_bytes();
@@ -472,7 +479,7 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
                 s.spawn(|| loop {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&key) = keys.get(n) else { break };
-                    let p = if cells { pieces_by_brick(road, &sh, key, f, face) } else { chunk_pieces(road, &sh, key, f, face) };
+                    let p = road_view::with_low(low, || if cells { pieces_by_brick(road, &sh, key, f, face) } else { chunk_pieces(road, &sh, key, f, face, CHUNK_LEVEL) });
                     results.lock().unwrap().push((key, p));
                 });
             }
@@ -492,7 +499,6 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
             write(Cell { face, level: CHUNK_LEVEL, i, j }, c, &mut rep)?;
         }
     }
-    road_view::LOW_GEOMETRY.store(false, Ordering::Relaxed);
     rep.seconds = t0.elapsed().as_secs_f64();
     rep.sizes.sort();
     Ok(rep)
@@ -502,10 +508,10 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
 /// ground (in the ground's layer: along the stretches of its outline where the ground's
 /// triangles, clipped there, have an edge), and the triangles it stores; None when nothing
 /// is drawn in it.
-pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut) -> Option<(MeshObject, usize)> {
+pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t: &m7_scene::SceneTerrain, sh: &road_view::Shared) -> Option<(MeshObject, usize)> {
     if let Some(gb) = c.layers.get(&0) {
         let mut sk = MeshBuilder::new();
-        skirts(gb, &Outline::new(f, cell), &mut sk);
+        skirts(gb, &Outline::new(f, cell), |a, c| road_view::strip_foot(t, sh, a, c), &mut sk);
         let g0 = c.layers.get_mut(&0).unwrap();
         g0.pos.extend(sk.pos);
         g0.nor.extend(sk.nor);
@@ -642,7 +648,8 @@ impl Land<'_> {
             }
         }
         let mut sk = MeshBuilder::new();
-        skirts(&ground, &o, &mut sk);
+        // (seen from afar only: it knows no tunnels)
+        skirts(&ground, &o, |_, _| f32::NEG_INFINITY, &mut sk);
         b.pos.extend(ground.pos);
         b.nor.extend(ground.nor);
         b.col.extend(ground.col);
@@ -1237,7 +1244,7 @@ mod tests {
                 // The ground clipped: same plan area, every piece inside its cell.
                 let a0: f64 = ground.values().map(plan).sum();
                 assert!(gb_area <= a0);
-                let pieces = chunk_pieces(road, &sh, k, f, *face);
+                let pieces = chunk_pieces(road, &sh, k, f, *face, CHUNK_LEVEL);
                 let mut a1 = 0.0;
                 for ((i, j), co) in &pieces {
                     let c = Cell { face: *face, level: CHUNK_LEVEL, i: *i, j: *j };
@@ -1304,7 +1311,7 @@ mod tests {
             let (mut cells, mut tris, mut bytes) = (0, 0, (0usize, 0usize));
             for n in 0..6i32 {
                 let k = (-5 + n * 2, -3 + n);
-                for ((i, j), co) in chunk_pieces(road, &sh, k, f, *face) {
+                for ((i, j), co) in chunk_pieces(road, &sh, k, f, *face, CHUNK_LEVEL) {
                     let cell = Cell { face: *face, level: CHUNK_LEVEL, i, j };
                     // (every record drawn now, as the bake stored them before)
                     let mut raw = CellOut { layers: co.layers.iter().map(|(l, b)| (*l, copy(b))).collect(), ..Default::default() };

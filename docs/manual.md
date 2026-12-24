@@ -543,8 +543,10 @@ darker and wider the deeper it sinks, wider and scuffed when it slides. Crossing
 ground to another the sound changes over about a fifth of a second. The marks are only
 drawn: the car does not feel its own tracks (the physics keeps its own memory of a rut
 under a stopped wheel). Prints and rubber marks share the skid-mark pieces of the
-graphics preset (see "Graphics quality"), oldest first; a long straight print is one
-piece (three on gravel, one per line of stones). In a replay the ground's sound follows
+graphics preset (see "Graphics quality"), and past that number the oldest go first; a long
+straight print is one piece (three on gravel, one per line of stones). A replay shows the
+marks laid by its moment, of those still kept, and the knocked cones where they last lay still before it (their
+way there is not recorded). In a replay the ground's sound follows
 the replayed wheels, without the sinking and drumming, which are not recorded.
 
 ## The training area
@@ -1184,17 +1186,29 @@ which also add it to the scenes G goes through and to the touch menu for that ru
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
 Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
-world` starts in the Busa, and a jump from the globe opens the area of the place you
+world` starts in the Busa (a folder or zip of scene bricks: in the first scene it holds), and a jump from the globe opens the area of the place you
 chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
-them from, an address or a folder (the environment variable `M7_WORLD` does the same, and
+them from, an address, a folder or a zip of scene bricks (the environment variable `M7_WORLD` does the same, and
 the option wins). If the car reaches ground not read yet, the game stands still until it
 is there, and after a second a line on the screen says it is reading the ground. A brick
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
 then every 30 seconds, and the line says so and when the next try is; the game goes on by
-itself once it is read. Not there yet: timed runs. The road and kilometre readout and
+itself once it is read. In the world scene G goes from place to place instead of from
+scene to scene: to the next town, village or challenge start whose ground is baked,
+always in the same order, each beside the last on the map where it can be, and its name
+shows for three seconds. With several scenes in one folder or zip (the coast road and
+the Busa, say) G goes through the places of them all, and `--at` takes their names. Going from one of the scenes to another, the game stands still for a moment (a few seconds on a slow machine): the screen names the place and says it is loading the ground. The place becomes the car's start (the restart key comes back to
+it). The first G goes on from the place nearest the car, a later one from the place G
+brought you to, wherever you have driven since. To leave the world scene, choose another
+in the touch menu, press **Go** in the records pane, or start the game again. Hamlets are
+not on G's way; the globe and `--at` reach them. The challenges' start boxes and flags
+stand on the bricks as on the scene files, each once the ground under it is read. Not
+there yet: timed runs. The road and kilometre readout and
 `--at` with a place's name or a station are there with bricks baked from now on (older
 ones do not list the roads' stations: there a name goes to the road nearest the place).
+Bricks that list their places also take the challenges' names, and a name whose own ground
+is not baked is not known.
 With `--at` the game
 waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
 the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
@@ -1214,6 +1228,17 @@ has a gold ring at its start box, named beside it close in; click inside the rin
 press Enter, and the car lands in the box itself, facing the way the run goes. (The world
 scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
 card (H) lists these keys under GLOBE (BETA).
+
+## Guard rails
+
+A guard rail gives way when a car hits it, about a metre at most, and stays bent: you see
+the dent where you hit, the beam pushed back from the road and its posts with it, running
+out along the rail to both sides. Every car meets the rail where the last one left it, and
+a second hit in the same place pushes it further. Rails stay bent for the whole drive,
+through R, a reset, another car and the start of a run; they are straight again when you
+change scene. A replay shows them as they were at its moment: straight before the hit. In a
+world scene in the older format v10 (in the top right corner, "world" and "format v10") the rails bend for
+the car in the same way but are drawn straight until it is baked again.
 
 ## Stone streets
 
@@ -1322,7 +1347,7 @@ driven street.)
   scene pack it belongs to (**pack 6**; **own bake** for a file that is not the release's)
   and its file format (**format v10**); on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
-  folder**) and their format. On a road scene also the kilometre along the route and the
+  folder**, **from a zip**) and their format. On a road scene also the kilometre along the route and the
   next place.
 - Top right, below them: the minimap, the ground seen from straight above the car with
   the car's heading up; the yellow arrow in the middle is the car. The compass in its
@@ -1393,7 +1418,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
-| next scene (not during a timed run) | G |
+| next scene (in the world scene: next place; not during a timed run) | G |
 | camera / body view | C / B |
 | pause and replay | P |
 | input aids on / off | T |
@@ -2271,10 +2296,10 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
 | 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
-| road scene loaded around the car | 400 m | 700 m | 900 m |
+| road scene loaded around the car | 350 m | 700 m | 900 m |
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
-| scene geometry | lighter (below) | full | full |
+| scene geometry | full near the car, lighter beyond (below) | full | full |
 | smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
 
 The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
@@ -2296,13 +2321,14 @@ stands on the road. Picking `medium` or `high` brings the real sky and the light
 once, and the governor's steps do the same. The web, iPhone and iPad versions keep their
 lit painted sky on every preset.
 
-`low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
-terrain at 2 m in the 32 m pieces a road or street runs through and on rough ground, coarser
+On `low` everything within 50 m of the car is drawn as on `high`: the ground, the roads, walls,
+buildings and trees. It changes over in squares of about 64 m as you drive, and changes back
+only 16 m farther out. Beyond that the geometry is lighter (what you drive on is the same: only
+the drawn meshes change): terrain at 2 m in the 32 m pieces a road or street runs through and
+on rough ground, coarser
 where the ground is smooth enough (off the road the drawn ground is never above what the
 wheels roll on, and lies at most 0.5 m under them beside a road and 1.5 m elsewhere, a
-few centimetres on the other presets, and never under the sea where the land is dry;
-trees stand on it as drawn, and the feet of walls, buildings, posts and signs reach down
-to it), and none under the asphalt and the paving; village streets and squares on a 1.5 m
+few centimetres near the car and on the other presets, and never under the sea where the land is dry), and none under the asphalt and the paving; village streets and squares on a 1.5 m
 grid instead of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
 copings; plain wall faces and bare verges; the distant landscape
@@ -2367,11 +2393,8 @@ main-thread CPU, and triangles with a target of 400 k and a hard limit of 450 k.
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the main road of each road scene, both ways (a count that agrees
 with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` keeps to the
-limit on the scenes of pack 6 except on four short stretches: three by Cefalù (30 m, 10 m and
-one point; at worst 460 k) and 4 m of the Busa's (464 k). They are accepted until the precise
-ground is drawn round the car alone. The towns' side streets are counted but not held to the
-limit: about one view in nine on the coast road's and one in 27 on the Busa's is over it, at
-worst 630 k in Cefalù. The limit is an
+limit on the scenes of pack 6: at worst 441 k on the coast road and 440 k on the Busa's. One view
+in 250 is over the target. The towns' side streets are not held to the limit. The limit is an
 assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
 graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
 card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle

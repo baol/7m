@@ -418,8 +418,9 @@ pub(crate) fn building_mesh(
         }
         _ => {
             // (drawn only: footprint, floor and the colliders stay as baked)
-            let low = crate::road_view::low_geometry();
-            let in_town = !low && core.is_some_and(|c| in_core(b, c.at));
+            // (the same shape and colours in both details: a house does not change as the car
+            // comes near. The mid one leaves out its shutters and balconies)
+            let in_town = core.is_some_and(|c| in_core(b, c.at));
             let mut hb = b.clone();
             // (not the low-lying seafront rows: their lidar heights hold, 2-3 storeys)
             if in_town && b.floor >= 9.0 {
@@ -445,26 +446,14 @@ pub(crate) fn building_mesh(
                 _ if monuments.town_look() && is_monument(&hb) => {
                     monument(bld, &hb, k, pal, monuments == Monuments::Porch)
                 }
-                Some(axis) if !low => long_block(bld, &hb, k, axis, pal, monuments.town_look()),
-                Some(_) => {
-                    // `low`: the same triangles, a town facade colour for the whole block.
-                    hb.wall_rgb = to_u8(mix(
-                        rgb(hb.wall_rgb),
-                        pal.long[(hash(k as i64, 711) * pal.long.len() as f32) as usize % pal.long.len()],
-                        0.9,
-                    ));
-                    if b.roof == roof::FLAT {
-                        hb.roof_rgb = to_u8(mix(rgb(b.roof_rgb), pal.roof, 0.45));
-                    }
-                    house(bld, &hb, k, false, None, pal, false);
-                }
+                Some(axis) => long_block(bld, &hb, k, axis, pal, monuments.town_look()),
                 None => house(bld, &hb, k, in_town, None, pal, false),
             }
         }
     }
 }
 
-/// Façade detail drawn with the props (their shorter visibility range; not on `low`): the
+/// Façade detail drawn with the props (their shorter visibility range; near only): the
 /// balconies of the low-lying seafront houses near the village (a slab and a dark railing
 /// per upper storey on each sea-facing wall), and the seafront restaurant's balconied
 /// windows, big doors and lean-to canopy (`roof::RESTAURANT`).
@@ -893,9 +882,8 @@ const DOOR: [f32; 4] = [0.33, 0.22, 0.14, 1.0];
 /// The village whose shore-side core is drawn denser and taller (see `in_core`).
 const CORE_PLACE: &str = "Castel di Tusa";
 
-/// Whether house `b` is in the shore-side core of the village at `p` (not on `low`, whose
-/// triangle budget it would break): within 320 m of the
-/// place's point, its floor under 30 m above the sea, at most four storeys as baked.
+/// Whether house `b` is in the shore-side core of the village at `p`: within 320 m of
+/// the place's point, its floor under 30 m above the sea, at most four storeys as baked.
 fn in_core(b: &Building, p: P2) -> bool {
     let c = centroid(&b.pts);
     dist(c, p) < 320.0
@@ -1770,7 +1758,7 @@ fn house(
                     face(u, b.floor, b.floor + 2.15, 0.5, 0.03, bld);
                     continue;
                 }
-                // (`low`: the window without its shutters.)
+                // (the mid detail: the window without its shutters)
                 if !crate::road_view::low_geometry() {
                     bld.colour = SHUTTER;
                     face(u, y0 - 0.05, y0 + win_h + 0.05, 0.6, 0.025, bld);
@@ -4424,6 +4412,48 @@ mod tests {
             worst.1,
             worst.0
         );
+    }
+
+    /// A building in the mid detail is the near one without its shutters: every other triangle
+    /// the same, in place and colour. Needs the baked scenes (skipped without them).
+    #[test]
+    fn a_building_looks_the_same_near_and_mid() {
+        for id in [crate::scene::SceneId::TusaCefalu, crate::scene::SceneId::Busa] {
+            let Ok(road) = crate::scene::road(id) else {
+                eprintln!("no {id:?} scene: skipped");
+                continue;
+            };
+            let _from = crate::meshes::origin_from(crate::road_view::scene_origin(&road));
+            let core = Core::of(&road.scene);
+            let geo = m7_scene::world::georef(&road.scene);
+            let shutter = SHUTTER.map(f32::to_bits);
+            let drawn = |b: &Building, low: bool| {
+                crate::road_view::with_low(low, || {
+                    let mut m = MeshBuilder::new();
+                    building_mesh(&mut m, b, core.as_ref(), &geo, &road.terrain, &|_, _| 0.0, Monuments::On);
+                    let mut t: Vec<[[u32; 7]; 3]> = m
+                        .pos
+                        .chunks_exact(3)
+                        .zip(m.col.chunks_exact(3))
+                        .map(|(p, c)| {
+                            [0, 1, 2].map(|j| {
+                                [p[j][0], p[j][1], p[j][2], c[j][0], c[j][1], c[j][2], c[j][3]].map(f32::to_bits)
+                            })
+                        })
+                        .filter(|t| t[0][3..] != shutter)
+                        .collect();
+                    t.sort_unstable();
+                    t
+                })
+            };
+            let differ: Vec<usize> = (0..road.scene.buildings.len())
+                .filter(|&k| {
+                    let b = &road.scene.buildings[k];
+                    b.pts.len() >= 3 && drawn(b, false) != drawn(b, true)
+                })
+                .collect();
+            assert!(differ.is_empty(), "{id:?}: {} of {} buildings differ: {:?}", differ.len(), road.scene.buildings.len(), &differ[..differ.len().min(12)]);
+        }
     }
 
     /// Every roofed building as drawn (houses, long blocks cut into fronts of different

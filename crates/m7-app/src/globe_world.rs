@@ -141,7 +141,7 @@ impl Reader for Run {
     }
     fn name(&self) -> String {
         match crate::world_fetch::source() {
-            Some(crate::world_fetch::Source::Folder(p)) => p.display().to_string(),
+            Some(crate::world_fetch::Source::Folder(p) | crate::world_fetch::Source::Zip(p)) => p.display().to_string(),
             Some(crate::world_fetch::Source::Http(base)) => format!("{base} (cached)"),
             None => "no world".into(),
         }
@@ -305,22 +305,24 @@ fn add_places(l: &mut Listing, name: &str, dir: &m7_scene::Scene, own_start: boo
     }
 }
 
-/// What a folder of scene bricks holds, for the globe: its places and starts (its
-/// directory, `world_bricks::Bricks::directory`), and the tiles of its bricks' cells, on
-/// this disk unless the folder stands for a download.
-fn list_bricks(reader: &dyn Reader, b: &crate::world_bricks::Bricks) -> Listing {
+/// What a folder of scene bricks holds, for the globe: of each of its regions the places and
+/// starts (its directory, `world_bricks::Bricks::directory`), and the tiles of its bricks'
+/// cells, on this disk unless the folder stands for a download.
+fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_bricks::Bricks>]) -> Listing {
     let mut l = Listing {
         fetches: reader.fetches(),
         bricks: true,
         ..Default::default()
     };
-    let dir = b.directory();
-    if let Some(t) = &dir.world.tile {
-        l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
+    for b in regions {
+        let dir = b.directory();
+        if let Some(t) = &dir.world.tile {
+            l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
+        }
+        add_places(&mut l, &b.area, &dir, false);
     }
-    add_places(&mut l, crate::world_bricks::AREA, &dir, false);
     // (a brick's tile has no object of its own: no checksum, 0)
-    for c in b.brick_cells().into_iter().filter_map(Cell::from_id) {
+    for c in regions.iter().flat_map(|b| b.brick_cells()).filter_map(Cell::from_id) {
         for t in c.children(m7_scene::world::TILE_LEVEL - c.level) {
             l.tiles.insert(t, 0);
             if !l.fetches {
@@ -332,10 +334,10 @@ fn list_bricks(reader: &dyn Reader, b: &crate::world_bricks::Bricks) -> Listing 
 }
 
 /// What the directories reach, down to the tiles: of `area` only (None: of every area).
-/// A folder of scene bricks is listed from its bricks (`list_bricks`), whole: it has no
-/// areas, so `area` does not apply to it.
+/// A folder of scene bricks is listed from its bricks (`list_bricks`), whole, whatever
+/// `area`.
 pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
-    if let Some(b) = reader.home().and_then(|h| crate::world_bricks::of(&h)) {
+    if let Some(b) = reader.home().and_then(|h| crate::world_bricks::regions(&h)) {
         return match b {
             Ok(b) => list_bricks(reader, &b),
             Err(e) => Listing { fetches: reader.fetches(), bricks: true, unread: vec![e], ..Default::default() },

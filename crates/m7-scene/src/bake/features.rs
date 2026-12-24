@@ -2132,15 +2132,17 @@ fn modelled_by_scene(t: &SceneTerrain, w: &Way, p: P2) -> bool {
 /// the sign stands at the first clear ground straight out to the traffic's right of the
 /// node, up to `SIGN_OUT` away; with none there either it is left out: no sign stands on a
 /// carriageway. A milestone stands on the side of the scene road its node is on, facing
-/// across the road.
-pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) -> (Vec<Prop>, Vec<String>) {
+/// across the road. Both look for a spot `free` of walls too, up to 15 m on: a sign further
+/// back along its road, a milestone either way along its own.
+pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain, free: &dyn Fn(P2) -> bool) -> (Vec<Prop>, Vec<String>) {
     /// How far to the right of its node a sign may stand [m].
     const SIGN_OUT: f64 = 20.0;
     // Ground a sign can stand on: clear of every formation and not a carriageway (near a
     // junction surface's border the formation distance alone does not tell).
     let clear = |q: P2| t.formation_gap(q[0], q[1]) >= 0.25 && !matches!(t.surface(q[0], q[1]).0, Surface::Asphalt | Surface::Paint | Surface::Stone);
-    // The first clear ground straight out from `p` along the unit vector `right`.
-    let out_to_clear = |p: P2, right: P2| (1..=(SIGN_OUT / 0.5) as usize).map(|k| [p[0] + 0.5 * k as f64 * right[0], p[1] + 0.5 * k as f64 * right[1]]).find(|q| clear(*q));
+    // The first clear ground straight out from `p` along the unit vector `right`, clear of
+    // walls too where there is some.
+    let out_to_clear = |p: P2, right: P2| first_free((1..=(SIGN_OUT / 0.5) as usize).map(|k| [p[0] + 0.5 * k as f64 * right[0], p[1] + 0.5 * k as f64 * right[1]]), 0.5, clear, free);
     let (mut moved_out, mut left_out) = (0usize, 0usize);
     let mut out = Vec::new();
     let mut rep = Vec::new();
@@ -2244,8 +2246,12 @@ pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) 
         let mut placed: Vec<Placed> = Vec::new();
         if kind == prop::MILESTONE {
             let side = if d0 < 0.0 { -1.0 } else { 1.0 };
-            let q = verge_point(t, r0, s0, side, 0.4);
-            let rn = right_of(dir_of(ryaw0));
+            // (along the road, either way, to a spot clear of walls, other roads and gaps)
+            let at = |s: f64| verge_point(t, r0, s, side, 0.4);
+            let along = (1..=(2.0 * WALL_REACH) as usize).flat_map(|k| [s0 + 0.5 * k as f64, s0 - 0.5 * k as f64]);
+            let s0 = std::iter::once(s0).chain(along.filter(|s| clear(at(*s)) && !in_gap(t, r0, *s, 2.0))).find(|s| free(at(*s))).unwrap_or(s0);
+            let q = at(s0);
+            let rn = right_of(dir_of(t.road_point(r0, s0, 0.0).1));
             // Facing across the road (towards its centre line).
             placed.push(Placed { p: q, yaw: yaw_of([-side * rn[0], -side * rn[1]]), road: r0, s: s0, side, on: "scene road" });
             how = "side of the node";
@@ -2273,15 +2279,11 @@ pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) 
                 let (rdir, rn) = (dir_of(ryaw), right_of(dir_of(ryaw)));
                 let side = if right[0] * rn[0] + right[1] * rn[1] >= 0.0 { 1.0 } else { -1.0 };
                 let back = if h[0] * rdir[0] + h[1] * rdir[1] >= 0.0 { -1.0 } else { 1.0 };
-                let mut st = s;
-                let mut q = verge_point(t, r, st, side, 0.3);
-                for _ in 0..60 {
-                    if t.formation_gap(q[0], q[1]) >= 0.25 {
-                        break;
-                    }
-                    st += back * 0.5;
-                    q = verge_point(t, r, st, side, 0.3);
-                }
+                let backs = (0..=60).map(|k| s + back * 0.5 * k as f64);
+                let at = |st: f64| verge_point(t, r, st, side, 0.3);
+                let off = |q: P2| t.formation_gap(q[0], q[1]) >= 0.25;
+                let mut st = first_free(backs, 0.5, |st| off(at(st)), |st| free(at(st)) && clear(at(st))).unwrap_or(s + back * 30.0);
+                let mut q = at(st);
                 if !clear(q) {
                     let Some(c) = out_to_clear(p, right) else {
                         left_out += 1;
@@ -2300,12 +2302,9 @@ pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) 
                 if host.is_none() {
                     q = p;
                 }
-                for _ in 0..60 {
-                    if t.formation_gap(q[0], q[1]) >= 0.25 {
-                        break;
-                    }
-                    q = [q[0] - 0.5 * h[0], q[1] - 0.5 * h[1]];
-                }
+                let from = q;
+                let back = |k: i32| [from[0] - 0.5 * k as f64 * h[0], from[1] - 0.5 * k as f64 * h[1]];
+                q = first_free((0..=60).map(back), 0.5, |q| t.formation_gap(q[0], q[1]) >= 0.25, |q| free(q) && clear(q)).unwrap_or(back(60));
                 if !clear(q) {
                     let Some(c) = out_to_clear(p, right) else {
                         left_out += 1;
@@ -2399,28 +2398,33 @@ fn in_gap(t: &SceneTerrain, r: usize, s: f64, margin: f64) -> bool {
     t.gaps(r).iter().any(|g| s > g.s[0] - margin && s < g.s[1] + margin)
 }
 
+/// How far along its road a sign moves to stand clear of walls [m] (a choice: the speed signs
+/// stand 15 m past the change they announce, so none moves to before it).
+pub const WALL_REACH: f64 = 15.0;
+
+/// The first of `spots` that is `ok`, or the first `free` of walls among the `ok` ones no
+/// further than `WALL_REACH` from where the search starts (`step`: the spots' spacing [m]);
+/// where none is, the first `ok` (it stands on the earth there: `stand`).
+fn first_free<T: Copy>(spots: impl Iterator<Item = T>, step: f64, ok: impl Fn(T) -> bool, free: impl Fn(T) -> bool) -> Option<T> {
+    let mut spots = spots.enumerate().filter(|q| ok(q.1));
+    let first = spots.next()?;
+    let near = spots.take_while(|q| q.0 as f64 * step <= WALL_REACH);
+    Some(std::iter::once(first).chain(near).find(|q| free(q.1)).unwrap_or(first).1)
+}
+
 /// A sign for the traffic on ribbon `r` heading `dir` (+1: increasing s) at station `s`:
 /// on that traffic's right just outside the formation, moved back towards the approaching
-/// traffic (1 m steps, at most 60 m) until clear of every formation, bridge and tunnel.
+/// traffic (1 m steps, at most 60 m) until clear of every formation, bridge and tunnel, and
+/// of walls (`free`) where the stretch has such a spot.
 /// (point, yaw facing the traffic, station used).
-fn sign_for(t: &SceneTerrain, r: usize, s: f64, dir: f64) -> Option<(P2, f64, f64)> {
+fn sign_for(t: &SceneTerrain, free: &dyn Fn(P2) -> bool, r: usize, s: f64, dir: f64) -> Option<(P2, f64, f64)> {
     let (a, b) = open_range(t, r)?;
-    let mut st = s;
-    for _ in 0..=60 {
-        if st < a || st > b {
-            return None;
-        }
-        if !in_gap(t, r, st, 2.0) {
-            let q = verge_point(t, r, st, dir, 0.3);
-            if t.formation_gap(q[0], q[1]) >= 0.25 {
-                let (_, ryaw, _) = t.road_point(r, st, 0.0);
-                let h = dir_of(ryaw);
-                return Some((q, yaw_of([-dir * h[0], -dir * h[1]]), st));
-            }
-        }
-        st -= dir;
-    }
-    None
+    let at = |st: f64| verge_point(t, r, st, dir, 0.3);
+    let ok = |st: f64| !in_gap(t, r, st, 2.0) && t.formation_gap(at(st)[0], at(st)[1]) >= 0.25;
+    let st = first_free((0..=60).map(|k| s - dir * k as f64).take_while(|st| (a..=b).contains(st)), 1.0, ok, |st| free(at(st)))?;
+    let (_, ryaw, _) = t.road_point(r, st, 0.0);
+    let h = dir_of(ryaw);
+    Some((at(st), yaw_of([-dir * h[0], -dir * h[1]]), st))
 }
 
 /// Town-name signs: each OSM `traffic_sign=city_limit` node within 15 m of an open scene
@@ -2506,7 +2510,7 @@ pub fn built_up(limits: &[CityLimit], r: usize, s: f64) -> bool {
 /// Town-name signs at each town limit (`value`: index of the name in `places`, which gets
 /// the name if it has none of it yet): the entry sign for the traffic heading into the
 /// built-up area and the end sign for the traffic leaving it, each on its right.
-pub fn town_signs(limits: &[CityLimit], t: &SceneTerrain, places: &mut Vec<crate::format::Place>) -> (Vec<Prop>, Vec<String>) {
+pub fn town_signs(limits: &[CityLimit], t: &SceneTerrain, free: &dyn Fn(P2) -> bool, places: &mut Vec<crate::format::Place>) -> (Vec<Prop>, Vec<String>) {
     // Names first (the index must be final), then the signs.
     for c in limits {
         if !c.name.is_empty() && !places.iter().any(|p| p.name == c.name) {
@@ -2521,7 +2525,7 @@ pub fn town_signs(limits: &[CityLimit], t: &SceneTerrain, places: &mut Vec<crate
     for c in limits {
         let idx = places.iter().position(|p| p.name == c.name).map_or(-1.0, |i| i as f32);
         for (kind, dir) in [(prop::TOWN_IN, c.inward), (prop::TOWN_OUT, -c.inward)] {
-            match sign_for(t, c.road, c.s, dir) {
+            match sign_for(t, free, c.road, c.s, dir) {
                 Some((q, yaw, st)) => {
                     out.push(Prop { kind, p: [q[0], t.height_at(q[0], q[1]), q[1]], yaw, value: idx });
                     rep.push(format!("  {} '{}': road {} s {st:.0}, {} side", if kind == prop::TOWN_IN { "entry" } else { "end" }, c.name, c.road, if dir > 0.0 { "right" } else { "left" }));
@@ -2584,7 +2588,7 @@ fn merge_short_runs(v: &[f64], min: usize) -> Vec<f64> {
 /// their neighbours). At each change a sign for each direction of traffic showing the limit
 /// it enters, 15 m past the change, on its right (one-way ribbons: forward only); none
 /// within 20 m of a ribbon's ends.
-pub fn speed_signs(t: &SceneTerrain, roads: &[crate::format::Road], ways: &[Way], limits: &[CityLimit]) -> (Vec<Prop>, Vec<String>) {
+pub fn speed_signs(t: &SceneTerrain, free: &dyn Fn(P2) -> bool, roads: &[crate::format::Road], ways: &[Way], limits: &[CityLimit]) -> (Vec<Prop>, Vec<String>) {
     let mut out = Vec::new();
     let mut rep = Vec::new();
     const STEP: f64 = 5.0;
@@ -2635,7 +2639,7 @@ pub fn speed_signs(t: &SceneTerrain, roads: &[crate::format::Road], ways: &[Way]
                 // The limit the traffic enters.
                 let lim = if dir > 0.0 { v[k] } else { v[k - 1] };
                 changes += 1;
-                match sign_for(t, r, sb + dir * 15.0, dir) {
+                match sign_for(t, free, r, sb + dir * 15.0, dir) {
                     Some((q, yaw, st)) => {
                         out.push(Prop { kind: prop::SPEED_LIMIT, p: [q[0], t.height_at(q[0], q[1]), q[1]], yaw, value: lim as f32 });
                         rep.push(format!(
@@ -3007,7 +3011,7 @@ pub fn bollards(ways: &[Way], t: &SceneTerrain, area: &dyn Fn(P2) -> bool) -> (V
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::format::{flags, CoverGrid, Grid, Road, RoadKind, RoadSample, RoughSpec, Scene};
 
@@ -3169,7 +3173,7 @@ mod tests {
 
     /// Flat ground at 10 m (200 x 200 m around the origin), a main road along +X through
     /// the origin and a side road from the origin to the south (+Z).
-    fn scene() -> Scene {
+    pub fn scene() -> Scene {
         let n = 101;
         let grid = Grid::dense(-100.0, -100.0, 2.0, n, n, vec![10.0; n * n]);
         let cover = CoverGrid::dense(-100.0, -100.0, 4.0, 50, 50, vec![Cover::Scrub as u8; 2500]);
@@ -3427,7 +3431,7 @@ mod tests {
         let t = SceneTerrain::new(&s);
         // Stop node on the side road's centre line 12 m from the main road.
         let stop = Node { id: 1, tags: vec![("highway".into(), "stop".into())], p: [0.0, 12.0] };
-        let (ps, rep) = props(&[stop], &[], &[], &t);
+        let (ps, rep) = props(&[stop], &[], &[], &t, &|_| true);
         assert_eq!(ps.len(), 1, "{rep:?}");
         let p = &ps[0];
         // Traffic heads north (-Z) towards the main road: the sign faces south (+Z), and
@@ -3443,7 +3447,7 @@ mod tests {
         // A give-way on a minor (OSM) road joining from the north at x = 30.
         let minor = way(7, &[("highway", "unclassified")], &[[30.0, -60.0], [30.0, -20.0], [30.0, -7.0]]);
         let gw = Node { id: 2, tags: vec![("highway".into(), "give_way".into())], p: [30.0, -7.0] };
-        let (ps, rep) = props(&[gw], &[minor.clone()], &[minor.pts.clone()], &t);
+        let (ps, rep) = props(&[gw], &[minor.clone()], &[minor.pts.clone()], &t, &|_| true);
         assert_eq!(ps.len(), 1, "{rep:?}");
         let f = dir_of(ps[0].yaw);
         // Traffic heads south (+Z): the sign faces north and stands on the west side.
@@ -3453,17 +3457,17 @@ mod tests {
         // direction=forward on the same way: as the way runs (south), same answer;
         // backward: faces south.
         let fw = Node { id: 3, tags: vec![("highway".into(), "give_way".into()), ("direction".into(), "backward".into())], p: [30.0, -20.0] };
-        let (ps, _) = props(&[fw], &[minor.clone()], &[minor.pts.clone()], &t);
+        let (ps, _) = props(&[fw], &[minor.clone()], &[minor.pts.clone()], &t, &|_| true);
         assert!(dir_of(ps[0].yaw)[1] > 0.99);
         // The same give-way on a link the scene does not draw: skipped.
         let gw2 = Node { id: 6, tags: vec![("highway".into(), "give_way".into())], p: [30.0, -7.0] };
-        let (ps, rep) = props(&[gw2], &[minor], &[], &t);
+        let (ps, rep) = props(&[gw2], &[minor], &[], &t, &|_| true);
         assert!(ps.is_empty() && rep[1].contains("skipped"), "{rep:?}");
 
         // Compass bearing 270 (traffic heading west) on the main road: faces east, on the
         // north verge (traffic's right).
         let sl = Node { id: 4, tags: vec![("traffic_sign".into(), "maxspeed".into()), ("maxspeed".into(), "80".into()), ("direction".into(), "270".into())], p: [-50.0, 1.0] };
-        let (ps, _) = props(&[sl], &[], &[], &t);
+        let (ps, _) = props(&[sl], &[], &[], &t, &|_| true);
         assert_eq!(ps[0].kind, prop::SPEED_LIMIT);
         assert_eq!(ps[0].value, 80.0);
         assert!(dir_of(ps[0].yaw)[0] > 0.99);
@@ -3471,7 +3475,7 @@ mod tests {
 
         // Milestone south of the main road: on the south verge, facing north across it.
         let ms = Node { id: 5, tags: vec![("distance".into(), "165".into()), ("highway".into(), "milestone".into())], p: [-40.0, 2.5] };
-        let (ps, _) = props(&[ms], &[], &[], &t);
+        let (ps, _) = props(&[ms], &[], &[], &t, &|_| true);
         assert_eq!(ps[0].value, 165.0);
         assert!(ps[0].p[2] > 4.0, "{:?}", ps[0].p);
         assert!(dir_of(ps[0].yaw)[1] < -0.99);
@@ -3516,7 +3520,7 @@ mod tests {
         assert!((lim[0].s - 60.0).abs() < 1.0 && lim[0].inward > 0.0, "{:?}", lim[0]);
         assert!(!built_up(&lim, 0, 40.0) && built_up(&lim, 0, 80.0));
         let mut places = Vec::new();
-        let (signs, _) = town_signs(&lim, &t, &mut places);
+        let (signs, _) = town_signs(&lim, &t, &|_| true, &mut places);
         assert_eq!(places.len(), 1);
         assert_eq!(signs.len(), 2);
         let entry = signs.iter().find(|p| p.kind == prop::TOWN_IN).unwrap();
@@ -3524,8 +3528,14 @@ mod tests {
         assert_eq!(entry.value, 0.0);
         // Entry: for the traffic heading +X, on its right (+Z), facing -X; end: the other way.
         assert!(entry.p[2] > 3.5 && faced_traffic(entry)[0] > 0.99, "{entry:?}");
+        // With a wall along the verge there it stands before the wall; with no clear spot
+        // within reach it stays where it was.
+        let (past, _) = town_signs(&lim, &t, &|p| p[0] < -40.0 || p[1] < 0.0, &mut places);
+        assert!((-42.0..-40.0).contains(&past[0].p[0]) && past[1] == signs[1], "{past:?}");
+        assert_eq!(town_signs(&lim, &t, &|_| false, &mut places).0, signs);
+        assert_eq!(town_signs(&lim, &t, &|p| p[0] < -50.0 || p[1] < 0.0, &mut places).0, signs, "too far");
         assert!(end.p[2] < -3.5 && faced_traffic(end)[0] < -0.99, "{end:?}");
-        let (sp, _) = speed_signs(&t, &sc.roads, &[], &lim);
+        let (sp, _) = speed_signs(&t, &|_| true, &sc.roads, &[], &lim);
         assert_eq!(sp.len(), 2, "{sp:?}");
         let into = sp.iter().find(|p| faced_traffic(p)[0] > 0.99).unwrap();
         let out = sp.iter().find(|p| faced_traffic(p)[0] < -0.99).unwrap();
@@ -3539,7 +3549,7 @@ mod tests {
         let w = way(7, &[("highway", "primary"), ("maxspeed", "70")], &[[-90.0, 0.0], [0.0, 0.0]]);
         let w2 = way(8, &[("highway", "primary")], &[[0.0, 0.0], [90.0, 0.0]]);
         sc2.roads[0].osm = vec![7, 8];
-        let (sp, _) = speed_signs(&t2, &sc2.roads, &[w, w2], &[]);
+        let (sp, _) = speed_signs(&t2, &|_| true, &sc2.roads, &[w, w2], &[]);
         let vals: Vec<f32> = sp.iter().map(|p| p.value).collect();
         assert!(vals.contains(&90.0) && vals.contains(&70.0), "{vals:?}");
     }

@@ -1769,3 +1769,85 @@ fn one_way_ribbons_run_with_the_traffic() {
     assert!(checked > 10, "too few one-way ways checked: {checked}");
     assert!(wrong.is_empty(), "against the traffic: {wrong:#?}");
 }
+
+/// How far a baked thing's base may stand off the ground under it [m]: a guard rail's posts
+/// are drawn down to 4 cm under its base (`road_view::guard_rail`), so from there on they
+/// hang in the air. The baker reads a base from the ground at the thing's own point, so in a
+/// scene baked with this ground the two agree far closer (an end barrier, whose points lie
+/// between readings, to 1 cm). The road's roughness is left out here.
+const STANDS: f64 = 0.04;
+
+/// Everything the baker stands on the ground stands on the ground the game makes, on the
+/// coast road, the Busa and a bake of some of the Busa's bricks, those that are there: guard rails (their posts), end barriers, signs, lamps, milestones and
+/// the other props within `STANDS` of it, over or under. Walls and bollards are founded
+/// below the ground on purpose, up to metres where they hold a slope, so only a wall in the
+/// air is a fault: at each of its points, on its line or beside either face, the ground
+/// comes to within `STANDS` of its foot or higher. The ground is the level felt at the
+/// thing's own height (a deck for a parapet, not the valley under it). Railings are left
+/// out: they stand on a wall's top or a stair, not on the ground.
+///
+/// It fails when the ground's rules have changed since the pack was baked, until it is baked
+/// again. All that stand off are listed, the worst place of each; "in the earth behind a
+/// wall" is said of a thing that stands on the ground without that earth (`backfill`), which
+/// covers it.
+#[test]
+#[ignore = "needs scenes baked since the baker sets things on the finished ground (M7_SCENES): the pack's are older"]
+fn baked_things_stand_on_the_ground() {
+    use m7_scene::format::{prop, wall};
+    let dir = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()).map_or_else(|| root().join("assets/scenes"), PathBuf::from);
+    let mut all = Vec::new();
+    for file in ["tusa-cefalu.m7scene", "busa.m7scene", "busa-bricks.m7scene"] {
+        let path = dir.join(file);
+        if !path.exists() {
+            eprintln!("{} not found: skipped", path.display());
+            continue;
+        }
+        let scene = Scene::load(&path).expect("read scene");
+        let t = SceneTerrain::new(&scene);
+        t.set_roughness(0.0);
+        // (asked from a little over the thing's base: a rail in a dip belongs to the ground
+        // over it, a parapet to its deck)
+        let felt = |x: f64, z: f64, y: f64| t.level_height(x, z, y);
+        let mut off: Vec<(f64, String)> = Vec::new();
+        let mut n = [0usize; 3];
+        // The worst of a thing's points: (its base over the ground, where and how high); for
+        // a thing that stands on the ground, whether the earth behind a wall covers it.
+        let mut add = |what: String, worst: Option<(f64, [f64; 3])>, stands: bool| {
+            if let Some((d, p)) = worst.filter(|w| w.0.abs() > STANDS) {
+                let buried = stands && d < 0.0 && (p[1] - t.level_height_bare(p[0], p[2], p[1])).abs() <= STANDS;
+                let why = if buried { ", in the earth behind a wall" } else { "" };
+                off.push((d, format!("{file}: {what} at ({:.1}, {:.1}): {d:+.2} m{why}", p[0], p[2])));
+            }
+        };
+        let further = |a: Option<(f64, [f64; 3])>, b: (f64, [f64; 3])| if a.is_none_or(|a| b.0.abs() > a.0.abs()) { Some(b) } else { a };
+        for (what, lines) in [("guard rail", &scene.rails), ("end barrier", &scene.barriers)] {
+            for (i, l) in lines.iter().enumerate() {
+                n[0] += l.pts.len();
+                add(format!("{what} {i}"), l.pts.iter().map(|p| (p[1] - felt(p[0], p[2], p[1]), *p)).fold(None, further), true);
+            }
+        }
+        // (a boat afloat, `value` 4 and over, lies on the water)
+        for (i, p) in scene.props.iter().enumerate().filter(|(_, p)| p.kind != prop::BOAT || p.value < 4.0) {
+            n[1] += 1;
+            add(format!("prop {i} (kind {})", p.kind), Some((p.p[1] - felt(p.p[0], p.p[2], p.p[1]), p.p)), true);
+        }
+        for (i, w) in scene.walls.iter().enumerate().filter(|(_, w)| !matches!(w.kind, wall::BORE | wall::RAILING) && w.pts.len() > 1) {
+            let mut worst = None;
+            for (j, p) in w.pts.iter().enumerate() {
+                n[2] += 1;
+                let (a, b) = (w.pts[j.max(1) - 1], w.pts[j.max(1)]);
+                let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+                let nr = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+                let beside = 0.5 * w.thick + 0.15;
+                let g = [-beside, 0.0, beside].map(|d| felt(p[0] + d * nr[0], p[1] + d * nr[1], w.foot[j])).into_iter().fold(f64::NEG_INFINITY, f64::max);
+                worst = further(worst, ((w.foot[j] - g).max(0.0), [p[0], w.foot[j], p[1]]));
+            }
+            add(format!("wall {i} (kind {})", w.kind), worst, false);
+        }
+        off.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        eprintln!("{file}: {} points of rails and barriers, {} props, {} points of walls; {} things off the ground by more than {STANDS} m", n[0], n[1], n[2], off.len());
+        assert!(n.iter().all(|&k| k > 0), "{file}: nothing checked: {n:?}");
+        all.extend(off.into_iter().map(|o| o.1));
+    }
+    assert!(all.is_empty(), "{} things off the ground:\n{}", all.len(), all.join("\n"));
+}

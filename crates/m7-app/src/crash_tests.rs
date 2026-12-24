@@ -241,7 +241,7 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
     let vf = sim.cars[0].car.velocity();
     res.final_kmh = vf.x.hypot(vf.z) * 3.6;
     res.crush = sim.cars[0].contact_state.max_crush();
-    res.rail_deflection = crate::contact::max_rail_deflection(&sim.rails);
+    res.rail_deflection = crate::contact::max_rail_deflection(&sim.changes);
     res.mass = sim.cars[0].car.info().total_mass;
     res.faults = sim.cars[0].faults;
     res

@@ -1685,6 +1685,7 @@ mod tests {
         let mut td = TyreSound { params: tp.clone() }.decoder();
         let mut gd = GroundSound { params: gp.clone() }.decoder();
         let mut st = GroundState::default();
+        let _script = crate::input::the_script();
         let (mut tyre, mut ground) = (Vec::new(), Vec::new());
         let per_frame = 44_100 / 60;
         for _ in 0..(secs * 60) {

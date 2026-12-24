@@ -67,7 +67,8 @@ after the directories; `7m --check-world` checks that it names every directory t
 
 The first that is set:
 
-1. `--baked-url`, then `M7_WORLD`: a folder, or an `http(s)://` address;
+1. `--baked-url`, then `M7_WORLD`: a folder, a zip of scene bricks (`7m --zip-bricks`), or an
+   `http(s)://` address;
 2. a baked world in `assets/world`, here or beside the program (a developer's: the
    packages carry none): its `v10/`;
 3. the `base = URL` line of `packaging/world.txt`, compiled into the game: the bucket, in
@@ -376,6 +377,7 @@ of files, one per licence, each with its `LICENCE.txt`:
 | `v11/osm/11/...coarse.m7z`, `v11/open/11/...coarseheights.m7z` | round a level-11 cell: the far field's carving, its land cover and the water cells; the far field as measured |
 | `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
 | `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
+| `v11/osm/5/<token>.places` | the places of a level-5 cell (JSON, `m7_scene::places`), written with the bricks; asked for once as the bricks are opened, and an address that answers 404 has none: the places of the headers |
 | `v11/index.m7i` | the level-5 cells that have a list |
 | `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`) |
 
@@ -429,7 +431,7 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   run's cache, and reads a baked folder as it is otherwise. `World::open` finds the
   directories by name (1.1a) and reads the far objects side by side.
 - `--baked-url` and `M7_WORLD` mean the same everywhere (1.1): a folder or an http(s)
-  address, read in its version folder. The user data folder's world is the cache,
+  address, read in its version folder, or a zip of scene bricks. The user data folder's world is the cache,
   `scenes/world/v10/`.
 - A world in the game is one area of the folder, on that area's own frame
   (`world_store::World::open(folder, area)`): its directories' parts of that area, its far
