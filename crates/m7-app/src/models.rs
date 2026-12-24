@@ -2172,7 +2172,7 @@ pub(crate) mod tests {
         assert!(in_use().is_none(), "tests build in code");
     }
 
-    fn cars_lock() -> std::sync::MutexGuard<'static, ()> {
+    fn cars_lock() -> std::sync::RwLockWriteGuard<'static, ()> {
         crate::cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner())

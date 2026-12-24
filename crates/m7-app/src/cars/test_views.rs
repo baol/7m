@@ -7,6 +7,27 @@ use super::CarKind;
 use crate::sim::Sim;
 use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
 
+/// What holds the run's state still for a test (`super::SUNROOF_TEST_LOCK`). `lock`: alone,
+/// for a test that changes it, or whose own cars do not all leave it the same. `share`: side
+/// by side, for tests whose cars all do, put down by `car_view::windowless_as` with their
+/// options' defaults: every one of them writes the same options and the same cabins' frames.
+/// (A test may compare a frame while sharing: the others only write the same again.)
+pub struct RunLock(std::sync::RwLock<()>);
+
+impl RunLock {
+    pub const fn new() -> RunLock {
+        RunLock(std::sync::RwLock::new(()))
+    }
+
+    pub fn lock(&self) -> std::sync::LockResult<std::sync::RwLockWriteGuard<'_, ()>> {
+        self.0.write()
+    }
+
+    pub fn share(&self) -> std::sync::LockResult<std::sync::RwLockReadGuard<'_, ()>> {
+        self.0.read()
+    }
+}
+
 /// The city car's options, kept in `car.json` with the car chosen: whether its gearbox is
 /// shifted for the driver (double declutching and matching the revs; on unless turned
 /// off), its paint (a `vehicles::PALETTE` name) and whether its fabric roof is open.
