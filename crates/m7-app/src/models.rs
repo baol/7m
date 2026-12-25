@@ -715,6 +715,28 @@ fn kinds_wheels_off(kind: VehicleKind, f: &ModelFile) -> Vec<String> {
     bad
 }
 
+/// Where a car's file stands by its own frame when it is parked: `wheels`, its car's in that
+/// frame, against the kind's. (The kind's colliders keep to its figures, and the ground is the
+/// frame's.)
+fn frame_off(kind: VehicleKind, wheels: [Vec3; 4]) -> Option<String> {
+    let its = crate::model_car::middle(wheels);
+    let want = crate::model_car::middle(vehicles::spec(kind).wheel_centres());
+    let off = (its - want).abs();
+    // (Written so that a figure that is no number is off too.)
+    let near = off.x <= WHEEL_OFF && off.y <= WHEEL_OFF;
+    (!near).then(|| {
+        format!(
+            "the middle of the wheels at x {:.3}, y {:.3} in the file's frame, the parked {}'s is \
+             at x {:.3}, y {:.3}",
+            its.x,
+            its.y,
+            kind.name(),
+            want.x,
+            want.y
+        )
+    })
+}
+
 /// Whether the file has nodes for its door mirrors: then none is in its body.
 fn has_mirrors(f: &ModelFile) -> bool {
     f.nodes.iter().any(|n| n.name.starts_with("mirror_"))
@@ -954,7 +976,11 @@ impl Parked {
         wheels: Option<[Vec3; 4]>,
     ) -> Result<(Parked, String), ModelError> {
         let mut bad = match wheels {
-            Some(want) => crate::model_car::wheels_off(f, want),
+            Some(want) => {
+                let mut bad = crate::model_car::wheels_off(f, want);
+                bad.extend(frame_off(kind, want));
+                bad
+            }
             None => kinds_wheels_off(kind, f),
         };
         let parts = || {
@@ -1297,13 +1323,10 @@ fn load_each<T: Send>(
 /// Whether the lines of the files read are left out (the self-test, whose lines are its own).
 static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The game's own models read and checked as a run reads them, nothing printed: how many
+/// The game's own models read and checked as a run reads them (`own`): how many
 /// cars and parked kinds, or everything that is wrong with a file (`selftest`).
 pub fn check_game_files() -> Result<(usize, usize), String> {
-    QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
-    let read = built_in();
-    QUIET.store(false, std::sync::atomic::Ordering::Relaxed);
-    let models = read?;
+    let models = own()?;
     Ok((models.cars.len(), models.parked.len()))
 }
 
@@ -1333,8 +1356,8 @@ fn parked_from(
     });
     if let Some(full) = contract::full(kind, &nodes.unwrap_or_default()) {
         let f = read(name, bytes, &full)?;
-        let wheels = kind.car().map(crate::model_car::wheel_places);
-        return Parked::from_car(kind, &f, wheels);
+        let wheels = kind.car().map(|c| crate::model_car::wheel_places(c, &f));
+        return Parked::from_car(kind, &f, wheels.transpose()?);
     }
     let p = Parked::new(kind, &read(name, bytes, &contract::parked(kind))?)?;
     let mut said = format!("{} triangles", p.triangles());
@@ -1400,12 +1423,24 @@ pub fn built_in() -> Result<Registry, String> {
     registry(parked, cars, people, Vec::new())
 }
 
-/// A car from the game's own files where the run has installed none (tests, and the car the
-/// export puts down): all of them are read once and kept. The game's files are good or no run
-/// starts, so one that is refused here ends the run with its reason.
+/// `built_in`, read once and kept, nothing printed.
+fn own() -> Result<&'static Registry, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    static OWN: OnceLock<Result<Registry, String>> = OnceLock::new();
+    let read = OWN.get_or_init(|| {
+        QUIET.store(true, Relaxed);
+        let read = built_in();
+        QUIET.store(false, Relaxed);
+        read
+    });
+    read.as_ref().map_err(String::clone)
+}
+
+/// A car from the game's own files where the run has installed none (the self-test, tests, and
+/// the car the export puts down). The game's files are good or no run starts, so one that is
+/// refused here ends the run with its reason.
 pub(crate) fn own_car(kind: CarKind) -> &'static DrivenCar {
-    static OWN: OnceLock<Registry> = OnceLock::new();
-    let all = OWN.get_or_init(|| built_in().unwrap_or_else(|e| panic!("{e}")));
+    let all = own().unwrap_or_else(|e| panic!("{e}"));
     all.car(kind).expect("a file for every car")
 }
 

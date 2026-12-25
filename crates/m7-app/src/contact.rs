@@ -20,52 +20,28 @@ use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::Car;
 
-/// Simple car footprint: rectangles in the chassis frame, `(x0, x1, z0, z1, front)`.
-/// `front` is the front lower edge (chassis frame Y): the lower edge of the part of the
-/// piece ahead of the front wheels' front, where a cone met nose-on touches (`cones`);
-/// the rest of the piece reaches down to its `PIECE_Y` lower edge, as for the world
-/// contacts, which use the vertical extents only. On the body it is the drawn body's
-/// lowest point there across its middle (measured: `cones::tests`); on a tyre, the
-/// ground, its own lower edge.
-pub const CAR_PIECES: [(f64, f64, f64, f64, f64); 5] = [
-    // Body: nose cone tip to rear panel, cockpit width; the nose's underside, 0.12 m off
-    // the ground where it meets the bonnet (9 mm under the modelled body's: `cones::tests`).
-    (-1.42, 1.72, -0.50, 0.50, 0.12),
-    // Front wheels / cycle wings.
-    (0.81, 1.41, -0.80, -0.54, 0.0),
-    (0.81, 1.41, 0.54, 0.80, 0.0),
-    // Rear wheels / rear wings.
-    (-1.43, -0.79, -0.80, -0.50, 0.0),
-    (-1.43, -0.79, 0.50, 0.80, 0.0),
-];
-
-/// Vertical extent of each piece (chassis frame Y, the ground at 0) [m]: the body from
-/// its floor to the scuttle and cockpit sides (the frame's nodes span 0.12-1.05 m, the
-/// top being the narrow roll hoop), the wheel corners from the ground to the top of the
-/// tyre (radius 0.27 m) and its cycle wing.
-pub const PIECE_Y: [(f64, f64); 5] = [
-    (0.10, 0.85),
-    (0.0, 0.58),
-    (0.0, 0.58),
-    (0.0, 0.58),
-    (0.0, 0.58),
-];
-
-/// A car's contact outline: five pieces (the body, then the wheel corners FL, FR, RL, RR)
-/// as rectangles in the chassis frame (`CAR_PIECES`' layout) with their vertical extents
-/// (`PIECE_Y`'s). Every car has the same five pieces, so the crush memory and the plateaus
-/// (`car_plateau`) are shared.
+/// A car's contact outline, in the chassis frame [m]: five boxes, the body, then the wheel
+/// corners FL, FR, RL, RR. It is measured from the car's model file (`model_outline`) and kept
+/// with the drawn car (`cars::CarKind::shape_on`). Every car has the same five pieces, so the
+/// crush memory and the plateaus (`car_plateau`) are shared.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarShape {
+    /// Each box from above, `(x0, x1, z0, z1, front)`. `front` is the front lower edge
+    /// (height): the lower edge of the part of the box ahead of the front wheels' front,
+    /// where a cone met nose-on touches (`cones`); the rest of the box reaches down to its
+    /// lower edge in `piece_y`, as for the world contacts, which use the vertical extents
+    /// only. On a wheel corner it is its own lower edge.
     pub pieces: [(f64, f64, f64, f64, f64); 5],
+    /// Each box's lower and upper edge, the ground at 0.
     pub piece_y: [(f64, f64); 5],
 }
 
-/// The roadster: `CAR_PIECES` and `PIECE_Y`.
-pub const SCHEGGIA_SHAPE: CarShape = CarShape {
-    pieces: CAR_PIECES,
-    piece_y: PIECE_Y,
-};
+impl CarShape {
+    /// How far ahead of the chassis' origin its foremost face is [m].
+    pub fn nose(&self) -> f64 {
+        self.pieces.iter().map(|p| p.1).fold(f64::MIN, f64::max)
+    }
+}
 
 /// Elastic (loading and unloading) stiffness of one car piece face [N/m]: the stiff
 /// line a crushed structure springs back along, which sets the rebound (F^2 / 2k: 1 kJ
@@ -303,9 +279,10 @@ pub struct CarKin {
 }
 
 impl CarKin {
-    /// The roadster's outline (`SCHEGGIA_SHAPE`).
+    /// The roadster's, for the tests.
+    #[cfg(test)]
     pub fn of(car: &Car) -> CarKin {
-        Self::with_shape(car, &SCHEGGIA_SHAPE)
+        Self::with_shape(car, crate::cars::CarKind::Scheggia.shape())
     }
 
     pub fn with_shape(car: &Car, shape: &'static CarShape) -> CarKin {
@@ -1486,7 +1463,7 @@ mod tests {
         let car = car_at_origin();
         let kin = CarKin::of(&car);
         let mut out = Vec::new();
-        // A rail across the nose (x = 1.65, nose tip at 1.72), and one along the right side.
+        // A rail across the nose (its face at x = 1.53), and one along the right side.
         for (a, b, dir) in [
             ([1.65, -3.0], [1.65, 3.0], [-1.0, 0.0]),
             ([-3.0, 0.85], [3.0, 0.85], [0.0, -1.0]),
@@ -1550,12 +1527,10 @@ mod tests {
         let car = car_at_origin();
         let kin = CarKin::of(&car);
         let mut out = Vec::new();
-        assert!(
-            PIECE_Y
-                .iter()
-                .all(|&(lo, hi)| lo >= 0.0 && hi < 0.9 && hi > lo),
-            "piece heights {PIECE_Y:?}"
-        );
+        // (Under the deck edge below.)
+        let heights = kin.shape.piece_y;
+        let there = |&(lo, hi): &(f64, f64)| lo >= 0.0 && hi > lo && hi < 5.0;
+        assert!(heights.iter().all(there), "piece heights {heights:?}");
         // A wall in the valley 8-10 m below a deck the car is on: not touched.
         static_contacts(&kin, &nose_wall([-10.0, -8.0]), &mut out);
         assert!(out.is_empty(), "wall below the deck touched");
@@ -1758,7 +1733,7 @@ mod tests {
         };
         // Across the rail (its axis along Z), the body's floor 3 cm into the beam's top.
         let mut car = car_at_origin();
-        let floor = PIECE_Y[0].0;
+        let floor = CarKin::of(&car).shape.piece_y[0].0;
         car.set_pose(
             Vector3::new(0.0, crate::layout::RAIL_BEAM[1] - 0.03 - floor, 0.0),
             m7_physics::nalgebra::UnitQuaternion::from_axis_angle(

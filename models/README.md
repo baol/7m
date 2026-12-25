@@ -90,10 +90,20 @@ driver's places):
   counter goes to the engine's limiter plus 400 rpm, rounded up to a thousand; a speedometer's
   top is the drawn dial's own.
 - A car without a colour of the game's palette (la Scheggia) is painted in the colour of its
-  material `paint`, and `m7_chassis_origin` on its root says where it sits on the physics' chassis.
-- Export with Custom Properties on (`export_extras=True`), or all of this is lost. The game
-  refuses a needle without a scale, a lever without a gate, a shift lamp that does not say where
-  it lights, and a rod tied to nothing.
+  material `paint`.
+- `m7_chassis_origin` on a car's root says where it sits on the physics' chassis; without it the
+  file is refused. The model and the origin move together or not at all: the wheels must stand
+  where the physics has them.
+- What the car touches walls, poles and cones with is measured from the file: the box round
+  `body`, a box round each wheel, and the lowest edge of the nose. The custom property `m7_contact`
+  on a node says what the name does not: `"body"` (counts as the body), `"corner"` (belongs to the
+  wheel beside it: a wing that stands off the body) or `"none"` (does not count: a mirror, a number
+  plate, a mudflap). What hangs lowest in `body` is the underside of the whole box, so what gives way
+  is a node of its own. "The contact outline" in [docs/developing.md](../docs/developing.md) has
+  the rule.
+- Export with Custom Properties on (`export_extras=True`), or all of this is lost. The game refuses
+  a car without its origin, a needle without a scale, a lever without a gate, a shift lamp that does
+  not say where it lights, and a rod tied to nothing.
 
 The names are read in `crates/m7-app/src/model_extras.rs`; "Car models as GLB files" in
 [docs/developing.md](../docs/developing.md) has every check. A test compares the needles' scales in

@@ -230,7 +230,7 @@ impl Look {
     pub fn of(car: &SimCar) -> Look {
         Look {
             paint: car.kind.paint(),
-            tyre: car.kind.def().drawn_tyre.map(|f| f(car.car.params())),
+            tyre: car.kind.tyre_drawn(car.car.params()),
         }
     }
 }
@@ -603,19 +603,15 @@ fn draw_sim_car(
     materials: &mut Assets<StandardMaterial>,
 ) {
     let car = &sim.cars[i];
-    let root = spawn_kind(commands, car, None, drawn.look(car), drawn.files, meshes, materials);
+    let root = spawn_kind(commands, car, drawn.look(car), drawn.files, meshes, materials);
     commands.entity(root).insert(SimCarOf(i));
 }
 
 /// Draw a car like `car` with this look, from its file among `files`: its root. (Without
-/// `files`, in tests, from the game's own file.) The model's frame goes where `car`'s wheels are
-/// now, or at `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as
-/// the driver's own does, and the driver's eye, which goes with it, stays).
-#[allow(clippy::too_many_arguments)]
+/// `files`, in tests, from the game's own file.)
 pub fn spawn_kind(
     commands: &mut Commands,
     car: &SimCar,
-    place: Option<Vec3>,
     look: Look,
     files: Option<&crate::models::Registry>,
     meshes: &mut Assets<Mesh>,
@@ -624,7 +620,7 @@ pub fn spawn_kind(
     let root = commands.spawn_empty().id();
     let given = files.and_then(|f| f.car(car.kind));
     let file = given.unwrap_or_else(|| crate::models::own_car(car.kind));
-    file.spawn(commands, root, car, place, look, meshes, materials);
+    file.spawn(commands, root, car, look, meshes, materials);
     let shown = Shown {
         view: live_view(car),
         lock_deg: lock_deg(car),

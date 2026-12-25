@@ -6,7 +6,6 @@
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
-use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::cars::peperina::{self as ch, TyreSet};
 use m7_physics::tyre::TyreParams;
@@ -32,8 +31,6 @@ pub static DEF: CarDef = CarDef {
         on: |p| set_index(set_of(&p.tyre_front)),
         fit: fit_tyres,
     }),
-    // (The outline follows the tyres fitted.)
-    shape: |p| shape(set_of(&p.tyre_front)),
     // A low car: the chase camera a little lower than the hatchback's. The driver sits on
     // the left in a race seat, low and back: the eyes about 1.05 m off the ground under
     // the 1.34 m roof (helmet clear of the cage's roof bars), about 0.5 m behind the
@@ -182,14 +179,12 @@ pub fn livery_by_name(name: &str) -> Option<usize> {
 
 /// The tyre its wheels are drawn as: (radius, section width) [m] of the set on its front
 /// axle (slick or road).
-fn drawn_tyre(p: &CarParams) -> (f32, f32) {
-    let r = p.tyre_front.radius;
-    let w = if (r - ch::ROAD_RADIUS).abs() < 1e-6 {
-        ch::ROAD_WIDTH
-    } else {
-        ch::SLICK_WIDTH
+fn drawn_tyre(p: &CarParams) -> (f64, f64) {
+    let width = match set_of(&p.tyre_front) {
+        TyreSet::Road => ch::ROAD_WIDTH,
+        TyreSet::Slick => ch::SLICK_WIDTH,
     };
-    (r as f32, w as f32)
+    (p.tyre_front.radius, width)
 }
 
 // Its tyres: two sets (`m7_physics::cars::peperina::TyreSet`), each with its own
@@ -301,109 +296,5 @@ fn set_bar_mm(p: &mut CarParams, mm: f64) {
     if let Suspension::TwistBeam(t) = &mut p.rear.suspension {
         t.torsion_rate =
             ch::beam_torsion_rate() + ch::bar_rate(mm.max(0.0) / 1000.0, ch::BEAM_LENGTH);
-    }
-}
-
-/// Its contact outline (`contact`) on tyre set `set` (chassis frame: origin
-/// mid-wheelbase), from its physics (`m7_physics::cars::peperina`: wheelbase, tracks, the fitted tyre's
-/// radius and section width, the loaded wheel centres' height) and the body built in code: the
-/// body is the whole box from bumper to bumper (3.828 m, overhangs 0.77 / 0.612 m), the
-/// body's width (1.634 m), from the sills to the roof (0.17 and 1.31 m over the prop's
-/// ground, moved by how much the physics' wheel centres sit above or below the prop's
-/// 0.25 m, as the driven body is); the wheels sit inside it, so the wheel corners are only
-/// the tyres below the sills. How far the drawn body is off it is held in
-/// `tests::outline_is_the_drawn_body`. The frame's ground is the slick's: the bigger road
-/// tyre reaches below it by the difference of the radii (the axles do not move in the
-/// frame, the tyre lifts the car). Ahead of the front wheels the body's lower edge is its
-/// front spoiler's, 0.175 m over the prop's ground, moved the same way (measured on the body
-/// built in code; the drawn body's is higher: `cones::tests`), the tyres' their own lower
-/// edge.
-fn shape(set: TyreSet) -> &'static CarShape {
-    static SHAPES: [std::sync::OnceLock<CarShape>; 2] =
-        [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    let (i, r, w) = match set {
-        TyreSet::Slick => (0, ch::SLICK_RADIUS, ch::SLICK_WIDTH),
-        TyreSet::Road => (1, ch::ROAD_RADIUS, ch::ROAD_WIDTH),
-    };
-    SHAPES[i].get_or_init(|| {
-        let hw = 0.5 * w;
-        let xa = 0.5 * ch::WHEELBASE;
-        let (tf, tr) = (0.5 * ch::TRACK_FRONT, 0.5 * ch::TRACK_REAR);
-        // (The prop's axle height, sills, front spoiler and roof [m]: `vehicles`, as
-        // drawn.)
-        let lift = ch::wheel_centre_y(ch::Trim::Cup) - 0.25;
-        let (sill, front, roof) = (0.17 + lift, 0.175 + lift, 1.31 + lift);
-        let ground = ch::SLICK_RADIUS - r;
-        CarShape {
-            pieces: [
-                (-1.835, 1.993, -0.817, 0.817, front),
-                (xa - r, xa + r, -tf - hw, -tf + hw, ground),
-                (xa - r, xa + r, tf - hw, tf + hw, ground),
-                (-xa - r, -xa + r, -tr - hw, -tr + hw, ground),
-                (-xa - r, -xa + r, tr - hw, tr + hw, ground),
-            ],
-            piece_y: [
-                (sill, roof),
-                (ground, sill),
-                (ground, sill),
-                (ground, sill),
-                (ground, sill),
-            ],
-        }
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy::math::Vec3;
-
-    /// The contact outline's box against the drawn body's extents, its file's, the door mirrors
-    /// apart. Known misses, held here so that they do not grow: the front bumper ends 43 mm
-    /// inside the outline and the rear one stands 26 mm out of it, each side stands 15 mm out,
-    /// the roof is 19 mm higher and the sills 10 mm.
-    #[test]
-    fn outline_is_the_drawn_body() {
-        let frame = crate::models::own_car(CarKind::Peperina).own_frame;
-        let s = crate::glb::read(crate::model_files::car(CarKind::Peperina));
-        let body = crate::glb::faces(&s, &|n| n == "body");
-        let all: Vec<Vec3> = (body.into_iter())
-            .flat_map(|(_, t)| t)
-            .map(|p| p + frame)
-            .collect();
-        let over = |of: &dyn Fn(&Vec3) -> f32| all.iter().map(of).fold(f32::MIN, f32::max);
-        // (The mirrors stand on the front doors, above the waist.)
-        let mirror = |p: &Vec3| p.y > 0.86 && p.z.abs() > 0.84;
-        let side = |s: f32| over(&|p| if mirror(p) { 0.0 } else { s * p.z });
-        let is = [
-            over(&|p| p.x),
-            over(&|p| -p.x),
-            side(1.0),
-            side(-1.0),
-            over(&|p| p.y),
-            // (The sills: the lowest of the sides between the wheels.)
-            -over(&|p| {
-                if p.x.abs() < 0.9 && p.z.abs() > 0.7 {
-                    -p.y
-                } else {
-                    f32::MIN
-                }
-            }),
-        ];
-        let outline = shape(TyreSet::Slick);
-        let (rear, front, left, right, _) = outline.pieces[0];
-        let (sill, roof) = outline.piece_y[0];
-        let with_misses = [
-            front - 0.043,
-            -rear + 0.026,
-            right + 0.015,
-            -left + 0.015,
-            roof + 0.019,
-            sill + 0.010,
-        ];
-        println!("la Peperina: ahead, behind, right, left, roof, sills: drawn {is:.3?}, with the misses {with_misses:.3?}");
-        for (is, want) in is.into_iter().zip(with_misses) {
-            assert!((is as f64 - want).abs() < 0.005, "{is} against {want}");
-        }
     }
 }

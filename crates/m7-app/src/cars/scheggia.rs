@@ -24,7 +24,6 @@ pub static DEF: CarDef = CarDef {
     },
     engine_hint: "\"2.0\" (2.0 l / 180 bhp) or \"1.6\" (1.6 l / 135 bhp)",
     tyre_sets: None,
-    shape: |_| &crate::contact::SCHEGGIA_SHAPE,
     // Driver's eyes in the right-hand seat, inside the helmet.
     camera: || CarCamera {
         chase_back: 6.0,

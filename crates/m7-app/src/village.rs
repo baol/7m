@@ -243,11 +243,11 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         let inv = sim.cars[0].car.chassis_pose().inverse();
         // (relative to the CG, as the prediction moves it)
         let c0 = inv * sim.cars[0].car.cg_position();
-        // The contact model's car pieces (body, wheel corners: rectangles in the chassis
+        // The car's contact outline (body, wheel corners: rectangles in the chassis
         // frame), their outlines every 0.1 m (a post or a wall's end between two points is seen), relative to the CG.
         let _ = nodes;
         let mut body = Vec::new();
-        for &(x0, x1, z0, z1, _) in crate::contact::CAR_PIECES.iter() {
+        for &(x0, x1, z0, z1, _) in sim.cars[0].outline().pieces.iter() {
             let (nx, nz) = (
                 ((x1 - x0) / 0.1).ceil() as usize,
                 ((z1 - z0) / 0.1).ceil() as usize,

@@ -59,7 +59,9 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
 - **La Scheggia, the roadster, must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
   trace of it and is never re-recorded; `7m --selftest` must print the same lines for
   every existing car, apart from wall-clock times. Save the output before a change and
-  diff it after.
+  diff it after. Her contact outline is measured from her model, like every car's: the pole,
+  wall and parked-car lines were recorded anew with it, and a change of her body or wings in
+  the model shows there.
 - **60 frames a second is the floor.** Spend headroom above it on looks, and report the
   frame rate of anything that draws more.
 - **Reference material stays out.** Photos, drawings and other people's models are look
@@ -190,20 +192,20 @@ tests first and follow them.
      tests: their rows are not edited.
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
    follow `cars/camoscio.rs`, and `cars/peperina.rs` for a car with options.
-   - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
-     and underbody (the outline here, the underbody in its physics; la Scheggia's outline is
-     `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the speedometer
-     (the rev counter comes from the engine's own limits), the engine voice (pitched from
-     the engine's cylinders and firing intervals), the steering-wheel turn, its setups
-     folder `setups/<car>/`, its body (`car_view::Body::File`, with its `VehicleKind` if it
-     is a parked kind), its tyre sets and their pressure law (`tuning::PressureLaw`; a car
-     whose pressure does not do what the shared law's text says writes its own pressure
-     tunables with its own text, as la Paciosa does), its own tunables and ranges and the
-     common ones it hides (`hidden_tunables`), and its options: one `CarOption` each, with
-     its drawer row, command-line flag and key in `car.json`. Where an option lives
-     (`Holder`) decides how it behaves: a setting is saved when chosen, a part the car keeps
-     is fitted whenever the car is chosen and saved when it changes, a part only fitted is
-     the setup's.
+   - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines (its underbody is
+     in its physics; its contact outline is measured from its model file, by the marks
+     `m7_contact` on its nodes: `docs/developing.md`, "The contact outline"), cameras, the
+     speedometer (the rev counter comes from the engine's own limits), the engine voice
+     (pitched from the engine's cylinders and firing intervals), the steering-wheel turn,
+     its setups folder `setups/<car>/`, its body (`car_view::Body::File`, with its
+     `VehicleKind` if it is a parked kind), its tyre sets and their pressure law
+     (`tuning::PressureLaw`; a car whose pressure does not do what the shared law's text
+     says writes its own pressure tunables with its own text, as la Paciosa does), its own
+     tunables and ranges and the common ones it hides (`hidden_tunables`), and its options:
+     one `CarOption` each, with its drawer row, command-line flag and key in `car.json`.
+     Where an option lives (`Holder`) decides how it behaves: a setting is saved when
+     chosen, a part the car keeps is fitted whenever the car is chosen and saved when it
+     changes, a part only fitted is the setup's.
    - Its command-line entries come from the same descriptor: `--car <key>` from the
      table, and each option's `Flag` carries the flag's name, the name of its value, the
      values it takes (`names`), and its `--help` lines, default and example

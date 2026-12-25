@@ -142,6 +142,7 @@ mod model_contract;
 mod model_export;
 mod model_extras;
 mod model_files;
+mod model_outline;
 mod models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)

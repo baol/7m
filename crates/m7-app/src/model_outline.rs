@@ -30,7 +30,7 @@ pub const CONTACT: &str = "m7_contact";
 const MARKS: [&str; 3] = ["body", "none", "corner"];
 
 /// On the root: the physics' chassis origin in the file's frame and axes [m].
-const ORIGIN: &str = "m7_chassis_origin";
+pub const ORIGIN: &str = "m7_chassis_origin";
 
 /// The tyre fitted on an axle, and the axle's track [m]. Its width is the section's, over the
 /// sidewalls, not the tread's (`TyreParams::width`).
@@ -108,14 +108,23 @@ impl Bounds {
     }
 }
 
-/// Where the chassis' origin is in the model's frame, in the game's axes.
-fn origin(f: &ModelFile) -> Option<P> {
+/// Where the chassis' origin is in the model's frame, in the game's axes [m]. None: the file
+/// does not say it in three numbers.
+pub fn origin(f: &ModelFile) -> Option<P> {
     let o = f.extras.as_ref()?.get(ORIGIN)?.as_array()?;
     let [left, up, ahead] = o.as_slice() else {
         return None;
     };
     // (Any number that JSON can hold is finite.)
     Some([ahead.as_f64()?, up.as_f64()?, -left.as_f64()?])
+}
+
+/// What a file is refused for that does not say where the chassis' origin is.
+pub fn no_origin() -> String {
+    format!(
+        "the root has no `{ORIGIN}` of three numbers, so the car has no place on its chassis (in \
+         Blender, export with Custom Properties on)"
+    )
 }
 
 /// A point of a node's own frame in the chassis' frame. (Written out, not the engine's
@@ -198,10 +207,7 @@ fn front_edge(body: &[Tri], ahead: f64, left: f64, right: f64) -> Option<f64> {
 pub fn outline(f: &ModelFile, tyres: Option<[Tyre; 2]>) -> Result<CarShape, ModelError> {
     let mut bad = Vec::new();
     let from = origin(f).unwrap_or_else(|| {
-        bad.push(format!(
-            "the root has no `{ORIGIN}` of three numbers, so the outline has no place on the \
-             chassis (in Blender, export with Custom Properties on)"
-        ));
+        bad.push(no_origin());
         [0.0; 3]
     });
 
@@ -759,36 +765,76 @@ mod tests {
         }
     }
 
-    /// The game's own files, read as the game reads them: every one gives an outline. Printed
-    /// (`--nocapture`), with the wheels as drawn and as the physics' tyres.
+    /// The game's own cars, on every tyre set they have: the outline that the game uses is what
+    /// the rule gives for the file, and it goes round what is drawn. Printed (`--nocapture`), the
+    /// table of the six cars.
     #[test]
-    fn the_games_files_give_outlines() {
+    fn the_games_cars_have_their_files_outlines() {
         eprintln!(
-            "[mm] car, wheels: piece: rear, nose, left, right, lower, upper; front lower edge"
+            "[mm] car, tyres: piece: rear, nose, left, right, lower, upper; front lower edge"
         );
         for k in CarKind::ALL {
             let contract = crate::model_contract::driven(k);
             let f = crate::models::read(k.key(), crate::model_files::car(k), &contract).unwrap();
-            let p = k.params();
-            // (The tread's width: the section's is in no common place.)
-            let tyre = |axle: usize, track| Tyre {
-                radius: p.tyre(axle).radius,
-                width: p.tyre(axle).width,
-                track,
-            };
-            let fitted = [tyre(0, p.track_front), tyre(1, p.track_rear)];
-            for (wheels, tyres) in [("drawn", None), ("fitted", Some(fitted))] {
-                let s = outline(&f, tyres).unwrap_or_else(|e| panic!("{e}"));
+            let from = origin(&f).unwrap();
+            let sets = k.def().tyre_sets.as_ref();
+            for set in 0..sets.map_or(1, |s| s.keys.len()) {
+                let mut p = k.params();
+                if let Some(s) = sets {
+                    (s.fit)(&mut p, set);
+                }
+                let s = k.shape_on(&p);
+                let on = format!("{} {}", k.key(), sets.map_or("", |s| s.keys[set]));
                 for (i, (b, y)) in s.pieces.iter().zip(&s.piece_y).enumerate() {
                     let mm = [b.0, b.1, b.2, b.3, y.0, y.1, b.4].map(|x| (x * 1000.0).round());
-                    let what = ["body", "fl", "fr", "rl", "rr"][i];
-                    eprintln!("{:9} {wheels:6} {what:4} {mm:6?}", k.key());
-                    assert!(b.0 < b.1 && b.2 < b.3 && y.0 < y.1, "{} {what}", k.key());
-                    // (On the ground, also as the physics' tyre where the file is drawn with it.)
-                    if i > 0 && (tyres.is_none() || k.def().drawn_tyre.is_some()) {
-                        assert_eq!(y.0, 0.0, "{} {wheels} {what}", k.key());
+                    eprintln!("{on:18} {:4} {mm:6?}", ["body", "fl", "fr", "rl", "rr"][i]);
+                    assert!(b.0 < b.1 && b.2 < b.3 && y.0 < y.1, "{on} {i}");
+                    // (The body's edge ahead lies between its underside and its top.)
+                    assert!(b.4 >= y.0 && b.4 < y.1, "{on} {i}: {}", b.4);
+                }
+                // Half a millimetre of rounding, and what an f32 leaves.
+                let off = 0.000_51;
+                let within = |i: usize, lo: P, hi: P| {
+                    let (b, y) = (&s.pieces[i], &s.piece_y[i]);
+                    let long = b.0 <= lo[0] + off && hi[0] <= b.1 + off;
+                    let wide = b.2 <= lo[2] + off && hi[2] <= b.3 + off;
+                    // (A corner under the body ends at its underside.)
+                    let top = if i > 0 { y.1.max(s.piece_y[0].1) } else { y.1 };
+                    long && wide && hi[1] <= top + off && (i > 0 || y.0 <= lo[1] + off)
+                };
+                // The body's box holds every corner that counts as the body's.
+                for n in &f.nodes {
+                    let said = n.extras.as_ref().and_then(|e| e.get(CONTACT));
+                    let of_body = match said.and_then(Value::as_str) {
+                        Some(mark) => mark == "body",
+                        None => without_count(&n.name) == "body",
+                    };
+                    for p in faces(n, from).iter().flatten().filter(|_| of_body) {
+                        assert!(within(0, *p, *p), "{on}: {} at {p:?}", n.name);
                     }
-                    assert!(b.4 >= y.0 && b.4 < y.1, "{} {what}: {}", k.key(), b.4);
+                }
+                // Each corner's box holds its tyre: as fitted where the car is drawn so by sets,
+                // else as drawn.
+                let fitted = sets.and(k.def().drawn_tyre).map(|t| t(&p));
+                if fitted.is_none() {
+                    assert_eq!(*s, outline(&f, None).unwrap(), "{on}");
+                }
+                for (i, name) in WHEELS.iter().enumerate() {
+                    let n = f.node(name).unwrap();
+                    let b = match fitted {
+                        None => Bounds::of(&faces(n, from)),
+                        Some((radius, width)) => {
+                            let track = [p.track_front, p.track_rear][i / 2];
+                            let mut c = place(n, [0.0; 3], from);
+                            c[2] = [-0.5, 0.5][i % 2] * track;
+                            let half = [radius, radius, 0.5 * width];
+                            Bounds {
+                                lo: [0, 1, 2].map(|k| c[k] - half[k]),
+                                hi: [0, 1, 2].map(|k| c[k] + half[k]),
+                            }
+                        }
+                    };
+                    assert!(within(i + 1, b.lo, b.hi), "{on}: {name} {b:?}");
                 }
             }
         }

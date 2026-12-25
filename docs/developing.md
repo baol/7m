@@ -365,22 +365,20 @@ colour where they are in the cloud and in another where they are on this machine
   stand-in for the S3 API (`tools/s3-stand-in.py`), two areas published in turn included.
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
-`crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`,
-`peperina.rs`, `paciosa.rs`, `bus.rs`), with its part of the self-test in its own folder
-(`cars/<name>/selftest.rs`), and listed in the table in `cars/mod.rs`. It holds what the
-game needs to know about the car: its name, parameters and engines, contact outline,
-cameras, dials, engine voice, steering-wheel turn, setups folder, body and cabin, tyre
-sets and their pressure law, its own tunables and ranges and the common ones it hides, and
-its options (drawer row, command-line flag and key in `car.json` for each, read and saved
-by `cars/options.rs` for every car alike; where an option lives decides whether it is
-saved when chosen, kept with the car or only fitted). The rest of the game reads the
-descriptor. `AGENTS.md` ("Adding a car") lists every file a new car takes, the few
-hand-written texts among them (the `?car=` notes in `web.rs`, the help card, the MCP
-server's tool descriptions, the web page's car links). A car's command-line entries come
-from its descriptor too: `--car` takes the table's names, and each option's flag carries
-its value names, its `--help` lines, its default and its example (`cars::options::Flag`,
-`FlagHelp`). Cars may share a command-line flag: it goes to the driven car if it has one,
-otherwise to the first car in the table that does.
+`crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`, `peperina.rs`, `paciosa.rs`,
+`bus.rs`), with its part of the self-test in its own folder (`cars/<name>/selftest.rs`), and listed
+in the table in `cars/mod.rs`. It holds what the game needs to know about the car: its name,
+parameters and engines, cameras, dials, engine voice, steering-wheel turn, setups folder, body and
+cabin, tyre sets and their pressure law, its own tunables and ranges and the common ones it hides,
+and its options (drawer row, command-line flag and key in `car.json` for each, read and saved by
+`cars/options.rs` for every car alike; where an option lives decides whether it is saved when
+chosen, kept with the car or only fitted). The rest of the game reads the descriptor. `AGENTS.md`
+("Adding a car") lists every file a new car takes, the few hand-written texts among them (the
+`?car=` notes in `web.rs`, the help card, the MCP server's tool descriptions, the web page's car
+links). A car's command-line entries come from its descriptor too: `--car` takes the table's names,
+and each option's flag carries its value names, its `--help` lines, its default and its example
+(`cars::options::Flag`, `FlagHelp`). Cars may share a command-line flag: it goes to the driven car
+if it has one, otherwise to the first car in the table that does.
 
 Command-line options of `7m`. `7m --help` lists every one of them, by group, one block
 each: its argument, what it does, the values it takes (the cars, the scenes, each scene's
@@ -1189,7 +1187,8 @@ file with the daylight in its colours would have it twice.
 
 | Extra | On | What it is |
 |---|---|---|
-| `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m]. Where la Scheggia sits on her chassis comes from the one in the game's own file, whichever file is drawn |
+| `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m]: where the car sits on its chassis. A driven car's file has it, or is refused |
+| `m7_contact` | a node with faces, not a wheel | what the node is to the [contact outline](#the-contact-outline): `"body"`, `"corner"` or `"none"` |
 | `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the lit shift lamps) |
 | `m7_lit_below_limiter` | a `shift_lamp_` node | how far below the engine's limiter the lamp lights [rpm], 0 to 2800: with 400 it lights at 6800 rpm on an engine limited to 7200, at 7100 on one limited to 7500 |
 | `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. |
@@ -1447,8 +1446,9 @@ How the game knows what is what:
 | what it turns about | the node: its origin is the pivot (the hub, the lever's foot, the dial's middle), and its turn gives the axis. The column is the steering wheel node's own Z, a needle turns about its own Z. Moving or turning the node in Blender moves the pivot or tilts the axis |
 | how it moves | code turns it, by what its node says. A needle goes along its scale (`m7_dial_values`, `m7_dial_deg`; `car_view::DialScale`), and the HUD's dials go to the same top. The lever leans by its gate (`m7_gate_deg`). The steering wheel turns by the car's own steering gear (`CarDef::wheel_turn`), on every car whose file has the node, and each shift lamp lights as far below the engine's limiter as it says (`m7_lit_below_limiter`), whichever engine is fitted. The steering angle, the speeds and the gear are the physics' |
 | a part the car does not have in the game's file | needles, a steering wheel, a lever and rods may be added to any car (rods to one with an `axle_rear`). A node of any other name needs code first |
-| where the car sits on the chassis | the middle of the kind's four wheels (`VehicleSpec`) comes on the middle of the physics' four, whatever the file holds (`model_car::frame`); la Scheggia, which is no parked kind, sits where the game's own file of her says the chassis' origin is (`m7_chassis_origin`, `model_car::own_files_frame`) |
-| whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a model moved as a whole, or four wheels moved alike, is found. (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
+| where the car sits on the chassis | the file: its `m7_chassis_origin` goes on the physics' chassis origin (`model_car::places`), and the model with it |
+| what the car touches walls, poles, rails, parked cars and cones with | the file: its body, its wheels and the marks on its nodes ([the contact outline](#the-contact-outline)) |
+| whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a wrong `m7_chassis_origin`, a model moved from under it, or four wheels moved alike, is found. A parked kind stands by the file's own frame, so there the middle of the wheels must also be where the kind's is (`VehicleSpec`). (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
 | where the cameras are | the cockpit camera stands at `camera_forward`, carried with the model as it stands on the chassis (`car_view::DriversEye`): moving the node moves the eye. Looking back it goes over the shoulder by the car's own figures (`CarCamera::look_back`), and the line printed at the start says how far `camera_back` is from there. The cameras outside are code (`CarDef`'s) |
 
 From the file: every mesh with its colours and roughness, the glass' colour and how clear it is, the
@@ -1477,7 +1477,9 @@ to the same figure, and hers to 9,000 (`model_files`). Besides:
 
 | What is checked | Message |
 |---|---|
-| each wheel within 5 mm of the physics' in x, y and z (an assumption, `models::WHEEL_OFF`) | `wheel_fr at z 0.681, the physics' is 0.711`; all four moved alike: `the middle of the wheels at x -0.000, y 0.401, z 0.000, the game's model has it at x -0.000, y 0.301, z 0.000 (all four have moved alike)` |
+| each wheel within 5 mm of the physics' in x, y and z (an assumption, `models::WHEEL_OFF`) | `wheel_fr at z 0.681, the physics' is 0.711`; all four moved alike: `the middle of the wheels at x -0.000, y 0.401, z 0.000, the physics' at x -0.000, y 0.301, z 0.000 by the file's `m7_chassis_origin` (all four are off alike)` |
+| `m7_chassis_origin` on the root | `the root has no `m7_chassis_origin` of three numbers, so the car has no place on its chassis (in Blender, export with Custom Properties on)` |
+| a file that gives a contact outline | `node "mirror_l": `m7_contact` is to be one of "body", "none", "corner"; it is "wing"`, `node "wing_l" is marked "corner" and reaches across the middle of the car: give each side a node of its own`, and the like |
 | one roughness on a node, within 0.001: the game draws a node with one material | `node "body" has materials of 2 roughnesses (0.50, 0.90): the game draws a node with one` |
 | one roughness for all of the glass | `the glass nodes have roughnesses from 0.12 to 0.77: the game draws all the glass with one` |
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
@@ -1495,13 +1497,13 @@ to the same figure, and hers to 9,000 (`model_files`). Besides:
 | both feet for each seat | `no node "foot_l", for "seat_driver"` |
 | `glass` on the `glass` node and nowhere else | `node "body" has faces of glass: they belong in the node "glass"` |
 
-The extras matter, and Blender drops all of them when Custom Properties is off: a needle without its
-scale, a lever without its gate and a rod without its end are refused. Without `m7_figure` the
-figure every car shares sits there, without `m7_outfit` in its first outfit, and a driver's hand
-marker that stands on the root is refused without its `m7_parent`. Where `m7_chassis_origin` or
-`m7_hidden` is there and disagrees with what the game finds, the file's line says so and the run
-goes on: `m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
-"cabin_open" is not what the game does`.
+The extras matter, and Blender drops all of them when Custom Properties is off: a root without its
+`m7_chassis_origin`, a needle without its scale, a lever without its gate and a rod without its end
+are refused. Without `m7_figure` the figure every car shares sits there, without `m7_outfit` in its
+first outfit, and a driver's hand marker that stands on the root is refused without its `m7_parent`.
+Without its `m7_contact` a wing that is a node of its own is left out of its wheel's corner. Where
+`m7_hidden` disagrees with what the game does, the file's line says so and the run goes on:
+`m7_hidden on "cabin_open" is not what the game does`.
 
 A moving part the file leaves out is said in its line too, so that a still part is known at
 reading: `no node "gear_lever": if the cabin shows a gear lever, it stands still`, and the same
@@ -1516,6 +1518,45 @@ Paint is put on by the materials' names, as on the parked kinds, and what else a
 with its colour's number stays as written: la Paciosa's vinyl roof, la Peperina's
 livery. The gloss of each material is the file's in every paint. `--export-car` writes the file's
 own colour.
+
+#### The contact outline
+
+What a car touches walls, poles, rails, parked cars and cones with is measured from its model
+file when the file is read: five boxes in the chassis frame (the body, then the four wheel
+corners) and the height of the body's front lower edge. The file needs nothing for it but its
+`body`, its four wheels and `m7_chassis_origin` on the root. Three marks say what the names
+do not, in the custom property `m7_contact` on a node:
+
+| `m7_contact` | The node | For example |
+|---|---|---|
+| `"body"` | is of the contact body, as `body` is | a bumper that is a node of its own |
+| `"corner"` | belongs to the wheel corner nearest to it; one node for each side | a wing that stands off the body |
+| `"none"` | does not count | a mirror, a number plate, a mudflap, a trim part |
+
+A node without a mark counts only when it is `body` (or `body_2`, `body_3`, ...).
+
+- **The body's box** is the bounding box of the contact body. What hangs lowest is the
+  underside of the whole box: a mudflap or an exhaust that gives way is better a node of its
+  own, marked `"none"`.
+- **A wheel corner's box** is the wheel's, joined with the nodes marked for it. A car whose wheels
+  are drawn at the size of the tyre set fitted (la Peperina) gets the box of that tyre, from its
+  radius, its section width (`CarDef::drawn_tyre`) and the track. The wheels as drawn stand on the
+  ground, at 0: what a round tyre reaches below it, drawn about its loaded centre, is taken off; a
+  larger tyre than the drawn one reaches below 0 by the difference. Where the middle of the wheel is
+  inside the body's box, seen from above, the corner ends at the body's underside. A wheel that
+  stands beside the body, or has a marked wing that reaches out of it, keeps its full height.
+- **The front lower edge** is the lowest point of the contact body ahead of the front tyres and
+  between their inner faces. Faces are cut there, so a corner of a long face behind the tyres
+  does not decide it. A body with nothing there has its underside for it.
+
+Every figure is rounded to the millimetre (a half goes away from zero), so the same file gives
+the same outline on every machine. A file that gives no outline is refused, by the name of the
+file and of what is missing.
+
+The rule is `model_outline::outline`; the drawn car keeps what it gives (`DrivenCar::outline`), and
+the contact, the cones, the timing's nose and the Test Yard's stops read it there
+(`CarKind::shape_on`). `cargo test --release -p m7-app -- the_games_cars_have_their_files_outlines
+--nocapture` prints the outline of every car on each of its tyre sets.
 
 ### The cars made in Blender
 
