@@ -58,6 +58,18 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
         true,
         true,
     ),
+    // (Measurements only, of widths and ground types: the map set's.)
+    (
+        "Road widths and ground types, `tusa-cefalu`:",
+        &[
+            "AGEA orthophotos of 2019",
+            "Regione Siciliana",
+            "https://map.sitr.regione.sicilia.it",
+            "No part of the pictures is in",
+        ],
+        true,
+        false,
+    ),
     (
         "Panorama and lidar hole filling:",
         &[

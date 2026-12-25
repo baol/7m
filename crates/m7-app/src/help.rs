@@ -377,7 +377,8 @@ Autonoma di Trento – LiDAR PAT 2014 / 2018, CC BY 4.0 (modified); round Etna, 
 CC BY 4.0 (modified). Contains modified \
 Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, \
 provided under COPERNICUS by the European Union and ESA; colours checked against \
-Copernicus Sentinel data 2025. The scenes' map set is offered under the ODbL 1.0 \
+Copernicus Sentinel data 2025. On the coast road, road widths and ground types measured on \
+the AGEA orthophotos of 2019 (Regione Siciliana, SITR); no part of the pictures is in the scene. The scenes' map set is offered under the ODbL 1.0 \
 (SCENE-LICENCE.md).";
 
 pub fn shown(r: &Row) -> bool {
