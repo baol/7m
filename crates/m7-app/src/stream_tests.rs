@@ -1,7 +1,7 @@
 //! Headless tests of the streaming: the near / far seam (coverage and heights, along the
-//! route, mid-load and after render-origin rebases) and keeping up at 200 km/h with the
-//! chunk and far-mesh build times measured on this machine. They need the baked
-//! tusa-cefalu scene and are skipped without it.
+//! route, mid-load and after render-origin rebases) and keeping up at 200 km/h with
+//! modelled chunk and far-mesh build times. They need the baked tusa-cefalu scene and are
+//! skipped without it.
 
 use super::*;
 use crate::place::Place;
@@ -349,10 +349,11 @@ struct RunStats {
 }
 
 /// Drive along road 0 at `speed` (forward or back) with 16.7 ms frames: the plan, a FIFO
-/// queue served by `WORKERS` workers whose job durations are the real build functions'
-/// times, measured as they are called. Checks every frame that the shown chunks are the
-/// far mesh's holes and that every rebased translation equals (world - origin) exactly;
-/// `far_check` gets every far mesh built (with the route station).
+/// queue served by `WORKERS` workers whose job durations are modelled (`chunk_cost_ms`,
+/// `FAR_COST_MS`); the real build functions' times are measured for the report. Checks every
+/// frame that the shown chunks are the far mesh's holes and that every rebased translation
+/// equals (world - origin) exactly; `far_check` gets every far mesh built (with the route
+/// station).
 fn run(
     road: &Arc<RoadScene>,
     sh: &Arc<road_view::Shared>,
@@ -624,46 +625,51 @@ fn pct(v: &[f64], q: f64) -> f64 {
     v[((v.len() - 1) as f64 * q).round() as usize]
 }
 
-/// 200 km/h along the whole route, both ways, with modelled build times (deterministic;
-/// `M7_STREAM_SLOW=k` scales them): the chunk
-/// under the car and those covering the route 300 m ahead are always shown in time.
+/// 200 km/h along the whole route, from its end back to its start, with modelled build times
+/// (deterministic; `M7_STREAM_SLOW=k` scales them): the chunk under the car and those covering
+/// the route 300 m ahead are always shown in time. The way out is held to the same in
+/// `near_far_seam_is_watertight`, which drives it to check the seam.
 #[test]
 fn streaming_keeps_up_at_200_kmh() {
     let Some((road, sh)) = scene() else {
         eprintln!("tusa-cefalu not baked: skipped");
         return;
     };
-    let speed = 200.0 / 3.6;
-    for forward in [true, false] {
-        let st = run(road, sh, speed, forward, |_, _| {});
-        eprintln!(
-            "200 km/h {}: {} chunks built, {:.1} ms median / {:.1} ms p95 / {:.1} ms max; {} far meshes, {:.1} ms median / {:.1} ms max; longest queue wait {:.0} ms; {} rebases; {} chunks needed, {} late; worst margin {:.2} s ({:.0} m beyond the 300 m look-ahead, car at s {:.0})",
-            if forward { "Tusa -> Cefalu" } else { "Cefalu -> Tusa" },
-            st.chunk_ms.len(),
-            pct(&st.chunk_ms, 0.5),
-            pct(&st.chunk_ms, 0.95),
-            pct(&st.chunk_ms, 1.0),
-            st.far_ms.len(),
-            pct(&st.far_ms, 0.5),
-            pct(&st.far_ms, 1.0),
-            st.max_queue_wait * 1e3,
-            st.rebases,
-            st.needed,
-            st.misses,
-            st.worst_margin,
-            st.worst_margin * speed,
-            st.worst_at,
-        );
-        // (the terrain pieces' memos are bounded: `road_view::MEMO_GEN`)
-        let (entries, bytes) = road_view::memo_size(sh);
-        eprintln!(
-            "  LOD memos after it: {entries} entries, about {:.1} MB",
-            bytes as f64 / 1e6
-        );
-        assert!(st.rebases > 10);
-        assert_eq!(st.misses, 0, "chunks not shown in time");
-        assert!(st.worst_margin > 0.0);
-    }
+    kept_up(&run(road, sh, SPEED_200, false, |_, _| {}), false, sh);
+}
+
+/// [m/s]
+const SPEED_200: f64 = 200.0 / 3.6;
+
+/// What `streaming_keeps_up_at_200_kmh` asks of a drive at that speed, one way.
+fn kept_up(st: &RunStats, forward: bool, sh: &road_view::Shared) {
+    eprintln!(
+        "200 km/h {}: {} chunks built, {:.1} ms median / {:.1} ms p95 / {:.1} ms max; {} far meshes, {:.1} ms median / {:.1} ms max; longest queue wait {:.0} ms; {} rebases; {} chunks needed, {} late; worst margin {:.2} s ({:.0} m beyond the 300 m look-ahead, car at s {:.0})",
+        if forward { "Tusa -> Cefalu" } else { "Cefalu -> Tusa" },
+        st.chunk_ms.len(),
+        pct(&st.chunk_ms, 0.5),
+        pct(&st.chunk_ms, 0.95),
+        pct(&st.chunk_ms, 1.0),
+        st.far_ms.len(),
+        pct(&st.far_ms, 0.5),
+        pct(&st.far_ms, 1.0),
+        st.max_queue_wait * 1e3,
+        st.rebases,
+        st.needed,
+        st.misses,
+        st.worst_margin,
+        st.worst_margin * SPEED_200,
+        st.worst_at,
+    );
+    // (the terrain pieces' memos are bounded: `road_view::MEMO_GEN`)
+    let (entries, bytes) = road_view::memo_size(sh);
+    eprintln!(
+        "  LOD memos after it: {entries} entries, about {:.1} MB",
+        bytes as f64 / 1e6
+    );
+    assert!(st.rebases > 10);
+    assert_eq!(st.misses, 0, "chunks not shown in time");
+    assert!(st.worst_margin > 0.0);
 }
 
 /// Check one far mesh against its holes: every ground point (4 m samples) around the loaded
@@ -814,7 +820,8 @@ fn check_seam(
 
 /// The near / far seam is watertight along the whole route at 200 km/h (every far mesh
 /// built, i.e. every load / unload state shown, checked every 100 m of travel, across
-/// render-origin rebases), and for arbitrary cut-out sets every kilometre.
+/// render-origin rebases), and for arbitrary cut-out sets every kilometre. The drive is also
+/// held to `kept_up`: the way out of `streaming_keeps_up_at_200_kmh`.
 #[test]
 fn near_far_seam_is_watertight() {
     let Some((road, sh)) = scene() else {
@@ -823,7 +830,7 @@ fn near_far_seam_is_watertight() {
     };
     let mut next = 0.0;
     let (mut meshes, mut points, mut seam, mut old) = (0usize, 0usize, 0usize, 0.0f64);
-    let st = run(road, sh, 200.0 / 3.6, true, |fc, b| {
+    let st = run(road, sh, SPEED_200, true, |fc, b| {
         if fc.s < next {
             return;
         }
@@ -835,6 +842,7 @@ fn near_far_seam_is_watertight() {
         old = old.max(o);
     });
     assert!(meshes > 200, "{meshes} far meshes checked");
+    kept_up(&st, true, sh);
     // Arbitrary hole sets (any half-loaded state): a pseudo-random half of the wanted
     // chunks, every kilometre.
     let t = road.terrain.as_ref();

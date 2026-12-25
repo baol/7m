@@ -964,9 +964,20 @@ pub struct Bricks {
     full: Mutex<Vec<(Cell, Arc<Full>)>>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
     chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
-    /// Its directory, put together from its headers, once all could be read.
-    dir: Mutex<Option<Arc<Scene>>>,
+    /// Its directory and its seas put together from its headers (`directory_seas`), and
+    /// whether every header could be read (else it is put together again when asked).
+    dir: Mutex<Option<Made>>,
 }
+
+/// A region's directory and seas, as put together from its headers, and whether all
+/// were read.
+type Made = (Arc<Scene>, Seas, bool);
+
+/// The level-9 cells whose header could be read, each with its sea level
+/// (`format::NO_SEA`: none): the sea is the header's own, as its bake gave it, so a region
+/// whose bakes differ (an inland area with the lot's platform at sea in its frame) has it
+/// where it is, not everywhere.
+pub type Seas = Arc<[(Cell, f64)]>;
 
 /// The folders opened this run, each with its regions.
 static OPEN: Mutex<Vec<(PathBuf, Arc<[Arc<Bricks>]>)>> = Mutex::new(Vec::new());
@@ -1421,16 +1432,21 @@ impl Bricks {
     /// points), the routes' outlines, the credits of all, the frame, the first start (by name) as the folder's,
     /// its far cells listed by identity.
     pub fn directory(&self) -> Arc<Scene> {
+        self.directory_seas(true).0
+    }
+
+    /// The directory, the seas of its headers, and whether every header could be read:
+    /// those put together last, unless one could not be read and `again`, when they are
+    /// put together anew (its headers read again).
+    pub fn directory_seas(&self, again: bool) -> Made {
         let mut dir = self.dir.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(d) = &*dir {
-            return d.clone();
+        if let Some(m) = dir.as_ref().filter(|m| m.2 || !again) {
+            return m.clone();
         }
-        let (d, whole) = self.make_directory();
-        let d = Arc::new(d);
-        if whole {
-            *dir = Some(d.clone());
-        }
-        d
+        let (d, seas, whole) = self.make_directory();
+        let m = (Arc::new(d), seas, whole);
+        *dir = Some(m.clone());
+        m
     }
 
     /// The region's directories for `World`, one per level-5 cell its far cells lie in:
@@ -1455,14 +1471,6 @@ impl Bricks {
         out
     }
 
-    /// The level-9 cells listed with the sea level of each one's header (`format::NO_SEA`:
-    /// none). A sea is the header's own, as its bake gave it: a region whose bakes differ (an
-    /// inland area with the lot's platform at sea in its frame) has it where it is, not
-    /// everywhere. A header that cannot be read is left out.
-    pub fn seas(&self) -> Vec<(Cell, f64)> {
-        self.far_cells().into_iter().filter_map(|(c, _)| self.head_of_cell(c).ok().map(|h| (c, h.sea_level))).collect()
-    }
-
     /// The start at the first place G stops at in the region's lists (x, z, yaw): where a
     /// region whose headers name no start begins (one without roads: the platform's).
     fn first_stop(&self) -> Option<[f64; 3]> {
@@ -1473,9 +1481,10 @@ impl Bricks {
         Some([q[0], q[1], yaw])
     }
 
-    /// The directory, and whether every header could be read.
-    fn make_directory(&self) -> (Scene, bool) {
+    /// The directory, the seas, and whether every header could be read.
+    fn make_directory(&self) -> (Scene, Seas, bool) {
         let mut whole = true;
+        let mut seas = Vec::new();
         let mut d = self.head.clone();
         d.places = Vec::new();
         let mut starts: Vec<m7_scene::format::Place> = Vec::new();
@@ -1484,6 +1493,7 @@ impl Bricks {
                 whole = false;
                 continue;
             };
+            seas.push((c, h.sea_level));
             for a in h.attribution {
                 if !d.attribution.contains(&a) {
                     d.attribution.push(a);
@@ -1507,15 +1517,15 @@ impl Bricks {
         d.places.extend(starts);
         let start = d.start;
         // (its sea, the one of the far cell nearest the start: each level-9 header keeps its
-        // own, read where it is, `seas`)
-        d.sea_level = self.seas().into_iter().map(|(c, sea)| (crate::world_store::dist_to(&self.frame, c, [start[0], start[1]]), sea)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(m7_scene::format::NO_SEA, |x| x.1);
+        // own, read where it is, `Seas`)
+        d.sea_level = seas.iter().map(|&(c, sea)| (crate::world_store::dist_to(&self.frame, c, [start[0], start[1]]), sea)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(m7_scene::format::NO_SEA, |x| x.1);
         // (where the sky's sun and stars are seen from: the start's latitude and longitude)
         d.origin_latlon = m7_scene::s2cell::latlon_of_xyz(self.frame.xyz(start[0], start[1]));
         let dc = self.frame.cell(start[0], start[1], world_bake::DIR_LEVEL);
         let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
         d.world.tile = Some(m7_scene::format::TileRec { face: dc.face, level: dc.level, i: dc.i, j: dc.j, area: String::new(), margin: 0.0, bake: 0 });
         d.world.kids = dc.children(FAR_LEVEL - dc.level).map(|k| ids.get(&k).copied().unwrap_or(0)).collect();
-        (d, whole)
+        (d, seas.into(), whole)
     }
 }
 

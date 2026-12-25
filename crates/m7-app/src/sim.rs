@@ -885,7 +885,7 @@ impl Sim {
         let (ticks, scene) = (self.ticks, self.scene);
         let sc = &mut self.cars[i];
         sc.faults += 1;
-        // (The HUD adds the reset key as bound now.)
+        // (The HUD adds the reset and back-to-start keys as bound now.)
         sc.fault = Some(format!("physics fault ({why})"));
         let car = &sc.car;
         let pose = car.chassis_pose();

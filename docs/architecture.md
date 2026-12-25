@@ -486,10 +486,11 @@ Points that hold the design together:
   reads a region through one directory per level-5 cell its far cells lie in
   (`Bricks::directories`), and a globe dive goes to the region whose bricks hold the
   place's level-11 cell (`AreaFrame::holds`), however far from its frame's origin. The sea
-  level is each level-9 header's own, as its bake gave it: the sea surface round the car
-  and the "out at sea" refusal read the far cells' seas where they are
-  (`World::sea_within`), so the inland Busa has no sea though the lot's deck at sea lies in
-  its frame. Each building, tree and road
+  level is each level-9 header's own, as its bake gave it, collected as the directory is
+  put together (`Bricks::directory_seas`, again while a header could not be read): the sea
+  surface round the car is drawn at the highest sea of the far cells within its reach,
+  and the "out at sea" refusal reads the sea of the cells at the point
+  (`World::sea_within`), so the inland Busa has no sea though the lot's deck at sea lies in its frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
   which seeds a road's look (a building's, a wall's and a tree's come from their places on
   the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it

@@ -142,6 +142,24 @@ impl AreaFrame {
     }
 }
 
+/// A region's seas as a `World` keeps them: each level-9 cell's whose header was read
+/// (`world_bricks::Seas`), from the directory put together when the world was opened;
+/// when a header could not be read, put together again every `RETRY_EVERY`.
+struct SeaCells {
+    region: Arc<crate::world_bricks::Bricks>,
+    cells: HashMap<u64, f64>,
+    whole: bool,
+    /// When they are put together again [s since the world was opened].
+    next: f64,
+}
+
+impl SeaCells {
+    fn take(&mut self, (_, seas, whole): (Arc<Scene>, crate::world_bricks::Seas, bool), now: f64) {
+        self.cells = seas.iter().map(|(c, sea)| (c.id(), *sea)).collect();
+        (self.whole, self.next) = (whole, now + RETRY_EVERY);
+    }
+}
+
 pub struct World {
     /// The version folder.
     pub root: PathBuf,
@@ -154,9 +172,8 @@ pub struct World {
     pub directory: Scene,
     pub frame: S2Frame,
     pub face: u8,
-    /// Of a folder of scene bricks: the level-9 cells whose header has a sea, with its level
-    /// (`sea_within`). None for format v10, whose directory's sea is the area's.
-    seas: Option<Vec<(Cell, f64)>>,
+    /// Of a folder of scene bricks: the sea of each level-9 cell's header (`sea_within`). None for format v10, whose directory's sea is the area's.
+    seas: Option<Mutex<SeaCells>>,
     pub terrain: Arc<WorldTerrain>,
     /// The far objects of every directory (a few dozen; each lists its mids).
     pub fars: Vec<Arc<MeshObject>>,
@@ -360,8 +377,13 @@ impl World {
                 fars.push(Arc::new(o?));
             }
         }
-        let no_sea = m7_scene::format::NO_SEA + 1.0;
-        let seas = crate::world_bricks::area(&root, &area).map(|b| b.seas().into_iter().filter(|s| s.1 > no_sea).collect());
+        // (the seas of the directory just put together, not read again)
+        let seas = crate::world_bricks::area(&root, &area).map(|region| {
+            let made = region.directory_seas(false);
+            let mut s = SeaCells { region, cells: HashMap::new(), whole: false, next: 0.0 };
+            s.take(made, 0.0);
+            Mutex::new(s)
+        });
         let (jtx, jrx) = channel::<Job>();
         let (dtx, drx) = channel::<Done>();
         let jrx = Arc::new(Mutex::new(jrx));
@@ -432,14 +454,27 @@ impl World {
         Ok(w)
     }
 
-    /// The sea level within `reach` of `p` [m]: the highest of the seas of the level-9
-    /// cells there (each header's own; 0: the cells holding `p`), None where none has one.
-    /// Format v10: the directory's, everywhere.
-    pub fn sea_within(&self, p: [f64; 2], reach: f64) -> Option<f64> {
-        match &self.seas {
-            Some(seas) => seas.iter().filter(|(c, _)| dist_to(&self.frame, *c, p) <= reach).map(|s| s.1).max_by(f64::total_cmp),
-            None => self.directory.has_sea().then_some(self.directory.sea_level),
+    /// The seas of the region's level-9 cells (put together again first when a header
+    /// could not be read and it is time to try again); None for format v10.
+    fn sea_cells(&self) -> Option<std::sync::MutexGuard<'_, SeaCells>> {
+        let mut s = self.seas.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
+        let now = self.now();
+        if !s.whole && now >= s.next {
+            let made = s.region.directory_seas(true);
+            s.take(made, now);
         }
+        Some(s)
+    }
+
+    /// The sea level within `reach` of `p` [m]: the highest of the seas of the level-9
+    /// cells there (each header's own), None where none has one. Format v10: the
+    /// directory's, everywhere.
+    pub fn sea_within(&self, p: [f64; 2], reach: f64) -> Option<f64> {
+        let Some(s) = self.sea_cells() else {
+            return self.directory.has_sea().then_some(self.directory.sea_level);
+        };
+        let sea = |(&id, &level): (&u64, &f64)| Cell::from_id(id).filter(|c| level > m7_scene::format::NO_SEA + 1.0 && dist_to(&self.frame, *c, p) <= reach).map(|_| level);
+        s.cells.iter().filter_map(sea).max_by(f64::total_cmp)
     }
 
     /// The mid cells within `MID_WANT` of `p` that a far object lists, with their checksums.

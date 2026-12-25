@@ -453,9 +453,10 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   and the deck lies 311 km from that frame's origin. Heights are above the geoid in every
   frame (the earth's curve is not baked), so the deck is as level there and its ground the
   same to the bit (`lot_brick_in_a_joined_frame_is_the_same_deck`). Its sea is its own
-  header's: each level-9 header keeps the sea level its bake gave it, and the sea surface
-  and the "out at sea" refusal read the seas of the far cells round the car
-  (`World::sea_within`), so the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`).
+  header's: each level-9 header keeps the sea level its bake gave it. The "out at sea"
+  refusal reads the sea of the far cell at the point; only the sea surface round the car
+  uses a reach: it is drawn at the highest sea of the far cells within its 60 km
+  (`World::sea_within`). So the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`).
   The lot is baked last: a scene baked into a folder where the lot's platform is already a
   region of its own in 477c, and whose far field reaches there, is refused (one frame per
   level-5 cell), with words that say so. A

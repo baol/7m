@@ -1382,11 +1382,17 @@ pub(crate) mod tests {
             "the directory's sea"
         );
         assert!(!with.directory.has_sea(), "the area is inland");
+        let deck = placement_in(&joined_frame()).to_frame(DECK_CENTRE);
+        let apart = (deck[0] - near[0]).hypot(deck[1] - near[1]);
+        assert!(
+            apart > crate::world_view::SEA_REACH,
+            "the deck {apart:.0} m from the area: within the sea surface's reach"
+        );
         let mut n = 0;
         for i in -3..=3 {
             for k in -3..=3 {
                 let p = [near[0] + 500.0 * i as f64, near[1] + 500.0 * k as f64];
-                for reach in [0.0, 60_000.0] {
+                for reach in [0.0, crate::world_view::SEA_REACH] {
                     assert_eq!(
                         without.sea_within(p, reach),
                         with.sea_within(p, reach),
@@ -1397,7 +1403,6 @@ pub(crate) mod tests {
                 }
             }
         }
-        let deck = placement_in(&joined_frame()).to_frame(DECK_CENTRE);
         assert_eq!(
             with.sea_within(deck, 0.0),
             Some(SEA_LEVEL),
@@ -1405,7 +1410,52 @@ pub(crate) mod tests {
         );
         assert_eq!(without.sea_within(deck, 0.0), None);
         println!("the sea the same at {n} points and reaches of the area");
+        // (`--at` on the area's ground is not refused as out at sea; off the deck it is)
+        let with = Arc::new(with);
+        let mut sim = world_sim(&with);
+        assert_eq!(
+            placed(&mut sim, &format!("{},{},0,free", near[0], near[1])),
+            Ok(())
+        );
+        out_at_sea(
+            &mut sim,
+            placement_in(&joined_frame()),
+            "joined into the area",
+        );
         let _ = (std::fs::remove_dir_all(&da), std::fs::remove_dir_all(&db));
+    }
+
+    /// `--at` (`Sim::place`) car 0 at `at`: Ok once it is put down there, else why not.
+    fn placed(sim: &mut crate::sim::Sim, at: &str) -> Result<(), String> {
+        sim.place(0, at)?;
+        settle(sim);
+        match sim.world_said.take() {
+            Some((e, _)) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// `--at` a point of the seabed 30 m off the deck placed at `at` is refused: out at
+    /// sea, the seabed's depth down.
+    fn out_at_sea(sim: &mut crate::sim::Sim, at: Placement, what: &str) {
+        let off = at.to_frame([deck()[1] + 30.0, 40.0]);
+        let e = placed(sim, &format!("{},{},0,free", off[0], off[1]))
+            .expect_err(&format!("{what}: put down on the seabed"));
+        let down = format!("out at sea, {:.0} m down", SEA_LEVEL - SEABED);
+        assert!(e.contains(&down), "{what}: {e}");
+    }
+
+    /// The "out at sea" refusal on scene bricks, the platform baked alone and in the frame
+    /// it joins.
+    #[test]
+    fn lot_brick_out_at_sea_is_refused() {
+        for (root, at, what) in [
+            (baked(), placement(), "alone"),
+            (joined(), placement_in(&joined_frame()), "joined"),
+        ] {
+            let w = Arc::new(crate::world_store::World::open(root, None).unwrap());
+            out_at_sea(&mut world_sim(&w), at, what);
+        }
     }
 
     /// A dive from the globe to the deck's place (its latitude and longitude, as the globe
