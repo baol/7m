@@ -26,7 +26,7 @@ pub(crate) const SKIRT: [f32; 4] = [0.42, 0.36, 0.28, 1.0];
 /// The skirts under a ribbon's formation edges: the earth of the shoulder's cut face (the
 /// terrain sits 0.15 m under the edge there, so a strip of it shows along the whole route;
 /// in `SKIRT`'s dark brown it read as a gap between the verge and the grass).
-const FORMATION_SKIRT: [f32; 4] = [0.56, 0.50, 0.40, 1.0];
+pub(crate) const FORMATION_SKIRT: [f32; 4] = [0.56, 0.50, 0.40, 1.0];
 pub(crate) const PAINT: [f32; 4] = [0.95, 0.95, 0.92, 1.0];
 pub(crate) const PAVEMENT: [f32; 4] = [0.66, 0.64, 0.60, 1.0];
 pub(crate) const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];

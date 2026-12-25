@@ -818,7 +818,7 @@ mod tests {
     /// pieces is there twice, and over every point of what changed lie as many surfaces as
     /// with the coarse pieces or with the full geometry's (the two outlines differ by a
     /// chord on a bend and by part of a lattice cell at a square's edge: a point only one of
-    /// them covers may go either way).
+    /// them covers may go either way, and the open ground past them is left out).
     #[test]
     fn finer_pieces_at_a_border_cover_the_same_ground() {
         const STEP: f64 = 0.25; // between the points looked at [m]: half a square's lattice cell
@@ -838,6 +838,9 @@ mod tests {
             v.sort();
             v
         };
+        // (a road's skirt is no surface: it goes down under the ground, left out beside another
+        // road's formation)
+        let skirt = road_view::FORMATION_SKIRT.map(f32::to_bits);
         // (a triangle's corners in plan, the scene's metres)
         let flat = |t: &Tri| t.1.map(|p| [wx(f32::from_bits(p[0])), wz(f32::from_bits(p[2]))]);
         let bin = |x: f64, z: f64| ((x / BIN).floor() as i64, (z / BIN).floor() as i64);
@@ -847,7 +850,7 @@ mod tests {
         };
         let binned = |v: &[Tri]| {
             let mut m: BTreeMap<(i64, i64), Vec<[[f64; 2]; 3]>> = BTreeMap::new();
-            for t in v.iter().filter(|t| surfaces.contains(&t.0)).map(flat) {
+            for t in v.iter().filter(|t| surfaces.contains(&t.0) && t.2[0] != skirt).map(flat) {
                 let b = bbox(&t);
                 let (p, q) = (bin(b[0], b[2]), bin(b[1], b[3]));
                 for i in p.0..=q.0 {
@@ -890,7 +893,7 @@ mod tests {
             road_view::LOW_HERE.with(|c| c.set(low));
             road_view::shared(&road.terrain, &road.scene)
         });
-        let (mut changed, mut looked) = (BTreeMap::<u8, usize>::new(), 0);
+        let (mut changed, mut looked, mut open) = (BTreeMap::<u8, usize>::new(), 0, 0);
         let (mut twice, mut wrong) = (Vec::new(), Vec::new());
         for n in 0..24i32 {
             let k = (mid.0 - 8 + (n % 6) * 3, mid.1 - 9 + (n / 6) * 5);
@@ -917,6 +920,11 @@ mod tests {
                             continue;
                         }
                         let [Some(c), Some(g), Some(u)] = [0, 1, 2].map(|q| over(&maps[q], p)) else { continue };
+                        // (open ground, past the last verge: the outlines end about there)
+                        if matches!(road.terrain.surface(p[0], p[1]).0, m7_scene::terrain::Surface::Ground(_)) {
+                            open += 1;
+                            continue;
+                        }
                         looked += 1;
                         if g < c.min(u) || g > c.max(u) {
                             wrong.push((k, p, c, g, u));
@@ -926,7 +934,7 @@ mod tests {
             }
         }
         road_view::LOW_HERE.with(|c| c.set(false));
-        eprintln!("drawn finer across the borders: {changed:?} triangles by layer, {looked} points looked at, {} wrong, {} twice", wrong.len(), twice.len());
+        eprintln!("drawn finer across the borders: {changed:?} triangles by layer, {looked} points looked at, {open} on open ground left out, {} wrong, {} twice", wrong.len(), twice.len());
         assert!(!changed.is_empty() && changed.keys().all(|l| surfaces.contains(l)), "{changed:?}");
         assert!(twice.is_empty(), "drawn twice: {:?}", &twice[..twice.len().min(10)]);
         assert!(wrong.is_empty(), "(chunk, point, surfaces: coarse, finer, full): {:?}", &wrong[..wrong.len().min(20)]);
