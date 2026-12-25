@@ -1,6 +1,7 @@
 //! The licence files of the scene bricks' two sets (`packaging/world/v11/`, written beside
 //! the bricks by the bake) credit every source `SCENE-LICENCE.md` names whose content is in
-//! that set.
+//! that set. Which set holds content of a source is written by hand below, and a source that
+//! `SCENE-LICENCE.md` itself does not name is not seen here.
 
 /// (how the source's entry in `SCENE-LICENCE.md` begins, what its credit must say, whether
 /// the map set holds content of it, whether the heights set does)
@@ -45,7 +46,7 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
         true,
     ),
     (
-        "Terrain, Etna",
+        "Terrain, Etna (the world area `etna`):",
         &[
             "TINITALY 1.1",
             "INGV",
@@ -80,12 +81,14 @@ fn plain(text: &str) -> String {
         .join(" ")
 }
 
-/// The entries of a list of sources: each from its "- " to the next, or to a blank line.
+/// The entries of a list of sources: each from its mark (`-`, `*` or `+`, indented or not) to
+/// the next, or to a blank line.
 fn entries(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut open = false;
     for line in text.lines() {
-        if let Some(first) = line.strip_prefix("- ") {
+        let mark = |m| line.trim_start().strip_prefix(m);
+        if let Some(first) = mark("- ").or_else(|| mark("* ")).or_else(|| mark("+ ")) {
             out.push(first.to_string());
             open = true;
         } else if line.trim().is_empty() {
@@ -139,7 +142,11 @@ fn each_set_credits_every_source_in_it() {
         }
     }
     for &(begins, credit, osm, open) in SOURCES {
-        let Some(e) = named.iter().find(|e| e.starts_with(&plain(begins))) else {
+        let of: Vec<&String> = named.iter().filter(|e| e.starts_with(&plain(begins))).collect();
+        if of.len() > 1 {
+            faults.push(format!("SCENE-LICENCE.md has {} entries of: {begins}", of.len()));
+        }
+        let Some(&e) = of.first() else {
             faults.push(format!("SCENE-LICENCE.md no longer names: {begins}"));
             continue;
         };

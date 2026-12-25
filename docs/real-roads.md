@@ -112,7 +112,8 @@ missing, in a brick the folder does not have, drawn, and drawn without being map
 lidar). It ends with an error that lists the missing ones with their places, or that says how many
 belong to absent bricks. A building counts as found when any piece of it is drawn; the bake's own
 report gives the area each cut leaves. `--but WAY,WAY` names those known to lie on a road whole: on the coast 1088983379,
-a 30 m2 hut.
+a 30 m2 hut. A building mapped as a relation (an outline with courtyards) is neither baked nor
+counted.
 
 The lidar tiles are geographic, but their pixels are a nearest-neighbour copy of a 2 m
 UTM grid; the baker finds that grid and uses its nodes, then resamples to the scene's 2 m

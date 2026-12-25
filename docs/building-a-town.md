@@ -40,7 +40,7 @@ measuring references only: never copied into the repository or a scene, never tr
 5. **The rest unchanged**: bake the full scene and compare it with one baked before the
    change; outside the place nothing may differ.
 6. **Every house there**: `m7-bake --scene NAME DATA_DIR --count-buildings BRICKS_DIR` on the
-   scene's bricks names each mapped building that is missing
+   whole scene's bricks names each mapped building that is missing
    ([real-roads.md](real-roads.md)).
 
 ## Bringing a branch with a map in progress up to date
