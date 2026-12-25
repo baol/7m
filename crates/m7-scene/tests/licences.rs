@@ -58,7 +58,7 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
         true,
         true,
     ),
-    // (Measurements only, of widths and ground types: the map set's.)
+    // (Credited for the scene as a whole; the map set's file names the map.)
     (
         "Road widths and ground types, `tusa-cefalu`:",
         &[
@@ -67,7 +67,7 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
             "https://map.sitr.regione.sicilia.it",
             "No part of the pictures is in",
         ],
-        true,
+        false,
         false,
     ),
     (
