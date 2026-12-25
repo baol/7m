@@ -5,9 +5,11 @@
 - In scenes baked from now on a house stays where a road touches it. One whose outline met a road,
   even by a centimetre, was left out: among them the big one beside the coast run's finish at
   Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
-  edge; only a building a road covers whole is left out.
+  edge; only a building of which a road leaves less than 3 m² or 1 m
+  of depth is left out.
 - For developers: `m7-bake` refuses a data folder whose window, photo list or map differ from
-  the repository's `data/NAME` (`--own-inputs` bakes from it all the same), and `m7-bake
+  the repository's `data/NAME` (`--own-inputs` bakes from it all the same; the Busa's and Etna's map files are also held to the
+  checksums in the folder's `window.json`), and `m7-bake
   --count-buildings DIR` counts the map's buildings against those of a folder of scene bricks,
   brick by brick.
 - The licence file of the scene bricks' map set credits the elevation data too: the heights of

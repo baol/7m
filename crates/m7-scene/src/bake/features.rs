@@ -402,7 +402,7 @@ pub fn building_shape(w: &Way) -> Option<Building> {
         pts.reverse();
     }
     let area = area_ccw(&pts);
-    if area < 3.0 {
+    if area < HOUSE_AREA {
         return None;
     }
     let mut rng = Rng(w.id.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xB01D_1265);
@@ -842,10 +842,13 @@ const CUT_GRID: [f64; 2] = [0.2, 0.05];
 /// Steps along a footprint's sides where they are asked for a road [m].
 const ROAD_STEP: f64 = 0.05;
 /// A side cut along a road stands this far from its edge [m]; its line follows the edge
-/// within half of that.
+/// within half of that. Assumed: small beside a kerb, more than the line's own error.
 const ROAD_CLEAR: f64 = 0.06;
 /// Least depth of what a road leaves of a house [m]: anything thinner is a sliver.
+/// Assumed, as `HOUSE_AREA`.
 const HOUSE_DEPTH: f64 = 1.0;
+/// Least area of it [m2], that of the smallest mapped footprint taken (`building_shape`).
+const HOUSE_AREA: f64 = 3.0;
 /// Spacing of the points inside a footprint that are asked for a road [m]: under the width of
 /// the narrowest street.
 const INSIDE_STEP: f64 = 2.0;
@@ -921,7 +924,7 @@ fn off_the_roads(pts: &[P2], gap: &dyn Fn(P2) -> f64) -> Left {
             let lines = tries.map(|(c, tol)| simplified(&ring, c, tol * ROAD_CLEAR, 1.5 * step));
             let good = lines.iter().position(|r| r.len() >= 3 && !on_road(r));
             let r = lines[good.unwrap_or(2)].clone();
-            if r.len() >= 3 && area_ccw(&r) >= 3.0 && min_rect(&r).2 >= HOUSE_DEPTH {
+            if r.len() >= 3 && area_ccw(&r) >= HOUSE_AREA && min_rect(&r).2 >= HOUSE_DEPTH {
                 clean &= good.is_some();
                 out.push(r);
             }

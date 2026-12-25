@@ -100,15 +100,18 @@ linking the checkout's `data/` folders to it, lets every branch bake the same in
 without network access. The small files tracked in git (`window.json`, `osm*.json`,
 `ortho.json`) stay the reference; copy them there when they change. The baker compares the two
 and stops if one differs or is missing, naming it: `--own-inputs` bakes from the folder's own
-files, for a trial with an edited map. Files `window.json` lists under `osm_content` are held to
-those checksums. The checkout's own `data/NAME` is taken as it is, edited or not; with
+files, for a trial with an edited map. Files `window.json` lists under `osm_content` (the
+Busa's, Etna's) are held to those checksums too: to bake from an edited one, take its line out of
+the folder's `window.json` as well. The checkout's own `data/NAME` is taken as it is, edited or not; with
 `--watch` the comparison is made at the start only.
 
 After a bake into scene bricks, `m7-bake --scene NAME DATA_DIR --count-buildings BRICKS_DIR`
 sets the map's buildings against the bricks', brick by brick: mapped, outside the baked window,
-left out for a reason (a landmark stands for it, or it is under 3 m2), missing, drawn, and drawn
-without being mapped (from the lidar). It ends with an error that lists the missing ones with
-their places. `--but WAY,WAY` names those known to lie on a road whole: on the coast 1088983379,
+left out for a reason (a landmark stands for it, it is under 3 m2, or its outline is not closed),
+missing, in a brick the folder does not have, drawn, and drawn without being mapped (from the
+lidar). It ends with an error that lists the missing ones with their places, or that says how many
+belong to absent bricks. A building counts as found when any piece of it is drawn; the bake's own
+report gives the area each cut leaves. `--but WAY,WAY` names those known to lie on a road whole: on the coast 1088983379,
 a 30 m2 hut.
 
 The lidar tiles are geographic, but their pixels are a nearest-neighbour copy of a 2 m

@@ -19,7 +19,8 @@ type P2 = [f64; 2];
 /// (`features::off_the_roads`, its line within 3 cm).
 const NEAR: f64 = 0.1;
 /// A building this near the edge of the baked window may be left out with it [m]: the baker
-/// asks for the ground 2 m round a footprint, on a grid turned against the window.
+/// asks for the ground 2 m round a footprint, on a grid turned against the window. The width
+/// is assumed, wide enough for that grid's corners; a building it hides is counted `outside`.
 const EDGE: f64 = 20.0;
 /// Side of the squares buildings are looked up by [m].
 const SQUARE: f64 = 50.0;
@@ -31,46 +32,52 @@ struct Row {
     outside: usize,
     left_out: usize,
     missing: usize,
+    /// Not found, and its brick is not in the folder.
+    no_brick: usize,
     drawn: usize,
     /// Drawn buildings of no mapped outline (from the lidar, landmarks' towers).
     others: usize,
 }
 
-/// How many buildings each scene brick of `folder` draws, by the brick's token: those whose
-/// middle is in it. Mapped or from the lidar, so houses the map does not have count too.
-pub fn drawn(folder: &Path) -> Result<BTreeMap<String, usize>, String> {
+/// Gives `each` the scene bricks of `folder` (the format's folder, or the one that holds it),
+/// one by one: the cell and its scene.
+fn each_brick(folder: &Path, mut each: impl FnMut(Cell, Scene) -> Result<(), String>) -> Result<(), String> {
     let root = match folder.join(bricks::FOLDER) {
         r if r.is_dir() => r,
         _ => folder.to_path_buf(),
     };
-    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
-    let mut out = BTreeMap::new();
+    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{}: {e}", root.join(rel).display()));
     for cell in bricks::index_of(&read(bricks::INDEX)?)? {
         let list = List::from_bytes(&read(&List::path(cell))?)?;
         for r in list.rows.iter().filter(|r| r.kind == Kind::Brick) {
             let object = Object::from_bytes(&read(&r.path())?)?;
             let s = Scene::from_bytes(object.get(b"SCEN").ok_or(format!("{}: no scene", r.path()))?)?;
-            let f = s.world.frame.ok_or(format!("{}: no frame", r.path()))?;
-            let f = S2Frame::of(&Tangent::cells(f.lat0, f.lon0));
-            let here = |b: &&Building| {
-                let c = features::centroid(&b.pts);
-                f.cell(c[0], c[1], 11) == r.cell()
-            };
-            out.insert(r.cell().token(), s.buildings.iter().filter(here).count());
+            each(r.cell(), s)?;
         }
     }
+    Ok(())
+}
+
+/// How many buildings each scene brick of `folder` draws, by the brick's token: those whose
+/// middle is in it. Mapped or from the lidar, so houses the map does not have count too.
+pub fn drawn(folder: &Path) -> Result<BTreeMap<String, usize>, String> {
+    let mut out = BTreeMap::new();
+    each_brick(folder, |cell, s| {
+        let f = s.world.frame.ok_or(format!("{}: no frame", cell.token()))?;
+        let f = S2Frame::of(&Tangent::cells(f.lat0, f.lon0));
+        let here = |b: &&Building| {
+            let c = features::centroid(&b.pts);
+            f.cell(c[0], c[1], 11) == cell
+        };
+        out.insert(cell.token(), s.buildings.iter().filter(here).count());
+        Ok(())
+    })?;
     Ok(out)
 }
 
 /// What a folder of scene bricks draws of the buildings `dir` maps for `spec`; an error lists
 /// those missing without a reason. `but` names ways known to have nothing left beside a road.
 pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<String, String> {
-    let root = if folder.join(bricks::FOLDER).is_dir() {
-        folder.join(bricks::FOLDER)
-    } else {
-        folder.to_path_buf()
-    };
-    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
     let m = input::read_manifest(dir)?;
     let home = Cell::of_latlon(m.origin_latlon[0], m.origin_latlon[1], bricks::LIST_LEVEL);
     let t = Tangent::cells(m.origin_latlon[0], m.origin_latlon[1]);
@@ -80,38 +87,19 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
         let ll = frame.local_to_latlon(p);
         Cell::of_latlon(ll[0], ll[1], 11).token()
     };
-    for cell in bricks::index_of(&read(bricks::INDEX)?)? {
-        for r in List::from_bytes(&read(&List::path(cell))?)?
-            .rows
-            .iter()
-            .filter(|r| r.kind == Kind::Brick)
-        {
-            let s = Scene::from_bytes(
-                Object::from_bytes(&read(&r.path())?)?
-                    .get(b"SCEN")
-                    .ok_or(format!("{}: no scene", r.path()))?,
-            )?;
-            // (the bricks of this scene's frame; a folder holds others)
-            if !s
-                .world
-                .frame
-                .is_some_and(|f| f.lat0 == t.lat0 && f.lon0 == t.lon0)
-            {
-                continue;
-            }
-            let token = r.cell().token();
-            let own = s
-                .buildings
-                .into_iter()
-                .filter(|b| brick_of(features::centroid(&b.pts)) == token)
-                .collect();
+    each_brick(folder, |cell, s| {
+        // (the bricks of this scene's frame; a folder holds others)
+        if s.world.frame.is_some_and(|f| f.lat0 == t.lat0 && f.lon0 == t.lon0) {
+            let token = cell.token();
+            let own = s.buildings.into_iter().filter(|b| brick_of(features::centroid(&b.pts)) == token).collect();
             drawn.insert(token, own);
         }
-    }
+        Ok(())
+    })?;
     if drawn.is_empty() {
         return Err(format!(
             "{}: no brick of {} (level-5 cell {})",
-            root.display(),
+            folder.display(),
             spec.name,
             home.token()
         ));
@@ -142,7 +130,6 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
                 && u[1] > m.bbox[1] + EDGE
                 && u[1] < m.bbox[3] - EDGE
         });
-        let brick = drawn.contains_key(&token);
         let row = rows.entry(token.clone()).or_default();
         row.mapped += 1;
         if found {
@@ -153,7 +140,9 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
             || but.contains(&w.id)
         {
             row.left_out += 1;
-        } else if brick {
+        } else if !drawn.contains_key(&token) {
+            row.no_brick += 1;
+        } else {
             row.missing += 1;
             let ll = frame.local_to_latlon(features::centroid(&w.pts));
             missing.push(format!(
@@ -171,17 +160,18 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
         row.others += !mapped as usize;
     }
     let mut said =
-        String::from("brick     mapped  outside  left out  missing   drawn  not of the map\n");
+        String::from("brick     mapped  outside  left out  missing  no brick   drawn  not of the map\n");
     let mut sum = Row::default();
     // (a brick with nothing mapped here is another scene's in the same frame)
     for (t, r) in rows.iter().filter(|r| r.1.mapped > 0) {
         said += &format!(
-            "{:8} {:7} {:8} {:9} {:8} {:7} {:8}{}\n",
+            "{:8} {:7} {:8} {:9} {:8} {:9} {:7} {:8}{}\n",
             t,
             r.mapped,
             r.outside,
             r.left_out,
             r.missing,
+            r.no_brick,
             r.drawn,
             r.others,
             if drawn.contains_key(t) {
@@ -195,6 +185,7 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
             (&mut sum.outside, r.outside),
             (&mut sum.left_out, r.left_out),
             (&mut sum.missing, r.missing),
+            (&mut sum.no_brick, r.no_brick),
             (&mut sum.drawn, r.drawn),
             (&mut sum.others, r.others),
         ] {
@@ -202,17 +193,20 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
         }
     }
     said += &format!(
-        "{:8} {:7} {:8} {:9} {:8} {:7} {:8}",
-        "all", sum.mapped, sum.outside, sum.left_out, sum.missing, sum.drawn, sum.others
+        "{:8} {:7} {:8} {:9} {:8} {:9} {:7} {:8}",
+        "all", sum.mapped, sum.outside, sum.left_out, sum.missing, sum.no_brick, sum.drawn, sum.others
     );
-    if missing.is_empty() {
+    let mut faults = Vec::new();
+    if !missing.is_empty() {
+        faults.push(format!("{} mapped buildings are in no brick:\n  {}", missing.len(), missing.join("\n  ")));
+    }
+    if sum.no_brick > 0 {
+        faults.push(format!("{} mapped buildings belong to bricks that are not in {}", sum.no_brick, folder.display()));
+    }
+    if faults.is_empty() {
         Ok(said)
     } else {
-        Err(format!(
-            "{said}\n{} mapped buildings are in no brick:\n  {}",
-            missing.len(),
-            missing.join("\n  ")
-        ))
+        Err(format!("{said}\n{}", faults.join("\n")))
     }
 }
 

@@ -149,7 +149,7 @@ Workspace:
   `m7-bake` stops when the data folder's window, photo list or map differ from the
   checkout's `data/NAME`; `--own-inputs` goes on with them. `m7-bake --scene NAME DATA_DIR
   --count-buildings BRICKS_DIR [--but WAY,WAY]` counts the map's buildings against those of a
-  folder of scene bricks, brick by brick, and fails when one is missing without a reason. The test
+  folder of scene bricks, brick by brick, and fails when one is missing without a reason or its brick is not there. The test
   `cargo test --release -p m7-scene --test buildings` (with `M7_WORLD`) holds a set to the
   number of buildings of every brick, houses found in the lidar too: the new counts of a
   changed set go in `crates/m7-scene/tests/buildings.txt`.

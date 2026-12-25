@@ -408,7 +408,9 @@ the licences, the places, the lists and the index, which take the short Cache-Co
 
 `scripts/publish-world.sh DIR` publishes them when DIR is the bricks' folder or holds it as
 `v11/`. It is checked first (`7m --check-bricks DIR`: the index, the lists, every object they name
-under its own checksum, the places, the licences). DIR is the whole set to be online: what its lists name goes up, an object no list
+under its own checksum, the places, the licences). That does not look at what the bricks show:
+before a set goes up, `M7_WORLD=DIR cargo test --release -p m7-scene --test buildings` holds it to
+the recorded number of buildings of every brick. DIR is the whole set to be online: what its lists name goes up, an object no list
 names stays behind, and a cell the bucket's lists hold and DIR's do not stops the run before
 any upload. `--dry-run --public` asks the public address about each file instead of the S3
 endpoint and needs no credentials.
