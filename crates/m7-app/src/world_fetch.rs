@@ -50,10 +50,6 @@ pub const CACHE_LIMIT: u64 = 4_000_000_000;
 /// Downloads at once (the design's four download threads).
 pub const DOWNLOADS: usize = 4;
 
-/// The largest object accepted [bytes]. The largest of the Busa is 2.7 MB (a chunk at full
-/// geometry); this only stops a wrong answer from filling memory.
-const MAX_OBJECT: u64 = 64 << 20;
-
 /// A picture from above of a folder of scene bricks by its name there
 /// (`osm/<level>/<token>.<sum>.top.m7p`): its cell and checksum.
 fn picture_of(rel: &str) -> Option<(Cell, u64)> {
@@ -540,6 +536,10 @@ mod net {
     use super::reading::Fail;
     use std::time::Duration;
 
+    /// The largest object accepted [bytes]. The largest of the Busa is 2.7 MB (a chunk at full
+    /// geometry); this only stops a wrong answer from filling memory.
+    const MAX_OBJECT: u64 = 64 << 20;
+
     /// What a host answered; its body for a 200 or 206 only.
     pub struct Answer {
         pub status: u16,
@@ -575,7 +575,7 @@ mod net {
             let status = resp.status().as_u16();
             let etag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_string);
             let body = match status {
-                200 | 206 => resp.body_mut().with_config().limit(super::MAX_OBJECT).read_to_vec().map_err(again)?,
+                200 | 206 => resp.body_mut().with_config().limit(MAX_OBJECT).read_to_vec().map_err(again)?,
                 _ => Vec::new(),
             };
             Ok(Answer { status, etag, body })
