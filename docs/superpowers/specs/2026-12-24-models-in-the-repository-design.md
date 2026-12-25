@@ -211,6 +211,22 @@ Each merges alone. Lines are estimates.
 The wedge saloon and la Scatoletta come in with their sources in stage 1; their exports follow
 when the game has those cars, as the reader takes only names it knows.
 
+### As built on 25 December 2026
+
+Stage 2 and the first half of stage 3 came together, ahead of the figures: `build.sh`, a
+`built.txt` for each car the game has, and the built files in `assets/models/`, which every
+run draws: the option's `builtin` word is gone, and `--models DIR` puts a folder's files
+over the game's. Three cars get there by
+a last script that writes the file as today's reader takes it (la Piera's roof states
+joined, la Codamozza and la Lepre their outside only); those scripts go as the reader
+learns the whole files. The driver's markers are in every car's file: la Scheggia's script
+places hers, the other cars' `people` scripts theirs. Still to come from stage 3:
+la Codamozza and la Lepre found in `cars/`, and
+`packaging/models.txt` giving way to `built.txt` (it stays while the van's file is written
+from its builder). La Codamozza's `built.txt` lists il Camoscio's sources, as its build
+makes il Camoscio's file anew. La Zeppa and la Scatoletta get a `built.txt` with their file
+in the game.
+
 ### With train 6a and the figures
 
 The order is: stages 1 and 2, the figures, 6a's stages 4 and 5 (eye, dial scales, roof states),

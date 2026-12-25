@@ -25,7 +25,6 @@ fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
                     scene,
                     terrain,
                     path,
-                    modified: None,
                     file: Default::default(),
                 }))
             })?;

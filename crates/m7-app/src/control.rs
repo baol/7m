@@ -1064,7 +1064,7 @@ pub fn control_system(
 
 /// A road scene entered on the default setup: one hint toast that the built-in `road`
 /// setup exists (the setup is never switched automatically; not again when the scene is
-/// only read again, `--watch-scene`). Raised again while it still shows (G to another area
+/// only read again, `--watch-challenges`). Raised again while it still shows (G to another area
 /// of the world, two seconds later), it stays one line, shown for its full time from then.
 pub fn setup_hint_system(
     sim: Res<SimRes>,

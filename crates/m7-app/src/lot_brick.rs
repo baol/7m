@@ -422,6 +422,13 @@ pub fn placement() -> Placement {
     placement_in(&frame())
 }
 
+/// The region of a world of bricks that has the lot on it, its brick in memory or not: the
+/// one of the place its bake lists (`LOT`; the brick alone may be bare ground or sea).
+pub fn region(w: &crate::world_store::World) -> Option<String> {
+    let lot = crate::scene::baked_place(w, LOT).filter(|p| p.brick == brick())?;
+    w.area_of(lot.brick).map(|a| a.name.clone())
+}
+
 /// `placement` in frame `f`.
 pub fn placement_in(f: &m7_scene::s2frame::S2Frame) -> Placement {
     let k = f.corners(brick());
@@ -611,7 +618,6 @@ fn sea(
             scene,
             terrain,
             path: std::path::PathBuf::new(),
-            modified: None,
             file: Default::default(),
         },
         heights,
@@ -1162,6 +1168,76 @@ pub(crate) mod tests {
     /// G in a folder of a made-up area and the lot: the made-up area keeps its name, the lot
     /// is its own (`lot`), and G reaches the lot from the made-up place.
     #[test]
+    fn a_region_with_the_lot_s_brick_but_no_lot_is_not_the_lot_s() {
+        let d = crate::world_bricks::tests::scratch("lot-bare");
+        let root = d.join(m7_scene::bricks::FOLDER);
+        let t = m7_scene::geo::Tangent::of_cell(brick().parent(m7_scene::geo::FRAME_LEVEL));
+        let at = placement().to_frame(DECK_CENTRE);
+        let road = (at, [1.0, 0.0], 600.0);
+        let (road, heights, f) =
+            crate::world_bricks::tests::made_up_area(t, at, 1500.0, false, road);
+        crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
+        let w = crate::world_store::World::open(&root, None).unwrap();
+        assert!(w.area_of(brick()).is_some(), "the brick is there");
+        assert_eq!(region(&w), None);
+        let w = crate::world_store::World::open(baked(), None).unwrap();
+        assert_eq!(region(&w), Some(w.area.clone()), "the lot's own pack");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A place refused after its region was opened: the car's old place means nothing in the
+    /// new metres, so it goes to that region's start. The reset key while the car waits for
+    /// ground does nothing, until the wait has gone on for `world_give_up`: then it takes
+    /// the car back to where it stood, or to the region's start where that was left.
+    #[test]
+    fn a_car_between_two_regions_ends_at_the_new_one_s_start() {
+        let d = crate::world_bricks::tests::scratch("lot-refused");
+        let root = d.join(m7_scene::bricks::FOLDER);
+        let t = m7_scene::geo::Tangent::cells(45.885, 10.842);
+        let road = ([0.0, 0.0], [1.0, 0.0], 600.0);
+        let (road, heights, f) =
+            crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 1500.0, false, road);
+        crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
+        let alone = crate::world_bricks::Bricks::open_uncached(&root).unwrap().area;
+        bake(d.to_str().unwrap()).unwrap();
+        let w = Arc::new(crate::world_store::World::open(&root, Some(&alone)).unwrap());
+        assert_eq!(region(&w).as_deref(), Some(LOT), "asked from another region");
+        let sent = || {
+            let mut sim = world_sim(&w);
+            sim.reset_to_start(0);
+            settle(&mut sim);
+            sim.set_world_area(LOT).unwrap();
+            sim
+        };
+        let at_start = |sim: &crate::sim::Sim, what: &str| {
+            let (p, s) = (car_at(sim), sim.layout.spawn.0);
+            assert!((p[0] - s[0]).hypot(p[2] - s[1]) < 3.0, "{what}: at {p:?}, not {s:?}");
+        };
+        // No brick there.
+        let mut sim = sent();
+        let far = placement().to_frame([60_000.0, 0.0]);
+        assert!(sim.put_in_box(0, far, 0.0).is_err());
+        settle(&mut sim);
+        at_start(&sim, "refused at once");
+        // The reset key while it waits.
+        let mut sim = sent();
+        let deck = placement().to_frame(DECK_CENTRE);
+        sim.world_place = None;
+        let since = bevy::platform::time::Instant::now();
+        let goal = crate::sim::Goal::At { p: deck, yaw: 0.0, free: true };
+        sim.world_left = true;
+        sim.world_place = Some(("deck".into(), goal, since));
+        sim.reset_in_place(0);
+        assert_eq!(sim.world_place.as_ref().map(|w| w.0.as_str()), Some("deck"));
+        sim.world_give_up = -1.0;
+        sim.reset_in_place(0);
+        assert!(sim.world_place.as_ref().is_none_or(|w| w.0 != "deck"), "still waiting");
+        settle(&mut sim);
+        at_start(&sim, "given up");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn lot_brick_g_reaches_the_lot_beside_an_area() {
         let d = crate::world_bricks::tests::scratch("lot-beside");
         let root = d.join(m7_scene::bricks::FOLDER);
@@ -1484,7 +1560,7 @@ pub(crate) mod tests {
         let mut sim = world_sim(&w);
         sim.reset_to_start(0);
         settle(&mut sim);
-        let p = crate::globe_jump::start(&mut sim, latlon).expect("the dive asked for");
+        let p = crate::globe_jump::start(&mut sim, &root, latlon).expect("the dive asked for");
         let w = sim.world.clone().unwrap();
         // (the globe's own gate, Enter, and its list of the tiles on this disk)
         let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));

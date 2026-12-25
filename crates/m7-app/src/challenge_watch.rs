@@ -4,12 +4,12 @@
 //!
 //! Once a second the two files' modification times are compared with those last seen (a
 //! copy made or removed is a change too: then the game's own is read). A change waits
-//! while a coast run is under way (its start pressed, armed or running): the run is not
-//! changed. Then the list is read again (`challenge_list::reload`) and the coast run's file
+//! while a timed run is under way, on any ground (its start pressed, armed or running): what is
+//! read builds the courses again, and the run is not changed. Then the list is read again (`challenge_list::reload`) and the coast run's file
 //! checked against the coast road's scene when that is the one driven
 //! (`road_course::from_file`); what read is taken in (`challenge_list::file_moved`), and
 //! the road scene is rebuilt round the car, which stays where it is, stopped
-//! (`Sim::reload_scene`, as `--watch-scene` does): its streamed chunks, with the painted
+//! (`Sim::reload_scene`): its streamed chunks, with the painted
 //! start boxes, its flags and the course's marks are drawn again from the new figures,
 //! and the run's course is placed again. A file that does not read keeps what is there,
 //! is reported once (its name, the line and the field) and is tried again when it changes
@@ -18,7 +18,7 @@
 //! file changed off its scene is checked when that scene is next driven.
 
 use crate::course_run::Runs;
-use crate::courses::{Phase, Place};
+use crate::courses::Phase;
 use crate::SimRes;
 use bevy::prelude::*;
 use std::time::SystemTime;
@@ -50,12 +50,11 @@ fn modified(id: &str) -> Option<SystemTime> {
         .ok()
 }
 
-/// Whether a coast run is under way: its start pressed (the course coming out), armed or
+/// Whether a timed run is under way: its start pressed (the course coming out), armed or
 /// running. A finished one, or one not started, is not.
-fn coast_under_way(runs: &Runs) -> bool {
-    runs.run.as_ref().is_some_and(|(k, r)| {
-        runs.courses.get(*k).is_some_and(|c| c.place == Place::Coast)
-            && (r.arming.is_some() || matches!(r.phase, Phase::Armed | Phase::Running))
+fn under_way(runs: &Runs) -> bool {
+    runs.run.as_ref().is_some_and(|(_, r)| {
+        r.arming.is_some() || matches!(r.phase, Phase::Armed | Phase::Running)
     })
 }
 
@@ -83,7 +82,7 @@ fn watch(
     if !w.waiting.iter().any(|&x| x) {
         return;
     }
-    if runs.as_deref().is_some_and(coast_under_way) {
+    if runs.as_deref().is_some_and(under_way) {
         if !std::mem::replace(&mut w.told, true) {
             info!("--watch-challenges: a file changed; taken in once the run is over");
         }
@@ -102,13 +101,17 @@ fn watch(
         }
     }
     if coast {
-        // (Checked on the coast road's scene, the one it is placed on.)
-        let check = sim
-            .0
-            .road
-            .as_ref()
-            .filter(|r| r.scene.name == crate::road_course::SCENE_KEY)
-            .map(|r| crate::road_course::from_file(&r.scene, &r.terrain));
+        // (Checked on the ground it is placed on: a scene file's roads, a world of bricks'
+        // metres; its lines there as their ground is drawn, `course_view::course_marks`.)
+        let on_scene = |r: &std::sync::Arc<crate::scene::RoadScene>| {
+            let here = r.scene.name == crate::road_course::SCENE_KEY;
+            here.then(|| crate::road_course::from_file(r))
+        };
+        let check = match (&sim.0.road, &sim.0.world) {
+            (Some(r), _) => on_scene(r),
+            (None, Some(w)) => Some(crate::road_course::from_file_in(w)),
+            (None, None) => None,
+        };
         match check {
             Some(Err(e)) => {
                 warn!("--watch-challenges: {e}; the coast run stays as it was")

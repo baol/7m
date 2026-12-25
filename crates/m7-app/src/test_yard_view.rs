@@ -58,7 +58,9 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain, coarse: bool) -
     }
     let (x0, x1) = (GATE_X[0] as f32, GATE_X[1] as f32);
     b.colour = PAINT;
-    for &(a, c) in &y.lines {
+    // (The start box's sides, its exit line and its START word are the challenge's start,
+    // drawn by `world::spawn_start` on every ground.)
+    for &(a, c) in y.lines.iter().filter(|&&l| !on_start_box(y, l)) {
         let (va, vc) = (
             Vec2::new(a[0] as f32, a[1] as f32),
             Vec2::new(c[0] as f32, c[1] as f32),
@@ -76,11 +78,9 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain, coarse: bool) -
             Some(p(va) - Vec3::Y),
         );
     }
-    // The start and finish lines, chequered.
-    for l in [y.start_line, y.finish_line] {
-        crate::circuit_view::chequer(b, t, l[0], l[1]);
-    }
-    for &(c, yaw, s) in &y.labels {
+    // The finish line, chequered.
+    crate::circuit_view::chequer(b, t, y.finish_line[0], y.finish_line[1]);
+    for &(c, yaw, s) in y.labels.iter().filter(|l| l.2 != START_WORD) {
         let fwd = Vec3::new(yaw.cos() as f32, 0.0, -yaw.sin() as f32);
         let px = (5.5 / crate::scenery_view::text_cols(s) as f32).min(0.2);
         ground_text(b, Vec3::new(c[0] as f32, 0.004, c[1] as f32), fwd, s, px);
@@ -98,6 +98,23 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain, coarse: bool) -
     ground_text(b, Vec3::new(xm, 0.004, 50.0), south, "TEST YARD", 0.14);
     ground_arrow(b, Vec3::new(xm, 0.004, 56.0), south, 4.0);
     flat
+}
+
+/// The start box's mark among the yard's labels (`TestYard::labels`), drawn with the start.
+const START_WORD: &str = "START";
+
+/// Whether a painted line runs along one of the start box's sides (`TestYard::start_box`):
+/// both its ends on the box's edge, and on the same side.
+fn on_start_box(y: &TestYard, (a, c): ([f64; 2], [f64; 2])) -> bool {
+    let b = y.start_box;
+    let near = |u: f64, v: f64| (u - v).abs() < 1e-6;
+    let inside = |p: [f64; 2]| {
+        p[0] > b[0] - 1e-6 && p[0] < b[1] + 1e-6 && p[1] > b[2] - 1e-6 && p[1] < b[3] + 1e-6
+    };
+    inside(a)
+        && inside(c)
+        && ([b[0], b[1]].iter().any(|&x| near(a[0], x) && near(c[0], x))
+            || [b[2], b[3]].iter().any(|&z| near(a[1], z) && near(c[1], z)))
 }
 
 // ---- The intended way round ----------------------------------------------------------
@@ -571,7 +588,7 @@ mod tests {
     }
 
     /// The board (drawing only) stands out of the way of a car coming through the gate
-    /// along its west post, and of the start box's paint.
+    /// along its west post, and of the start box's paint (`world::spawn_start`).
     #[test]
     fn the_board_is_clear_of_the_gate_and_the_box() {
         let y = TestYard::new();
@@ -580,7 +597,9 @@ mod tests {
         let east = b.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
         println!("board's east edge: x {east:.3}");
         assert!(east <= (GATE_X[0] - 0.2) as f32, "{east}");
-        assert!(east < (y.start_box[0] - 0.075) as f32 - 0.5, "{east}");
+        // (The box's paint is the start's, `BOX_LINE` wide, half outside its edge.)
+        let paint = 0.5 * crate::course_view::BOX_LINE;
+        assert!(east < (y.start_box[0] - paint) as f32 - 0.5, "{east}");
     }
 
     #[test]

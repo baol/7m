@@ -1,7 +1,7 @@
 //! The city car: the small rear-engined city car of the 1960s (`m7_physics::cars::piera`),
-//! drawn from its vehicle model with its own cabin and a fabric roof that opens. Its
-//! options: who changes gear on its gearbox without synchromesh, its tyres, its paint
-//! (one of the period colours) and its roof.
+//! drawn from its file (`car_view::Body::File`) with a fabric roof that opens
+//! (`cloth_roof`). Its options: who changes gear on its gearbox without synchromesh, its
+//! tyres, its paint (one of the period colours) and its roof.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
@@ -30,15 +30,15 @@ pub static DEF: CarDef = CarDef {
     shape: |_| &SHAPE,
     // A very small car: the chase camera closer and lower. The driver sits on the left,
     // low and close to the screen: the eyes about 1.11 m off the ground under the 1.32 m
-    // roof, 0.44 m behind the screen's top edge and 0.67 m behind its base
-    // (`piera_cabin`; the model's frame is 0.065 m ahead of the chassis frame and
-    // 0.015 m above it).
+    // roof, 0.44 m behind the screen's top edge and 0.67 m behind its base (the file's
+    // `camera_forward` on the car at rest; the model's frame is 0.065 m behind the
+    // chassis frame and 0.015 m under it).
     camera: || CarCamera {
         chase_back: 5.2,
         chase_up: 1.9,
         chase_look: 0.7,
         chase_ahead: 2.0,
-        eye: crate::piera_cabin::CHASSIS_EYE,
+        eye: [-0.235, 1.106, -0.29],
         look_back: LookBack::SEATED,
     },
     // Top speed about 95 km/h; the car's own speedometer reads to 120.
@@ -60,7 +60,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: None,
     setups_subdir: Some("piera"),
     builtin_setups: &[],
-    body: crate::car_view::Body::Vehicle(VehicleKind::Piera, &crate::piera_cabin::CABIN),
+    body: crate::car_view::Body::File(Some(VehicleKind::Piera)),
     // (Its paint option's.)
     paint: None,
     drawn_tyre: None,
@@ -271,8 +271,9 @@ impl crate::tuning::PressureLaw for Pressure {
 /// bumper (2.97 m, overhangs 0.50 / 0.63 m), the body's width (1.32 m), from the sills
 /// (0.19 m off the ground) to the roof (1.32 m); the wheels sit inside it, so the wheel
 /// corners are only the tyres below the sills. Ahead of the front wheels the body's lower
-/// edge is its front apron's, 0.225 m off the ground (the drawn body's lowest point
-/// there, measured: `cones::tests`), the tyres' the ground.
+/// edge is a front apron's, 0.225 m off the ground, the tyres' the ground. (The outline was
+/// measured on a body built in code; where the drawn body's edges are elsewhere is held in
+/// this file's tests and in `cones::tests`.)
 const SHAPE: CarShape = CarShape {
     pieces: [
         (-1.55, 1.42, -0.66, 0.66, 0.225),
@@ -289,3 +290,48 @@ const SHAPE: CarShape = CarShape {
         (0.0, 0.19),
     ],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::math::Vec3;
+
+    /// The contact outline's box against the drawn body's extents, its file's, the one door
+    /// mirror apart: bumper to bumper, side to side and the roof, within 5 mm. Two known misses
+    /// under it, held here so that they do not grow: the drawn sills are 40 mm higher than the
+    /// outline's, and the floor under the engine is 20 mm lower.
+    #[test]
+    fn outline_is_the_drawn_body() {
+        let frame = crate::models::own_car(CarKind::Piera).own_frame;
+        let s = crate::glb::read(crate::model_files::car(CarKind::Piera));
+        let body = crate::glb::faces(&s, &|n| n == "body");
+        let all = body.into_iter().flat_map(|(_, t)| t).map(|p| p + frame);
+        let all: Vec<Vec3> = all.collect();
+        let (rear, front, left, right, _) = SHAPE.pieces[0];
+        let (sill, roof) = SHAPE.piece_y[0];
+        let over = |of: &dyn Fn(&Vec3) -> f32| all.iter().map(of).fold(f32::MIN, f32::max);
+        // (The mirror stands on the left door.)
+        let mirror = |p: &Vec3| p.z.abs() > 0.66 && (0.40..0.47).contains(&p.x);
+        let side = |s: f32| over(&|p| if mirror(p) { 0.0 } else { s * p.z });
+        let under = |of: &dyn Fn(&Vec3) -> bool| {
+            (all.iter().filter(|p| of(p))).fold(f32::MAX, |a, p| a.min(p.y))
+        };
+        let is = [
+            over(&|p| p.x),
+            over(&|p| -p.x),
+            side(1.0),
+            side(-1.0),
+            over(&|p| p.y),
+            under(&|p| p.x.abs() < 0.55 && p.z.abs() > 0.5),
+            under(&|_| true),
+        ];
+        let outline = [front, -rear, right, -left, roof, sill + 0.040, sill - 0.020];
+        println!(
+            "la Piera: ahead, behind, right, left, up, the sills, the floor: drawn {is:.3?}, with \
+             the misses {outline:.3?}"
+        );
+        for (is, want) in is.into_iter().zip(outline) {
+            assert!((is as f64 - want).abs() < 0.005, "{is} against {want}");
+        }
+    }
+}

@@ -91,7 +91,7 @@ Baked scenes are assets of the `scenes-N` GitHub releases, listed in `packaging/
 ## After the data is in
 
 Edit and look with the edit loop (`docs/real-roads.md`, "The edit loop"): `m7-bake --region
-PRESET --watch` in one terminal, `7m --scene <region scene> --watch-scene` in another. A new
+PRESET --watch`, then the bricks it touches driven from a folder. A new
 place gets its own `RegionPreset` (`crates/m7-scene/src/bake/spec.rs`) so a pass takes
 seconds, not the full bake's minutes.
 

@@ -269,8 +269,7 @@ pub fn card_frame(
 /// is not selectable, so a click there is the panel's. The click does not reach the game:
 /// the pointer is over an egui area, which the drawer's pass reports each frame
 /// (`UiCapture::pointer`), and the camera, the dash's knobs and the clock leave such a
-/// pointer alone. (The globe's own controls do not ask: with the globe open, a click on
-/// such a panel also chooses the place under it. Known, left as it is here.) Returns the
+/// pointer alone. Returns the
 /// area's layer, where it is and whether it was clicked.
 pub fn click_area(
     ctx: &egui::Context,

@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 2,
+  "revision": 3,
   "kind": "keyboard",
   "name": "Keyboard",
   "layouts": {
@@ -22,6 +22,7 @@
       "back_to_start": ["Mod+KeyR"],
       "restart_run": ["Mod+KeyY"],
       "next_scene": ["KeyG"],
+      "globe": ["Mod+KeyG"],
       "camera": ["KeyC"],
       "body": ["KeyB"],
       "engine_sound": ["KeyV"],
@@ -69,7 +70,8 @@
     "globe_in": ["PageUp"],
     "globe_out": ["PageDown"],
     "globe_next_area": ["Home"],
-    "globe_drive": ["Enter", "NumpadEnter"]
+    "globe_drive": ["Enter", "NumpadEnter"],
+    "globe_source": ["Space"]
   },
   "reserved": ["F4-F11", "F13-F35"],
   "settings": {
@@ -102,6 +104,9 @@
   "variants": {
     "web": {
       "layouts": {
+        "arrows": {
+          "globe": []
+        },
         "letters": {
           "back_to_start": ["Backspace"],
           "restart_run": ["Enter"]

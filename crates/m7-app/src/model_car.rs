@@ -1,26 +1,37 @@
 //! A driven car drawn from its GLB file (`models` reads it, `car_view` asks for it when the
-//! car is spawned): the file's nodes as the entities that `car_view::spawn_prop_car` and
-//! `spawn_scheggia` build in code, with the same marker components, so the systems that move
-//! them know no difference.
+//! car is spawned): the file's nodes as entities with the marker components of `car_view`,
+//! whose systems move them.
 //!
-//! From the file: every mesh, its colours and roughness, and where the moving parts pivot.
-//! From code: what the parts do (`works`; a lever's gate may be its node's, `GATE`), the glass'
-//! tint in each body mode, and what `STAYS_CODE` says.
+//! From the file: every mesh, its colours and roughness, where the moving parts pivot, where
+//! the driver's eye is, and what its nodes say beside their shapes (`model_extras`: the dials'
+//! scales, the lever's gate, how far under the limiter the shift lamps light, how clear the
+//! glass is, whether the roof's shadow falls into the cabin, the rods tied to the axle, the
+//! springs that do not show). From code: what turns what, the body modes, and what `STAYS_CODE`
+//! says.
 //!
-//! The file is in the frame of the model built in code (`frame`): the game puts both on the
-//! chassis in the same way, and nothing of that comes from the file. Its wheels must stand
-//! where that model's and the physics' do, which is how a file whose frame has moved is found.
+//! The file is in the model's frame, on the ground and in the middle of the wheels: where that
+//! lies on the chassis is worked out from the physics (`frame`) and does not come from the
+//! file. Its wheels must stand where the physics' do, which is how a file whose frame has moved
+//! is found.
+//!
+//! The file also says where figures sit, rest their feet and hold the wheel (`Marker`): read
+//! and checked here. `DrivenCar::seat` puts a figure (`figure`) in each seat that is occupied
+//! (`OCCUPIED`), and `spawn` draws it as parts of the body, the arms with what moves them on
+//! the steering wheel (`car_view::ArmVis`).
 
 use crate::car_view::{
-    self, iso_to_transform, p3, Body, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle,
-    DialSource, DrawnBody, FrameVis, Gate, GearLeverVis, Look, RevNeedle, RoofPart, ShiftLamp,
-    SpeedoNeedle, SteeringWheelVis, Sunroof, WheelVis,
+    self, iso_to_transform, p3, ArmVis, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle,
+    DialScale, DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look,
+    RoofPart, ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
 };
-use crate::cars::CarKind;
+use crate::cars::{CarCamera, CarKind};
+use crate::figure::{Figure, Posed};
+use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};
 use crate::glb::axes;
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, MaterialIs, WHEELS};
-use crate::models::{linear, srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
+use crate::model_extras::{self as extras, Glass};
+use crate::models::{srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
 use crate::sim_car::SimCar;
 use crate::vehicles::PALETTE;
 use bevy::light::NotShadowReceiver;
@@ -28,81 +39,8 @@ use bevy::prelude::*;
 use m7_physics::nalgebra::Point3;
 
 /// Printed when a driven car comes from a file.
-pub const STAYS_CODE: &str = "driven cars from files: still built in code are the suspension \
-    links, the rods tied to a rigid axle, the strain-coloured frame, the contact shadow and the \
-    la Piera's cloth roof";
-
-// ---- What the parts do -----------------------------------------------------------------------
-
-/// A needle's law.
-#[derive(Clone, Copy)]
-enum Needle {
-    /// The city car's speedometer (`piera_cabin::speedo_angle`).
-    Piera,
-    /// The cup hatchback's rev counter (`peperina_cabin::rev_angle`), to the car's full scale.
-    Peperina,
-    /// `car_view::dial_angle`, to the car's full scale.
-    Dial,
-}
-
-/// What moves a car's parts, where it is not the same for every car. A needle in a file is
-/// turned on the car's own scale (`CarKind::dials`) and a steering wheel by its own steering
-/// gear (`CarDef::wheel_turn`), whether or not the cabin built in code has them: a car needs a
-/// row in `works` for a dial with another law, a lever whose file gives no gate, and lamps.
-struct Works {
-    speed: Needle,
-    revs: Needle,
-    /// Where the lever leans in a gear, for a file whose lever does not say (`GATE`). None:
-    /// the car built in code has no moving lever, and the file's lever must say.
-    gate: Option<fn(i32) -> (f32, f32)>,
-    /// The speed [rpm] from which shift lamp `k` is lit, from the limiter's.
-    lamp_rpm: fn(usize, f32) -> f32,
-    /// The triangles of the car built in code (`MANY`).
-    triangles: usize,
-}
-
-fn works(kind: CarKind) -> Works {
-    let plain = Works {
-        speed: Needle::Dial,
-        revs: Needle::Dial,
-        gate: None,
-        lamp_rpm: |_, limiter| limiter,
-        triangles: 0,
-    };
-    match kind {
-        CarKind::Scheggia => Works {
-            triangles: 2116,
-            ..plain
-        },
-        CarKind::Camoscio => Works {
-            triangles: 2134,
-            ..plain
-        },
-        CarKind::Piera => Works {
-            speed: Needle::Piera,
-            gate: Some(crate::piera_cabin::lever_lean),
-            triangles: 8341,
-            ..plain
-        },
-        CarKind::Peperina => Works {
-            revs: Needle::Peperina,
-            gate: Some(crate::peperina_cabin::lever_lean),
-            triangles: 2566,
-            lamp_rpm: crate::peperina_cabin::shift_lamp_rpm,
-            ..plain
-        },
-        CarKind::Paciosa => Works {
-            gate: Some(crate::cars::paciosa::cabin::lever_lean),
-            triangles: 4492,
-            ..plain
-        },
-        CarKind::Bus => Works {
-            gate: Some(crate::cars::bus::cabin::lever_lean),
-            triangles: 3598,
-            ..plain
-        },
-    }
-}
+pub const STAYS_CODE: &str = "driven cars from files: code draws the suspension \
+    links, the strain-coloured frame, the contact shadow and la Piera's cloth roof";
 
 // ---- The parts of a file ---------------------------------------------------------------------
 
@@ -115,7 +53,7 @@ enum Is {
     Cabin,
     /// A cabin that the roof's state shows or hides.
     Roof(RoofPart),
-    /// The cloth roof: read and checked, not drawn (rebuilt in code as it moves).
+    /// The cloth roof: read and checked, not drawn (`cloth_roof` has it as it moves).
     Cloth,
     SteeringWheel,
     Needle(DialSource),
@@ -124,8 +62,13 @@ enum Is {
     Wheel(usize),
     Wing(usize),
     Axle,
-    /// A camera: compared with the game's own, not used.
+    /// A camera: the driver's eye ahead, and the one looking back, which is compared with the
+    /// game's own.
     View,
+    /// A place for a figure (`Marker`): nothing is drawn of the node.
+    Marker,
+    /// Where a rod tied to the axle meets the body (`extras::rod`): the same.
+    Rod,
 }
 
 fn what_is(name: &str) -> Option<Is> {
@@ -155,7 +98,12 @@ fn what_is(name: &str) -> Option<Is> {
         "cabin_open" | "cabin_open_trim" => Some(Is::Roof(RoofPart::CabinOpen)),
         _ => None,
     };
-    exact.or_else(lamp).or_else(wheel).or_else(still)
+    let marker = || figures::is_mark(name).then_some(Is::Marker);
+    let rod = || extras::is_rod(name).then_some(Is::Rod);
+    (exact.or_else(lamp).or_else(wheel))
+        .or_else(still)
+        .or_else(marker)
+        .or_else(rod)
 }
 
 /// One node to draw.
@@ -167,54 +115,6 @@ struct Part {
     roughness: f32,
 }
 
-/// The custom property of a file's `gear_lever` that gives its gate: numbers in degrees, two
-/// for each place of the lever (its lean forwards, then to the right, about the node's
-/// origin), reverse first, then each gear of the car in turn. Neutral is the lever as
-/// modelled.
-pub const GATE: &str = "m7_gate_deg";
-/// The most a lever may lean in a gear [deg]. An assumption: three times the largest lean of
-/// the gates in code (14.4 degrees, the saloon's reverse), to find a gross mistake.
-const GATE_MOST: f32 = 45.0;
-/// The least the largest lean of a gate may be [deg]. An assumption: a lever that leans less
-/// is not seen to move, and a gate written in radians (0.1 to 0.25) is under it.
-const GATE_LEAST: f32 = 1.0;
-
-/// The gate of a file's lever: its own (`GATE`), else the car's law in code.
-fn gate_of(kind: CarKind, n: &crate::models::Node) -> Result<Gate, String> {
-    let name = &n.name;
-    let Some(v) = n.extras.as_ref().and_then(|e| e.get(GATE)) else {
-        return works(kind).gate.map(Gate::Law).ok_or_else(|| {
-            format!(
-                "node \"{name}\" has no `{GATE}`, and the game has no gate of its own for this \
-                 car: give the node the lever's lean in each gear (degrees forwards and to the \
-                 right, reverse first, then each gear; in Blender, export with Custom \
-                 Properties on), or make the lever part of the cabin"
-            )
-        });
-    };
-    let gears = kind.dials().gears as usize;
-    let numbers: Option<Vec<f32>> = v.as_array().and_then(|a| {
-        let one = |x: &serde_json::Value| x.as_f64().map(|x| x as f32);
-        a.iter().map(one).collect()
-    });
-    let largest = |d: &[f32]| d.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-    match numbers {
-        Some(d)
-            if d.len() == 2 * (gears + 1)
-                && (GATE_LEAST..=GATE_MOST).contains(&largest(&d)) =>
-        {
-            let lean = |p: &[f32]| (p[0].to_radians(), p[1].to_radians());
-            Ok(Gate::Table(d.chunks(2).map(lean).collect()))
-        }
-        _ => Err(format!(
-            "node \"{name}\": `{GATE}` is to be {} numbers of at most {GATE_MOST} degrees, the \
-             largest at least {GATE_LEAST}: the lever's lean forwards and to the right in \
-             reverse and in each of the car's {gears} gears; it is {v}",
-            2 * (gears + 1)
-        )),
-    }
-}
-
 /// The moving parts a file may leave out, and what then stands still if its cabin shows it
 /// (the game cannot tell whether it does).
 const STILL: [(&str, &str); 4] = [
@@ -224,18 +124,73 @@ const STILL: [(&str, &str); 4] = [
     ("needle_revs", "a rev counter's needle"),
 ];
 
+/// Where a figure goes in the car: a node without faces, by its name (`figures::Mark`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    pub name: String,
+    /// In the model's frame, the steering wheel straight.
+    pub at: Transform,
+    /// The part whose turning it follows (`figures::Limb::holds`), if it does.
+    pub on: Option<&'static str>,
+    /// In that part's own frame; in the model's for one that follows none.
+    pub own: Transform,
+    /// A seat's: which figure sits there and what it wears, where the file says.
+    pub figure: Option<String>,
+    pub outfit: Option<String>,
+}
+
+/// The seats with a figure in them, where the car has their markers: the driver's alone, until
+/// the player can choose a passenger (step 7 of
+/// `docs/superpowers/specs/2026-12-23-car-figures-design.md`).
+const OCCUPIED: [&str; 1] = [DRIVER];
+
+/// A piece of a figure in its seat.
+struct Sitting {
+    /// In the model's frame.
+    at: Transform,
+    mesh: Painted,
+    roughness: f32,
+    /// The driver's head, or on it.
+    drivers_head: bool,
+    /// Of an arm whose hand holds the steering wheel. (Its places in the model's frame.)
+    arm: Option<ArmVis>,
+}
+
 /// A driven car from its file, checked, for any paint.
 pub struct DrivenCar {
     pub kind: CarKind,
+    /// Its file's name, for messages.
+    file: String,
     parts: Vec<Part>,
+    /// The driver's eye looking ahead (`camera_forward`), in the model's frame.
+    eye: Vec3,
+    /// Its needles' scales.
+    dials: Vec<(DialSource, DialScale)>,
     /// Its lever's gate, where the file has a lever.
     gate: Option<Gate>,
+    /// Its shift lamps (`Is::Lamp`), and how far below the limiter each lights [rpm].
+    lamps: Vec<(usize, f32)>,
+    glass: Glass,
+    /// Its paint (sRGB), for a car that has no colour of the palette (`CarKind::palette_paint`):
+    /// its material `paint`'s.
+    paint: Option<[f32; 4]>,
+    /// Its cabin is lit as if the roof cast no shadow into it, and has materials of its own.
+    unshadowed: bool,
+    /// The rods tied to the rear axle, as `vehicles::VehicleMesh::tied`: from the body (the
+    /// model's frame) to the axle (its own), and the radius.
+    rods: Vec<(Vec3, Vec3, f32)>,
+    /// The wheels whose springs are not drawn.
+    springs_hidden: Vec<usize>,
+    /// Where figures go in it, in the file's order.
+    pub markers: Vec<Marker>,
+    /// What is drawn of the figures in it (`seat`).
+    sitting: Vec<Sitting>,
     /// The file's frame in the chassis' for a car whose model has no other (`frame`).
-    own_frame: Vec3,
+    pub(crate) own_frame: Vec3,
     /// Where its wheels stand in the file's frame, from the physics.
     pub wheels: [Vec3; 4],
     /// The tyre the file's wheels are drawn as (`cars::CarDef::drawn_tyre`): the one the car has
-    /// in a tool run, which is what the export writes.
+    /// in a tool run.
     tyre: Option<(f32, f32)>,
 }
 
@@ -250,8 +205,8 @@ pub fn wheel_at_rest(car: &m7_physics::Car, i: usize) -> Transform {
     }
 }
 
-/// The car just put down, as it comes when chosen (which is what a tool run has and the export
-/// writes): where the parts that the physics moves stand, in the chassis' frame.
+/// The car just put down, as it comes when chosen (which is what a tool run has): where the parts
+/// that the physics moves stand, in the chassis' frame.
 struct Rest {
     wheels: [Transform; 4],
     /// `axle_rear`'s and the wings', as `car_view::update_car` places them.
@@ -287,13 +242,11 @@ fn rest(kind: CarKind) -> Rest {
     }
 }
 
-/// Where the frame of the model built in code lies in the chassis' frame, from the physics'
-/// wheel centres there: as `car_view::spawn_prop_car` has it. None: the roadster, whose
-/// model is in the chassis' frame itself (`scheggia_frame`).
+/// Where the model's frame lies in the chassis' frame, from the physics' wheel centres there: the
+/// middle of the kind's wheels (`vehicles::spec`) on the middle of the physics'. None: a car that
+/// is no kind of parked vehicle, whose file says it (`own_files_frame`).
 fn frame(kind: CarKind, wheels: [Vec3; 4]) -> Option<Vec3> {
-    let Body::Vehicle(vehicle, _) = kind.def().body else {
-        return None;
-    };
+    let vehicle = kind.def().body.vehicle()?;
     let mean = |v: [Vec3; 4]| v.into_iter().sum::<Vec3>() / 4.0;
     let (phys, model) = (
         mean(wheels),
@@ -302,25 +255,30 @@ fn frame(kind: CarKind, wheels: [Vec3; 4]) -> Option<Vec3> {
     Some(Vec3::new(phys.x - model.x, phys.y - model.y, 0.0))
 }
 
-/// The frame of the roadster's file, as `model_export` writes it: the chassis' own along the
-/// car, with the lowest point of its tyres at y = 0.
-fn scheggia_frame(wheels: &[Transform; 4]) -> Vec3 {
-    let mut low = f32::INFINITY;
-    for (i, at) in wheels.iter().enumerate() {
-        let mesh = car_view::wheel_mesh(car_view::SCHEGGIA_WHEELS[i / 2]);
-        let corners = mesh.attribute(Mesh::ATTRIBUTE_POSITION);
-        for p in corners.and_then(|a| a.as_float3()).unwrap_or_default() {
-            low = low.min(at.transform_point(Vec3::from(*p)).y);
-        }
-    }
-    Vec3::new(0.0, low, 0.0)
+/// The physics' chassis origin in the model's frame, as a file says it (`m7_chassis_origin`).
+fn chassis_origin(f: &ModelFile) -> Option<Vec3> {
+    let o = f.extras.as_ref()?.get("m7_chassis_origin")?;
+    let o: [f32; 3] = std::array::from_fn(|k| o[k].as_f64().unwrap_or(f64::NAN) as f32);
+    Some(Vec3::from(axes::vector_back(o)))
+}
+
+/// The frame of a car that is no kind of parked vehicle, in the chassis' frame: where the game's
+/// own file of it says that the chassis' origin is, whichever file is drawn. So a file whose
+/// frame has moved, the game's own too, is found by its wheels (`wheels_off`). The game's own
+/// files are good or no run starts: one that does not say it ends the run.
+fn own_files_frame(kind: CarKind) -> Vec3 {
+    let bytes = crate::model_files::car(kind);
+    let own = crate::models::read(kind.key(), bytes, &contract::driven(kind));
+    let own = own.unwrap_or_else(|e| panic!("{e}"));
+    let origin = chassis_origin(&own);
+    -origin.unwrap_or_else(|| panic!("{}: the game's file has no m7_chassis_origin", own.file))
 }
 
 /// Where a car's wheels stand at rest in the frame of its file, and that frame in the
 /// chassis'.
 fn places(kind: CarKind, rest: &Rest) -> ([Vec3; 4], Vec3) {
     let centres = rest.wheels.map(|w| w.translation);
-    let offset = frame(kind, centres).unwrap_or_else(|| scheggia_frame(&rest.wheels));
+    let offset = frame(kind, centres).unwrap_or_else(|| own_files_frame(kind));
     (centres.map(|c| c - offset), offset)
 }
 
@@ -354,8 +312,8 @@ fn panes(n: &crate::models::Node, eye: Vec3) -> (Triangles, usize) {
     (kept, out)
 }
 
-/// A node's mesh in the frame `rest` that the physics moves.
-fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3) -> Painted {
+/// A node's own frame in the frame `rest` that the physics moves.
+fn own_frame(n: &crate::models::Node, rest: Transform, offset: Vec3) -> Transform {
     let back = rest.rotation.inverse();
     let mut own = Transform {
         translation: back * (n.at.translation + offset - rest.translation),
@@ -366,11 +324,16 @@ fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3
     if own.translation.length() < MOVED && 2.0 * own.rotation.xyz().length() < MOVED {
         own = Transform::IDENTITY;
     }
-    Painted::new(&n.mesh, &f.materials, own)
+    own
+}
+
+/// A node's mesh in the frame `rest` that the physics moves.
+fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3) -> Painted {
+    Painted::new(&n.mesh, &f.materials, own_frame(n, rest, offset))
 }
 
 /// What is wrong with a node's faces: only the glass is glass, and only it is see-through
-/// (an opacity of the glass is the game's; anything else is drawn opaque).
+/// (anything else is drawn opaque).
 pub(crate) fn faces_off(
     n: &crate::models::Node,
     materials: &[crate::models::Material],
@@ -398,13 +361,142 @@ pub(crate) fn faces_off(
     bad
 }
 
+/// A text among a node's extras. None: it has none of that name, or it is no text, which is
+/// noted.
+fn text(n: &crate::models::Node, key: &str, bad: &mut Vec<String>) -> Option<String> {
+    let v = n.extras.as_ref()?.get(key)?;
+    let text = v.as_str().map(String::from);
+    if text.is_none() {
+        bad.push(format!("node \"{}\": {key} is {v}, not a name", n.name));
+    }
+    text
+}
+
+/// `at`, given in the frame that `part` stands in, in `part`'s own.
+fn within(part: Transform, at: Transform) -> Transform {
+    let back = part.rotation.inverse();
+    Transform {
+        translation: back * (at.translation - part.translation),
+        rotation: (back * at.rotation).normalize(),
+        scale: Vec3::ONE,
+    }
+}
+
+/// The file's markers; what is wrong with them goes to `bad`, and what to print to `said`.
+///
+/// A marker stands on the root. That of a limb that holds a part may hang on that part
+/// instead, or stand on the root and name it (`m7_parent`): it then goes round with it, and
+/// the driver's must.
+fn markers(f: &ModelFile, bad: &mut Vec<String>, said: &mut Vec<String>) -> Vec<Marker> {
+    let mut out = Vec::new();
+    let marks = || (f.nodes.iter()).filter_map(|n| Some((n, figures::mark(&n.name)?)));
+    for (n, mark) in marks() {
+        let name = &n.name;
+        if !n.mesh.pos.is_empty() {
+            bad.push(format!(
+                "node \"{name}\" has faces: a figure's marker is a place only, and nothing on it \
+                 is drawn"
+            ));
+        }
+        let (holds, who) = match mark {
+            Mark::Seat(who) => (None, who),
+            Mark::Target { limb, who, .. } => (CONTRACT.limbs[limb].holds, who),
+        };
+        let named = text(n, figures::PARENT, bad);
+        let hangs = n.parent.as_deref().or(named.as_deref());
+        let on = holds.filter(|h| hangs == Some(*h));
+        if let (Some(hangs), None) = (hangs, on) {
+            let part = holds.map_or(String::new(), |h| format!(" or \"{h}\""));
+            bad.push(format!(
+                "node \"{name}\" hangs on \"{hangs}\": a figure's marker like it hangs on the \
+                 root{part}"
+            ));
+            continue;
+        }
+        if let (Some(holds), None, DRIVER) = (holds, on, who) {
+            bad.push(format!(
+                "node \"{name}\" does not hang on \"{holds}\", which the driver holds"
+            ));
+            continue;
+        }
+        let own = match on.map(|part| (part, f.node(part))) {
+            None => n.at,
+            Some((_, Some(part))) => within(part.at, n.at),
+            Some((part, None)) => {
+                bad.push(format!(
+                    "node \"{name}\" belongs to \"{part}\", which is not in the file"
+                ));
+                continue;
+            }
+        };
+        let seat = matches!(mark, Mark::Seat(_));
+        // (The figure's left is the car's: the game's Y is up, its Z to the right.)
+        let faces = [
+            (Vec3::Y, "up points down"),
+            (Vec3::Z, "left is on the car's right"),
+        ];
+        for (way, wrong) in faces.into_iter().filter(|_| seat) {
+            if (n.at.rotation * way).dot(way) <= 0.0 {
+                bad.push(format!(
+                    "node \"{name}\" is turned the wrong way: its {wrong}"
+                ));
+            }
+        }
+        let mut of_seat = |key| if seat { text(n, key, bad) } else { None };
+        out.push(Marker {
+            name: name.clone(),
+            at: n.at,
+            on,
+            own,
+            figure: of_seat(figures::SEAT_FIGURE),
+            outfit: of_seat(figures::SEAT_OUTFIT),
+        });
+    }
+
+    // Who sits in it, each with the markers of the limbs that have nowhere else to go.
+    let mut seats = Vec::new();
+    for (_, mark) in marks() {
+        let Mark::Seat(who) = mark else { continue };
+        seats.push(who);
+        for limb in CONTRACT.limbs.iter().filter(|l| l.idle.is_none()) {
+            for side in Side::BOTH {
+                let want = figures::target(limb, side, who);
+                if f.node(&want).is_none() {
+                    bad.push(format!(
+                        "no node \"{want}\", for \"{}\"",
+                        figures::seat(who)
+                    ));
+                }
+            }
+        }
+    }
+    if !seats.is_empty() {
+        said.push(format!("seats: {}", seats.join(", ")));
+    }
+    for (n, mark) in marks() {
+        let Mark::Target { who, .. } = mark else {
+            continue;
+        };
+        if !seats.contains(&who) {
+            said.push(format!(
+                "WARNING: \"{}\" is for nobody: there is no \"{}\"",
+                n.name,
+                figures::seat(who)
+            ));
+        }
+    }
+    out
+}
+
 /// How far two roughnesses of one node may be apart: a hundredth of the smallest step between
 /// the game's own (an assumption; Blender keeps them to 1e-5).
 const ROUGHNESS: f32 = 1e-3;
 
-/// How many times the triangles of the car built in code a file may have before it is said.
-/// An assumption: no frame rate was measured for it, and the run goes on.
-const MANY: usize = 2;
+/// Whether every one of its suspension's links is drawn, in a way of their own: the roadster's
+/// physics (`car_view::spawn_scheggia_links`).
+fn all_links_drawn(kind: CarKind) -> bool {
+    kind == CarKind::Scheggia
+}
 
 /// How far a file's extras may be from what the game finds before it is said [m]: as a wheel's
 /// centre.
@@ -425,29 +517,56 @@ impl DrivenCar {
         let mut triangles = 0;
         let mut inner = 0;
         let mut gate = None;
-        let eye = Vec3::from_array(kind.camera().eye) - offset;
+        let mut lamps = Vec::new();
+        let (mut dials, mut rods) = (Vec::new(), Vec::new());
+        // (`contract::driven` asks for the node.)
+        let ahead = f.node("camera_forward");
+        let eye = ahead.map_or(Vec3::ZERO, |n| n.at.translation);
         for n in &f.nodes {
             let name = &n.name;
             let Some(is) = what_is(name) else {
                 bad.push(format!("node \"{name}\" is nothing this game draws"));
                 continue;
             };
-            if is == Is::View {
-                let (turned, eyes) = match name.as_str() {
-                    "camera_back" => (1.0, "eye looking back"),
-                    _ => (0.0, "eye"),
+            if is == Is::Marker {
+                continue; // (`markers`)
+            }
+            if matches!(is, Is::View | Is::Rod) && !n.mesh.pos.is_empty() {
+                let what = match is {
+                    Is::View => "a camera",
+                    _ => "a rod's end",
                 };
-                let (eye, _) = crate::camera::cockpit_seat(&kind.camera(), turned);
-                let off = (n.at.translation + offset).distance(eye);
-                said.push(format!(
-                    "{name} {:.1} mm from the driver's {eyes}, which stays the game's",
-                    off * 1e3
+                bad.push(format!(
+                    "node \"{name}\" has faces: {what} is a place only, and nothing on it is drawn"
                 ));
-                if !n.mesh.pos.is_empty() {
-                    bad.push(format!(
-                        "node \"{name}\" has faces: a camera is a place only, and nothing on it \
-                         is drawn"
+            }
+            if is == Is::View {
+                if name == "camera_back" {
+                    let seat = CarCamera {
+                        eye: (eye + offset).to_array(),
+                        ..kind.camera()
+                    };
+                    let (back, _) = crate::camera::cockpit_seat(&seat, 1.0);
+                    let off = (n.at.translation + offset).distance(back);
+                    said.push(format!(
+                        "{name} {:.1} mm from the driver's eye looking back, which the game \
+                         works out",
+                        off * 1e3
                     ));
+                } else {
+                    said.push(format!("the driver's eye at {eye:.3}"));
+                }
+                continue;
+            }
+            if is == Is::Rod {
+                match (extras::rod(f, n), f.node(extras::TIES[0])) {
+                    (Ok(rod), Some(axle)) => {
+                        let axle = own_frame(axle, rest.axle, offset);
+                        rods.push((rod.body, axle.transform_point(rod.end), rod.r));
+                    }
+                    (Err(e), _) => bad.push(e),
+                    // (`extras::rod` has refused it.)
+                    (Ok(_), None) => {}
                 }
                 continue;
             }
@@ -456,16 +575,20 @@ impl DrivenCar {
                 continue;
             }
             bad.extend(faces_off(n, &f.materials));
-            if is == Is::Lever {
-                match gate_of(kind, n) {
-                    Ok(g) => {
-                        if matches!(g, Gate::Law(_)) {
-                            said.push("the lever leans by the car's gate in code".into());
-                        }
-                        gate = Some(g);
-                    }
+            match is {
+                Is::Lever => match extras::gate(kind, n) {
+                    Ok(leans) => gate = Some(Gate(leans)),
                     Err(e) => bad.push(e),
-                }
+                },
+                Is::Needle(source) => match extras::dial(n) {
+                    Ok(scale) => dials.push((source, scale)),
+                    Err(e) => bad.push(e),
+                },
+                Is::Lamp(k) => match extras::lamp(n) {
+                    Ok(below) => lamps.push((k, below)),
+                    Err(e) => bad.push(e),
+                },
+                _ => {}
             }
             triangles += n.mesh.pos.len() / 3;
             let used = || n.mesh.material.iter().map(|&m| &f.materials[m]);
@@ -561,14 +684,6 @@ impl DrivenCar {
                 "{inner} triangles of closed panes that face the driver are not drawn"
             ));
         }
-        let code = works(kind).triangles;
-        if triangles > MANY * code {
-            said.push(format!(
-                "WARNING: {:.1} times the {code} triangles of the car built in code, which may \
-                 cost frame rate",
-                triangles as f32 / code as f32
-            ));
-        }
         said.extend(extras_said(f, offset));
         // (A part the car must have is refused above when it is missing.)
         let needed = contract::driven(kind).parts;
@@ -579,22 +694,160 @@ impl DrivenCar {
                 ));
             }
         }
-        if !bad.is_empty() {
+        let markers = markers(f, &mut bad, &mut said);
+        let mut note = |e: String| bad.push(e);
+        let unshadowed = extras::unshadowed(f).map_err(&mut note);
+        let springs_hidden = extras::springs_hidden(f).map_err(&mut note);
+        let glass = extras::glass(f).map_err(&mut note);
+        let some_hidden = springs_hidden.as_ref().is_ok_and(|w| !w.is_empty());
+        if all_links_drawn(kind) && some_hidden {
+            note(format!(
+                "the root's `{}`: this car's springs are all drawn",
+                extras::SPRINGS_HIDDEN
+            ));
+        }
+        let paint = match kind.palette_paint() {
+            Some(_) => None,
+            None => {
+                let own = f.materials.iter().find(|m| m.is == MaterialIs::Paint(1.0));
+                if own.is_none() {
+                    note("no material `paint`: this car's paint is its file's".into());
+                }
+                own.map(|m| srgb(m.colour))
+            }
+        };
+        let (Ok(unshadowed), Ok(springs_hidden), Ok(glass), true) =
+            (unshadowed, springs_hidden, glass, bad.is_empty())
+        else {
             return Err(ModelError {
                 file: f.file.clone(),
                 problems: bad,
             });
-        }
+        };
         said.insert(0, format!("{} nodes, {triangles} triangles", f.nodes.len()));
         let made = DrivenCar {
             kind,
+            file: f.file.clone(),
             parts,
+            eye,
+            dials,
             gate,
+            lamps,
+            glass,
+            paint,
+            unshadowed,
+            rods,
+            springs_hidden,
+            markers,
+            sitting: Vec::new(),
             own_frame: offset,
             wheels,
             tyre: rest.tyre,
         };
         Ok((made, said.join("; ")))
+    }
+
+    /// The scale of the dial that shows `source`, where the car has one.
+    pub(crate) fn dial(&self, source: DialSource) -> Option<DialScale> {
+        let dial = self.dials.iter().find(|(of, _)| *of == source);
+        dial.map(|(_, scale)| *scale)
+    }
+
+    fn marker(&self, name: &str) -> Option<&Marker> {
+        self.markers.iter().find(|m| m.name == name)
+    }
+
+    /// How a figure sits on `seat`, `who`'s, in the model's frame, the steering wheel straight.
+    fn pose(&self, figure: &Figure, seat: &Marker, who: &str) -> Posed {
+        figure.posed(seat.at, |limb, side| {
+            let name = figures::target(&CONTRACT.limbs[limb], side, who);
+            Some(self.marker(&name)?.at.translation)
+        })
+    }
+
+    /// Put a figure of `people` in each seat that is occupied: the one its marker names, else the
+    /// one every car shares (`figures::SHARED`), in the outfit it names, else the figure's first.
+    /// What to print of it. A name that is not there is refused, as is a seat with no figure
+    /// for it.
+    pub fn seat(&mut self, people: &[Figure]) -> Result<Vec<String>, ModelError> {
+        let refused = |problem: String| ModelError {
+            file: self.file.clone(),
+            problems: vec![problem],
+        };
+        let mut said = Vec::new();
+        let mut sitting = Vec::new();
+        for who in OCCUPIED {
+            let Some(seat) = self.marker(&figures::seat(who)) else {
+                continue;
+            };
+            let name = &seat.name;
+            let named = seat.figure.as_deref().unwrap_or(figures::SHARED);
+            let Some(figure) = people.iter().find(|f| f.name == named) else {
+                let names: Vec<&str> = people.iter().map(|f| f.name.as_str()).collect();
+                return Err(refused(format!(
+                    "node \"{name}\": there is no figure \"{named}\" (the figures: {})",
+                    names.join(", ")
+                )));
+            };
+            let outfit = figure.outfit(seat.outfit.as_deref());
+            if let (Some(n), None) = (&seat.outfit, outfit) {
+                let names: Vec<&str> = figure.outfits.iter().map(|o| o.name.as_str()).collect();
+                return Err(refused(format!(
+                    "node \"{name}\": the figure \"{}\" has no outfit \"{n}\" (its outfits: {})",
+                    figure.name,
+                    names.join(", ")
+                )));
+            }
+            said.push(format!(
+                "\"{name}\": {} ({}), {} triangles",
+                figure.name,
+                outfit.map_or("no outfit", |o| o.name.as_str()),
+                figure.triangles(outfit)
+            ));
+            let posed = self.pose(figure, seat, who);
+            said.extend(posed.off.iter().map(|line| format!("\"{name}\": {line}")));
+            let arms = self.arms(figure, &posed, who);
+            for d in figure.dressed(outfit) {
+                let head = figure.parts[d.part].piece.name == CONTRACT.head;
+                sitting.push(Sitting {
+                    at: posed.at[d.part],
+                    mesh: d.mesh,
+                    roughness: d.roughness,
+                    drivers_head: head && who == DRIVER,
+                    arm: (arms.iter().find(|(part, _)| *part == d.part)).map(|(_, arm)| *arm),
+                });
+            }
+        }
+        self.sitting = sitting;
+        Ok(said)
+    }
+
+    /// What moves the arms of `who` whose hands hold a part that turns: for each part of such
+    /// an arm, its place in the figure's.
+    fn arms(&self, figure: &Figure, posed: &Posed, who: &str) -> Vec<(usize, ArmVis)> {
+        let mut out = Vec::new();
+        for (i, l) in CONTRACT.limbs.iter().enumerate() {
+            for side in Side::BOTH {
+                let hand = self.marker(&figures::target(l, side, who));
+                let Some(hand) = hand.filter(|m| m.on.is_some()) else {
+                    continue;
+                };
+                let Some((parts, rule)) = figure.limb(i, side) else {
+                    continue;
+                };
+                for (which, part) in parts.into_iter().enumerate() {
+                    let arm = ArmVis {
+                        rule,
+                        part: which,
+                        shoulder: posed.at[parts[0]].translation,
+                        hand: hand.own.translation,
+                        fixed_deg: figure.hands_fixed_deg,
+                    };
+                    out.push((part, arm));
+                }
+            }
+        }
+        out
     }
 }
 
@@ -634,10 +887,8 @@ pub fn wheels_off(f: &ModelFile, want: [Vec3; 4]) -> Vec<String> {
 /// drop them, and nothing here needs them).
 fn extras_said(f: &ModelFile, offset: Vec3) -> Vec<String> {
     let mut said = Vec::new();
-    let origin = f.extras.as_ref().and_then(|e| e.get("m7_chassis_origin"));
-    if let Some(o) = origin {
-        let o: [f32; 3] = std::array::from_fn(|k| o[k].as_f64().unwrap_or(f64::NAN) as f32);
-        let (o, want) = (Vec3::from(axes::vector_back(o)), -offset);
+    if let Some(o) = chassis_origin(f) {
+        let want = -offset;
         let near = o.distance(want) <= EXTRAS_OFF;
         if !near {
             said.push(format!(
@@ -672,21 +923,8 @@ fn extras_said(f: &ModelFile, offset: Vec3) -> Vec<String> {
 
 // ---- Drawing it ------------------------------------------------------------------------------
 
-/// The daylight of the open roof on a part of its cabin (`piera_cabin::sky_lit`). A face
-/// whose corners differ in colour keeps them: it has its light in it already.
-fn with_daylight(b: &mut MeshBuilder) {
-    let plain = b.col.clone();
-    crate::piera_cabin::sky_lit(b);
-    for (c, p) in b.col.chunks_mut(3).zip(plain.chunks(3)) {
-        if p[0] != p[1] || p[0] != p[2] {
-            c.copy_from_slice(p);
-        }
-    }
-}
-
 impl DrivenCar {
-    /// Spawn the car on `root` with this look, as `car_view::spawn_prop_car` and
-    /// `spawn_scheggia` do.
+    /// Spawn the car on `root` with this look.
     pub fn spawn(
         &self,
         commands: &mut Commands,
@@ -706,24 +944,8 @@ impl DrivenCar {
         });
         let offset = place.or_else(|| frame(kind, centres)).unwrap_or(self.own_frame);
 
-        // What the code's own model says besides its meshes: the glass' tint, the rods to the
-        // axle, the links it has no rods for, and the city car's cloth. (Building it also
-        // tells a cabin where its frame is, `paciosa::cabin::set_model_offset`.)
-        let (own, own_cabin) = match &kind.def().body {
-            Body::Own(_) => (None, false),
-            Body::Vehicle(vehicle, cabin) => (
-                Some((cabin.build)(*vehicle, colour, offset)),
-                cabin.own_materials,
-            ),
-        };
-        let paint = match own {
-            Some(_) => PALETTE[colour % PALETTE.len()].1,
-            None => car_view::GREEN,
-        };
-        let glass_tint = match &own {
-            Some((vm, _)) => vm.tint,
-            None => car_view::SCHEGGIA_GLASS,
-        };
+        let paint = self.paint.unwrap_or(PALETTE[colour % PALETTE.len()].1);
+        let glass_tint = self.glass.tint;
         let build = |p: &Part| {
             let mut b = MeshBuilder::new();
             p.mesh.append_to(&mut b, paint);
@@ -744,25 +966,26 @@ impl DrivenCar {
             perceptual_roughness: first(Is::Glass).map_or(0.1, |p| p.roughness),
             ..default()
         };
-        // (A vehicle model's windows are one-sided, clear from inside; the roadster's screen
-        // is a single sheet, seen from both.)
-        let glass_mat = materials.add(match own {
-            Some(_) => StandardMaterial {
-                reflectance: 0.7,
-                ..glass
-            },
-            None => StandardMaterial {
+        // (Windows are one-sided, clear from inside; an open car's screen is a single sheet, seen
+        // from both.)
+        let glass_mat = materials.add(if self.glass.two_sided {
+            StandardMaterial {
                 double_sided: true,
                 cull_mode: None,
                 ..glass
-            },
+            }
+        } else {
+            StandardMaterial {
+                reflectance: 0.7,
+                ..glass
+            }
         });
         // The other parts' materials, one for each roughness, the cabin's first and the glossy
         // ones before the dull; the body modes see through them all (`CarAssets::cabin_mat`).
         // What has the body's roughness shares the body's, but for a cabin drawn with
         // materials of its own.
         let inside = |p: &Part| {
-            own_cabin
+            self.unshadowed
                 && matches!(
                     p.is,
                     Is::Cabin | Is::Roof(_) | Is::SteeringWheel | Is::Needle(_) | Is::Lever
@@ -788,14 +1011,16 @@ impl DrivenCar {
         };
         let frame_mat = materials.add(plain(0.6));
 
-        let works = works(kind);
-        let dials = kind.dials();
         let limiter = car.params().engine.limiter_rpm as f32;
         commands.entity(root).insert((
             CarRoot,
             CarVisual(root),
             iso_to_transform(&pose),
             Visibility::default(),
+            DriversEye {
+                car: kind,
+                at: self.eye + offset,
+            },
         ));
         for p in &self.parts {
             let at = Transform {
@@ -805,9 +1030,8 @@ impl DrivenCar {
             let (centre, base) = (at.translation, at.rotation);
             let axis = base * Vec3::X;
             let mat = match p.is {
-                Is::Roof(_) | Is::Wheel(_) | Is::Wing(_) | Is::Axle | Is::Cloth | Is::View => {
-                    continue;
-                }
+                Is::Roof(_) | Is::Wheel(_) | Is::Wing(_) | Is::Axle => continue,
+                Is::Cloth | Is::View | Is::Marker | Is::Rod => continue,
                 Is::Glass => glass_mat.clone(),
                 // (Lit: glowing over the dark lamps in the cabin.)
                 Is::Lamp(_) => materials.add(StandardMaterial {
@@ -818,15 +1042,9 @@ impl DrivenCar {
             };
             let mut b = build(p);
             if p.is == Is::Glass {
-                // (The file has the glass' colour as it is seen: the material's tint is in it.
-                // How clear it is comes from the material alone, body mode by body mode.)
-                let tint = glass.base_color.to_linear().to_f32_array();
+                // (How clear it is comes from the material alone, body mode by body mode.)
                 for c in &mut b.col {
-                    let seen = linear(*c);
-                    *c = srgb(std::array::from_fn(|k| match k {
-                        3 => 1.0,
-                        _ => seen[k] / tint[k].max(1e-6),
-                    }));
+                    c[3] = 1.0;
                 }
             }
             let mut e = commands.spawn((
@@ -836,8 +1054,7 @@ impl DrivenCar {
                 at,
                 ChildOf(root),
             ));
-            // (A cabin with materials of its own is lit as if the roof cast no shadow in it.)
-            if own_cabin && !matches!(p.is, Is::Body | Is::Glass | Is::Lamp(_)) {
+            if self.unshadowed && !matches!(p.is, Is::Body | Is::Glass | Is::Lamp(_)) {
                 e.insert(NotShadowReceiver);
             }
             match p.is {
@@ -845,26 +1062,17 @@ impl DrivenCar {
                     e.insert(SteeringWheelVis { centre, axis, base });
                 }
                 Is::Needle(source) => {
-                    let (law, max) = match source {
-                        DialSource::Speed => (works.speed, dials.speedo_max),
-                        DialSource::Revs => (works.revs, dials.tacho_max),
+                    // (`new` refuses a needle without a scale.)
+                    let Some(scale) = self.dial(source) else {
+                        continue;
                     };
-                    match law {
-                        Needle::Piera => e.insert(SpeedoNeedle { centre, axis, base }),
-                        Needle::Peperina => e.insert(RevNeedle {
-                            centre,
-                            axis,
-                            base,
-                            max,
-                        }),
-                        Needle::Dial => e.insert(DialNeedle {
-                            centre,
-                            axis,
-                            base,
-                            max,
-                            source,
-                        }),
-                    };
+                    e.insert(DialNeedle {
+                        centre,
+                        axis,
+                        base,
+                        scale,
+                        source,
+                    });
                 }
                 Is::Lever => {
                     // (`new` refuses a lever without a gate.)
@@ -877,10 +1085,51 @@ impl DrivenCar {
                     });
                 }
                 Is::Lamp(k) => {
-                    let rpm = (works.lamp_rpm)(k, limiter);
+                    // (`new` refuses a lamp that does not say it.)
+                    let Some(&(_, below)) = self.lamps.iter().find(|(of, _)| *of == k) else {
+                        continue;
+                    };
+                    let rpm = limiter - below;
                     e.insert((ShiftLamp { rpm }, Visibility::Hidden));
                 }
                 _ => {}
+            }
+        }
+        // The figures in it: parts of the body, with materials of their own that the body modes
+        // see through as through the cabin's.
+        let mut figure_mats: Vec<(f32, Handle<StandardMaterial>)> = Vec::new();
+        for s in &self.sitting {
+            let known = figure_mats.iter().find(|(r, _)| *r == s.roughness);
+            let known = known.map(|(_, h)| h.clone());
+            let mat = known.unwrap_or_else(|| {
+                let new = materials.add(plain(s.roughness));
+                figure_mats.push((s.roughness, new.clone()));
+                new
+            });
+            let mut b = MeshBuilder::new();
+            s.mesh.append_to(&mut b, paint);
+            let mut e = commands.spawn((
+                BodyPart,
+                Mesh3d(meshes.add(b.build())),
+                MeshMaterial3d(mat),
+                Transform {
+                    translation: s.at.translation + offset,
+                    ..s.at
+                },
+                ChildOf(root),
+            ));
+            // (Lit as the cabin round it.)
+            if self.unshadowed {
+                e.insert(NotShadowReceiver);
+            }
+            if s.drivers_head {
+                e.insert((DriversHead, crate::views::world_layers()));
+            }
+            if let Some(arm) = s.arm {
+                e.insert(ArmVis {
+                    shoulder: arm.shoulder + offset,
+                    ..arm
+                });
             }
         }
         commands.spawn((
@@ -891,18 +1140,17 @@ impl DrivenCar {
             ChildOf(root),
         ));
 
-        // What the city car's roof shows and hides: the cloth, still the code's, and the cabin
-        // under it closed and open.
+        // What the roof's state shows and hides: the cloth, which is the code's (`cloth_roof`),
+        // and the file's cabins under it closed and open.
         let roof = |is: Is| matches!(is, Is::Roof(_));
-        let (vm, extra) = own.unzip();
         if self.parts.iter().any(|p| roof(p.is)) {
             let open = match crate::cars::options::roof_open(kind) {
                 Some(true) => 1.0,
                 _ => 0.0,
             };
-            let closed = meshes.add(extra.flatten().unwrap_or_default().build());
+            let closed = meshes.add(crate::vehicles::piera_fabric_closed().build());
             let moving = meshes.add(crate::vehicles::piera_fabric(1.0).build());
-            let lining = meshes.add(crate::piera_cabin::fabric_lining(0.5).build());
+            let lining = meshes.add(crate::cloth_roof::lining(0.5).build());
             let cloth = if open > 0.0 { &moving } else { &closed }.clone();
             let shown = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
             let glossy = other_mats.first().map_or(&body_mat, |(_, _, h)| h).clone();
@@ -935,7 +1183,7 @@ impl DrivenCar {
                     let Is::Roof(part) = p.is else { continue };
                     let mut b = build(p);
                     if part == RoofPart::CabinOpen {
-                        with_daylight(&mut b);
+                        crate::cloth_roof::daylight(&mut b);
                     }
                     r.spawn((
                         shown(part),
@@ -995,41 +1243,52 @@ impl DrivenCar {
                 _ => {}
             }
         }
-        let cabin_mats = other_mats.into_iter().map(|(_, _, h)| h).collect();
-        match vm {
-            None => {
-                car_view::spawn_scheggia_links(
-                    commands, root, sim_car, meshes, materials, body_mat, glass_mat, cabin_mats,
-                );
-            }
-            Some(vm) => {
-                let body = DrawnBody {
-                    offset,
-                    glass_tint,
-                    tied: &vm.tied,
-                    hidden_links: vm.hidden_links,
-                    body_mat,
-                    glass_mat,
-                    cabin_mats,
-                };
-                car_view::spawn_links(commands, root, sim_car, meshes, materials, body);
-            }
-        }
+        let others = other_mats.into_iter().map(|(_, _, h)| h);
+        let cabin_mats = others
+            .chain(figure_mats.into_iter().map(|(_, h)| h))
+            .collect();
+        let hidden: Vec<usize> = (self.springs_hidden.iter())
+            .map(|&wheel| car.spring_link(wheel))
+            .collect();
+        let body = DrawnBody {
+            offset,
+            glass_tint,
+            tied: &self.rods,
+            hidden_links: &hidden,
+            body_mat,
+            glass_mat,
+            cabin_mats,
+        };
+        let links = match all_links_drawn(kind) {
+            true => car_view::spawn_scheggia_links,
+            false => car_view::spawn_links,
+        };
+        links(commands, root, sim_car, meshes, materials, body);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::{CamMode, CamState, MainCamera};
     use crate::car_view::{
-        windowless_as, AxleVis, BodyMode, DeDionTube, DrawnAs, LinkRod, TiedRod,
+        windowless_as, AxleVis, BodyMode, DeDionTube, DrawnAs, LinkRod, Shown, TiedRod,
     };
     use crate::controls::shaping::RawInput;
+    use crate::figure::tests as figure_tests;
+    use crate::figure::{self, Dressed};
+    use crate::figure_contract::End;
     use crate::glb;
-    use crate::model_export::{driven_scene, driven_scene_in};
-    use crate::models::{read, tests::a_box, tests::same, tests::variant, Registry};
+    use crate::model_export::driven_scene;
+    use crate::model_extras::{DIAL_DEG, DIAL_VALUES, GATE, SEE_THROUGH};
+    use crate::models::{linear, read};
+    use crate::models::{tests::a_box, tests::same, Parked, Registry};
+    use crate::rewind::ch;
     use crate::sim::Sim;
+    use crate::vehicles::VehicleKind;
+    use crate::views::{Follows, ViewId};
     use crate::SimRes;
+    use bevy::camera::visibility::RenderLayers;
     use bevy::mesh::VertexAttributeValues;
     use std::collections::BTreeMap;
 
@@ -1053,9 +1312,20 @@ mod tests {
         DrivenCar::new(kind, &f)
     }
 
+    /// A car's file without its markers (`Marker`), for the tests that put their own in.
+    fn unseated(kind: CarKind) -> glb::Scene {
+        let mut s = driven_scene(kind);
+        glb::take_out(&mut s, &figures::is_mark);
+        s
+    }
+
     /// The car drawn from `s`, in palette colour `paint` (None: its own option's).
     fn from_file(kind: CarKind, s: &glb::Scene, paint: Option<usize>) -> App {
-        let car = made(kind, s).unwrap_or_else(|e| panic!("{e}")).0;
+        drawn_from(made(kind, s).unwrap_or_else(|e| panic!("{e}")).0, paint)
+    }
+
+    fn drawn_from(car: DrivenCar, paint: Option<usize>) -> App {
+        let kind = car.kind;
         let files: &'static Registry = Box::leak(Box::new(Registry::of(car)));
         windowless_as(
             kind,
@@ -1091,9 +1361,10 @@ mod tests {
 
     /// Every entity of the drawn car by what it is: its markers with what they hold that is
     /// not a place, its parent, whether it is shown, its mesh's size and its material; and
-    /// the types of all its components, so that one the code path gives a part and the file's
-    /// does not is found without being named here. (What a new one *holds* is compared only
-    /// once it is read below.)
+    /// the types of all its components, so that one that only one of two cars gives a part
+    /// is found without being named here. (What a new one *holds* is compared only
+    /// once it is read below.) The driver's eye is left out. The glass is told as it is seen:
+    /// the material's colour on the faces'.
     fn drawn(app: &mut App, meshes: bool) -> BTreeMap<String, Vec<Drawn>> {
         let w = app.world_mut();
         let mut q = w.query_filtered::<Entity, Or<(
@@ -1103,6 +1374,7 @@ mod tests {
             With<FrameVis>,
         )>>();
         let all: Vec<Entity> = q.iter(w).collect();
+        let glass = car_view::assets_of(w).glass_mat.clone();
         let mut out = BTreeMap::<String, Vec<Drawn>>::new();
         for e in all {
             let e = w.entity(e);
@@ -1110,6 +1382,7 @@ mod tests {
             let mut fields = Vec::new();
             let mut types: Vec<_> = (e.archetype().components().iter())
                 .filter_map(|c| w.components().get_info(*c)?.type_id())
+                .filter(|t| *t != std::any::TypeId::of::<DriversEye>())
                 .collect();
             types.sort_unstable();
             macro_rules! has {
@@ -1145,22 +1418,16 @@ mod tests {
                 key.push("steering wheel".into());
                 put(&[x.centre, x.axis], x.base);
             }
-            if let Some(x) = e.get::<SpeedoNeedle>() {
-                key.push("speedometer".into());
-                put(&[x.centre, x.axis], x.base);
-            }
-            if let Some(x) = e.get::<RevNeedle>() {
-                key.push(format!("rev counter to {}", x.max));
-                put(&[x.centre, x.axis], x.base);
-            }
             if let Some(x) = e.get::<DialNeedle>() {
-                key.push(format!("dial {:?} to {}", x.source, x.max));
+                key.push(format!("dial {:?} {:?}", x.source, x.scale));
                 put(&[x.centre, x.axis], x.base);
             }
             if let Some(x) = e.get::<GearLeverVis>() {
-                let gate: Vec<_> = (-1..6).map(|g| x.gate.at(g)).collect();
-                key.push(format!("lever {gate:?}"));
+                key.push("lever".into());
                 put(&[x.pivot, x.lean.extend(0.0)], x.base);
+                for g in -1..6 {
+                    put(&[Vec2::from(x.gate.at(g)).extend(0.0)], Quat::IDENTITY);
+                }
             }
             if let Some(x) = e.get::<ShiftLamp>() {
                 key.push(format!("lamp at {}", x.rpm));
@@ -1186,11 +1453,21 @@ mod tests {
             if mesh.is_some_and(|m| m.count_vertices() == 0) && !e.contains::<FrameVis>() {
                 continue;
             }
-            if let Some(m) = e.get::<MeshMaterial3d<StandardMaterial>>() {
-                let m = w.resource::<Assets<StandardMaterial>>().get(&m.0).unwrap();
+            let mut mesh = mesh.filter(|_| meshes).map(mesh_of);
+            if let Some(h) = e.get::<MeshMaterial3d<StandardMaterial>>() {
+                let m = w.resource::<Assets<StandardMaterial>>().get(&h.0).unwrap();
+                let colour = if h.0 == glass {
+                    let base = m.base_color.to_linear().to_f32_array();
+                    for c in mesh.iter_mut().flat_map(|b| &mut b.col) {
+                        let own = linear(*c);
+                        *c = srgb([own[0] * base[0], own[1] * base[1], own[2] * base[2], own[3]]);
+                    }
+                    format!("glass {:.4}", m.base_color.alpha())
+                } else {
+                    format!("{:?}", m.base_color)
+                };
                 key.push(format!(
-                    "{:?} {:?} rough {} reflect {} unlit {} sides {} {:?}",
-                    m.base_color,
+                    "{colour} {:?} rough {} reflect {} unlit {} sides {} {:?}",
                     m.alpha_mode,
                     m.perceptual_roughness,
                     m.reflectance,
@@ -1203,7 +1480,7 @@ mod tests {
             out.entry(key.join(", ")).or_default().push(Drawn {
                 at: *e.get::<Transform>().unwrap(),
                 fields,
-                mesh: mesh.filter(|_| meshes).map(mesh_of),
+                mesh,
             });
         }
         out
@@ -1272,148 +1549,142 @@ mod tests {
         app.update();
     }
 
-    /// Written and read, every car is drawn as the one built in code: the same entities with
-    /// the same markers, meshes, places and materials, in every body mode.
+    /// Every car is drawn as its file says, by a reader of its own (`glb::read`), in its own paint
+    /// and in another of the palette: every face of the body, what stands on it, the cabin, the
+    /// shift lamps and the glass is drawn once, where the file has it on the chassis and in its
+    /// material's colour, and nothing else stands still in it. (Of a closed pane the inner faces
+    /// are left out, `panes`. A material of the paint is its share of the palette's, or the
+    /// file's own where the car has none of the palette. La Piera's cabin under the open roof is
+    /// in its materials' colours and no darker, for the daylight in it; her cloth is
+    /// `cloth_roof`'s. What moves is looked at in `car_view::tests::*_drawn_where_physics_says`.)
     #[test]
-    fn a_file_draws_the_car_built_in_code() {
+    fn a_files_faces_are_what_is_drawn() {
         let _lock = lock();
-        for kind in CarKind::ALL {
+        let own = CarKind::ALL.map(|k| (k, None));
+        let painted = (CarKind::ALL.into_iter())
+            .filter_map(|k| Some((k, Some((k.palette_paint()? + 1) % PALETTE.len()))));
+        for (kind, paint) in own.into_iter().chain(painted) {
             let n = kind.key();
-            let mut file = from_file(kind, &driven_scene(kind), None);
-            let mut code = windowless_as(kind, DrawnAs::default());
-            let entities: usize = drawn(&mut code, false).values().map(Vec::len).sum();
-            let (off, colour) = same_car(&mut code, &mut file, true, n);
-            println!("{n}: {entities} entities, places {off:e}, colours {colour:e} (sRGB)");
-            for mode in [BodyMode::Translucent, BodyMode::FrameOnly, BodyMode::Solid] {
-                see_through(&mut code, mode);
-                see_through(&mut file, mode);
-                same_car(&mut code, &mut file, false, &format!("{n} {mode:?}"));
-            }
-        }
-    }
-
-    /// Both driven with the same inputs for eight seconds (pull away, a shift, a turn, the
-    /// brakes, the city car's roof opened and closed): every part in the same place on every
-    /// frame.
-    #[test]
-    fn a_car_from_a_file_moves_as_the_one_built_in_code() {
-        let _lock = alone();
-        for kind in CarKind::ALL {
-            let n = kind.key();
-            let mut apps = [
-                windowless_as(kind, DrawnAs::default()),
-                from_file(kind, &driven_scene(kind), None),
-            ];
-            let (mut off, mut fast, mut gears) = (0.0f32, 0.0f64, Vec::new());
-            for frame in 0..480 {
-                let t = frame as f64 / 60.0;
-                let raw = RawInput {
-                    throttle: if t < 5.0 { 0.8 } else { 0.0 },
-                    brake: if t > 6.0 { 0.7 } else { 0.0 },
-                    steer: if (3.0..6.0).contains(&t) { 0.3 } else { 0.0 },
-                    direct_steer: true,
-                    direct_pedals: true,
-                    ..Default::default()
-                };
-                if frame == 60 || frame == 300 {
-                    crate::cars::options::toggle_roof(kind);
-                }
-                for app in &mut apps {
-                    let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
-                    if frame == 150 {
-                        sim.cars[0].queue_shift(true);
-                    }
-                    for _ in 0..17 {
-                        sim.tick(&raw);
-                    }
-                    let tl = sim.cars[0].car.telemetry();
-                    fast = fast.max(tl.speed);
-                    if gears.last() != Some(&tl.gear) {
-                        gears.push(tl.gear);
-                    }
-                    app.update();
-                }
-                let [code, file] = &mut apps;
-                let what = format!("{n} frame {frame}");
-                off = off.max(same_car(code, file, false, &what).0);
-            }
-            println!(
-                "{n}: to {:.0} km/h, gears {gears:?}, places {off:e}",
-                fast * 3.6
-            );
-            assert!(fast > 5.0 && gears.len() > 1, "{n}: {fast} {gears:?}");
-        }
-    }
-
-    /// One file in every paint: painted in another colour it is the car built in that one,
-    /// where the colour's number changes nothing else on the car. (Nor its darkness: the
-    /// cabins built in code sort what is black into the dull trim by its colour, so painted
-    /// metal in anthracite is dull there; from a file it stays as glossy as it was written.)
-    #[test]
-    fn one_file_takes_every_paint() {
-        let _lock = lock();
-        for kind in CarKind::ALL {
-            let Body::Vehicle(vehicle, _) = kind.def().body else {
-                continue;
+            let s = driven_scene(kind);
+            let mut app = from_file(kind, &s, paint);
+            let offset = car_view::assets_of(app.world()).offset;
+            let w = app.world_mut();
+            type Face = ([Vec3; 3], [f32; 4]);
+            let faces = |m: &Mesh, place: &dyn Fn([f32; 3]) -> Vec3| -> Vec<Face> {
+                let m = mesh_of(m);
+                let three = m.pos.chunks(3).map(|t| [t[0], t[1], t[2]].map(place));
+                three.zip(m.col.chunks(3).map(|c| c[0])).collect()
             };
-            let own = kind.paint() % PALETTE.len();
-            let mut most = 0.0f32;
-            let mut pairs = 0;
-            for a in [own, (own + 1) % PALETTE.len()] {
-                let s = driven_scene_in(kind, a);
-                for b in (0..PALETTE.len()).filter(|&b| b != a) {
-                    // (The code's bound is 0.12, on shades a little under the paint.)
-                    let black = |c: usize| PALETTE[c].1[..3].iter().all(|x| *x < 0.13);
-                    if variant(vehicle, a) != variant(vehicle, b) || black(a) != black(b) {
-                        continue;
-                    }
-                    let what = format!("{} {} as {}", kind.key(), PALETTE[a].0, PALETTE[b].0);
-                    let mut file = from_file(kind, &s, Some(b));
-                    let paint = Some(b);
-                    let mut code = windowless_as(kind, DrawnAs { paint, ..default() });
-                    most = most.max(same_car(&mut code, &mut file, true, &what).1);
-                    pairs += 1;
-                }
+            type Still = (
+                With<BodyPart>,
+                With<ChildOf>,
+                Without<SteeringWheelVis>,
+                Without<DialNeedle>,
+                Without<GearLeverVis>,
+            );
+            let mut q = w.query_filtered::<(&Mesh3d, &Transform), Still>();
+            // (On the roof's own entity, which stands in the model's frame.)
+            let mut under = w.query::<(&Mesh3d, &Transform, &RoofPart)>();
+            let meshes = w.resource::<Assets<Mesh>>();
+            let mut got: Vec<Face> = Vec::new();
+            for (m, at) in q.iter(w) {
+                let place = |p: [f32; 3]| at.transform_point(p.into()) - offset;
+                got.extend(faces(meshes.get(&m.0).unwrap(), &place));
             }
-            println!("{}: {pairs} pairs of paints, colours {most:e}", kind.key());
-            assert!(pairs > 0, "{}", kind.key());
+            let mut lit: Vec<Face> = Vec::new();
+            for (m, at, part) in under.iter(w) {
+                let to = match part {
+                    RoofPart::Fabric | RoofPart::Lining => continue,
+                    RoofPart::CabinClosed => &mut got,
+                    RoofPart::CabinOpen => &mut lit,
+                };
+                let place = |p: [f32; 3]| at.transform_point(p.into());
+                to.extend(faces(meshes.get(&m.0).unwrap(), &place));
+            }
+            let open = |n: &str| n.starts_with("cabin_open");
+            let still = |n: &str| {
+                let starts = |with: &str| n == with || n.starts_with(&format!("{with}_"));
+                let parts = ["body", "glass", "cabin", "shift_lamp"];
+                !open(n) && (parts.into_iter().any(starts) || contract::attachment(n))
+            };
+            // The colour of a material as drawn: the paint's share of the paint.
+            let colour_of = |m: &glb::Material| match contract::material(&m.name) {
+                Ok(MaterialIs::Paint(k)) if kind.palette_paint().is_some() => {
+                    let paint = PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1;
+                    [0, 1, 2].map(|i| paint[i] * k)
+                }
+                _ => {
+                    let own = srgb(m.colour);
+                    [own[0], own[1], own[2]]
+                }
+            };
+            let mut inner = 0;
+            let mut held = 0;
+            for (which, mut got, daylight) in [
+                (&still as &dyn Fn(&str) -> bool, got, false),
+                (&open as &dyn Fn(&str) -> bool, lit, true),
+            ] {
+                let want = glb::faces(&s, which);
+                held += want.len();
+                for (m, t) in &want {
+                    let m = &s.materials[*m];
+                    let near = |g: &[Vec3; 3]| (0..3).all(|k| g[k].distance(t[k]) < 1e-5);
+                    let Some(i) = got.iter().position(|(g, _)| near(g)) else {
+                        assert!(m.name.starts_with("glass"), "{n}: {} at {t:?}", m.name);
+                        inner += 1;
+                        continue;
+                    };
+                    let (_, colour) = got.swap_remove(i);
+                    let own = colour_of(m);
+                    let same = (0..3).all(|k| {
+                        let more = colour[k] - own[k];
+                        more > -2e-3 && (daylight || more < 2e-3)
+                    });
+                    assert!(same, "{n} in {paint:?}: {} {colour:?}, {own:?}", m.name);
+                }
+                assert!(got.is_empty(), "{n}: {} more faces", got.len());
+            }
+            assert!(held > 1000, "{n}: {held}");
+            let said = made(kind, &s).unwrap().1;
+            println!("{n} in {paint:?}: {held} faces, {inner} of closed panes");
+            assert_eq!(inner > 0, said.contains("closed panes"), "{said}");
         }
     }
 
-    /// The cup hatchback's wheels follow the tyre set, and the car is drawn anew for it.
+    /// The cup hatchback's wheels follow the tyre set, and the car is drawn anew for it, its
+    /// driver's eyes where they are in the body.
     #[test]
     fn wheels_are_drawn_at_the_tyres_size() {
         let _lock = alone();
         let kind = CarKind::Peperina;
-        let mut file = from_file(kind, &driven_scene(kind), None);
-        let mut code = windowless_as(kind, DrawnAs::default());
-        let size = |app: &mut App| {
+        let s = driven_scene(kind);
+        let own = made(kind, &s).unwrap().0.eye;
+        let mut app = from_file(kind, &s, None);
+        // How large a wheel is drawn, the physics' tyre, and how far the eyes are from their
+        // place in the body.
+        let seen = |app: &mut App| {
             let all = drawn(app, true);
             let (_, w) = all.iter().find(|(k, _)| k.contains("wheel 0")).unwrap();
             let pos = &w[0].mesh.as_ref().unwrap().pos;
-            pos.iter().map(|p| p[1]).fold(0.0, f32::max)
+            let drawn = pos.iter().map(|p| p[0].hypot(p[1])).fold(0.0, f32::max);
+            let offset = car_view::assets_of(app.world()).offset;
+            let w = app.world_mut();
+            let car = &w.resource::<SimRes>().0.cars[0].car;
+            let tyre = car.params().tyre_front.radius as f32;
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            (drawn, tyre, eye.distance(own + offset))
         };
-        let before = size(&mut file);
-        for app in [&mut code, &mut file] {
-            crate::loop_tests::on_road_tyres(&mut app.world_mut().resource_mut::<SimRes>().0);
-            app.update();
-            app.update();
-        }
-        let after = size(&mut file);
-        println!(
-            "wheel radius {before} -> {after}, the code's {}",
-            size(&mut code)
-        );
-        assert!((before - after).abs() > 1e-3);
-        // (Scaled from one size to the other, not from the drawing: the last bits differ.)
-        let (a, b) = (drawn(&mut code, true), drawn(&mut file, true));
-        assert!(a.keys().eq(b.keys()));
-        for (k, v) in a.iter().filter(|(k, _)| k.contains("wheel ")) {
-            let (Some(m), Some(n)) = (&v[0].mesh, &b[k][0].mesh) else {
-                continue;
-            };
-            assert_eq!(corners_apart(m, n, 1e-4), 0, "{k}");
-        }
+        let before = seen(&mut app);
+        crate::loop_tests::on_road_tyres(&mut app.world_mut().resource_mut::<SimRes>().0);
+        app.update();
+        app.update();
+        let after = seen(&mut app);
+        println!("wheel, tyre, eye: {before:?} -> {after:?}");
+        assert!((before.0 - after.0).abs() > 1e-3);
+        let grown = after.0 / before.0 - after.1 / before.1;
+        assert!(grown.abs() < 1e-3, "{grown}");
+        assert!(before.2 < 1e-5 && after.2 < 1e-5);
     }
 
     fn node<'a>(s: &'a mut glb::Scene, name: &str) -> &'a mut glb::Node {
@@ -1421,8 +1692,9 @@ mod tests {
     }
 
     /// An edit of the file is an edit of the car: a steering wheel moved in it turns about its
-    /// new place, a wheel's node turned with its mesh the other way is the same wheel, and no
-    /// extras are needed.
+    /// new place, and a wheel's node turned with its mesh the other way is the same wheel. The
+    /// extras that say what the game finds itself are not needed; a needle's scale and the
+    /// lever's gate are.
     #[test]
     fn edits_and_missing_extras() {
         let _lock = lock();
@@ -1432,17 +1704,29 @@ mod tests {
             let mut q = w.query::<&SteeringWheelVis>();
             q.single(w).unwrap().centre
         };
-        let mut code = windowless_as(kind, DrawnAs::default());
+        let mut whole = from_file(kind, &driven_scene(kind), None);
         let mut s = driven_scene(kind);
-        for n in &mut s.nodes {
-            n.extras = None;
+        for says in s.nodes.iter_mut().filter_map(|n| n.extras.as_mut()) {
+            let says = says.as_object_mut().unwrap();
+            says.retain(|k, _| k != "m7_chassis_origin" && k != "m7_hidden");
         }
-        same_car(&mut code, &mut from_file(kind, &s, None), true, "no extras");
+        let mut file = from_file(kind, &s, None);
+        same_car(&mut whole, &mut file, true, "fewer extras");
+        for (name, key) in [
+            ("needle_speed", DIAL_VALUES),
+            ("needle_revs", DIAL_VALUES),
+            ("gear_lever", GATE),
+        ] {
+            let mut s = s.clone();
+            node(&mut s, name).extras = None;
+            let said = made(kind, &s).err().expect("taken").to_string();
+            assert!(said.contains(name) && said.contains(key), "{said}");
+        }
 
         let up = axes::vector([0.0, 0.05, 0.0]);
         let at = &mut node(&mut s, "steering_wheel").translation;
         *at = std::array::from_fn(|k| at[k] + up[k]);
-        let moved = steering(&mut from_file(kind, &s, None)) - steering(&mut code);
+        let moved = steering(&mut from_file(kind, &s, None)) - steering(&mut whole);
         assert!((moved - 0.05 * Vec3::Y).length() < 1e-5, "{moved}");
 
         // The node turned about all three axes (no symmetry of the wheel's), its mesh back.
@@ -1465,7 +1749,7 @@ mod tests {
                 .unwrap();
             v.into_iter().next().unwrap().mesh.unwrap()
         };
-        let (a, b) = (wheel(&mut code), wheel(&mut file));
+        let (a, b) = (wheel(&mut whole), wheel(&mut file));
         assert_eq!(corners_apart(&a, &b, 1e-5), 0);
         // (And the check can tell: the same wheel turned the wrong way.)
         let mut wrong = b;
@@ -1475,12 +1759,13 @@ mod tests {
         assert!(corners_apart(&a, &wrong, 1e-5) > a.pos.len() / 2);
     }
 
-    /// A file may have needles and a steering wheel where the cabin built in code has none:
-    /// they turn on the car's own scales and steering gear, and the rest of the car is as
-    /// before. A lever leans by the gate its node gives (`GATE`); without one it is refused
-    /// where the car has no gate in code. What a file leaves out is said when it is read.
+    /// Needles and a lever put into a file that has none: the needles turn on the scales their
+    /// nodes give, the steering wheel by the car's steering gear, and the lever leans by the gate
+    /// its node gives (`GATE`); a needle without its scale and a lever without its gate are
+    /// refused. What a file leaves out is said when it is read. (La Scheggia's, with its own
+    /// needles and lever taken out: a car that needs none of them.)
     #[test]
-    fn moving_parts_the_code_built_cabin_lacks() {
+    fn needles_and_a_lever_put_into_a_file() {
         let _lock = lock();
         // A part of one triangle, straight up its node, which faces the driver (the file's Z is
         // the nose) and leans back as a dial does.
@@ -1501,20 +1786,27 @@ mod tests {
                 }],
             });
         };
-        for kind in [CarKind::Camoscio, CarKind::Scheggia] {
-            let mut s = driven_scene(kind);
-            let has = |s: &glb::Scene, name: &str| s.nodes.iter().any(|n| n.name == name);
+        for kind in [CarKind::Scheggia] {
+            let mut bare = driven_scene(kind);
             let needles = ["needle_speed", "needle_revs"];
-            assert!(needles.iter().all(|n| !has(&s, n)));
+            glb::take_out(&mut bare, &|n| n == "gear_lever" || needles.contains(&n));
+            let mut s = bare.clone();
             needles.iter().for_each(|n| add(&mut s, n));
-            let wheel = !has(&s, "steering_wheel");
-            if wheel {
-                add(&mut s, "steering_wheel");
+            let said = made(kind, &s).err().expect("taken").to_string();
+            assert!(needles.iter().all(|n| said.contains(n)), "{said}");
+            assert!(said.contains(DIAL_VALUES), "{said}");
+            let dials = kind.dials();
+            for (name, max) in needles.into_iter().zip([dials.speedo_max, dials.tacho_max]) {
+                let scale = serde_json::json!({
+                    DIAL_VALUES: [0.0, max],
+                    DIAL_DEG: [-135, 135],
+                });
+                node(&mut s, name).extras = Some(scale);
             }
             let mut file = from_file(kind, &s, None);
-            let mut code = windowless_as(kind, DrawnAs::default());
+            let mut without = from_file(kind, &bare, None);
             let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
-            assert_eq!(count(&mut file), count(&mut code) + 2 + wheel as usize);
+            assert_eq!(count(&mut file), count(&mut without) + 2);
 
             let raw = RawInput {
                 throttle: 0.7,
@@ -1523,7 +1815,6 @@ mod tests {
                 direct_pedals: true,
                 ..Default::default()
             };
-            let dials = kind.dials();
             let mut most = 0.0f32;
             for _ in 0..180 {
                 let sim = &mut file.world_mut().resource_mut::<SimRes>().0;
@@ -1543,7 +1834,7 @@ mod tests {
                         DialSource::Speed => (kmh, dials.speedo_max),
                         DialSource::Revs => (rpm, dials.tacho_max),
                     };
-                    assert_eq!(n.max, max, "{kind:?}");
+                    assert_eq!(n.scale, DialScale::to(max), "{kind:?}");
                     // Clockwise as the driver sees it, from the upright of the dial's face:
                     // up is the needle's own Y, and the dial's right is the car's.
                     let a = (270.0 * (v / max - 0.5)).to_radians();
@@ -1560,7 +1851,7 @@ mod tests {
             assert!((v.base.inverse() * t.rotation).xyz().length() > 0.1);
 
             // What the file leaves out is said, each by its node's name.
-            let said = made(kind, &driven_scene(kind)).unwrap().1;
+            let said = made(kind, &bare).unwrap().1;
             for name in ["gear_lever", "needle_speed", "needle_revs"] {
                 let line = format!("no node \"{name}\": ");
                 assert!(said.contains(&line), "{kind:?}: no '{line}' in: {said}");
@@ -1634,23 +1925,6 @@ mod tests {
         }
     }
 
-    /// A file's gate counts before the one in code, on a car that has both; without it the
-    /// lever leans by the code's, and the line says so.
-    #[test]
-    fn a_files_gate_before_the_codes() {
-        let _lock = lock();
-        let kind = CarKind::Paciosa;
-        let mut s = driven_scene(kind);
-        let law = "the lever leans by the car's gate in code";
-        assert!(made(kind, &s).unwrap().1.contains(law));
-        let gate = vec![3.0; 2 * (kind.dials().gears as usize + 1)];
-        node(&mut s, "gear_lever").extras = Some(serde_json::json!({ GATE: gate }));
-        let (car, said) = made(kind, &s).unwrap();
-        assert!(!said.contains(law), "{said}");
-        let three = 3f32.to_radians();
-        assert_eq!(car.gate.unwrap().at(1), (three, three));
-    }
-
     /// A cabin that only stands there is taken on every car, whole or in pieces, seen through
     /// with the body; and no car needs one, nor its dull part.
     #[test]
@@ -1658,10 +1932,11 @@ mod tests {
         let _lock = lock();
         for kind in CarKind::ALL {
             let mut s = driven_scene(kind);
-            let trim =
-                |n: &glb::Node| n.name.ends_with("_trim") || n.name.starts_with("cabin_trim");
-            s.nodes
-                .retain(|n| !trim(n) && !["cabin", "cabin_2"].contains(&n.name.as_str()));
+            glb::take_out(&mut s, &|n| {
+                n.ends_with("_trim")
+                    || n.starts_with("cabin_trim")
+                    || ["cabin", "cabin_2"].contains(&n)
+            });
             let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
             let bare = count(&mut from_file(kind, &s, None));
             // (The body's mesh again, in roughnesses of their own.)
@@ -1678,7 +1953,7 @@ mod tests {
                 let own = glb::Material {
                     name: format!("{}_r{digits}_{}", m.name, s.nodes.len()),
                     roughness,
-                    ..*m
+                    ..m.clone()
                 };
                 let mut n = glb::Node::new(name, Some(0));
                 n.mesh = Some(s.meshes.len());
@@ -1720,15 +1995,10 @@ mod tests {
     }
 
     /// A pane that is a closed solid is drawn as the sheet that its outer face is, in every
-    /// body mode: nothing of it faces the driver. The panes of the cars built in code are
-    /// sheets, and none is touched.
+    /// body mode: nothing of it faces the driver.
     #[test]
     fn a_closed_pane_is_drawn_as_a_sheet() {
         let _lock = lock();
-        for kind in CarKind::ALL {
-            let said = made(kind, &driven_scene(kind)).unwrap().1;
-            assert!(!said.contains("closed panes"), "{said}");
-        }
         for kind in [CarKind::Paciosa, CarKind::Scheggia] {
             // Panes in the file's axes (left, up, ahead), 6 mm thick; which side is out.
             let eye = axes::vector(kind.camera().eye);
@@ -1811,7 +2081,32 @@ mod tests {
         }
     }
 
-    /// `rest`, without a sim, is the car of a tool run, which the export writes.
+    /// A car that is no kind of parked vehicle sits where its file says the chassis' origin is:
+    /// the lowest point of the tyres its first files were written with (facets on a radius of
+    /// 0.27 m, a corner straight down) is on the ground of the model's frame.
+    #[test]
+    fn a_car_that_is_not_parked_sits_where_its_file_says() {
+        let unparked = |k: &CarKind| k.def().body.vehicle().is_none();
+        for kind in CarKind::ALL.into_iter().filter(unparked) {
+            let (_, offset) = places(kind, &rest(kind));
+            assert_eq!((offset.x, offset.z), (0.0, 0.0), "{kind:?}");
+            let mut low = f32::INFINITY;
+            for (i, w) in rest(kind).wheels.iter().enumerate() {
+                let half = [0.19, 0.215][i / 2] / 2.0;
+                for z in [-half, half] {
+                    for k in 0..14 {
+                        let (s, c) = ((k as f32 + 0.5) / 14.0 * std::f32::consts::TAU).sin_cos();
+                        low = low.min(w.transform_point(Vec3::new(0.27 * c, 0.27 * s, z)).y);
+                    }
+                }
+            }
+            let at = offset.y;
+            println!("{kind:?}: the frame at {at:.7} m, by those tyres {low:.7} m");
+            assert!((at - low).abs() < 1e-4, "{kind:?}: {at} {low}");
+        }
+    }
+
+    /// `rest`, without a sim, is the car of a tool run.
     #[test]
     fn the_car_at_rest_is_a_tool_runs() {
         for kind in CarKind::ALL {
@@ -1829,37 +2124,12 @@ mod tests {
         }
     }
 
-    /// `works` counts the triangles of the cars built in code (to a tenth: they are for a
-    /// warning at twice as many).
-    #[test]
-    fn triangles_of_the_cars_built_in_code() {
-        let _lock = lock();
-        for kind in CarKind::ALL {
-            let s = driven_scene(kind);
-            let all = s.meshes.iter().flat_map(|m| &m.primitives);
-            let n: usize = all.map(|p| p.pos.len() / 3).sum();
-            let said = works(kind).triangles;
-            println!("{}: {n} triangles, {said} said", kind.key());
-            assert!(n.abs_diff(said) * 10 <= n, "{kind:?}: {n}, {said} said");
-        }
-        // Said of a file with many more, which is drawn all the same.
-        let kind = CarKind::Paciosa;
-        let mut s = driven_scene(kind);
-        assert!(!made(kind, &s).unwrap().1.contains("WARNING"));
-        let i = node(&mut s, "body").mesh.unwrap();
-        for p in &mut s.meshes[i].primitives {
-            (p.pos, p.nor) = (p.pos.repeat(6), p.nor.repeat(6));
-        }
-        let said = made(kind, &s).unwrap().1;
-        println!("{said}");
-        assert!(said.contains("WARNING"), "{said}");
-    }
-
     /// The whole model moved in the file, or the wheels alone, all four alike: refused, on
     /// every car. And a file, even with its wheels off by what is let through, leaves the
-    /// driver's eye, the rods to the axle and the cloth roof where they are.
+    /// rods to the axle and the cloth roof where they are. The driver's eye is where the file's
+    /// `camera_forward` is: the descriptor's as the file is, half a metre higher when the node is.
     #[test]
-    fn a_moved_frame_is_refused_and_the_eye_is_the_games() {
+    fn a_moved_frame_is_refused_and_the_eye_is_the_files() {
         let _lock = lock();
         let move_wheels = |s: &mut glb::Scene, by: f32| {
             for w in WHEELS {
@@ -1883,15 +2153,26 @@ mod tests {
             });
             says(&|s| move_wheels(s, -0.1));
 
-            let mut code = windowless_as(kind, DrawnAs::default());
-            let eye = kind.camera().eye;
-            let mut s = driven_scene(kind);
-            move_wheels(&mut s, 0.004);
-            let camera = node(&mut s, "camera_forward");
-            camera.translation[1] += 0.5;
-            let mut file = from_file(kind, &s, None);
-            assert_eq!(kind.camera().eye, eye, "{kind:?}");
-            same_car(&mut code, &mut file, true, "wheels 4 mm up");
+            let mut whole = from_file(kind, &driven_scene(kind), None);
+            let eye = Vec3::from_array(kind.camera().eye);
+            for up in [0.0, 0.5] {
+                let mut s = driven_scene(kind);
+                move_wheels(&mut s, 0.004);
+                node(&mut s, "camera_forward").translation[1] += up;
+                let mut file = from_file(kind, &s, None);
+                let w = file.world_mut();
+                let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+                let seen = q.single(w).unwrap();
+                assert_eq!(seen.car, kind);
+                let off = seen.at.distance(eye + up * Vec3::Y);
+                assert!(off < 1e-5, "{kind:?}: the eye {off} m off");
+                // (With the eye where it is in both: which faces of a closed pane are drawn goes
+                // by the eye, `panes`.)
+                if up == 0.0 {
+                    let what = format!("{kind:?}, wheels 4 mm up");
+                    same_car(&mut whole, &mut file, true, &what);
+                }
+            }
         }
     }
 
@@ -1909,7 +2190,7 @@ mod tests {
             let more = glb::Material {
                 name: format!("{}_r77", m.name),
                 roughness: 0.77,
-                ..*m
+                ..m.clone()
             };
             let made = glb::Primitive {
                 material: s.materials.len(),
@@ -1958,18 +2239,34 @@ mod tests {
         assert!(said.contains("the glass nodes have roughnesses"), "{said}");
     }
 
-    /// How clear the glass is comes from the game: another opacity in the file changes
-    /// nothing. Anything else that is not opaque is refused.
+    /// The glass is as clear as the file's material says, and fainter where the body is seen
+    /// through: by the share the game has for it, or as the material says that too. Anything else
+    /// that is not opaque is refused.
     #[test]
-    fn opacity_is_the_games() {
+    fn the_glass_is_as_clear_as_the_file_says() {
         let _lock = lock();
         for kind in [CarKind::Paciosa, CarKind::Scheggia] {
-            let mut s = driven_scene(kind);
-            for m in s.materials.iter_mut().filter(|m| m.name == "glass") {
-                m.colour[3] = 0.9;
+            for (says, faint) in [(None, 0.9 * 0.15 / 0.62), (Some(0.3), 0.3)] {
+                let mut s = driven_scene(kind);
+                let glass = |m: &&mut glb::Material| m.name.starts_with("glass");
+                for m in s.materials.iter_mut().filter(glass) {
+                    m.colour[3] = 0.9;
+                    m.extras = says.map(|a: f32| serde_json::json!({ SEE_THROUGH: a }));
+                }
+                let mut app = from_file(kind, &s, None);
+                for (mode, want) in [
+                    (BodyMode::Solid, 0.9),
+                    (BodyMode::Translucent, faint),
+                    (BodyMode::FrameOnly, faint),
+                    (BodyMode::Solid, 0.9),
+                ] {
+                    see_through(&mut app, mode);
+                    let glass = &car_view::assets_of(app.world()).glass_mat;
+                    let look = app.world().resource::<Assets<StandardMaterial>>();
+                    let alpha = look.get(glass).unwrap().base_color.alpha();
+                    assert!((alpha - want).abs() < 1e-5, "{kind:?} {mode:?}: {alpha}");
+                }
             }
-            let mut code = windowless_as(kind, DrawnAs::default());
-            same_car(&mut code, &mut from_file(kind, &s, None), true, "glass");
         }
         let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
@@ -1981,27 +2278,30 @@ mod tests {
         assert!(said.contains("\"body\" has see-through faces"), "{said}");
     }
 
-    /// The car changed while driving, from one built in code to one from a file and back, and
-    /// from a file to another: each time the new car's entities, and no others.
+    /// The car changed while driving, between cars drawn from the game's own files and one from a
+    /// file that is given: each time the new car's entities, and no others.
     #[test]
-    fn changing_cars_between_code_and_file() {
+    fn changing_cars_between_the_games_files_and_a_given_one() {
         let _lock = alone();
         let paciosa = made(CarKind::Paciosa, &driven_scene(CarKind::Paciosa));
-        let files = Registry::of(paciosa.unwrap_or_else(|e| panic!("{e}")).0);
+        let mut paciosa = paciosa.unwrap_or_else(|e| panic!("{e}")).0;
+        // (With her driver, as the game's own file is drawn where no other is given.)
+        paciosa.seat(&people()).unwrap_or_else(|e| panic!("{e}"));
+        let files = Registry::of(paciosa);
         let files = Some(&*Box::leak(Box::new(files)));
         let start = CarKind::Piera;
-        let mut code = windowless_as(start, DrawnAs::default());
+        let mut own = windowless_as(start, DrawnAs::default());
         let mut file = windowless_as(start, DrawnAs { files, paint: None });
         let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
         let first = count(&mut file);
         for kind in [CarKind::Paciosa, CarKind::Scheggia, CarKind::Paciosa, start] {
-            for app in [&mut code, &mut file] {
+            for app in [&mut own, &mut file] {
                 let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
                 sim.change_car_in_place(0, kind);
                 app.update();
                 app.update();
             }
-            same_car(&mut code, &mut file, true, &format!("to {kind:?}"));
+            same_car(&mut own, &mut file, true, &format!("to {kind:?}"));
             let w = file.world_mut();
             assert_eq!(w.query::<&CarRoot>().iter(w).count(), 1);
             assert_eq!(w.query::<&WheelVis>().iter(w).count(), 4);
@@ -2022,8 +2322,7 @@ mod tests {
             said
         };
         let said = refused(&|s| {
-            let i = s.nodes.iter().position(|n| n.name == "wheel_rl").unwrap();
-            s.nodes.remove(i);
+            glb::take_out(s, &|n| n == "wheel_rl");
         });
         assert!(said.contains("wheel_rl"), "{said}");
 
@@ -2039,7 +2338,7 @@ mod tests {
             let more = glb::Material {
                 name: format!("{}_r90", m.name),
                 roughness: 0.9,
-                ..*m
+                ..m.clone()
             };
             s.materials.push(more);
             s.meshes[i].primitives[0].material = s.materials.len() - 1;
@@ -2074,9 +2373,1221 @@ mod tests {
         assert!(said.contains("\"camera_forward\" has faces"), "{said}");
         let said = refused(&|s| {
             let mesh = node(s, "body").mesh;
+            empty(s, "camera_back", kind.key(), [0.0; 3]);
             node(s, "camera_back").mesh = mesh;
         });
         assert!(said.contains("\"camera_back\" has faces"), "{said}");
+    }
+
+    /// A node without faces, on `parent`, at a place in the file's axes.
+    fn empty(s: &mut glb::Scene, name: &str, parent: &str, at: [f32; 3]) {
+        let parent = s.nodes.iter().position(|n| n.name == parent).unwrap();
+        let mut n = glb::Node::new(name, Some(parent));
+        n.translation = at;
+        s.nodes.push(n);
+    }
+
+    /// The markers of `who`: a seat, and a place for each limb, on what the driver holds or on
+    /// the root.
+    fn seat(s: &mut glb::Scene, who: &str) {
+        let root = s.nodes[0].name.clone();
+        empty(s, &figures::seat(who), &root, [0.3, 0.6, -0.1]);
+        for l in CONTRACT.limbs {
+            for (side, x) in Side::BOTH.into_iter().zip([0.17, -0.17]) {
+                let on = match l.holds {
+                    Some(part) if who == DRIVER => part,
+                    _ => root.as_str(),
+                };
+                empty(s, &figures::target(l, side, who), on, [x, 0.02, 0.01]);
+            }
+        }
+    }
+
+    fn marker<'a>(car: &'a DrivenCar, name: &str) -> &'a Marker {
+        car.markers.iter().find(|m| m.name == name).unwrap()
+    }
+
+    /// The file's markers are kept, with who sits there and what turns them, and with nobody
+    /// seated the car is drawn, driven and parked, as without them.
+    #[test]
+    fn markers_are_read_and_not_drawn() {
+        let _lock = lock();
+        let kind = CarKind::Paciosa;
+        let plain = unseated(kind);
+        let mut s = plain.clone();
+        seat(&mut s, DRIVER);
+        seat(&mut s, "passenger");
+        let data = serde_json::json!({
+            (figures::SEAT_FIGURE): "someone",
+            (figures::SEAT_OUTFIT): "something",
+        });
+        node(&mut s, "seat_passenger").extras = Some(data);
+
+        let (bare, bare_said) = made(kind, &plain).unwrap_or_else(|e| panic!("{e}"));
+        let (car, said) = made(kind, &s).unwrap_or_else(|e| panic!("{e}"));
+        println!("{said}");
+        assert!(bare.markers.is_empty() && !bare_said.contains("seats"));
+        assert!(said.contains("seats: driver, passenger"), "{said}");
+        assert!(!said.contains("is for nobody"), "{said}");
+        assert_eq!(car.markers.len(), 2 * (1 + 2 * CONTRACT.limbs.len()));
+        // ("N nodes, M triangles; ...")
+        let triangles = |said: &str| -> String {
+            let first = said.split(';').next().unwrap();
+            first.split(", ").nth(1).unwrap().into()
+        };
+        assert_eq!(triangles(&said), triangles(&bare_said));
+        assert_eq!(car.parts.len(), bare.parts.len());
+
+        let driver = marker(&car, "seat_driver");
+        assert!(driver.on.is_none() && driver.figure.is_none() && driver.outfit.is_none());
+        assert_eq!(driver.own, driver.at);
+        let want = Vec3::from(axes::vector_back([0.3, 0.6, -0.1]));
+        assert!((driver.at.translation - want).length() < 1e-6);
+        let passenger = marker(&car, "seat_passenger");
+        assert_eq!(passenger.figure.as_deref(), Some("someone"));
+        assert_eq!(passenger.outfit.as_deref(), Some("something"));
+
+        // A hand on the wheel: its place in the wheel's frame, and the same one for a hand
+        // that stands on the root and names the wheel.
+        let hand = marker(&car, "hand_l");
+        assert_eq!(hand.on, Some("steering_wheel"));
+        let want = Vec3::from(axes::vector_back([0.17, 0.02, 0.01]));
+        assert!((hand.own.translation - want).length() < 1e-6);
+        assert!(marker(&car, "hand_l_passenger").on.is_none());
+        let n = node(&mut s, "hand_l");
+        n.parent = Some(0);
+        n.translation = axes::vector(hand.at.translation.into());
+        n.rotation = axes::rotation(hand.at.rotation).to_array();
+        n.extras = Some(serde_json::json!({ (figures::PARENT): "steering_wheel" }));
+        let (named, _) = made(kind, &s).unwrap_or_else(|e| panic!("{e}"));
+        let again = marker(&named, "hand_l");
+        assert_eq!(again.on, hand.on);
+        assert!((again.own.translation - hand.own.translation).length() < 1e-5);
+        assert!(again.own.rotation.angle_between(hand.own.rotation) < 1e-3);
+
+        // Drawn as without them.
+        let (mut a, mut b) = (from_file(kind, &plain, None), from_file(kind, &s, None));
+        same_car(&mut a, &mut b, true, "with markers");
+        let parked = |s: &glb::Scene| {
+            let f = read("test.glb", &glb::write(s), &contract::driven(kind)).unwrap();
+            let kind = VehicleKind::ALL.into_iter().find(|k| k.car() == Some(kind));
+            let (p, said) = Parked::from_car(kind.unwrap(), &f, Some(car.wheels)).unwrap();
+            (p.vehicle(0, true), said)
+        };
+        let ((a, a_said), (b, b_said)) = (parked(&plain), parked(&s));
+        assert_eq!(a_said, b_said);
+        same(&a.body, &b.body, "parked, with markers");
+        same(&a.glass, &b.glass, "parked, with markers");
+    }
+
+    /// Markers that say no place for a figure are refused by name, and so is any other node
+    /// without faces.
+    #[test]
+    fn wrong_markers_are_refused() {
+        let _lock = lock();
+        let kind = CarKind::Paciosa;
+        let root = kind.key();
+        let tried = |edit: &dyn Fn(&mut glb::Scene)| {
+            let mut s = unseated(kind);
+            seat(&mut s, DRIVER);
+            edit(&mut s);
+            made(kind, &s)
+                .map(|(_, said)| said)
+                .map_err(|e| e.to_string())
+        };
+        let to = |s: &mut glb::Scene, name: &str, parent: &str| {
+            let i = s.nodes.iter().position(|n| n.name == parent).unwrap();
+            node(s, name).parent = Some(i);
+        };
+        assert!(tried(&|_| ()).is_ok());
+        type Edit<'a> = &'a dyn Fn(&mut glb::Scene);
+        // (Half a turn about the file's up, and about its left.)
+        let turned = |s: &mut glb::Scene, half: [f32; 4]| node(s, "seat_driver").rotation = half;
+        let cases: [(Edit, &str); 11] = [
+            (
+                &|s| turned(s, [0.0, 1.0, 0.0, 0.0]),
+                "node \"seat_driver\" is turned the wrong way: its left is on the car's right",
+            ),
+            (
+                &|s| turned(s, [1.0, 0.0, 0.0, 0.0]),
+                "node \"seat_driver\" is turned the wrong way: its up points down",
+            ),
+            (
+                &|s| empty(s, "elbow_l", root, [0.0; 3]),
+                "unknown node \"elbow_l\"",
+            ),
+            (
+                &|s| empty(s, "cabin_2", root, [0.0; 3]),
+                "node \"cabin_2\" has no triangles",
+            ),
+            (
+                &|s| {
+                    let mesh = node(s, "body").mesh;
+                    node(s, "seat_driver").mesh = mesh;
+                },
+                "node \"seat_driver\" has faces",
+            ),
+            (
+                &|s| to(s, "hand_r", root),
+                "node \"hand_r\" does not hang on \"steering_wheel\"",
+            ),
+            (
+                &|s| to(s, "hand_r", "body"),
+                "node \"hand_r\" hangs on \"body\"",
+            ),
+            (
+                &|s| to(s, "foot_l", "steering_wheel"),
+                "node \"foot_l\" hangs on \"steering_wheel\"",
+            ),
+            (
+                &|s| node(s, "foot_l").name = "foot_l_passenger".into(),
+                "no node \"foot_l\", for \"seat_driver\"",
+            ),
+            (
+                &|s| {
+                    let data = serde_json::json!({ (figures::SEAT_OUTFIT): 1 });
+                    node(s, "seat_driver").extras = Some(data);
+                },
+                "node \"seat_driver\": m7_outfit is 1, not a name",
+            ),
+            (
+                &|s| {
+                    let data = serde_json::json!({ (figures::PARENT): "gear_lever" });
+                    node(s, "foot_r").extras = Some(data);
+                },
+                "node \"foot_r\" hangs on \"gear_lever\"",
+            ),
+        ];
+        for (edit, want) in cases {
+            let said = tried(edit).expect_err(want);
+            println!("{said}\n");
+            assert!(said.contains(want), "no '{want}' in: {said}");
+        }
+        // A place for nobody is said, and the hands may be left to lie idle.
+        let said = tried(&|s| empty(s, "foot_l_passenger", root, [0.0; 3])).unwrap();
+        assert!(
+            said.contains("\"foot_l_passenger\" is for nobody"),
+            "{said}"
+        );
+        let idle = |s: &mut glb::Scene| {
+            s.nodes.retain(|n| !n.name.starts_with("hand_"));
+        };
+        assert!(tried(&idle).is_ok());
+    }
+
+    /// The figures in the game, in name order.
+    fn people() -> Vec<Figure> {
+        let read = |(name, bytes): (String, &'static [u8])| figure::read(&name, bytes);
+        let all = figure::in_the_game().map(read);
+        all.map(|f| f.unwrap_or_else(|e| panic!("{e}")).0).collect()
+    }
+
+    /// The highest point of what follows the head.
+    fn head_top(f: &Figure, dressed: &[Dressed], posed: &Posed) -> f32 {
+        let mut top = f32::NEG_INFINITY;
+        for d in dressed {
+            if f.parts[d.part].piece.name != CONTRACT.head {
+                continue;
+            }
+            let mut b = MeshBuilder::new();
+            d.mesh.append_to(&mut b, [1.0; 4]);
+            for p in &b.pos {
+                top = top.max(posed.at[d.part].transform_point(Vec3::from(*p)).y);
+            }
+        }
+        top
+    }
+
+    /// A driver as it was worked out apart from this code, when the figure was built: the car's
+    /// markers, and what comes of them, left before right, in the game's axes.
+    struct Seating {
+        car: &'static str,
+        hip: Vec3,
+        /// Backwards [degrees].
+        lean: f32,
+        /// None: not worked out for that car.
+        head_top: Option<f32>,
+        /// For each limb of the contract: its markers, and where its middle joint comes.
+        limbs: [[(Vec3, Vec3); 2]; 2],
+    }
+
+    /// Reference values of 23 December 2026, kept here as they were worked out in Blender with the
+    /// same markers and figure: the head tops measured on the seated figure, the knees and elbows
+    /// computed by its own solution of the same rule. (The markers are that day's; a car's file
+    /// may have others now.)
+    static SEATINGS: [Seating; 4] = [
+        Seating {
+            car: "scheggia",
+            hip: Vec3::new(-0.46, 0.375, 0.24),
+            lean: 3.0,
+            head_top: Some(1.104),
+            limbs: [
+                [
+                    (
+                        Vec3::new(0.34, 0.22, 0.15),
+                        Vec3::new(-0.04592, 0.48718, 0.12586),
+                    ),
+                    (
+                        Vec3::new(0.34, 0.22, 0.31),
+                        Vec3::new(-0.04528, 0.48706, 0.34376),
+                    ),
+                ],
+                [
+                    (
+                        Vec3::new(0.1, 0.72, 0.12315),
+                        Vec3::new(-0.21246, 0.54492, 0.03032),
+                    ),
+                    (
+                        Vec3::new(0.1, 0.72, 0.35685),
+                        Vec3::new(-0.21246, 0.54492, 0.44968),
+                    ),
+                ],
+            ],
+        },
+        Seating {
+            car: "piera",
+            hip: Vec3::new(-0.175, 0.55, -0.29),
+            lean: 5.0,
+            head_top: Some(1.278),
+            limbs: [
+                [
+                    (
+                        Vec3::new(0.52, 0.26, -0.38),
+                        Vec3::new(0.24402, 0.63907, -0.41226),
+                    ),
+                    (
+                        Vec3::new(0.52, 0.26, -0.22),
+                        Vec3::new(0.24494, 0.63898, -0.17983),
+                    ),
+                ],
+                [
+                    (
+                        Vec3::new(0.33, 0.82, -0.476),
+                        Vec3::new(-0.00009, 0.66488, -0.53825),
+                    ),
+                    (
+                        Vec3::new(0.33, 0.82, -0.104),
+                        Vec3::new(-0.00009, 0.66488, -0.04175),
+                    ),
+                ],
+            ],
+        },
+        Seating {
+            car: "paciosa",
+            hip: Vec3::new(-0.015, 0.57, -0.37),
+            lean: 5.0,
+            head_top: Some(1.298),
+            limbs: [
+                [
+                    (
+                        Vec3::new(0.55, 0.32, -0.46),
+                        Vec3::new(0.37128, 0.75248, -0.50386),
+                    ),
+                    (
+                        Vec3::new(0.55, 0.32, -0.3),
+                        Vec3::new(0.3728, 0.75242, -0.24985),
+                    ),
+                ],
+                [
+                    (
+                        Vec3::new(0.38, 0.822, -0.55879),
+                        Vec3::new(0.06923, 0.63593, -0.63429),
+                    ),
+                    (
+                        Vec3::new(0.38, 0.822, -0.18121),
+                        Vec3::new(0.06923, 0.63593, -0.10571),
+                    ),
+                ],
+            ],
+        },
+        Seating {
+            car: "camoscio",
+            hip: Vec3::new(-0.24, 0.63, -0.33),
+            lean: 5.0,
+            head_top: None,
+            limbs: [
+                [
+                    (
+                        Vec3::new(0.4, 0.34, -0.42),
+                        Vec3::new(0.1711, 0.74879, -0.45728),
+                    ),
+                    (
+                        Vec3::new(0.4, 0.34, -0.24),
+                        Vec3::new(0.1711, 0.74879, -0.20272),
+                    ),
+                ],
+                [
+                    (
+                        Vec3::new(0.32, 0.84, -0.50205),
+                        Vec3::new(-0.03792, 0.76363, -0.55644),
+                    ),
+                    (
+                        Vec3::new(0.32, 0.84, -0.15795),
+                        Vec3::new(-0.03792, 0.76363, -0.10356),
+                    ),
+                ],
+            ],
+        },
+    ];
+
+    impl Seating {
+        fn seat(&self) -> Transform {
+            // (About +Z, up goes to the back.)
+            let turn = Quat::from_rotation_z(self.lean.to_radians());
+            Transform::from_translation(self.hip).with_rotation(turn)
+        }
+
+        fn marker(&self, limb: usize, side: Side) -> Vec3 {
+            self.limbs[limb][usize::from(side == Side::Right)].0
+        }
+
+        /// Its markers in a car's file, all on the root; what the hands hold is named there.
+        fn put_in(&self, s: &mut glb::Scene) {
+            let root = s.nodes[0].name.clone();
+            let seat = figures::seat(DRIVER);
+            empty(s, &seat, &root, axes::vector(self.hip.to_array()));
+            node(s, &seat).rotation = axes::rotation(self.seat().rotation).to_array();
+            for (i, l) in CONTRACT.limbs.iter().enumerate() {
+                for side in Side::BOTH {
+                    let name = figures::target(l, side, DRIVER);
+                    let at = self.marker(i, side).to_array();
+                    empty(s, &name, &root, axes::vector(at));
+                    if let Some(part) = l.holds {
+                        let data = serde_json::json!({ (figures::PARENT): part });
+                        node(s, &name).extras = Some(data);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The rule against the reference values (`SEATINGS`): hip point, lean and head top, in every
+    /// outfit, and the knees and elbows, all within a millimetre and a hundredth of a degree.
+    #[test]
+    fn a_driver_sits_as_the_reference_has_one() {
+        // (Its figure: the one file there was. Another has other measures.)
+        let people = people();
+        let f = people.iter().find(|f| f.name == figures::SHARED).unwrap();
+        for s in &SEATINGS {
+            let car = s.car;
+            let p = f.posed(s.seat(), |limb, side| Some(s.marker(limb, side)));
+            assert!(p.off.is_empty(), "{car}: {:?}", p.off);
+            let trunk = p.at[f.index(CONTRACT.trunk, None).unwrap()];
+            assert!(trunk.translation.distance(s.hip) < 1e-3, "{car}");
+            let up = trunk.rotation * Vec3::Y;
+            let lean = (-up.x).atan2(up.y).to_degrees();
+            assert!((lean - s.lean).abs() < 0.01, "{car}: leans {lean}");
+            for o in &f.outfits {
+                let top = head_top(f, &f.dressed(Some(o)), &p);
+                println!("{car}, {}: head top {top:.4}", o.name);
+                if let Some(want) = s.head_top {
+                    assert!(
+                        (top - want).abs() < 1e-3,
+                        "{car}, {}: {top}, not {want}",
+                        o.name
+                    );
+                }
+            }
+            for (i, l) in CONTRACT.limbs.iter().enumerate() {
+                for (side, (marker, joint)) in Side::BOTH.into_iter().zip(s.limbs[i]) {
+                    let [a, b] = l.parts.map(|n| f.index(n, Some(side)).unwrap());
+                    let what = format!("{car}: {}", f.parts[b].name);
+                    let at = p.at[b].translation;
+                    assert!(at.distance(joint) < 1e-3, "{what} at {at}, not {joint}");
+                    for (part, to) in [(a, joint), (b, marker)] {
+                        let end = p.at[part].transform_point(f.parts[part].end.unwrap());
+                        assert!(end.distance(to) < 1e-3, "{what}: {end}, not {to}");
+                        // (Its side axis: the car's right made square to its length.)
+                        let turn = p.at[part].rotation;
+                        let (up, right) = (turn * Vec3::Y, turn * Vec3::Z);
+                        let want = (Vec3::Z - up * up.z).normalize();
+                        assert!(right.distance(want) < 1e-3, "{what} is rolled: {right}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The smallest figure of the contract and the largest, and every one in the game, sit in a
+    /// car's file: each limb ends on its marker, no part changes its length, and what is drawn
+    /// is where the rule has it.
+    #[test]
+    fn every_figure_sits_in_a_cars_file() {
+        let _lock = lock();
+        let kind = CarKind::Paciosa;
+        let mut s = unseated(kind);
+        SEATINGS
+            .iter()
+            .find(|s| s.car == "paciosa")
+            .unwrap()
+            .put_in(&mut s);
+        let mut car = made(kind, &s).unwrap_or_else(|e| panic!("{e}")).0;
+        let mut all = people();
+        for pick in [figure_tests::LEAST, figure_tests::MOST] {
+            let made = figure_tests::figure(&figure_tests::made(pick));
+            let mut made = made.unwrap_or_else(|e| panic!("{e}")).0;
+            // (Its marker names nobody.)
+            made.name = figures::SHARED.into();
+            all.push(made);
+        }
+        for f in &all {
+            let seat = marker(&car, &figures::seat(DRIVER)).clone();
+            let p = car.pose(f, &seat, DRIVER);
+            assert!(p.off.is_empty(), "{}: {:?}", f.name, p.off);
+            for l in CONTRACT.limbs {
+                for side in Side::BOTH {
+                    let [a, b] = l.parts.map(|n| f.index(n, Some(side)).unwrap());
+                    assert!(matches!(f.parts[b].piece.end, End::Reference(_)));
+                    let end = |i: usize| p.at[i].transform_point(f.parts[i].end.unwrap());
+                    let to = marker(&car, &figures::target(l, side, DRIVER))
+                        .at
+                        .translation;
+                    let off = end(b)
+                        .distance(to)
+                        .max(end(a).distance(p.at[b].translation));
+                    assert!(off < 1e-4, "{}: {} by {off}", f.name, f.parts[b].name);
+                }
+            }
+            let said = car
+                .seat(std::slice::from_ref(f))
+                .unwrap_or_else(|e| panic!("{e}"));
+            println!("{said:?}");
+            assert!(said.len() == 1 && said[0].contains(&f.name), "{said:?}");
+            assert_eq!(car.sitting.len(), f.dressed(f.outfit(None)).len());
+            assert!(car.sitting.iter().any(|s| s.drivers_head));
+        }
+    }
+
+    /// Who sits there: the figure and the outfit the marker names; where it names none the one
+    /// every car shares, in its first outfit, whatever other figures there are. A name that is
+    /// not there is refused, by the car's file. Only the driver's seat is taken, and a car
+    /// without the marker has nobody.
+    #[test]
+    fn who_sits_in_the_drivers_seat() {
+        let _lock = lock();
+        let kind = CarKind::Paciosa;
+        let place = SEATINGS.iter().find(|s| s.car == "paciosa").unwrap();
+        let people = people();
+        let with = |data: serde_json::Value| {
+            let mut s = unseated(kind);
+            place.put_in(&mut s);
+            seat(&mut s, "passenger");
+            node(&mut s, &figures::seat(DRIVER)).extras = Some(data);
+            made(kind, &s).unwrap_or_else(|e| panic!("{e}")).0
+        };
+        let (key, wear) = (figures::SEAT_FIGURE, figures::SEAT_OUTFIT);
+        let first = people.iter().find(|f| f.name == figures::SHARED).unwrap();
+        let wears = |o: Option<&figure::Outfit>| {
+            let worn = o.map_or("no outfit", |o| o.name.as_str());
+            format!("{} ({worn})", first.name)
+        };
+
+        let mut car = with(serde_json::json!({}));
+        let said = car.seat(&people).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            said.len() == 1 && said[0].contains(&wears(first.outfit(None))),
+            "{said:?}"
+        );
+        let heads = car.sitting.iter().filter(|s| s.drivers_head).count();
+        assert!(heads > 0 && heads < car.sitting.len());
+        for o in &first.outfits {
+            let data = serde_json::json!({ (key): first.name, (wear): o.name });
+            let said = with(data).seat(&people).unwrap_or_else(|e| panic!("{e}"));
+            assert!(
+                said.len() == 1 && said[0].contains(&wears(Some(o))),
+                "{said:?}"
+            );
+        }
+        let refused = |data: serde_json::Value, people: &[Figure]| {
+            let said = with(data).seat(people).err().expect("taken").to_string();
+            println!("{said}");
+            assert!(said.starts_with("test.glb: "), "{said}");
+            assert!(said.contains("\"seat_driver\""), "{said}");
+            said
+        };
+        let said = refused(serde_json::json!({ (key): "nobody" }), &people);
+        assert!(said.contains("there is no figure \"nobody\""), "{said}");
+        let said = refused(serde_json::json!({ (wear): "nothing" }), &people);
+        assert!(said.contains("has no outfit \"nothing\""), "{said}");
+        for o in &first.outfits {
+            assert!(said.contains(&o.name), "{said}");
+        }
+        refused(serde_json::json!({}), &[]);
+        let mut bare = made(kind, &unseated(kind)).unwrap().0;
+        assert!(bare.seat(&people).unwrap().is_empty() && bare.sitting.is_empty());
+    }
+
+    /// A folder's figures sit in its cars, over the game's of the same name or beside them, where a
+    /// marker that names nobody has the game's still, whatever the others are called; without one
+    /// of its own, the game's. One that breaks the contract is refused, and so is a
+    /// driven car's file that does not say where its driver sits.
+    #[test]
+    fn a_folder_of_figures() {
+        let _lock = lock();
+        let dir = std::env::temp_dir().join(format!("7m-people-{}", std::process::id()));
+        let (cars, folder) = (dir.join("cars"), dir.join(figures::FOLDER));
+        std::fs::create_dir_all(&cars).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let kind = CarKind::Paciosa;
+        let mut s = unseated(kind);
+        let file = cars.join("paciosa.glb");
+        std::fs::write(&file, glb::write(&s)).unwrap();
+        let refused = || crate::models::load(&dir).err().expect("taken");
+        let said = refused();
+        println!("{said}");
+        assert!(said.contains(&file.display().to_string()), "{said}");
+        assert!(said.contains("no node \"seat_driver\""), "{said}");
+
+        SEATINGS
+            .iter()
+            .find(|s| s.car == "paciosa")
+            .unwrap()
+            .put_in(&mut s);
+        std::fs::write(&file, glb::write(&s)).unwrap();
+        let sitting = || {
+            let all = crate::models::load(&dir).unwrap_or_else(|e| panic!("{e}"));
+            all.car(kind).unwrap().sitting.len()
+        };
+        let drawn = |f: &Figure| f.dressed(f.outfit(None)).len();
+        let all = people();
+        let game = all.iter().find(|f| f.name == figures::SHARED).unwrap();
+        assert_eq!(sitting(), drawn(game), "the game's own");
+        let scene = figure_tests::made(figure_tests::LEAST);
+        let small = figure_tests::figure(&scene)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .0;
+        assert_ne!(drawn(&small), drawn(game));
+        // (Before and after the game's in name order.)
+        for name in ["adult", "zz"] {
+            let beside = folder.join(format!("{name}.glb"));
+            std::fs::write(&beside, glb::write(&scene)).unwrap();
+            assert_eq!(sitting(), drawn(game), "{name} beside the game's");
+            let mut asks = s.clone();
+            let data = serde_json::json!({ (figures::SEAT_FIGURE): name });
+            node(&mut asks, &figures::seat(DRIVER)).extras = Some(data);
+            std::fs::write(&file, glb::write(&asks)).unwrap();
+            assert_eq!(sitting(), drawn(&small), "{name}, asked for");
+            std::fs::write(&file, glb::write(&s)).unwrap();
+            std::fs::remove_file(&beside).unwrap();
+        }
+        let over = folder.join(format!("{}.glb", game.name));
+        std::fs::write(&over, glb::write(&scene)).unwrap();
+        assert_eq!(sitting(), drawn(&small), "over the game's");
+        std::fs::write(&over, "not a model").unwrap();
+        let said = refused();
+        assert!(said.contains(&over.display().to_string()), "{said}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A car from the game's own file.
+    fn from_the_game(kind: CarKind) -> Result<(ModelFile, DrivenCar), ModelError> {
+        let name = format!("{}.glb", kind.key());
+        let bytes = crate::model_files::car(kind);
+        let f = read(&name, bytes, &contract::driven(kind))?;
+        let car = DrivenCar::new(kind, &f)?.0;
+        Ok((f, car))
+    }
+
+    /// The hands go round with the wheel as far as the figure's go, and stop there: every car of
+    /// the game's own files is steered to each side, well past that, and on every frame each arm
+    /// is where the rule has it for the place its hand holds, the wheel turned no further than
+    /// that. An arm that reaches ends in that place. Steered right the left hand is higher than
+    /// with the wheel straight and the right hand lower, and steered left the other way round.
+    #[test]
+    fn the_hands_follow_the_steering_wheel() {
+        let _lock = lock();
+        let people = people();
+        let f = people.iter().find(|f| f.name == figures::SHARED).unwrap();
+        let fixed = f.hands_fixed_deg;
+        let hands = CONTRACT.limbs.iter().position(|l| l.holds.is_some());
+        let limbs = Side::BOTH.map(|side| f.limb(hands.unwrap(), side).unwrap());
+        for kind in CarKind::ALL {
+            let n = kind.key();
+            let mut car = from_the_game(kind).unwrap_or_else(|e| panic!("{e}")).1;
+            car.seat(&people).unwrap_or_else(|e| panic!("{e}"));
+            // (Two parts of two arms, each drawn in one mesh or more.)
+            let count = car.sitting.iter().filter(|s| s.arm.is_some()).count();
+            assert!(count >= 4, "{n}: {count}");
+            let mut app = drawn_from(car, None);
+            let mut most = [0.0f32; 2];
+            // (Where each hand stopped, to each side of the wheel's turn.)
+            let mut stopped: [[Option<Vec3>; 2]; 2] = Default::default();
+            for frame in 0..240 {
+                let right = frame >= 120;
+                let raw = RawInput {
+                    steer: if right { 0.8 } else { -0.8 },
+                    direct_steer: true,
+                    direct_pedals: true,
+                    ..Default::default()
+                };
+                let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
+                for _ in 0..17 {
+                    sim.tick(&raw);
+                }
+                app.update();
+                let w = app.world_mut();
+                let mut q = w.query::<&Shown>();
+                let shown = q.single(w).unwrap();
+                let deg = shown.view.ch[ch::STEER] * shown.lock_deg;
+                if frame % 120 == 119 {
+                    assert_eq!(deg > 0.0, right, "{n}: steered to the other side");
+                }
+                let side = usize::from(deg > 0.0);
+                most[side] = most[side].max(deg.abs());
+                let mut q = w.query::<(&SteeringWheelVis, &Transform)>();
+                let (vis, wheel) = q.single(w).unwrap();
+                // (The wheel itself goes all the way, and the hands' places no further than
+                // `fixed`: worked out here from the axis, not by the game's own function.)
+                let turned = |deg: f32| {
+                    let turn = Quat::from_axis_angle(vis.axis, -deg.to_radians()) * vis.base;
+                    Transform::from_translation(vis.centre).with_rotation(turn)
+                };
+                assert!(wheel.rotation.angle_between(turned(deg).rotation) < 2e-3);
+                let straight = turned(0.0);
+                let held = turned(deg.signum() * deg.abs().min(fixed));
+                let mut q = w.query::<(&ArmVis, &Transform)>();
+                for (arm, at) in q.iter(w) {
+                    let what = format!("{n} frame {frame}, {deg:.0} degrees");
+                    let hand = held.transform_point(arm.hand);
+                    let (want, short) = arm.rule.posed(arm.shoulder, hand);
+                    let want = want[arm.part];
+                    let off = at.translation.distance(want.translation);
+                    assert!(off < 1e-4, "{what}: {off}");
+                    assert!(
+                        at.rotation.angle_between(want.rotation) < 2e-3,
+                        "{what}: turned"
+                    );
+                    let i = limbs
+                        .iter()
+                        .position(|(_, rule)| *rule == arm.rule)
+                        .unwrap();
+                    if arm.part == 0 {
+                        continue;
+                    }
+                    let end = f.parts[limbs[i].0[1]].end.unwrap();
+                    let end = at.transform_point(end);
+                    if short.abs() < 1e-4 {
+                        assert!(end.distance(hand) < 5e-4, "{what}: {end}, not {hand}");
+                    }
+                    if deg.abs() > fixed {
+                        let first = *stopped[side][i].get_or_insert(end);
+                        assert!(end.distance(first) < 5e-4, "{what}: the hand went on");
+                        // (Which way round, by height alone: Y is up in the car's frame.)
+                        let rise = end.y - straight.transform_point(arm.hand).y;
+                        let up = (Side::BOTH[i] == Side::Left) == (deg > 0.0);
+                        assert_eq!(rise > 0.0, up, "{what}: {:?} hand {rise}", Side::BOTH[i]);
+                    }
+                }
+            }
+            println!("{n}: the wheel turned {most:.0?} degrees, the hands {fixed}");
+            assert!(most.iter().all(|t| *t > 2.0 * fixed), "{n}: {most:?}");
+            assert!(stopped.iter().flatten().all(Option::is_some), "{n}");
+        }
+    }
+
+    /// Every needle's scale in the game's own files is the HUD's: a rev counter's by the limiter's
+    /// rule (`CarKind::dials`), a speedometer's the drawn dial's own (`CarDef::speedo`).
+    #[test]
+    fn the_games_files_have_the_huds_scales() {
+        let _lock = lock();
+        let mut wrong = Vec::new();
+        for kind in CarKind::ALL {
+            let n = kind.key();
+            let file = match from_the_game(kind) {
+                Ok((_, car)) => car,
+                Err(e) => {
+                    wrong.push(e.to_string());
+                    continue;
+                }
+            };
+            let dials = kind.dials();
+            for (source, scale) in &file.dials {
+                let max = match source {
+                    DialSource::Speed => dials.speedo_max,
+                    DialSource::Revs => dials.tacho_max,
+                };
+                if *scale != DialScale::to(max) {
+                    wrong.push(format!("{n}: {source:?} {scale:?}, the HUD's is to {max}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The nearest point to `p` of a triangle.
+    fn nearest([a, b, c]: [Vec3; 3], p: Vec3) -> Vec3 {
+        let on_edge = |a: Vec3, b: Vec3| {
+            let along = b - a;
+            let t = (p - a).dot(along) / along.length_squared().max(f32::MIN_POSITIVE);
+            a + along * t.clamp(0.0, 1.0)
+        };
+        let normal = (b - a).cross(c - a);
+        let edges = [(a, b), (b, c), (c, a)];
+        let inside = normal.length_squared() > 0.0
+            && (edges.iter()).all(|(a, b)| (*b - *a).cross(p - *a).dot(normal) >= 0.0);
+        if inside {
+            let n = normal.normalize();
+            return p - n * (p - a).dot(n);
+        }
+        let all = edges.map(|(a, b)| on_edge(a, b));
+        let nearer = |x: Vec3, y: Vec3| if y.distance(p) < x.distance(p) { y } else { x };
+        nearer(nearer(all[0], all[1]), all[2])
+    }
+
+    /// The corners of a mesh's triangles, moved by `at`.
+    fn triangles(mesh: &Triangles, at: Transform) -> Vec<[Vec3; 3]> {
+        let corner = |p: &[f32; 3]| at.transform_point(Vec3::from(*p));
+        (mesh.pos.chunks_exact(3))
+            .map(|t| [corner(&t[0]), corner(&t[1]), corner(&t[2])])
+            .collect()
+    }
+
+    /// The rim of a steering wheel is what of its mesh lies beyond this share of its largest
+    /// radius, about the node's own axis. An assumption: the rims of the six files begin at
+    /// 0.81 to 0.92 of it, and their spokes and hubs end inside 0.4.
+    const RIM: f32 = 0.75;
+    /// How far a hand's place may be from the rim's surface [m]: about a rim's thickness, the
+    /// most at which a hand is seen to hold it.
+    const HELD: f32 = 0.02;
+    /// How far under the hip point the seat's cushion is met [m]. An assumption: 0.034 to
+    /// 0.098 in the six files (25 December 2026), with some room above; the floor at the feet is
+    /// 0.21 and more under it.
+    const SEAT: [f32; 2] = [0.03, 0.12];
+
+    /// How far to a side of the steering wheel's centre the hip point may be [m]: the driver's
+    /// seat is behind the driver's wheel. An assumption: a hand's breadth would be another seat's.
+    const ASIDE: f32 = 0.02;
+    /// How far over the floor or a pedal the lowest point of a posed shoe may be [m]; below nought
+    /// it is in it. An assumption: 2 mm in is not seen, and 2 cm over passes for a foot held on a
+    /// pedal. (The six files have 0.0035 to 0.0049.)
+    const SOLE: [f32; 2] = [-0.002, 0.02];
+    /// From how far over that point the floor is looked for [m], so that a shoe in it is found.
+    const OVER_SOLE: f32 = 0.15;
+
+    /// The part of a steering wheel that a limb must keep out of: a round plate as wide as the
+    /// wheel and as thick as its rim, with no gaps between the spokes.
+    struct Plate {
+        centre: Vec3,
+        /// What the wheel turns about, one long.
+        axis: Vec3,
+        radius: f32,
+        /// Half its thickness.
+        half: f32,
+    }
+
+    impl Plate {
+        /// How far `p` is from it (nought inside).
+        fn off(&self, p: Vec3) -> f32 {
+            let v = p - self.centre;
+            let along = v.dot(self.axis);
+            let out = (v - self.axis * along).length() - self.radius;
+            (along.abs() - self.half).max(0.0).hypot(out.max(0.0))
+        }
+
+        /// How far the line from `a` to `b` is from it. (The distance to a body without hollows
+        /// falls and then rises along a line: its least is closed in on from both ends.)
+        fn off_line(&self, a: Vec3, b: Vec3) -> f32 {
+            let (mut lo, mut hi) = (0.0f32, 1.0f32);
+            for _ in 0..40 {
+                let (l, h) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+                if self.off(a.lerp(b, l)) <= self.off(a.lerp(b, h)) {
+                    hi = h;
+                } else {
+                    lo = l;
+                }
+            }
+            self.off(a.lerp(b, 0.5 * (lo + hi)))
+        }
+    }
+
+    /// The faces of a car's body and cabin, in the model's frame: each with its node's name and
+    /// whether it looks up, by its normals.
+    fn fixed_faces(f: &ModelFile) -> Vec<([Vec3; 3], &str, bool)> {
+        let mut out = Vec::new();
+        for n in &f.nodes {
+            if !(n.name.starts_with("body") || n.name.starts_with("cabin")) {
+                continue;
+            }
+            for (k, t) in triangles(&n.mesh, n.at).into_iter().enumerate() {
+                let normal = |i: usize| n.at.rotation * Vec3::from(n.mesh.nor[3 * k + i]);
+                let up = (normal(0) + normal(1) + normal(2)).y > 0.0;
+                out.push((t, n.name.as_str(), up));
+            }
+        }
+        out
+    }
+
+    /// The first of `faces` that looks up straight under `p`: how far down, and its node.
+    fn first_under<'a>(faces: &[([Vec3; 3], &'a str, bool)], p: Vec3) -> Option<(f32, &'a str)> {
+        let met = |(t, name, up): &([Vec3; 3], &'a str, bool)| {
+            let under = depth(*t, p).filter(|_| *up)?;
+            Some((under, *name))
+        };
+        faces
+            .iter()
+            .filter_map(met)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// How far along the line from `p` to `q` it goes through a triangle, of 1. None: it does
+    /// not.
+    fn through([a, b, c]: [Vec3; 3], p: Vec3, q: Vec3) -> Option<f32> {
+        let way = q - p;
+        let (u, v) = (b - a, c - a);
+        let across = way.cross(v);
+        let whole = u.dot(across);
+        if whole == 0.0 {
+            return None;
+        }
+        let from = p - a;
+        let s = from.dot(across) / whole;
+        let t = way.dot(from.cross(u)) / whole;
+        let at = v.dot(from.cross(u)) / whole;
+        let inside = s >= 0.0 && t >= 0.0 && s + t <= 1.0;
+        (inside && (0.0..=1.0).contains(&at)).then_some(at)
+    }
+
+    /// What is wrong with the place a car's own file gives its driver, each measure by
+    /// calculation from the file and the figure, the wheel straight but for the arms' reach.
+    fn sits_wrong(kind: CarKind, people: &[Figure]) -> Vec<String> {
+        let (f, car) = match from_the_game(kind) {
+            Ok(made) => made,
+            Err(e) => return vec![e.to_string()],
+        };
+        let name = kind.key();
+        let mut bad: Vec<String> = Vec::new();
+        let Some(wheel) = f.node("steering_wheel") else {
+            return vec!["no node \"steering_wheel\"".into()];
+        };
+        let Some(seat) = car.marker("seat_driver") else {
+            return vec!["no node \"seat_driver\"".into()];
+        };
+
+        // The hands, in the wheel's own frame, whose first axis is what it turns about.
+        let all = triangles(&wheel.mesh, Transform::IDENTITY);
+        let radius = |p: &Vec3| p.y.hypot(p.z);
+        let most = all.iter().flatten().map(radius).fold(0.0, f32::max);
+        let rim = |t: &&[Vec3; 3]| t.iter().all(|p| radius(p) > RIM * most);
+        let rim: Vec<&[Vec3; 3]> = all.iter().filter(rim).collect();
+        for (hand, side) in [("hand_l", -1.0), ("hand_r", 1.0)] {
+            let Some(m) = car.marker(hand) else {
+                bad.push(format!("no node \"{hand}\""));
+                continue;
+            };
+            let p = m.own.translation;
+            let off = (rim.iter()).map(|t| nearest(**t, p).distance(p));
+            let off = off.fold(f32::INFINITY, f32::min);
+            println!("{name}: {hand} {:.1} mm from the rim", off * 1e3);
+            if off > HELD {
+                bad.push(format!(
+                    "{hand} is {off:.3} m from the rim, not {HELD} or less"
+                ));
+            }
+            // (The game's Z is to the right.)
+            if (m.at.translation.z - wheel.at.translation.z) * side <= 0.0 {
+                bad.push(format!("{hand} is on the wheel's other side"));
+            }
+        }
+
+        // The seat: behind the wheel, and its cushion under the hip point.
+        let faces = fixed_faces(&f);
+        let hip = seat.at.translation;
+        let aside = hip.z - wheel.at.translation.z;
+        if aside.abs() > ASIDE {
+            bad.push(format!(
+                "the hip point is {aside:.3} m to the right of the steering wheel's centre, not \
+                 within {ASIDE}"
+            ));
+        }
+        // (From `over` above a point down: how far under it the first face that looks up is.)
+        let rests = |what: &str, p: Vec3, over: f32, [least, most]: [f32; 2]| {
+            let met = first_under(&faces, p + over * Vec3::Y).map(|(d, of)| (d - over, of));
+            println!("{name}: under the {what} {met:.4?}");
+            let on = met.is_some_and(|(d, _)| (least..=most).contains(&d));
+            (!on).then(|| {
+                format!(
+                    "under the {what} the first face that looks up is {met:.4?} m down, not \
+                     {least} to {most}"
+                )
+            })
+        };
+        bad.extend(rests("hip point", hip, 0.0, SEAT));
+
+        // The figure that sits there, with the wheel straight and turned as far as its hands go
+        // with it: every limb reaches its place.
+        let wanted = seat.figure.as_deref().unwrap_or(figures::SHARED);
+        let Some(figure) = people.iter().find(|p| p.name == wanted) else {
+            bad.push(format!("no figure \"{wanted}\""));
+            return bad;
+        };
+        let vis = SteeringWheelVis {
+            centre: wheel.at.translation,
+            axis: wheel.at.rotation * Vec3::X,
+            base: wheel.at.rotation,
+        };
+        let at_turn = |deg: f32| {
+            figure.posed(seat.at, |limb, side| {
+                let m = car.marker(&figures::target(&CONTRACT.limbs[limb], side, DRIVER))?;
+                Some(match m.on {
+                    Some(_) => vis.turned(deg).transform_point(m.own.translation),
+                    None => m.at.translation,
+                })
+            })
+        };
+        let fixed = figure.hands_fixed_deg;
+        for deg in [-fixed, 0.0, fixed] {
+            let off = at_turn(deg).off;
+            bad.extend(
+                off.iter()
+                    .map(|l| format!("the wheel at {deg} degrees: {l}")),
+            );
+        }
+
+        // Its legs, the wheel straight: each part a round bar about the line from joint to
+        // joint, half as thick as its mesh is wide, clear of the wheel; and that line through no
+        // face of the car (the line alone: up to half the limb's width can be in the body
+        // unseen). And its shoes, by the lowest point of each as it is posed.
+        let x = rim.iter().flat_map(|t| t.iter()).map(|p| p.x);
+        let (lo, hi) = x.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), x| {
+            (lo.min(x), hi.max(x))
+        });
+        let plate = Plate {
+            centre: vis.centre + vis.axis * (0.5 * (lo + hi)),
+            axis: vis.axis,
+            radius: most,
+            half: 0.5 * (hi - lo),
+        };
+        let posed = at_turn(0.0);
+        for l in CONTRACT.limbs.iter().filter(|l| l.holds.is_none()) {
+            for side in Side::BOTH {
+                let shin = figure.index(l.parts[1], Some(side)).unwrap();
+                let (at, shin) = (posed.at[shin], &figure.parts[shin]);
+                let points = shin.mesh.pos.iter();
+                let points = points.map(|p| at.transform_point(Vec3::from(*p)));
+                let lowest = points.min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+                let what = format!("sole of {}", shin.name);
+                bad.extend(rests(&what, lowest, OVER_SOLE, SOLE));
+                for part in l.parts {
+                    let part = figure.index(part, Some(side)).unwrap();
+                    let (at, part) = (posed.at[part], &figure.parts[part]);
+                    let (a, b) = (at.translation, at.transform_point(part.end.unwrap()));
+                    let clear = plate.off_line(a, b) - 0.5 * part.measures.width;
+                    println!(
+                        "{name}: {} {:.0} mm clear of the wheel",
+                        part.name,
+                        clear * 1e3
+                    );
+                    if clear <= 0.0 {
+                        bad.push(format!(
+                            "{} is in the steering wheel, by {:.3} m",
+                            part.name, -clear
+                        ));
+                    }
+                    let mut met: Vec<(f32, &str)> = (faces.iter())
+                        .filter_map(|(t, of, _)| Some((through(*t, a, b)?, *of)))
+                        .collect();
+                    met.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    if let Some((far, of)) = met.first() {
+                        bad.push(format!(
+                            "{} goes through \"{of}\", {:.3} m from its joint",
+                            part.name,
+                            far * a.distance(b)
+                        ));
+                    }
+                }
+            }
+        }
+        bad
+    }
+
+    /// How far straight under `p` a triangle is met. None: not under it.
+    fn depth([a, b, c]: [Vec3; 3], p: Vec3) -> Option<f32> {
+        let flat = |v: Vec3| Vec2::new(v.x, v.z);
+        let (u, v, w) = (flat(b - a), flat(c - a), flat(p - a));
+        let whole = u.perp_dot(v);
+        if whole == 0.0 {
+            return None;
+        }
+        let (s, t) = (w.perp_dot(v) / whole, u.perp_dot(w) / whole);
+        let under = p.y - (a.y + s * (b.y - a.y) + t * (c.y - a.y));
+        (s >= 0.0 && t >= 0.0 && s + t <= 1.0 && under >= 0.0).then_some(under)
+    }
+
+    /// In the game's own file of every driven car, with the figure that sits there:
+    /// - the hands hold the steering wheel's rim (`RIM`, `HELD`), each on its own side;
+    /// - the hip point is behind the wheel's centre (`ASIDE`) and over the seat's cushion (`SEAT`);
+    /// - each shoe's lowest point is on the floor or a pedal (`SOLE`);
+    /// - legs and arms are long enough for their places, the wheel straight and turned as far as
+    ///   the hands go with it, each way;
+    /// - no thigh and no shin is in the steering wheel (`Plate`), and its middle line, from joint
+    ///   to joint, goes through no face of the body or the cabin. (The line alone: up to half the
+    ///   limb's width can be in the body unseen.)
+    ///
+    /// (Not checked here: the head under the roof, the arms against the doors, the trunk and the
+    /// legs, and the legs in their full thickness. `models/check-seating.py` measures those.)
+    #[test]
+    fn every_car_seats_its_driver() {
+        let _lock = lock();
+        let people = people();
+        let mut wrong = Vec::new();
+        for kind in CarKind::ALL {
+            let bad = sits_wrong(kind, &people);
+            wrong.extend(bad.iter().map(|b| format!("{}: {b}", kind.key())));
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The measures of `every_car_seats_its_driver` can tell.
+    #[test]
+    fn the_nearest_point_and_the_depth() {
+        let t = [Vec3::ZERO, Vec3::X, Vec3::Z];
+        let near = |p: Vec3, want: Vec3| assert!(nearest(t, p).distance(want) < 1e-6, "{p}");
+        near(Vec3::new(0.2, 0.5, 0.2), Vec3::new(0.2, 0.0, 0.2));
+        near(Vec3::new(-1.0, 0.0, -1.0), Vec3::ZERO);
+        near(Vec3::new(1.0, 0.0, 1.0), Vec3::new(0.5, 0.0, 0.5));
+        near(Vec3::new(0.5, 0.3, -0.4), Vec3::new(0.5, 0.0, 0.0));
+        let under = |p: Vec3| depth(t, p);
+        assert!(under(Vec3::new(0.2, 0.5, 0.2)).is_some_and(|d| (d - 0.5).abs() < 1e-6));
+        assert!(under(Vec3::new(0.2, -0.5, 0.2)).is_none());
+        assert!(under(Vec3::new(0.8, 0.5, 0.8)).is_none());
+        let line = |p: Vec3, q: Vec3| through(t, p, q);
+        let (over, below) = (Vec3::new(0.2, 0.3, 0.2), Vec3::new(0.2, -0.1, 0.2));
+        assert!(line(over, below).is_some_and(|d| (d - 0.75).abs() < 1e-6));
+        assert!(
+            line(over, Vec3::new(0.2, 0.1, 0.2)).is_none(),
+            "it stops short"
+        );
+        assert!(line(over, Vec3::new(2.0, -0.1, 0.2)).is_none(), "beside it");
+        let plate = Plate {
+            centre: Vec3::Y,
+            axis: Vec3::Y,
+            radius: 0.5,
+            half: 0.1,
+        };
+        let far = |a: Vec3, b: Vec3| plate.off_line(a, b);
+        // (Under it, beside it, and through the middle, where the spokes leave gaps.)
+        assert!((far(Vec3::NEG_X, Vec3::X) - 0.9).abs() < 1e-5);
+        let beside = Vec3::new(0.8, 0.0, 0.0);
+        assert!((far(beside, beside + 2.0 * Vec3::Y) - 0.3).abs() < 1e-5);
+        assert!(far(Vec3::ZERO, 2.0 * Vec3::Y).abs() < 1e-5);
+    }
+
+    /// The driver as drawn: parts of the body, each where the rule has it, that the body modes
+    /// see through and hide. The head is not drawn in the view from its own eyes, and is in
+    /// every other: outside, a fixed camera, another player's, one that follows another car.
+    #[test]
+    fn a_driver_is_drawn_and_its_head_hidden_from_its_eyes() {
+        let _lock = lock();
+        let kind = CarKind::Paciosa;
+        let plain = unseated(kind);
+        let mut s = plain.clone();
+        SEATINGS
+            .iter()
+            .find(|s| s.car == "paciosa")
+            .unwrap()
+            .put_in(&mut s);
+        let mut car = made(kind, &s).unwrap_or_else(|e| panic!("{e}")).0;
+        car.seat(&people()).unwrap_or_else(|e| panic!("{e}"));
+        let pieces = car.sitting.len();
+        let heads = car.sitting.iter().filter(|s| s.drivers_head).count();
+        let places: Vec<Vec3> = car.sitting.iter().map(|s| s.at.translation).collect();
+        let mut app = drawn_from(car, None);
+        let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
+        assert_eq!(
+            count(&mut app),
+            count(&mut from_file(kind, &plain, None)) + pieces
+        );
+
+        // Each piece where the rule has it, in the model's frame on the chassis.
+        let offset = car_view::assets_of(app.world()).offset;
+        let w = app.world_mut();
+        let mut q = w.query_filtered::<&Transform, (With<BodyPart>, With<ChildOf>)>();
+        let all: Vec<Vec3> = q.iter(w).map(|t| t.translation).collect();
+        for p in places {
+            let at = p + offset;
+            assert!(all.iter().any(|t| t.distance(at) < 1e-4), "nothing at {at}");
+        }
+
+        // Drawn again, as after another paint: the old car's parts go with it.
+        let before = count(&mut app);
+        app.world_mut().resource_mut::<SimRes>().0.cars[0].car_gen += 1;
+        app.update();
+        app.update();
+        assert_eq!(count(&mut app), before);
+
+        // The body modes.
+        let look = |app: &mut App| {
+            let w = app.world_mut();
+            let mut q = w.query_filtered::<(
+                &Visibility,
+                &MeshMaterial3d<StandardMaterial>,
+            ), With<DriversHead>>();
+            let all: Vec<_> = q.iter(w).map(|(v, m)| (*v, m.0.clone())).collect();
+            assert_eq!(all.len(), heads);
+            let mats = w.resource::<Assets<StandardMaterial>>();
+            let clear = |h: &Handle<StandardMaterial>| mats.get(h).unwrap().base_color.alpha();
+            let shown = all.iter().all(|(v, _)| *v != Visibility::Hidden);
+            (shown, all.iter().all(|(_, h)| clear(h) < 1.0))
+        };
+        assert_eq!(look(&mut app), (true, false));
+        see_through(&mut app, BodyMode::Translucent);
+        assert_eq!(look(&mut app), (true, true));
+        see_through(&mut app, BodyMode::FrameOnly);
+        assert!(!look(&mut app).0);
+        see_through(&mut app, BodyMode::Solid);
+        assert_eq!(look(&mut app), (true, false));
+
+        // Two players' views: whether the head is on a layer of each one's camera.
+        let seen = |app: &mut App| -> [bool; 2] {
+            app.update();
+            let w = app.world_mut();
+            let mut q = w.query_filtered::<&RenderLayers, With<DriversHead>>();
+            let all: Vec<RenderLayers> = q.iter(w).cloned().collect();
+            assert!(all.len() == heads && all.iter().all(|l| *l == all[0]));
+            // (The minimap has it always, and so has the sun's shadow map.)
+            let sun = w.spawn(crate::views::SceneSun).id();
+            let light = w.get::<RenderLayers>(sun).unwrap().clone();
+            w.despawn(sun);
+            assert!(all[0].intersects(&light));
+            assert!(all[0].intersects(&RenderLayers::layer(crate::views::FLAT_LAYER)));
+            [0, 1].map(|k| {
+                let eye = crate::views::eye_layer(ViewId(k));
+                all[0].intersects(&RenderLayers::from_layers(&[0, eye]))
+            })
+        };
+        assert_eq!(seen(&mut app), [true, true], "no view");
+        let views = [0, 1].map(|k| {
+            let mut st = CamState::default();
+            st.mode = CamMode::Chase;
+            let view = (MainCamera, ViewId(k), Follows { car: 0 }, st);
+            app.world_mut().spawn(view).id()
+        });
+        let set = |app: &mut App, k: usize, how: &dyn Fn(&mut CamState)| {
+            how(&mut app.world_mut().get_mut::<CamState>(views[k]).unwrap());
+        };
+        assert_eq!(seen(&mut app), [true, true], "both outside");
+        set(&mut app, 0, &|st| st.mode = CamMode::Cockpit);
+        assert_eq!(seen(&mut app), [false, true], "one in the cockpit");
+        set(&mut app, 0, &|st| st.fixed = Some(([0.0; 3], [1.0; 3])));
+        assert_eq!(seen(&mut app), [true, true], "a fixed camera in its place");
+        set(&mut app, 0, &|st| st.fixed = None);
+        set(&mut app, 1, &|st| st.mode = CamMode::Cockpit);
+        assert_eq!(seen(&mut app), [false, false], "both in it");
+        app.world_mut().get_mut::<Follows>(views[1]).unwrap().car = 1;
+        assert_eq!(seen(&mut app), [false, true], "one in another car");
+        for k in [0, 1] {
+            set(&mut app, k, &|st| st.mode = CamMode::Orbit);
+        }
+        assert_eq!(seen(&mut app), [true, true], "both outside again");
+        // A ghost is a car drawn that is not the simulation's: no view sits in it.
+        set(&mut app, 0, &|st| st.mode = CamMode::Cockpit);
+        let w = app.world_mut();
+        let root = w
+            .query_filtered::<Entity, With<CarRoot>>()
+            .single(w)
+            .unwrap();
+        w.entity_mut(root).remove::<car_view::SimCarOf>();
+        assert_eq!(seen(&mut app), [true, true], "a ghost's");
     }
 
     /// Extras that disagree with what the game finds are said, and nothing else.
@@ -2085,13 +3596,21 @@ mod tests {
         let _lock = lock();
         let kind = CarKind::Piera;
         let mut s = driven_scene(kind);
+        // (Her file has no view looking back: one where the game has it.)
+        let own = made(kind, &s).unwrap().0;
+        let seat = CarCamera {
+            eye: (own.eye + own.own_frame).to_array(),
+            ..kind.camera()
+        };
+        let back = crate::camera::cockpit_seat(&seat, 1.0).0 - own.own_frame;
+        empty(&mut s, "camera_back", kind.key(), axes::vector(back.into()));
         let said = made(kind, &s).unwrap().1;
         println!("{said}");
         assert!(!said.contains("m7_"), "{said}");
-        assert!(said.contains("camera_forward 0.0 mm"), "{said}");
+        assert!(said.contains("the driver's eye at "), "{said}");
         assert!(said.contains("camera_back 0.0 mm"), "{said}");
-        // (A view moved is said, and nothing else: the game's own counts.)
-        let mut moved = driven_scene(kind);
+        // (The view looking back, moved, is said, and nothing else: the game works it out.)
+        let mut moved = s.clone();
         node(&mut moved, "camera_back").translation[1] += 0.05;
         let far = made(kind, &moved).unwrap().1;
         assert!(

@@ -685,6 +685,16 @@ fn hillness(base: [f32; 4], slope: f32) -> f32 {
     greenness(base) * smooth01((slope - 0.06) / 0.24)
 }
 
+/// Where the ground turns to bare rock, whatever grows below: from the first height to the
+/// second [m]. ESTIMATE from the published belts of vegetation, by kind: the Alps' tree line
+/// at about 1,900 to 2,200 m, Etna's last plants thinning out from about 2,000 to 2,500 m.
+const BARE_FROM: [f32; 2] = [2000.0, 2500.0];
+
+/// How much of the ground at height `y` is bare rock (`BARE_FROM`).
+fn bareness(y: f32) -> f32 {
+    smooth01((y - BARE_FROM[0]) / (BARE_FROM[1] - BARE_FROM[0]))
+}
+
 /// Ground colour from a base colour, steepness and height.
 pub(crate) fn ground_colour(base: [f32; 4], slope: f32, y: f32, jitter: f32) -> [f32; 4] {
     // Green covers on slopes: the darker, denser Mediterranean green of the hills (olive
@@ -698,6 +708,7 @@ pub(crate) fn ground_colour(base: [f32; 4], slope: f32, y: f32, jitter: f32) -> 
         [0.58, 0.55, 0.40, 1.0],
         ((y - 150.0) / 500.0).clamp(0.0, 0.18),
     );
+    let c = mix(c, cover_rgb(Cover::Rock), bareness(y));
     shade(c, 0.93 + 0.14 * jitter)
 }
 
@@ -733,7 +744,7 @@ pub(crate) fn hillside_detail(
     y_lo: f32,
     y_hi: f32,
 ) -> [f32; 4] {
-    let hill = hillness(base, slope);
+    let hill = hillness(base, slope) * (1.0 - bareness(y_lo));
     if hill <= 0.0 {
         return c;
     }
@@ -1307,12 +1318,9 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
-    // (A scene file's chunks carry the list's start boxes; a brick's do not: the world
-    // scene paints them from the list as it is read, `course_view::world_starts`, so a box
-    // moved in the list needs no new bricks.)
-    if tiles.split.is_none() {
-        crate::course_view::draw(&mut tiles, road);
-    }
+    // (No chunk carries a start box: every challenge's start is drawn by one path on every
+    // ground, `world::spawn_start`, so a box moved in its file needs no new chunks or
+    // bricks.)
     tiles.lay_setts(t);
     tiles
 }
@@ -5890,6 +5898,28 @@ mod paving_tests {
             keys.len()
         );
         assert_eq!(bad, 0, "grass on paving: {bad} faces");
+    }
+}
+
+#[cfg(test)]
+mod high_ground {
+    use super::*;
+
+    /// Above `BARE_FROM` every cover is bare rock, the hillsides' patches and terraces too;
+    /// below it nothing changes with it.
+    #[test]
+    fn high_ground_is_bare_rock_whatever_grows_below() {
+        let col = |cover, y, slope, x: f64| {
+            let base = cover_rgb(cover);
+            hillside_detail(ground_colour(base, slope, y, 0.5), base, slope, x, -x, y, f32::NAN)
+        };
+        for k in 0..200 {
+            let (x, slope) = (k as f64 * 31.0, 0.05 + 0.004 * k as f32);
+            for cover in [Cover::Trees, Cover::Scrub, Cover::Grass] {
+                assert_eq!(col(cover, 2600.0, slope, x), col(Cover::Rock, 2600.0, slope, x));
+            }
+            assert_ne!(col(Cover::Trees, 1900.0, slope, x), col(Cover::Rock, 1900.0, slope, x));
+        }
     }
 }
 

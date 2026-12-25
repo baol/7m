@@ -72,6 +72,9 @@ pub struct Sim {
     /// since when it waits. Any other move of the car drops it (`place`,
     /// `teleport_level`).
     pub world_place: Option<(String, Goal, bevy::platform::time::Instant)>,
+    /// The world scene: another region was opened and player 1's car is not put down in it
+    /// yet: where it stands is in the metres of the region it left.
+    pub world_left: bool,
     /// Where G last went in a scene of bricks (`globe_jump::go_to`).
     pub went: Option<crate::globe_jump::Went>,
     /// How long a place asked for waits for the bricks the nearest road is looked for in
@@ -92,10 +95,12 @@ pub struct Sim {
     /// (`course_run`). A cone that is not out is neither stepped nor touched by a car.
     pub cones_out: Vec<bool>,
     /// The coast road's route hints: cones across the side roads' mouths while a timed
-    /// run's clock is going (`course_run`, `road_course::mouths`), with their spots; they
+    /// run's clock is going (`course_run`, `challenge_fix::mouths`), with their spots; they
     /// are hit as the lot's cones are. Empty otherwise.
     pub hint_cones: Vec<Cone>,
     hint_spots: Vec<[f64; 2]>,
+    /// Per hint cone: whether it stands, its ground in memory (`stand_hint_cones`).
+    hint_out: Vec<bool>,
     /// Bumped when the hint cones are put out or taken in (the view follows).
     pub hint_gen: u32,
     /// What the drive has changed in this scene, by any car: bent rails, tyre marks, cones
@@ -135,8 +140,14 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             .into_iter()
             .map(|s| s.0)
             .collect()),
-        // (`--at X,Z` only, for now)
-        SceneId::World => Ok(Vec::new()),
+        // (an address given to the run is not asked for its names here)
+        SceneId::World if crate::world_fetch::own_side() == crate::world_fetch::Side::Online => {
+            Err("the bricks are read from an address".into())
+        }
+        SceneId::World => {
+            let w = crate::world_store::world()?;
+            Ok(crate::scene::places(&w).unwrap_or_default().into_iter().map(|p| p.name).collect())
+        }
         _ => crate::scene::place_names(id).map(|names| {
             let mut v = crate::road_course::start_names(id.key());
             v.extend(names);
@@ -183,6 +194,7 @@ impl Sim {
             world_hold: false,
             world_note: None,
             world_place: None,
+            world_left: false,
             went: None,
             world_give_up: crate::globe_jump::GIVE_UP,
             world_said: None,
@@ -192,6 +204,7 @@ impl Sim {
             cones,
             hint_cones: Vec::new(),
             hint_spots: Vec::new(),
+            hint_out: Vec::new(),
             hint_gen: 0,
             changes: Changes::default(),
             aids: Aids::default(),
@@ -220,25 +233,36 @@ impl Sim {
     /// open: `globe_jump`): that area's frame, ground and obstacles, as on a scene switch.
     /// The cars' starts in the area before are dropped: they are in its metres.
     pub fn set_world_area(&mut self, area: &str) -> Result<(), String> {
+        let root = self.world.as_ref().ok_or("the world scene is not open")?.root.clone();
+        self.set_world_at(&root, area)
+    }
+
+    /// The same, of the bricks at `root`: the globe's other source has areas of the same names.
+    pub fn set_world_at(&mut self, root: &std::path::Path, area: &str) -> Result<(), String> {
         let world = |s: &(SceneId, String)| s.0 == SceneId::World;
         let before: Vec<_> = self.cars.iter_mut().map(|c| c.start_at.take_if(|s| world(s))).collect();
-        self.enter_scene(SceneId::World, Some(area)).inspect_err(|_| {
+        self.enter_scene(SceneId::World, Some((root, area))).inspect_err(|_| {
             for (c, s) in self.cars.iter_mut().zip(before) {
                 c.start_at = s.or(c.start_at.take());
             }
         })
     }
 
-    /// The area of the open folder of bricks that the place called `at` is in, when it is
-    /// another than the one open.
+    /// The area of the open folder of bricks that the place called `at` (or the timed run
+    /// that starts there) is in, when it is another than the one open.
     fn other_area(&self, at: &str) -> Option<String> {
         let w = self.world.as_ref().filter(|w| w.areas.len() > 1)?;
+        if crate::road_course::start_name().is_some_and(|n| place_name(&n) == place_name(at)) {
+            if let Some(a) = crate::road_course::region(w) {
+                return (a != w.area).then_some(a);
+            }
+        }
         let list = crate::scene::places(w)?;
         let a = w.area_of(listed(w, &list, at)?.brick)?;
         (a.name != w.area).then(|| a.name.clone())
     }
 
-    fn enter_scene(&mut self, id: SceneId, area: Option<&str>) -> Result<(), String> {
+    fn enter_scene(&mut self, id: SceneId, area: Option<(&std::path::Path, &str)>) -> Result<(), String> {
         match id {
             SceneId::Lot => {
                 self.layout = Layout::parking_lot();
@@ -247,6 +271,9 @@ impl Sim {
                 self.world = None;
             }
             SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => {
+                if !crate::scene::FILE_SCENES {
+                    return Err(crate::scene::no_file_scene(id));
+                }
                 let road = crate::scene::road(id)?;
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();
@@ -254,9 +281,9 @@ impl Sim {
                 self.world = None;
             }
             SceneId::World => {
-                let w = match (&self.world, area) {
-                    (Some(w), Some(a)) => crate::world_store::beside(w, a)?,
-                    _ => crate::world_store::world(area)?,
+                let w = match area {
+                    Some((root, a)) => crate::world_store::open_at(root, Some(a))?,
+                    None => crate::world_store::world()?,
                 };
                 self.layout = w.layout();
                 self.terrain = w.terrain.clone();
@@ -266,6 +293,7 @@ impl Sim {
         }
         self.scene = id;
         self.world_place = None;
+        self.world_left = id == SceneId::World;
         self.world_said = None;
         self.take_in_hint_cones();
         self.changes.clear();
@@ -283,7 +311,7 @@ impl Sim {
         Ok(())
     }
 
-    /// The current road scene read again (`--watch-scene`: its file was baked anew). The
+    /// The current road scene read again (`--watch-challenges`: its marks moved). The
     /// world is rebuilt as on a scene switch (a new `scene_gen`), each car stays where it
     /// is, stopped, on the new ground at the level nearest its own (a street under a
     /// bridge stays under it), even if the edit put something there. Nothing happens on the
@@ -411,8 +439,29 @@ impl Sim {
     /// right-hand lane facing the way of travel closest to YAW_DEG, unless `,free`), at a
     /// station of the route or a place on a road scene (`place_at`), or at one of the
     /// scene's named start points (`Layout::starts`). Returns what was done, or why not
-    /// with the names this scene knows.
+    /// with the names this scene knows: the car then stays where it was, or goes to the
+    /// start of a region just opened (`off_the_left_region`).
     pub fn place(&mut self, i: usize, at: &str) -> Result<String, String> {
+        let put = self.place_or_not(i, at);
+        if i == 0 && put.is_err() {
+            self.off_the_left_region();
+        }
+        put
+    }
+
+    /// Player 1's car to the region's own start, if it still stands in the metres of the
+    /// region it left (`world_left`). Whether it did.
+    fn off_the_left_region(&mut self) -> bool {
+        if !self.world_left {
+            return false;
+        }
+        let here = self.scene;
+        self.cars[0].start_at.take_if(|s| s.0 == here);
+        self.reset_to_start(0);
+        true
+    }
+
+    fn place_or_not(&mut self, i: usize, at: &str) -> Result<String, String> {
         // (a place still waiting for its ground is dropped: this one is where the car goes)
         if i == 0 {
             self.world_place = None;
@@ -467,13 +516,14 @@ impl Sim {
         };
         let roads = self.roads().ok_or_else(unknown)?;
         // The coast road's timed run: its start (`--at lampare`).
-        if let Some((road, r)) = self.road.as_ref().and_then(|road| {
-            let r = crate::road_course::for_scene(road)?;
-            (norm(&r.start.name) == low).then_some((road, r))
-        }) {
-            let spot = crate::road_course::home(&road.terrain, &r);
+        if let Some(r) = crate::road_course::here(self).filter(|r| norm(&r.start.name) == low) {
             let label = format!("the timed run's start, {}", r.start.name);
-            return Ok((label, Goal::Spot(spot)));
+            let (p, yaw) = r.box_at;
+            let goal = match &self.road {
+                Some(road) => Goal::Spot(crate::road_course::home(&road.terrain, &r)),
+                None => Goal::At { p, yaw, free: true },
+            };
+            return Ok((label, goal));
         }
         // A station of the route (of several, the one it is nearest to the car on), or a
         // place: its own start, else the route at its station.
@@ -538,10 +588,8 @@ impl Sim {
     /// its places.
     pub fn start_names(&self) -> Vec<String> {
         let mut v: Vec<String> = self.layout.starts.iter().map(|s| s.0.clone()).collect();
-        if let Some(r) = &self.road {
-            // (The timed run's start, when its file fits this scene, `road_course::for_scene`.)
-            v.extend(crate::road_course::for_scene(r).map(|c| c.start.name.clone()));
-        }
+        // (The timed run's start, where the run is built, `road_course::here`.)
+        v.extend(crate::road_course::here(self).map(|c| c.start.name.clone()));
         if let Some(list) = self.world.as_ref().and_then(|w| crate::scene::places(w)) {
             v.extend(list.into_iter().map(|p| p.name));
         } else if let Some(r) = self.roads() {
@@ -553,7 +601,16 @@ impl Sim {
     /// Put car `i` back on its wheels where it is, same heading, stopped. On a road scene:
     /// at the nearest road point instead, in the right-hand lane for the direction the car
     /// was facing (on that road's own level: a bridge deck, a tunnel floor).
+    /// Nothing while player 1's car waits for its ground (`world_place`): it is on its way
+    /// to a place already, and where it still stands is the place it left. (Ground that has
+    /// not come in `world_give_up` may never: then the key takes the car back there, or to
+    /// the region's start if it left another region.)
     pub fn reset_in_place(&mut self, i: usize) {
+        if let Some((_, _, since)) = self.world_place.as_ref().filter(|_| i == 0) {
+            if since.elapsed().as_secs_f64() <= self.world_give_up || self.off_the_left_region() {
+                return;
+            }
+        }
         let pose = self.cars[i].car.chassis_pose();
         let fwd = pose.rotation * Vector3::x();
         let yaw = (-fwd.z).atan2(fwd.x);
@@ -756,6 +813,9 @@ impl Sim {
         } else {
             0.0
         };
+        if i == 0 {
+            self.world_left = false;
+        }
         let c = &mut self.cars[i];
         c.car.reset_near(Vector3::new(p[0], lift, p[1]), yaw, level);
         // A fresh car: no crush (bent rails stay bent), no fault.
@@ -765,14 +825,34 @@ impl Sim {
     /// Put out the route hints' cones, upright on their spots (`hint_cones`).
     pub fn put_out_hint_cones(&mut self, spots: &[[f64; 2]]) {
         self.hint_spots = spots.to_vec();
-        self.hint_cones = spots
-            .iter()
-            .map(|c| Cone::on_road(*c, self.terrain.height(c[0], c[1])))
-            .collect();
-        for (cone, &spot) in self.hint_cones.iter().zip(spots) {
-            put_back(&mut self.changes, spot, cone);
-        }
+        self.hint_cones = spots.iter().map(|c| Cone::on_road(*c, 0.0)).collect();
+        self.hint_out = vec![false; spots.len()];
+        self.stand_hint_cones();
         self.hint_gen = self.hint_gen.wrapping_add(1);
+    }
+
+    /// Whether hint cone `i` stands (or lies) on ground in memory.
+    pub fn hint_is_out(&self, i: usize) -> bool {
+        self.hint_out.get(i).copied().unwrap_or(false)
+    }
+
+    /// The hint cones follow the ground: each is put up on its spot when the ground there
+    /// is in memory, and is gone when the ground under it goes (scene bricks; a scene
+    /// file's ground is all there).
+    fn stand_hint_cones(&mut self) {
+        for i in 0..self.hint_cones.len() {
+            let (out, spot) = (self.hint_out[i], self.hint_spots[i]);
+            let at = match out {
+                true => [self.hint_cones[i].x.x, self.hint_cones[i].x.z],
+                false => spot,
+            };
+            let ground = self.world.as_ref().is_none_or(|w| w.terrain.tile_at(at[0], at[1]).is_some());
+            if ground && !out {
+                self.hint_cones[i] = Cone::on_road(spot, self.terrain.height(spot[0], spot[1]));
+                put_back(&mut self.changes, spot, &self.hint_cones[i]);
+            }
+            self.hint_out[i] = ground;
+        }
     }
 
     /// Take the route hints' cones in (none out: nothing happens).
@@ -780,6 +860,7 @@ impl Sim {
         if !self.hint_cones.is_empty() {
             self.hint_cones.clear();
             self.hint_spots.clear();
+            self.hint_out.clear();
             self.hint_gen = self.hint_gen.wrapping_add(1);
         }
     }
@@ -963,8 +1044,8 @@ impl Sim {
             .zip(&self.layout.cones)
             .zip(&self.cones_out)
             .filter(|(_, out)| **out);
-        // (The route hints are out while they exist.)
-        let hints = self.hint_cones.iter_mut().zip(&self.hint_spots);
+        let hints = self.hint_cones.iter_mut().zip(&self.hint_spots).zip(&self.hint_out);
+        let hints = hints.filter(|(_, out)| **out).map(|(c, _)| c);
         for (cone, &spot) in out.map(|(c, _)| c).chain(hints) {
             let (moving, awake) = (!cone.resting(), !cone.asleep);
             cone.step_among(DT, &kins, self.terrain.as_ref(), &mut cone_forces);
@@ -1120,11 +1201,13 @@ impl Sim {
                 match self.put(0, &at, goal) {
                     Ok(_) => bevy::log::info!("world: the ground at {at} is read: the car is there"),
                     Err(e) => {
-                        // (the car stays where it was; the restart key goes to the area's start)
+                        // (the car stays where it was, or goes to the start of a region just
+                        // opened; the restart key goes to the area's start)
                         bevy::log::warn!("world: {at}: {e}");
                         if self.cars[0].start_at.as_ref().is_some_and(|s| s.1 == at) {
                             self.cars[0].start_at = None;
                         }
+                        self.off_the_left_region();
                         self.world_said = Some((e, bevy::platform::time::Instant::now()));
                     }
                 }
@@ -1140,6 +1223,7 @@ impl Sim {
             self.world_note = if ready { None } else { w.hold_note(p, reach) };
             // (the lot's props, placed with its brick)
             self.sync_cones();
+            self.stand_hint_cones();
             if !ready {
                 self.accumulator = 0.0;
                 return 0;

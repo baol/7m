@@ -45,13 +45,6 @@ pub mod axes {
     pub fn scale(s: Vec3) -> Vec3 {
         Vec3::new(s.z, s.y, s.x)
     }
-
-    /// How a camera is turned, in glTF's axes. The game's cameras and glTF's both look
-    /// along their own -Z with +Y up, so the camera's own axes stay and only the frame it
-    /// stands in turns.
-    pub fn camera(q: Quat) -> Quat {
-        Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2) * q
-    }
 }
 
 /// A model in glTF's axes. Meshes, materials, cameras and parents are named by index.
@@ -116,9 +109,11 @@ pub struct Material {
     pub roughness: f32,
     pub blend: bool,
     pub double_sided: bool,
+    pub extras: Option<Value>,
 }
 
 /// A perspective camera, looking along its node's -Z with +Y up.
+#[cfg_attr(not(test), allow(dead_code))] // (in the cars' files, which the tests write again)
 #[derive(Clone)]
 pub struct Camera {
     pub name: String,
@@ -327,8 +322,120 @@ pub fn write(scene: &Scene) -> Vec<u8> {
     out
 }
 
+/// `write` undone, for the tests that start from one of the game's own files: the scene of a
+/// GLB with one root, the root first and every node after its parent, its triangles three
+/// corners each.
+#[cfg(test)]
+pub(crate) fn read(bytes: &[u8]) -> Scene {
+    let g = gltf::Gltf::from_slice(bytes).expect("a valid file");
+    let bin = g.blob.clone().unwrap_or_default();
+    let data = |e: &gltf::json::Extras| -> Option<Value> {
+        e.as_ref()
+            .map(|text| serde_json::from_str(text.get()).unwrap())
+    };
+    let mut out = Scene::default();
+    for m in g.materials() {
+        let pbr = m.pbr_metallic_roughness();
+        out.materials.push(Material {
+            name: m.name().unwrap_or_default().into(),
+            colour: pbr.base_color_factor(),
+            roughness: pbr.roughness_factor(),
+            blend: m.alpha_mode() == gltf::material::AlphaMode::Blend,
+            double_sided: m.double_sided(),
+            extras: data(m.extras()),
+        });
+    }
+    for m in g.meshes() {
+        let primitives = m.primitives().map(|p| {
+            let r = p.reader(|_| Some(&bin));
+            let idx: Vec<usize> = (r.read_indices().unwrap().into_u32())
+                .map(|i| i as usize)
+                .collect();
+            let pos: Vec<[f32; 3]> = r.read_positions().unwrap().collect();
+            let nor: Vec<[f32; 3]> = r.read_normals().unwrap().collect();
+            let col: Option<Vec<[f32; 4]>> = r.read_colors(0).map(|c| c.into_rgba_f32().collect());
+            Primitive {
+                material: p.material().index().unwrap(),
+                pos: idx.iter().map(|&i| pos[i]).collect(),
+                nor: idx.iter().map(|&i| nor[i]).collect(),
+                col: col.map(|c| idx.iter().map(|&i| c[i]).collect()),
+            }
+        });
+        out.meshes.push(Mesh {
+            name: m.name().unwrap_or_default().into(),
+            primitives: primitives.collect(),
+        });
+    }
+    for c in g.cameras() {
+        let gltf::camera::Projection::Perspective(p) = c.projection() else {
+            panic!("a camera of another kind");
+        };
+        out.cameras.push(Camera {
+            name: c.name().unwrap_or_default().into(),
+            yfov: p.yfov(),
+            aspect: p.aspect_ratio().unwrap(),
+            znear: p.znear(),
+        });
+    }
+    let scene = g.default_scene().expect("a scene");
+    let mut next: std::collections::VecDeque<(gltf::Node, Option<usize>)> =
+        scene.nodes().map(|n| (n, None)).collect();
+    while let Some((n, parent)) = next.pop_front() {
+        let mut node = Node::new(n.name().unwrap_or_default(), parent);
+        (node.translation, node.rotation, node.scale) = n.transform().decomposed();
+        node.mesh = n.mesh().map(|m| m.index());
+        node.camera = n.camera().map(|c| c.index());
+        node.extras = data(n.extras());
+        let at = out.nodes.len();
+        out.nodes.push(node);
+        next.extend(n.children().map(|c| (c, Some(at))));
+    }
+    out
+}
+
+/// The triangles of the nodes that `which` picks, with their materials, in the game's axes and
+/// the model's frame: for tests that measure what a file draws.
+#[cfg(test)]
+pub(crate) fn faces(
+    s: &Scene,
+    which: &dyn Fn(&str) -> bool,
+) -> Vec<(usize, [bevy::math::Vec3; 3])> {
+    use bevy::math::{Quat, Vec3};
+    let mut out = Vec::new();
+    for n in s.nodes.iter().filter(|n| which(&n.name)) {
+        let Some(mesh) = n.mesh else { continue };
+        assert_eq!(n.parent, Some(0), "{}", n.name);
+        let (at, turn) = (Vec3::from(n.translation), Quat::from_array(n.rotation));
+        let place = |p: [f32; 3]| Vec3::from(axes::vector_back((at + turn * Vec3::from(p)).into()));
+        for p in &s.meshes[mesh].primitives {
+            let three = p.pos.chunks(3).map(|t| [t[0], t[1], t[2]].map(place));
+            out.extend(three.map(|t| (p.material, t)));
+        }
+    }
+    out
+}
+
+/// Take the nodes that `which` picks out of `s`, which have none under them. (A parent is named
+/// by its place in the list, which moves.)
+#[cfg(test)]
+pub(crate) fn take_out(s: &mut Scene, which: &dyn Fn(&str) -> bool) {
+    let mut left = 0;
+    let to: Vec<Option<usize>> = (s.nodes.iter())
+        .map(|n| {
+            (!which(&n.name)).then(|| {
+                left += 1;
+                left - 1
+            })
+        })
+        .collect();
+    s.nodes.retain(|n| !which(&n.name));
+    for n in &mut s.nodes {
+        n.parent = n.parent.map(|p| to[p].expect("a parent that stays"));
+    }
+}
+
 fn material(m: &Material) -> Value {
-    json!({
+    let mut o = json!({
         "name": m.name,
         "pbrMetallicRoughness": {
             "baseColorFactor": m.colour,
@@ -337,7 +444,11 @@ fn material(m: &Material) -> Value {
         },
         "alphaMode": if m.blend { "BLEND" } else { "OPAQUE" },
         "doubleSided": m.double_sided,
-    })
+    });
+    if let Some(e) = &m.extras {
+        o["extras"] = e.clone();
+    }
+    o
 }
 
 fn children(scene: &Scene, of: Option<usize>) -> Vec<usize> {
@@ -467,8 +578,6 @@ mod tests {
             for v in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(0.3, -1.2, 2.5)] {
                 let (a, b) = (axes::rotation(q) * conv(v), conv(q * v));
                 assert!((a - b).length() < 1e-6, "{q} {v}: {a} {b}");
-                let (a, b) = (axes::camera(q) * v, conv(q * v));
-                assert!((a - b).length() < 1e-6, "camera {q} {v}: {a} {b}");
             }
         }
     }
@@ -493,6 +602,7 @@ mod tests {
             roughness: 0.5,
             blend: false,
             double_sided: false,
+            extras: None,
         };
         let mut child = Node::new("child", Some(0));
         child.translation = [1.0, 0.0, -2.0];
@@ -596,6 +706,19 @@ mod tests {
             g.cameras().next().unwrap().projection(),
             gltf::camera::Projection::Perspective(p) if p.yfov() == 1.0 && p.znear() == 0.05
         ));
+    }
+
+    /// The tests' reader gives the scene that was written, extras of a material and all.
+    #[test]
+    fn a_scene_comes_back() {
+        let mut s = sample();
+        s.materials[1].extras = Some(json!({ "m": 0.5 }));
+        s.nodes[2].parent = Some(1);
+        let bytes = write(&s);
+        let back = read(&bytes);
+        assert_eq!(back.nodes[2].parent, Some(1));
+        assert_eq!(back.materials[1].extras, s.materials[1].extras);
+        assert!(write(&back) == bytes);
     }
 
     /// Past what 16 bits count, the indices are 32 bits wide.

@@ -9,18 +9,16 @@ of Sicily:
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
-A second scene, still in the making, is in the scene pack and the packages too: `busa`,
+A second scene, still in the making, is in the world too: `busa`,
 the plain at the head of Lake Garda between Riva del Garda and Arco (see
 [The Busa](#the-busa-in-the-making)).
 
-It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
-(about 70 MB); the game only ever reads that file. Start with
-`7m --scene tusa-cefalu`, or press N in the game to switch between the parking lot and
-the road. `--at STATION|TOWN` starts at a station (metres along the route) or at a
+It is built from map data by a baker and driven as scene bricks, in the world scene:
+`7m --scene world --baked-url DIR`, or `7m --scene world` with the bricks in
+`assets/world/v11`. `--at STATION|TOWN` starts at a station (metres along the route) or at a
 place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
 shows the scene, the kilometre along the route, the distance to the town at the end of
-the route ahead and the next place. Without the file the game stays in the parking lot
-and N says how to bake it.
+the route ahead and the next place.
 
 **Getting the scene data.** A clone has the small inputs (`window.json`, `ortho.json`, the
 OpenStreetMap extracts, the feature files and the orthophoto measurements); the elevation
@@ -98,7 +96,22 @@ argument, and the paths in `window.json` are relative to it (the panorama is loo
 `../panorama/copernicus/` beside it). Keeping one folder with a subfolder per scene, and
 linking the checkout's `data/` folders to it, lets every branch bake the same inputs
 without network access. The small files tracked in git (`window.json`, `osm*.json`,
-`ortho.json`) stay the reference; copy them there when they change.
+`ortho.json`) stay the reference; copy them there when they change. The baker compares the two
+and stops if one differs or is missing, naming it: `--own-inputs` bakes from the folder's own
+files, for a trial with an edited map. Files `window.json` lists under `osm_content` (the
+Busa's, Etna's) are held to those checksums too: to bake from an edited one, take its line out of
+the folder's `window.json` as well. The checkout's own `data/NAME` is taken as it is, edited or not; with
+`--watch` the comparison is made at the start only.
+
+After a bake into scene bricks, `m7-bake --scene NAME DATA_DIR --count-buildings BRICKS_DIR`
+sets the map's buildings against the bricks', brick by brick: mapped, outside the baked window,
+left out for a reason (a landmark stands for it, it is under 3 m2, or its outline is not closed),
+missing, in a brick the folder does not have, drawn, and drawn without being mapped (from the
+lidar). It ends with an error that lists the missing ones with their places, or that says how many
+belong to absent bricks. A building counts as found when any piece of it is drawn; the bake's own
+report gives the area each cut leaves. `--but WAY,WAY` names those known to lie on a road whole: on the coast 1088983379,
+a 30 m2 hut. A building mapped as a relation (an outline with courtyards) is neither baked nor
+counted.
 
 The lidar tiles are geographic, but their pixels are a nearest-neighbour copy of a 2 m
 UTM grid; the baker finds that grid and uses its nodes, then resamples to the scene's 2 m
@@ -118,9 +131,9 @@ top, for checking; `--compare-sitr` adds the lidar vs SITR comparison to the rep
 with `--views`, a difference map). The bake takes
 about a minute and 5.2 GB of memory (the lidar of the whole 27 x 5 km window at 2 m);
 it is deterministic (same input, same bytes) and prints a progress line per stage and
-what they found and decided. The game looks for the file in
-`$M7_SCENES/`, `assets/scenes/` in the working directory or next to the executable, and
-`scenes/` in the user folder. The only scene-specific settings (road number, the two end
+what they found and decided. The game
+drives the scene bricks cut from it ([Chosen bricks](#chosen-bricks)); the tests read the file, in
+`$M7_SCENES/` or `assets/scenes/`. The only scene-specific settings (road number, the two end
 points or the length, the start, how far the side roads are drivable) are in
 `crates/m7-scene/src/bake/spec.rs`; everything else follows from the data by rules. Where
 the road number has a gap in OSM (an unnumbered bridge or a through-town section), the
@@ -189,7 +202,8 @@ each node (straight through roundabouts), until the number resumes.
   Torre Selichente's gravel drive to the tower's forecourt.
 - *Panorama.* Beyond the lidar, the Copernicus model to 32 km: drawn as a low-poly far
   field (64 m cells to 5 km from the car, 256 m beyond), coloured by land cover inside
-  the scene and by height and slope outside, fading into the horizon haze (exponential
+  the scene and outside it as the baker colours land nothing maps (scrub with patches of
+  wood and dry grass, rock where steep; all of it bare rock above 2,000 to 2,500 m), fading into the horizon haze (exponential
   distance fog, next to nothing within a few hundred metres) under a gradient sky (deep
   blue overhead, pale and a little warm at the horizon), a sea plane to the horizon
   and the earth's curvature approximated (land lowered by d^2 / 2R, R = 6371 km / 0.87
@@ -229,7 +243,8 @@ bridges at the Castelbuono junction a patch border still has steps of up to 1 cm
   Piano Straordinario di Telerilevamento (lidar), CC BY 4.0. Modified: resampled to the
   scene grid, roads carved in.
 - Roads, railway, coastline, buildings, land cover: © OpenStreetMap contributors (ODbL)
-- Orthophotos (AGEA) were used only as a measuring reference and are not distributed.
+- Road widths and ground types: measured on the AGEA orthophotos of 2019 (20 cm), shown by
+  the map service of the Regione Siciliana (SITR). No part of the pictures is distributed.
 - Panorama and lidar hole filling: "Contains modified Copernicus DEM data, © DLR e.V.
   2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
   the European Union and ESA". Modified: resampled to 60 m, shifted by the median
@@ -284,7 +299,8 @@ Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
 that share an OSM node share one pinned height; junction surfaces have no step over 11 mm.
 No street ribbon enters a building footprint (the carriageway moves away from a facade,
-then narrows, never under 2.2 m); the SS113 through the village is narrowed to the
+then narrows, never under 2.2 m; a footprint that still reaches onto a road is cut at the
+road's edge, in every part of a scene); the SS113 through the village is narrowed to the
 facades where it ran into them. Houses are seated: the ground under a footprint, the
 strip to the street and gaps under 6 m between two houses are cut to the street's level.
 The ground beside a street meets its edge (no bank over it, no shard where it passes the
@@ -320,22 +336,21 @@ and the tyres feel paint only where it is drawn; the grass gore between divergin
 edged by the asphalt.
 
 The baked scenes and the raw data are kept out of the repository (`/data/` and
-`/assets/scenes/` are git-ignored). The baked scenes (`tusa-cefalu` and `busa`, both
-baked from the same commit) are published as a "scene pack" on the project's GitHub
-releases page and are inside every release package;
-`packaging/scenes.txt` names the pack and its SHA-256 sums, and `scripts/fetch-scenes.sh`
+`/assets/scenes/` are git-ignored). The release packages carry the scene bricks
+(`packaging/bricks.txt`, `scripts/fetch-bricks.sh`). The scene files they are cut from
+(`tusa-cefalu` and `busa`, both baked from the same commit), which the tests read, are
+published on the project's GitHub releases page;
+`packaging/scenes.txt` names them and its SHA-256 sums, and `scripts/fetch-scenes.sh`
 downloads them into `assets/scenes/` (it never overwrites a scene you baked yourself).
 Each scene file also has an `fnv1a` line there, its own checksum (the file's last 8
-bytes): the game reads it to show the pack's number beside the scene, top right, and
-calls a file with another checksum an own bake. A new pack adds these lines with its
+bytes). A new pack adds these lines with its
 SHA-256 sums (`packaging/scenes.txt` says how; a test checks every file has one). The
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
 A scene's bricks (`7m --bake-world ... --world-format v11`) can also be one file, a zip
 that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-out FILE`
-(`docs/developing.md`). The packs are to become such zips; the published ones are still
-the scene files above. The bake writes each set's credits into the
+(`docs/developing.md`). The release pack is such a zip. The bake writes each set's credits into the
 folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
 
 ## The Busa (in the making)
@@ -351,8 +366,7 @@ Torbole to the roundabout where the east shore road leaves it, 4.0 km. From ther
 SS240 goes on up the ramp above the lake (Pontera nuova) to the roundabout at Nago, 2.1 km,
 and the SS240dir runs from that roundabout north to Arco, 4.9 km, where it meets the
 bypass: a round trip Riva, Torbole, Nago, Arco, Riva of about 17 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
-club on the lake shore, facing north. `7m --scene busa` starts there; the scene is in the
-scene pack and in every release package.
+club on the lake shore, facing north. `7m --scene world --at arco` starts in it.
 
 **Data** (`data/busa/`, 9 x 9 km, ETRS89 / UTM 32N, origin at 45.885 N, 10.842 E):
 
@@ -448,8 +462,11 @@ the help overlay, in [SCENE-LICENCE.md](../SCENE-LICENCE.md)):
   Database License 1.0 with these credits.
 
 **Lakes** (`bake/water.rs`). A scene may have lakes and reservoirs, each a body of water at
-its own level, beside the sea or without one (the Busa has no sea: `sea_level` is then
-`format::NO_SEA` and no sea is drawn).
+its own level, beside the sea or without one. A scene has a sea when its window has a
+coastline or its far view reaches the open sea, as Etna's does (the Busa has none:
+`sea_level` is then `format::NO_SEA` and no sea is drawn). A scene without a coastline that
+has ground below 0, such as reclaimed land, gets no sea from its far view: the sea has one
+level and would be drawn over that ground.
 
 - *Which.* OSM's water areas, without flowing water (rivers, streams, canals) and
   anything under a hectare. An area touching a larger one (a marina mapped on its own) is
@@ -627,7 +644,12 @@ and in Sarro).
 - In the pictures from above the lava fields and the bare ground at the top are as
   green as the woods below them: the ground colours have not been worked on here.
 - The panorama has no Copernicus tile N38 E015: its far north-east corner (from about
-  30 km away, the land north of 38 N and east of 15 E) is missing.
+  30 km away, the land north of 38 N and east of 15 E) is missing and shows as sea,
+  as does the lowest metre and a half of the plain of Catania.
+- G stops at Sarro on the one level stretch of the road there, 330 m along from the
+  village's old stop, with the car in its lane beside the centre line, and not at Zafferana
+  Etnea, where the road climbs at 6 % right at the end barrier; the jump from the globe
+  reaches it.
 - Zafferana's streets are not drivable beyond 260 m from the route.
 
 ## The lot at sea
@@ -725,16 +747,9 @@ into the folder; it never overwrites the full scene. The railway's level comes f
 full scene baked before (`assets/scenes/tusa-cefalu.m7scene`, or `--reference FILE`).
 Inside the box the result matches the full bake (roads, terrain, buildings, walls,
 props); the far field is cut down to the box plus 400 m, and side roads leaving it end at
-its edge. Then look at it without opening a window:
-
-```sh
-echo "/tmp/seafront.png -68019,-36356,0,free look -67969,7,-36369,-68059,0,-36349" > /tmp/shots.txt
-M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shots.txt
-```
-
-(one line per picture: output file, `--at` pose, `look` and eye/target `EX,EY,EZ,TX,TY,TZ`.)
-`7m --scene tusa-village` also drives it. When the edit looks right, bake the full scene as
-above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another feature file.
+its edge. A region is for the baker's own checks (its report, `--views`, the tests); to see an
+edit in the game, bake the bricks it touches (below). `--features FILE` bakes with another
+feature file.
 
 The presets are `village` (Castel di Tusa, written as `tusa-village`, about 9 s) and
 `cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s). A region baked before
@@ -776,26 +791,22 @@ M7_SCENES=/tmp/scenes cargo test --release -p m7-scene --test tusa baked_things_
 
 ### The edit loop
 
-Two terminals: the baker watching the map files, the game watching the scene file.
+The baker watches the map files and writes the region again after every save:
 
 ```sh
-# 1: bake the region, then again after every save of the feature file or of
-#    data/tusa-cefalu/{osm,osm_extra,window}.json
 cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village --watch
-# 2: drive it; the scene is read again whenever the baker replaces it
-M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --watch-scene
 ```
 
-The baker reads the lidar and the map extracts once and keeps them, so a pass after an
-edit skips that part. Each pass writes the scene to a temporary file and renames it into
-place, so the game never reads half a file; a pass that fails (a bad entry in the feature
-file) prints why and leaves the last good scene where it is. A watched pass gives the same
-bytes as a one-shot bake. The game looks at the file once a second; after a change it reads
-the file and builds its physics surface off the frame, then rebuilds the world round the
-car, which stays where it is, stopped (inside a wall or a parked car if the edit put one
-there: Backspace puts it back at the start). A scene left and driven again later shows the
-latest bake. From the save to the new picture takes the bake's time plus a second or two
-(Castel di Tusa: 12 s on the test machine). `--watch-scene` is not in the browser build.
+Map files edited in another folder than the checkout's `data/` need `--own-inputs`.
+
+It reads the lidar and the map extracts once and keeps them, so a pass after an edit skips
+that part. Each pass writes the scene to a temporary file and renames it into place; a pass
+that fails (a bad entry in the feature file) prints why and leaves the last good scene where
+it is. A watched pass gives the same bytes as a one-shot bake.
+
+The game drives bricks, so the edited place is driven from the few bricks it touches: bake
+them as above (`--bricks`), cut them with `7m --bake-world FILE --bake-out DIR
+--world-format v11`, and start `7m --scene world --baked-url DIR`.
 
 How a new place is declared, built and checked, and how a branch with a map in progress
 is brought up to date: [building-a-town.md](building-a-town.md).

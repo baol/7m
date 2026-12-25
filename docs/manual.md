@@ -42,6 +42,11 @@ Six cars can be driven:
   lock. Left-hand drive, the driver over the front wheels. It tops out at about 113 km/h,
   corners at about 0.55 g and rolls about 8 degrees per g (see [The bus](#the-bus)).
 
+Every car has its driver, who holds the wheel and turns it with you: in overalls and a helmet
+in la Scheggia and la Peperina, in a suit in the others. In the cockpit view you see the arms
+and legs, not the head. The hands go with the wheel for the first 35 degrees each way
+and hold there beyond, while the rim slides through them. Parked cars are empty.
+
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car scheggia`, `7m --car camoscio`, `7m --car piera`,
@@ -171,13 +176,12 @@ pressures. La Piera's setups live in a `piera` folder inside the setups folder.
 
 ### La Peperina
 
-A club racer built from a small family hatchback: the interior is bare painted metal in
-the livery's colour, a welded cage runs round the cabin and the roof's inside is pale
-primer, and the one seat is on the left. The cockpit view is from a seated driver's eyes
+A club racer built from a small family hatchback: the interior is bare metal in pale
+primer, a welded cage runs round the cabin, and the one seat is on the left. The cockpit view is from a seated driver's eyes
 (0.75 m over the race seat's base, the helmet just under the roof): the road shows over
 the scuttle and over the rim of a small, low deep-dish wheel (330 mm; it turns with the
 steering, three turns lock to lock), and through the wheel's upper half you read a plain
-black pod on the dash with one large rev counter: 0 to 8000 rpm, red from 6900, and a row of five shift lights
+black pod on the dash with one large rev counter (0 to 8000 rpm, red from 6900), a small speedometer beside it, and a row of five shift lights
 above it that come on from the left, green, amber, then red 400 rpm below the limiter
 (6800 rpm with the cup engine's 7200). The tall gear lever goes where the gearbox is. The HUD's dials match:
 speedometer to 240 km/h, rev counter to 8000, five gears.
@@ -217,8 +221,8 @@ speedometer to 240 km/h, rev counter to 8000, five gears.
   as one-make rules keep them) or the free intake (168 bhp, individual throttles on tuned
   runners, a 7500 rpm limit). L swaps them too, as on la Scheggia; `--engine 1.6f` for
   one run; `set_engine` on the control channel (saved like the drawer's choice).
-- **Livery**: any of the palette's colours, two-tone with white (the pale colours with
-  anthracite) split across the doors, the cabin's bare metal in the same colour.
+- **Livery**: any of the palette's colours for the body, with a white number panel on
+  each door.
   `--livery sea-blue` (or a palette number) for one run.
 
 **Setup.** The drawer has what a race car is set up with: tyre pressures front and
@@ -258,7 +262,7 @@ dashboard's top is no higher than the foot of the windscreen, and the binnacle's
 the wheel's rim stay under your line of sight over the bonnet, so what hides the road
 close to the car is the bonnet alone: on a level road you see the surface from about 8 m
 ahead of your eyes (not quite 6 m ahead of the front bumper). For comparison, la
-Peperina, with its short nose, shows the road from about 6 m ahead of its driver's eyes.
+Peperina, with its short nose, shows the road from about 7 m ahead of its driver's eyes.
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
@@ -279,9 +283,8 @@ Peperina, with its short nose, shows the road from about 6 m ahead of its driver
   about 31 m. The nose dips a lot: nearly 4 degrees in a hard stop.
 
 **The Car row** has one thing for this car: **Paint**, any of the palette's sixteen
-colours (mustard unless you choose another). Every second colour in the row (ivory,
-mint, sea blue, bronze, ...) comes with a black vinyl roof, as on the parked saloons along
-the road. The choice is remembered in `car.json`; `--paint bronze` sets it for one run
+colours (mustard unless you choose another), as on the parked saloons along the road.
+The choice is remembered in `car.json`; `--paint bronze` sets it for one run
 when la Paciosa is the car driven (with the bus driven it is the bus's, with any other
 car la Piera's).
 
@@ -297,8 +300,8 @@ caster, the gears and the final drive (3.44) are as on the other cars. There is 
 camber or toe row: the rear wheels are on a rigid axle. The car has only its default
 setup; the ones you save live in a `paciosa` folder inside the setups folder.
 
-The underbody: the sills and the crossmember under the engine, the lowest parts of the
-body, are 0.14 m off the road (144 mm, as drawn and as the car touches down), and the
+The underbody: the sills and the crossmember under the engine touch down with the road
+0.14 m below them (144 mm; the drawn sills are higher, 0.20 m off the road), and the
 differential housing in the middle of the rear axle about 0.17 m. Over the lot's speed
 bump at 30 km/h, and with the front wheels driven up its square 120 mm kerb at walking
 pace (the self-test stops there: the rear wheels stay down), the self-test records no
@@ -988,7 +991,7 @@ to the lot's wall.
 
 ### The coast road: Lampare to Cefalù
 
-On the real road (`--scene tusa-cefalu`, or G) there is a timed run from the restaurant on
+On the coast road, in the world scene (`--scene world --at lampare`, or **Go** in the records), there is a timed run from the restaurant on
 the Lampare, the fishing beach below the castle at Castel di Tusa, up the village's
 streets to the SS113, west along it to Cefalù and through the town to Via Vittorio
 Emanuele by the shore: 24.1 km with ten splits on the way.
@@ -1098,9 +1101,10 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   are read from `coast.json`, every point a place on the earth, and put on the scene's
   roads when the scene loads. The start box and the flag are placed from the list of
   challenges, `list.json`, so nothing of the run is in the scene itself, and the parked
-  cars keep clear of every start in the list. A challenge added to your copy of the list
-  stands its box and flag where you put it; the coast run's own box stays where its file
-  has it. The game brings its own copy; a copy in `challenges/`, beside
+  cars keep clear of the start. The box and the flag stand only when the run's file fits
+  the scene, as the run does: a box with no run is not drawn. A challenge added to your
+  copy of the list is listed in the records pane, its Go greyed until it has a run; the
+  coast run's own box stays where its file has it. The game brings its own copy; a copy in `challenges/`, beside
   the folder of your saved setups (see [Where your files live](#where-your-files-live)), is
   read instead, so a split or the finish moved there shows at the next start. A file the
   game cannot use (a field missing, a line off its street) is named in the log with the
@@ -1151,27 +1155,23 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 
 ## Where you start
 
-The game starts at the scene's own start: the west end of the parking lot, the timed
-run's start box at Lampare on the coast road, or on another road scene where its file
-says. `--at` picks another place for one run: a position
+The game starts at the scene's own start: the west end of the parking lot, or the
+world scene's first place. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
-and a heading in degrees; on the road scenes the metres changed with scene pack 6, and
+and a heading in degrees; a place noted in the road scenes of an older game has other metres, and
 [developing.md](developing.md) says how to convert a place noted before), and on a road scene a distance along the route in metres or a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hilltop`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
 coast road `lampare` is the timed run's start box. `7m
---help` lists the names each scene knows.
+--help` lists the names each scene knows (not those of bricks read from an address).
 
-A second road scene, still in the making, comes with every package from version 0.3.0
-and with a build from source: the Busa, the plain
-at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
-[real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
-Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
-its towns along the SS45bis (`--at arco`) and positions; the centres of Riva and Arco are
-drivable, every lane of Arco's old town included (a few too tight to get through yet); the lake road and the roads to
-Nago and from Nago to Arco have no kilometre readout.
+The Busa, the plain at the head of Lake Garda, is in the world scene too, still in the
+making (`--scene world --at arco`; on Windows, "Play - Busa, Riva to Arco";
+[real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It has no timed run; the
+centres of Riva and Arco are drivable, every lane of Arco's old town included (a few too
+tight to get through yet).
 
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
 car there, wherever you had driven to. Changing cars (O, the drawer's **Car** row or the
@@ -1182,35 +1182,50 @@ belongs to the scene it was given for: on another scene (G) the car starts at th
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.
 
-**The world scene (beta).** The game starts with the scenes above, as always; the world
-scene is there only when you ask for it: `--scene world`, or `--globe` or `--baked-url`,
-which also add it to the scenes G goes through and to the touch menu for that run. It is
-the real roads again, from baked bricks instead of one scene file: the game reads what is
+**The world scene (beta).** The game starts in the parking lot. The other scene is the
+world: the real roads, in baked bricks. With bricks on this computer G and the touch menu
+go to it, and `--scene world` starts there; the globe (Cmd-G, or Ctrl-G on Windows and
+Linux: below) opens it at any place. Bricks on this computer are the folder or zip named
+with `--baked-url`, or a baked world in `assets/world` (its `v11/`).
+
+**The game contacts no other computer until you choose the online bricks**: with the switch
+on the globe (**this machine | online**, below), or by starting it with an address
+(`--baked-url https://...`). Every start is on this machine again. Without bricks here and
+with nothing chosen, the parking lot is the one scene, and the globe says that there are no
+bricks on this machine.
+
+The game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
 Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
-world` starts in the Busa (a folder or zip of scene bricks: in the first scene it holds), and a jump from the globe opens the area of the place you
-chose. The bricks are downloaded as you drive and kept on this computer (in
-`scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
+world` starts in the first of them its index names (in
+Sicily), and a jump from the globe opens the area of the place you chose. Online bricks are downloaded as you drive and kept on this computer (in
+`scenes/world` of the data folder, 4 GB at most for each version of the bricks); `--baked-url` names another place to take
 them from, an address, a folder or a zip of scene bricks (the environment variable `M7_WORLD` does the same, and
 the option wins). If the car reaches ground not read yet, the game stands still until it
 is there, and after a second a line on the screen says it is reading the ground. A brick
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
 then every 30 seconds, and the line says so and when the next try is; the game goes on by
 itself once it is read. In the world scene G goes from place to place instead of from
-scene to scene: to the next town, village or challenge start whose ground is baked,
+scene to scene: to the next town, village or challenge start whose ground is baked (a challenge's only
+where its run is in the world),
 always in the same order, each beside the last on the map where it can be, and its name
 shows for three seconds. With several scenes in one folder or zip (the coast road and
 the Busa, say) G goes through the places of them all, and `--at` takes their names. Going from one of the scenes to another, the game stands still for a moment (a few seconds on a slow machine): the screen names the place and says it is loading the ground. The place becomes the car's start (back to the start, Cmd-R / Ctrl-R, comes
 back to it). The first G goes on from the place nearest the car, a later one from the place G
 brought you to, wherever you have driven since. To leave the world scene, choose another
-in the touch menu, press **Go** in the records pane, or start the game again. Hamlets are
-not on G's way; the globe and `--at` reach them. The challenges' start boxes and flags
-stand on the bricks as on the scene files, each once the ground under it is read. Not
-there yet: timed runs. The road and kilometre readout and
+in the touch menu or start the game again. Hamlets are
+not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
+only where its run is: the lot's on its deck, the coast run's at Lampare where the bricks
+hold the coast road. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
+scene, with the same start box, splits, finish, best times and ghosts; its marks and the
+hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
+lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
+and the game with it, the clock of a run under way too; the reset key does nothing until the
+car is there (after a minute and a half without the ground it takes the car back). The road and kilometre readout and
 `--at` with a place's name or a station are there with bricks baked from now on (older
 ones do not list the roads' stations: there a name goes to the road nearest the place).
-Bricks that list their places also take the challenges' names, and a name whose own ground
-is not baked is not known.
+Bricks that list their places also take the names of the challenges whose run is in the
+world, and a name whose own ground is not baked is not known.
 The parking lot, with the training area, the Scrub Loop and the Test Yard, also stands in
 the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
 bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)).
@@ -1232,18 +1247,37 @@ nearest road among those read, or onto the ground at the place; a station, or a 
 a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
-of another version of the bricks (`.../v9`) is refused at the start with the version this
-build reads (`v10`).
+of another version of the bricks (`.../v10`) is refused at the start with the version this
+build reads (`v11`).
 
-The globe for choosing where to drive: `7m --globe` opens it over the game. Drag (or the
+The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
+the touch menu opens it over the game, which waits under it, and the same key closes it;
+`7m --globe` starts with it open. During a timed run it stays shut, as the scene stays, and
+the screen says why. Drag (or the
 arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
-it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
+it shows a map of the bricks, pictures of the ground from straight above (where the pack or
+the download has them; its bricks are plain squares otherwise); click a place on it and press Enter, and the view dives onto
 the place and comes down behind the car on the nearest road. Every challenge on the earth
-has a gold ring at its start box, named beside it close in; click inside the ring and
-press Enter, and the car lands in the box itself, facing the way the run goes. (The world
-scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
+whose run is in the world has a gold ring at its start box, named beside it close in;
+click inside the ring and press Enter, and the car lands in the box itself, facing the
+way the run goes. The help
 card (H) lists these keys under GLOBE (BETA).
+
+The plate at the top left, **this machine | online**, says which bricks the globe shows;
+a click on it or Space shows the other ones. **This machine** is the folder or zip the game was given, or a baked world put in `assets/world`; with neither it says "no bricks on this
+machine". **Online** is the address the game was given, or the bricks this version of the game
+reads from the network: nothing is asked of the network before you choose it. The globe
+starts on this machine, or on the address the game was started with. The switch
+changes the globe alone: the car stays on the ground it is on until you drive to a place,
+and then stands on the ground of the side shown. If the online bricks cannot be read, the
+globe says so, and Space goes back.
+
+On a touch screen one finger drags the earth, two zoom, a tap chooses a place, and the
+buttons at the bottom right are **Drive there** and **Close**. (No finger has tried this yet: it was
+checked by its tests only.) A browser keeps Cmd-G for itself: there the globe opens from the touch menu, or with a key of your
+own (the drawer's Keyboard tab), and says that it finds no bricks: the browser version does not
+read them yet.
 
 ## Guard rails
 
@@ -1252,9 +1286,7 @@ the dent where you hit, the beam pushed back from the road and its posts with it
 out along the rail to both sides. Every car meets the rail where the last one left it, and
 a second hit in the same place pushes it further. Rails stay bent for the whole drive,
 through R, a reset, another car and the start of a run; they are straight again when you
-change scene. A replay shows them as they were at its moment: straight before the hit. In a
-world scene in the older format v10 (in the top right corner, "world" and "format v10") the rails bend for
-the car in the same way but are drawn straight until it is baked again.
+change scene. A replay shows them as they were at its moment: straight before the hit.
 
 ## Stone streets
 
@@ -1359,9 +1391,7 @@ driven street.)
   **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
-- Top right: frame rate and physics rate. On a scene read from a file, the scene, the
-  scene pack it belongs to (**pack 6**; **own bake** for a file that is not the release's)
-  and its file format (**format v10**); on the world scene (a beta), where its bricks come
+- Top right: frame rate and physics rate; on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
   folder**, **from a zip**) and their format. On a road scene also the kilometre along the route and the
   next place.
@@ -1435,6 +1465,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next scene (in the world scene: next place; not during a timed run) | G |
+| open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
 | camera / body view | C / B |
 | pause and replay | P |
 | input aids on / off | T |
@@ -1452,8 +1483,8 @@ Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller 
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
-**Esc** closes what is open on top, one thing a press: the records pane, the touch menu,
-the help card, the setup drawer, the globe, in that order. With nothing open it asks
+**Esc** closes what is open on top, one thing a press: the globe, the records pane, the touch
+menu, the help card, the setup drawer, in that order. With nothing open it asks
 "Quit 7m?": Enter quits, Esc stays. Where Esc already means something on the card
 in front it keeps that meaning: a text field you are typing in (Esc leaves the field),
 "Who's driving?" (keeps the last name), the notes screen,
@@ -1482,7 +1513,7 @@ key. A key that another action has is named and moves only after a click on **ta
 Throttle, brake and steering always keep at least one key, in one column or the other; the
 other actions may have none. H, F1, Tab, Esc and the F keys cannot be given to an action; the
 screenshot, which works on the globe too, cannot have the globe's keys either (Home, Page Up,
-Page Down, Enter and the arrows). An action other than Pause whose key is also a replay key
+Page Down, Enter, Space and the arrows). An action other than Pause whose key is also a replay key
 does nothing while replaying; Pause always works, and its key then does not work the replay.
 **Reset to defaults** brings the layout above back. The help screen, the engine hint on the
 HUD and the telemetry panel's buttons show the keys as bound.
@@ -1924,6 +1955,8 @@ It opens on the current car. Its rows:
 - **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
+- **Globe**: opens the globe of the world scene (see
+  [Where you start](#where-you-start)), not during a timed run.
 - **Start the run**: listed only while a start is possible (stopped in a start box on the
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
   touch keyboard.
@@ -1990,11 +2023,17 @@ The **Records** entry of the drawer, or the touch menu's **Records** row, opens 
 records pane over the game, which waits paused behind it. On its left, one table of every
 challenge: its name, its type, its length, its place and your best with the car you are
 driving (a dash if you have none); hover over a name for its description. A challenge
-whose only marks are its box and flag (a list entry with no course file yet) says "box
+whose only marks are its box and flag (an entry with no course file yet) says "box
 only" as its type. Every row has **Go**: it closes the pane and takes you to the
 challenge's start box, stopped, facing the way out, loading its scene first if you are on
 another (not during a timed run, see [Timed runs](#timed-runs): then the pane stays open
-and says why under the table), and starts nothing; the start key in the box starts the run, as everywhere. The
+and says why under the table), and starts nothing; the start key in the box starts the run, as everywhere.
+Go is greyed where the challenge has no run on the ground you are on, its reason shown
+when you point at it and under the table if you press it, for example "LAMPARE - CEFALÙ:
+no run on this ground yet": a "box only" entry everywhere, and in the world scene every
+challenge whose run its bricks do not hold (the Scrub Loop and the Test Yard are there
+when they include the lot's deck, the coast run when they include the whole coast road). From the world scene Go never
+opens another scene. The
 row chosen at first is the challenge whose box is nearest you on the ground you are on,
 else the first. On its right, the chosen challenge's hall of fame: one line per car (or,
 with **By driver**, per driver) with its best time, driver, date and set-up (the options
@@ -2118,7 +2157,7 @@ tests and evaluators named below), not driven by a person.
 | Brake bias (front) | 0.62 | 0.66 | under hard braking the fronts lock before the rears (lowest locking pedal front 0.55, rear 0.70; default 0.65 and 0.60), so the car stays straight; keyboard braking on the 6.5 % downhill peaks at 0.4 deg of body slip (default 0.8) |
 
 How it was checked: `road_eval.rs` drives the default and `road` over fixed stretches of
-the `tusa-cefalu` scene through the game's own simulation loop (ride at 100-170 km/h, a
+the coast road through the game's own simulation loop (ride at 100-170 km/h, a
 crest, a viaduct, a bumpy bendy stretch, braking 150 to 60 km/h downhill, cornering limits,
 lift-off and keyboard provocations, a verge) and on level asphalt (heave and pitch kicks,
 steering steps, pulses and lane changes at 80, 120 and 160 km/h). `road` keeps the
@@ -2259,7 +2298,7 @@ line on the HUD at the start of the timeline.
 
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
-`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `tusa-cefalu`), and on
+`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `world`), and on
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
@@ -2398,7 +2437,7 @@ did in it),
 `--bench-label TEXT`, `--bench-out FILE` (appends one tab-separated line). For example:
 
 ```sh
-7m --bench 30 --scene tusa-cefalu --at Castel --bench-speed 40 --quality low --size 1280x720
+7m --bench 30 --scene world --at Castel --bench-speed 40 --quality low --size 1280x720
 ```
 
 The low end (a low-end Windows office PC: an Intel processor about ten years old with

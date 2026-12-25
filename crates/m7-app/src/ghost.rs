@@ -307,6 +307,14 @@ impl Ghost {
         }
     }
 
+    /// Whether it sets out by `p` (x, z of its metres): within 25 m, the first frame kept
+    /// being a tenth of a second or so past the line and the street a few metres wide.
+    fn sets_out_at(&self, p: [f64; 2]) -> bool {
+        self.frames.first().is_some_and(|f| {
+            (f[1] as f64 * UNIT_M - p[0]).hypot(f[3] as f64 * UNIT_M - p[1]) < 25.0
+        })
+    }
+
     /// Whether it is a run of this car, place and course, with a time that can be beaten.
     fn is_of(&self, key: &Key) -> bool {
         self.car() == key.car
@@ -470,7 +478,10 @@ struct Slot {
 }
 
 impl Slot {
-    fn fetch(&mut self, key: Option<Key>) {
+    /// `out`: where the run sets out (`Runs::sets_out`), for a ghost kept in the scene's
+    /// metres. One that sets out elsewhere was recorded in other metres (scene packs before
+    /// 6) and is no ghost here.
+    fn fetch(&mut self, key: Option<Key>, out: Option<[f64; 2]>) {
         if self.key != key {
             let text = key
                 .as_ref()
@@ -478,7 +489,8 @@ impl Slot {
             let ghost = text.and_then(|t| Ghost::from_json(&t));
             // (A file put under another run's name is not this one's.)
             let of = |g: &Ghost| key.as_ref().is_some_and(|k| g.is_of(k));
-            self.ghost = ghost.filter(of).map(Arc::new);
+            let here = |g: &Ghost| out.is_none_or(|p| g.sets_out_at(p));
+            self.ghost = ghost.filter(|g| of(g) && here(g)).map(Arc::new);
             self.key = key;
         }
     }
@@ -521,14 +533,14 @@ impl Ghosts {
 
     /// The run recorded finished and counts: kept if no ghost of its key is as fast, as the
     /// game's own bests are: by the clock's tenths, the coast road's records exactly.
-    fn keep(&mut self, key: Key, entry: serde_json::Value) {
+    fn keep(&mut self, key: Key, entry: serde_json::Value, out: Option<[f64; 2]>) {
         let recorded = self.recording.take().map(|r| r.ghost);
         let Some(ghost) = recorded.filter(|g| g.frames.len() < MAX_FRAMES) else {
             return;
         };
         let ghost = Ghost { entry, ..ghost };
         let exact = !key.class.is_empty();
-        self.own.fetch(Some(key));
+        self.own.fetch(Some(key), out);
         let beaten = |g: &Arc<Ghost>| match exact {
             true => ghost.total() < g.total(),
             false => tenths(ghost.total()) < tenths(g.total()),
@@ -570,17 +582,18 @@ pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
         if let Some(r) = g.recording.as_mut() {
             r.take(car, now, true);
         }
-        g.keep(key, entry);
+        g.keep(key, entry, runs.sets_out());
         g.seen = None;
     }
     let run = runs.run.as_ref().map(|r| &r.1);
     let seen = Some((run.map(|r| r.phase), runs.ghost, car.car_gen));
     if seen != g.seen {
         g.seen = seen;
-        g.own.fetch(runs.ghost_key(sim));
+        let out = runs.sets_out();
+        g.own.fetch(runs.ghost_key(sim), out);
         let best = Some(runs.place_best_key()).filter(|_| runs.ghost == Choice::Place);
         g.rival
-            .fetch(best.flatten().filter(|k| Some(k) != g.own.key.as_ref()));
+            .fetch(best.flatten().filter(|k| Some(k) != g.own.key.as_ref()), out);
     }
     let Some(run) = run.filter(|r| r.phase == Phase::Running) else {
         g.recording = None;
@@ -588,7 +601,7 @@ pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
     };
     if g.recording.as_ref().is_none_or(|r| r.t0 != run.t0) {
         let mut r = Recording::new(car, run.t0);
-        r.placed = runs.deck.as_ref().map(|d| d.at);
+        r.placed = runs.placed();
         g.recording = Some(r);
     }
     if let Some(r) = g.recording.as_mut().filter(|r| now > r.at) {
@@ -644,7 +657,7 @@ fn draw(
             false => sim.0.ticks as f64 * crate::sim::DT,
         };
         let running = run.filter(|r| r.phase == Phase::Running && now >= r.t0);
-        let placed = runs.deck.as_ref().map(|d| d.at);
+        let placed = runs.placed();
         let view = running.and_then(|r| {
             d.ghost
                 .view_placed(now - r.t0, crate::origin::get(), placed)
@@ -699,7 +712,7 @@ fn draw(
     let place = own
         .iter()
         .find(|(of, a)| of.0 == 0 && a.car_gen == like.car_gen && like.kind == sim.0.cars[0].kind)
-        .and_then(|(_, a)| a.offset);
+        .map(|(_, a)| a.offset);
     let root = car_view::spawn_kind(
         &mut commands,
         like,
@@ -948,7 +961,7 @@ mod tests {
         };
         let mut finish = |k: &str, total: f64| {
             g.recording = Some(Recording::new(&car, 0.0));
-            g.keep(key(k), result(&key(k), total));
+            g.keep(key(k), result(&key(k), total), None);
             g.best().map(|b| b.total())
         };
         assert_eq!(finish("a", 60.0), Some(60.0));
@@ -976,6 +989,16 @@ mod tests {
         assert!(!of(60.0).is_of(&key("bus", "circuit", "v")));
         assert!(!of(60.0).is_of(&key("bus", "yard", "w")));
         assert!(!of(0.0).is_of(&key("bus", "yard", "v")), "never beaten");
+    }
+
+    /// A ghost kept in other metres than the scene's now does not set out at its start line.
+    #[test]
+    fn a_ghost_of_other_metres_does_not_set_out_here() {
+        let (g, seen) = drive(CarKind::Scheggia, 1.0, 1);
+        let p = seen[0].1;
+        assert!(g.sets_out_at([p[0], p[2]]));
+        assert!(!g.sets_out_at([p[0] + 200.0, p[2]]));
+        assert!(!Ghost::default().sets_out_at([0.0; 2]), "nothing recorded");
     }
 
     /// The ghost in the game's own systems: none before the clock runs; then there with its

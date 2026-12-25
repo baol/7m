@@ -1,20 +1,19 @@
 # The car models in the game, of assets/models/ (in the repository, compiled into the game).
 #
-# They are the models built in code, as `7m --export-models assets/models` writes them; the
-# tests hold the files to the export and this list to the files. After a new export:
-#   cd assets/models && shasum -a 256 cars/*.glb parked/*.glb
-# and its lines go here. docs/developing.md has the steps.
-
-c7d847f681b19243e581672a9c031a49c6fd47259037d9833114c55d89b0854d  cars/bus.glb
-d40b528fa39d3f8586cfc579c8fed894b49f3f1993108a949ab456183c516e68  cars/camoscio.glb
-184db611223998a2e0360be2f6970ceda0e75dd79e13a8d2e549baf05c731a14  cars/paciosa.glb
-43a5e6ea9049dc064e26ccd5a9425596b22efe99cc7efe31df372d20ab0ae18e  cars/peperina.glb
-59fc12e536e1b1c71455184a55a962cc8ecbd99d0738c0be24f653da5510eea5  cars/piera.glb
-d9dae0a59446af2a0709de630ff38110c134ce63bc50d06819b13af45af2b4c8  cars/scheggia.glb
+# The cars' files are built from their sources by `models/build.sh` (each car's built.txt says
+# from what); parked/berta.glb is the model built in code, as `7m --export-models` writes it.
+# people/ holds the figures in the cars' seats, made in Blender, whose files are their source.
+# A test holds this list to the files. After a build or a new export:
+#
+#   (cd assets/models && shasum -a 256 cars/*.glb parked/*.glb people/*.glb)
+#
+3878846ca962e10fc2b4f96dca9e3a10e89385053981c4f4867edfd4f0705337  cars/bus.glb
+d129e366b0cd3368816d6bf6f3e1ee0252cf59a44eae5f0f568b8238f192d5a5  cars/camoscio.glb
+dc978e2bee17c7c4c9e4cc616e904103082f88a38cff619900a4dce0821da993  cars/paciosa.glb
+a2e7ccf9c96ac39c56d901a0233599d6a65e80f90915d84f49f132d5fe52179f  cars/peperina.glb
+6ace430bea7f1b085b37c9e07c7723e38a27038008b1622f8fae6434462a2fc2  cars/piera.glb
+5a38c971830162cadc0e47a40bf1bd4002d0f5db87b9112d796cfe0ab3a62478  cars/scheggia.glb
 89fbcb2c974f1146fb9c1f7b372132c8e61413f7730e357aa83b510c51b8e484  parked/berta.glb
-80cf627f6ff6b6e486de08d2bb65e1e1d3e4447fd20ef3b2c58f9209dfaacbdf  parked/camoscio.glb
-9fea6f74d09093be2e7e0335bd94728648035b6533de9601b7acf53d88948ef5  parked/codamozza.glb
-3a09aab71ef817990a460622919e073b969072af247968674879c938ba15225b  parked/lepre.glb
-f7134070e283efbfbf837ee6340143e227514746f688b7c5e6e91d454723b7b7  parked/paciosa.glb
-49f2e56fded1d811e1d488c299c207cb71a3d25eb9a6c3e37d38f5be7ebf78ba  parked/peperina.glb
-5460adf11711f6dc6a4f438df9608bbbadf5037f60b1689c8e139fd24d354ae7  parked/piera.glb
+a9e61fcd91ded80479b9bcbf42e08d729abb9c3c8c48944a6d66e1fcb7a700f2  parked/codamozza.glb
+0f2f8cb16450e00ccc19cb417b092fd62db57e99d0be92deacef730edafb5a86  parked/lepre.glb
+289695c706953ff561e7408057aab53c570b5543908274f83264f6b44c4bcfd7  people/figure.glb

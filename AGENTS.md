@@ -93,7 +93,7 @@ on their screen:
 
 ```sh
 export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
-export M7_SCENES=$PWD/assets/scenes        # the baked road scene
+export M7_SCENES=$PWD/assets/scenes        # the scene files the tests read
 cargo build --release --workspace          # no warnings allowed
 cargo test --release --workspace --no-fail-fast
 cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
@@ -161,31 +161,49 @@ tests first and follow them.
    bands with their period figure beside them, not fits.
 3. **A second reader.** A physics patch is read by a separate reviewer who checks the
    figures against sources before it is committed; its findings go back as one list.
-4. **Body** (`crates/m7-app/src/vehicles.rs`): a `VehicleKind` with its `VehicleSpec` and
-   its driven body, fitted to drawings or published dimensions by measurement, about 1500
-   triangles, wheels as separate parts so the physics can move them. Meshes of the
-   existing kinds are asserted bit-identical by hash tests: add rows, do not edit them.
-   `VehicleKind::car` says which car the kind is when driven: with `--models` one file then
-   serves both ("Car models as GLB files" in `docs/developing.md`). The models' files live in
-   `assets/models/`, a copy of what the builders make: after a new or changed model write them
-   again ("The model files in the game", same page).
-   `parking.rs` parks every kind at the roadside or names it as one that is not parked
-   (its fallbacks and its test).
+4. **Drawing** (`models/`, `assets/models/`). Its drawing is its model file, body, cabin and
+   all. No body and no cabin of a new car is built in code.
+   - Its sources are a folder `models/cars/<key>/`, built by `models/build.sh` into
+     `assets/models/cars/<key>.glb` ("Building a car" in `models/README.md`; "The model files in
+     the game" in `docs/developing.md`), with its line in `packaging/models.txt` and in
+     `model_files.rs`. It is fitted to drawings or published dimensions by measurement, with its
+     wheels, its steering wheel, its needles and its lever as nodes of their own, so the physics
+     can move them.
+   - The file says how its parts work: the driver's eye, the needles' scales, the lever's gate,
+     how clear the glass is, the rods tied to the axle, the cabin's light, the springs that do not
+     show ("What a car says to the game" in `models/README.md`, written with
+     `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
+     place", same page); the figure that sits there is one file, shared by every car.
+     `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
+     written by hand: add the new car to it.
+   - A car that is parked at the roadside too is a `VehicleKind` with its dimensions
+     (`VehicleSpec`); `VehicleKind::car` says which car the kind is when driven, and one file then
+     serves both ("Car models as GLB files" in `docs/developing.md`). `parking.rs` parks every
+     kind at the roadside or names it as one that is not parked (its fallbacks and its test).
+   - Code holds no car's body and no cabin. It holds what moves without a node: the suspension
+     links, the strain-coloured frame and the contact shadow, drawn from the physics, and la
+     Piera's cloth roof as it slides, with the daylight that falls into her cabin through it
+     (`cloth_roof.rs`; the cloth's own shape in `vehicles.rs`). It also holds the builders in
+     `vehicles.rs` of the parked kinds and, for the tests alone, of the driven city car (la
+     Piera), the driven 4x4 (il Camoscio), the driven bus, the driven saloon (la Paciosa) and
+     the driven cup hatchback (la Peperina), whose meshes are asserted bit-identical by hash
+     tests: their rows are not edited.
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
-   follow `cars/piera.rs` and `cars/peperina.rs`.
+   follow `cars/camoscio.rs`, and `cars/peperina.rs` for a car with options.
    - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
-     and underbody (the outline here, the underbody in its physics; la Scheggia's outline
-     is `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the
-     speedometer (the rev counter comes from the engine's own limits), the engine voice
-     (pitched from the engine's cylinders and firing intervals), the steering-wheel turn,
-     its setups folder `setups/<car>/`, its body (`VehicleKind`) and cabin, its tyre sets
-     and their pressure law (`tuning::PressureLaw`; a car whose pressure does not do what
-     the shared law's text says writes its own pressure tunables with its own text, as la
-     Paciosa does), its own tunables and ranges and the common ones it hides
-     (`hidden_tunables`), and its options: one `CarOption` each, with its drawer row,
-     command-line flag and key in `car.json`. Where an option lives (`Holder`) decides how
-     it behaves: a setting is saved when chosen, a part the car keeps is fitted whenever
-     the car is chosen and saved when it changes, a part only fitted is the setup's.
+     and underbody (the outline here, the underbody in its physics; la Scheggia's outline is
+     `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the speedometer
+     (the rev counter comes from the engine's own limits), the engine voice (pitched from
+     the engine's cylinders and firing intervals), the steering-wheel turn, its setups
+     folder `setups/<car>/`, its body (`car_view::Body::File`, with its `VehicleKind` if it
+     is a parked kind), its tyre sets and their pressure law (`tuning::PressureLaw`; a car
+     whose pressure does not do what the shared law's text says writes its own pressure
+     tunables with its own text, as la Paciosa does), its own tunables and ranges and the
+     common ones it hides (`hidden_tunables`), and its options: one `CarOption` each, with
+     its drawer row, command-line flag and key in `car.json`. Where an option lives
+     (`Holder`) decides how it behaves: a setting is saved when chosen, a part the car keeps
+     is fitted whenever the car is chosen and saved when it changes, a part only fitted is
+     the setup's.
    - Its command-line entries come from the same descriptor: `--car <key>` from the
      table, and each option's `Flag` carries the flag's name, the name of its value, the
      values it takes (`names`), and its `--help` lines, default and example
@@ -193,31 +211,22 @@ tests first and follow them.
      nothing is added to `cli::OPTIONS` for a car. Cars may share a flag: it goes to the
      driven car if it has one, otherwise to the first car in the table that does, the
      help lists each car's lines and values under the one flag, and a value the run's
-     car does not take stops the run. How the glass of its body is tinted is the
-     model's (`vehicles::GlassTint` on its `VehicleMesh`).
+     car does not take stops the run.
    - `cars/<name>/selftest.rs`: its part of the self-test (lines after the existing ones).
-   - Its cabin for the cockpit camera, a `car_view::Cabin` in `cars/<name>/cabin.rs`
-     (the place for new cars, as la Paciosa's; the two older cabins, `piera_cabin.rs`
-     and `peperina_cabin.rs`, stay beside each other at the top).
-   - `vehicles.rs`: the driven body's builder (wheels as parts, glass apart) and its
-     rows in the hash tests; a parked kind's mesh is not edited, the driven body is a
-     code path of its own. `--show-vehicle` shows the parked kinds only (with
-     `,body`, a parked kind without its wheels); a driven body with a builder of its
-     own (la Paciosa's four-door) is seen by driving it: `--screenshot --car <name>`.
-   - `car_view.rs`: only when the cabin needs a mechanism the others lack. Dials on any
-     scale are `DialNeedle` (speed or engine speed, 270 degrees); the wheel, the lever
-     and the tied parts are there already.
+   - `car_view.rs`: only when the car has a part that moves in a way the others lack: a marker
+     component and the system that moves it. The needles, the steering wheel, the lever, the
+     shift lamps and the rods tied to the axle are there, each moved by what its node says. The
+     car is seen by driving it: `--screenshot --car <name>`; `--show-vehicle` shows the parked
+     kinds.
    - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
    - `cars/mod.rs`, the table: its `mod` line, its `CarKind`, and the same place in the
      enum, `ALL` and `TABLE`; `--car`, the O cycle, the drawer's rows, the saved choice
      and the touch menu's car row come with it. The touch menu's 4x4 and engine rows and
      the touch layer's ROOF button are shown by what the descriptor says (a transfer
      case, more than one engine, an option with `Role::Roof`).
-   - `model_contract.rs`: the car's parts in `driven`; `model_export.rs`: a new marker
-     component's name in `what_is`; and a part of a new name in the node table of `docs/developing.md`
-     ("Car models as GLB files"). `model_car.rs`: a row in `works` for its triangles, its
-     lever's gate, its shift lamps and a dial whose law is not `DialNeedle`'s, and a part of
-     a new name in `what_is` there (its tests take the car from the table).
+   - `model_contract.rs`: the parts its file must have, in `driven`. A part of a new name: in
+     `what_is` of `model_car.rs` and in the node table of `docs/developing.md` ("Car models as GLB
+     files"); what its node says beside its shape: in `model_extras.rs` and `models/README.md`.
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - Words written by hand: `cli.rs` only where a fixed option's text names cars (the
      `--car` and `--setup` entries' examples and defaults), `web.rs` (its notes on
@@ -279,9 +288,11 @@ entry and its course; none of them is edited for a new challenge.
      index.
    - The lot's triangle budget at `low` (`world::tests::lot_scene_triangles`,
      `bench::BUDGET_TRIS_TARGET`, 400,000): on 19 December 2026, with the parked cars'
-     real bodies on `low`, the lot drew 376,825; on 24 December 2026 it draws 376,705, so **23,295
-     triangles of headroom** (the start flags of 21 December, 68 triangles each, took the
-     place of the light columns, 96, and the minimap's dot meshes, 32, over the two boxes). A new challenge's own start flag, board and dot are
+     real bodies on `low`, the lot drew 376,825; on 25 December 2026 it draws 381,425, so **18,575
+     triangles of headroom** (376,783 with the parked cars built in code, as the test counts
+     them, and 4,642 more with their model files, which the game says at its start; the start flags of 21 December, 68 triangles each, took the
+     place of the light columns, 96, and the minimap's dot meshes, 32, over the two boxes;
+     the boxes' sides draped on the ground, one drawing path for every start, added 78). A new challenge's own start flag, board and dot are
      shared meshes; its ground and what stands on it need room found first (a coarser
      mesh at `low` elsewhere) or the owner's word on the budget. Report the frame rate
      of anything that draws more.
@@ -317,8 +328,7 @@ entry and its course; none of them is edited for a new challenge.
 - The parking lot is built in code. Real-road scenes are baked from map and elevation
   data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
   credits, the baking steps and how to edit the map or rebake one village. Edit a place
-  with the edit loop there (`m7-bake --region ... --watch` and `7m --watch-scene`), and
-  read `docs/scene-data-sites.md` before fetching any data.
+  with the edit loop there (bake the bricks it touches, start the game again), and read `docs/scene-data-sites.md` before fetching any data.
   `docs/building-a-town.md` says how a place is made drivable and how a branch with a map
   in progress is brought up to date with these tools.
 - `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
@@ -329,16 +339,21 @@ entry and its course; none of them is edited for a new challenge.
   so every branch and worktree bakes the same inputs without the network. A checkout's
   `data/` only links there. The small inputs tracked in git (`window.json`, `osm*.json`,
   `ortho.json`) are the reference: the copies in the folder must match the branch being
-  baked.
-- Every scene in the scene list is baked for a release: the scene pack and every release
-  package carry all of them, baked from the same commit.
-- Baked scene files are not in the repository. They are assets of a `scenes-N` GitHub
-  release, listed with their checksums in `packaging/scenes.txt`, and
-  `scripts/fetch-scenes.sh` downloads them into `assets/scenes/`. After a rebake: upload
-  the new files to a new `scenes-N` release (with the owner's word), update
-  `packaging/scenes.txt`, and check `SCENE-LICENCE.md` still credits every source.
-- A new scene needs its entry in the scene list (`--scene`, the G cycle), start points,
-  the manual and `docs/real-roads.md`.
+  baked, and the baker stops when they do not (`--own-inputs` for a trial).
+- A player drives in two scenes: the parking lot, and the world, read from scene bricks
+  (format v11) alone. The game asks no host for anything before the player chooses the online
+  bricks or gives an address; every request goes out in one place
+  (`world_fetch::Fetcher::call`).
+- Every place is baked into the one set of bricks for a release, from the same commit: the
+  pack in every release package and the online set. The pack is a zip on a GitHub release,
+  listed with its checksum in `packaging/bricks.txt`; `scripts/fetch-bricks.sh` unpacks it
+  into `assets/world/v11/`. After a rebake: upload the new pack and the online set (with the
+  owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
+  `SCENE-LICENCE.md` still credit every source.
+- The scene files (`.m7scene`) are what the bricks are cut from, and what the tests hold them
+  to: `packaging/scenes.txt`, `scripts/fetch-scenes.sh`, `assets/scenes/`.
+- A new place needs its region in the bricks, its places for G and `--at`, the manual and
+  `docs/real-roads.md`.
 
 ## Plans on GitHub
 

@@ -8,7 +8,7 @@
 //! too, as a driver does: over the inside shoulder, by the car's own figures
 //! (`cars::LookBack`).
 
-use crate::car_view::iso_to_transform;
+use crate::car_view::{iso_to_transform, DriversEye, SimCarOf};
 use crate::views::{Follows, StartViews, ViewId};
 use crate::SimRes;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
@@ -222,6 +222,9 @@ pub struct CamState {
     /// A camera fixed in the car (eye and target in the chassis frame, vertical field of
     /// view in degrees), for `--eye`: a cabin seen from a chosen place.
     pub car_eye: Option<(Vec3, Vec3, f32)>,
+    /// The camera is on its way down from the globe and not at its place yet
+    /// (`globe_shot::fly`).
+    pub on_the_way: bool,
     /// Reversing, and the time of the car it was last stepped at (`None`: settle afresh).
     watch: ReverseWatch,
     watch_t: Option<f64>,
@@ -268,6 +271,7 @@ impl Default for CamState {
             initialised: false,
             fixed: None,
             car_eye: None,
+            on_the_way: false,
             watch: ReverseWatch::default(),
             watch_t: None,
             swing_turn: 0.0,
@@ -385,6 +389,15 @@ impl CamState {
         } else {
             (self.look_back - dt / LOOK_S).max(back_to)
         };
+    }
+
+    /// Whether the view is from the driver's own eyes: the cockpit camera, with no fixed one in
+    /// its place (`fixed`, `car_eye`), once it is there (`on_the_way`).
+    pub fn from_the_seat(&self) -> bool {
+        self.mode == CamMode::Cockpit
+            && self.fixed.is_none()
+            && self.car_eye.is_none()
+            && !self.on_the_way
     }
 
     /// How far through the turn to look back the driver in the cockpit is (0 .. 1, linear
@@ -1204,6 +1217,7 @@ fn update_camera(
     offscreen: Option<Res<OffscreenTarget>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     huds: crate::views::HudCams,
+    eyes: Query<(&SimCarOf, &DriversEye)>,
     // The view the button now held went down over.
     mut pressed_on: Local<Option<ViewId>>,
 ) {
@@ -1232,11 +1246,14 @@ fn update_camera(
                 0.0
             },
         };
+        let kind = sim.0.cars[follows.car].kind;
+        let eye = (eyes.iter()).find(|(of, eye)| of.0 == follows.car && eye.car == kind);
         let (at, fov, height) = view_from(
             &mut st,
             &sim.0,
             &rewind,
             follows.car,
+            eye.map(|(_, eye)| eye.at),
             reverse.view,
             orbiting,
             dt,
@@ -1252,12 +1269,15 @@ fn update_camera(
 }
 
 /// One frame of a view's camera on car `i`: where it is, its vertical field of view [deg]
-/// and the height its fog is thinned for (`world::FogBase::falloff`) [m].
+/// and the height its fog is thinned for (`world::FogBase::falloff`) [m]. `eye`: the driver's
+/// eye of the car as drawn (None: not drawn from a file yet, `CarCamera::eye`).
+#[allow(clippy::too_many_arguments)]
 fn view_from(
     st: &mut CamState,
     sim: &crate::sim::Sim,
     rewind: &crate::telemetry::Rewind,
     i: usize,
+    eye: Option<Vec3>,
     reverse: ReverseView,
     mouse: Orbiting,
     dt: f32,
@@ -1267,7 +1287,10 @@ fn view_from(
     let fwd = car.rotation * Vec3::X;
     let flat_fwd = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
     // Where the cameras sit on this car.
-    let cc = sim.cars[i].kind.camera();
+    let mut cc = sim.cars[i].kind.camera();
+    if let Some(eye) = eye {
+        cc.eye = eye.to_array();
+    }
 
     // Reversing: from the gear and speed of the car shown, stepped in its own
     // time (sim or replay time), so a replay turns the camera where the drive did.
@@ -2116,7 +2139,7 @@ mod tests {
             ..default()
         };
         let frame = |st: &mut CamState| {
-            view_from(st, &sim, &rewind, 0, ReverseView::Turn, Orbiting::default(), 1.0 / 60.0).0
+            view_from(st, &sim, &rewind, 0, None, ReverseView::Turn, Orbiting::default(), 1.0 / 60.0).0
         };
         let (car, _) = shown_car(&sim, &rewind, 0);
         let at = frame(&mut st);
@@ -2132,6 +2155,21 @@ mod tests {
         assert!(at.rotation.angle_between(car.rotation * look) < 1e-3);
         let back = at.rotation * Vec3::NEG_Z;
         assert!(back.dot(car.rotation * Vec3::X) < -0.8, "{back:?}");
+        // The eye of the car as drawn before the car table's, forwards and back.
+        let drawn = crate::cars::CarCamera {
+            eye: (Vec3::from_array(cc.eye) + Vec3::new(0.1, 0.2, 0.0)).to_array(),
+            ..cc
+        };
+        for t in [0.0, 1.0] {
+            st.watch.on = t > 0.0;
+            st.look_back = t;
+            let eye = Some(drawn.eye.into());
+            let still = Orbiting::default();
+            let how = ReverseView::Turn;
+            let at = view_from(&mut st, &sim, &rewind, 0, eye, how, still, 1.0 / 60.0).0;
+            let (eye, _) = cockpit_seat(&drawn, t);
+            assert!(close(at.translation, car.transform_point(eye)), "{t}");
+        }
     }
 
     fn settled(cc: &crate::cars::CarCamera) -> CamState {

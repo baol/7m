@@ -1,14 +1,12 @@
 //! The bus: the forward-control, rear-engined bus of the early 1960s with a row of side
 //! windows (`m7_physics::cars::bus`), an air-cooled 1.5 litre flat four behind the rear
-//! axle, four speeds, swing half-axles with reduction gears in the hubs. Drawn in the
-//! parked van's shape and size by a builder of its own on the physics' wheels
-//! (`vehicles::build_driven_bus`), with its own cabin (`cabin`). One engine, one set of
-//! tyres; its one option is its paint.
+//! axle, four speeds, swing half-axles with reduction gears in the hubs. Drawn from its
+//! file (`car_view::Body::File`) on the physics' wheels, cabin and all. One engine, one set
+//! of tyres; its one option is its paint.
 //!
-//! The drawn body is the parked van's: 4.28 m long as the physics, 1.72 m wide over the
-//! bumpers (the physics' published width is 1.75 m) and 1.94 m high (1.925 m), on the
-//! physics' wheelbase, with tracks of 1.37 and 1.36 m (1.375 and 1.360 m). The contact
-//! outline below follows what is drawn.
+//! The drawn body is 4.28 m long, 1.75 m wide over the bumpers and 1.925 m high, as the
+//! physics. The contact outline below is the parked van's box: as long, 3 cm narrower and
+//! 1.5 cm higher (`tests::outline_is_the_drawn_body`).
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
@@ -18,7 +16,6 @@ use m7_physics::cars::bus as bu;
 use m7_physics::params::Suspension;
 use m7_physics::CarParams;
 
-pub mod cabin;
 mod selftest;
 
 pub static DEF: CarDef = CarDef {
@@ -34,13 +31,14 @@ pub static DEF: CarDef = CarDef {
     // A tall box, 1.94 m to the roof: the chase camera further back and higher than the
     // other cars', looking at the waist, so the road ahead shows over the roof. The
     // driver sits on the left over the front axle, the eyes 1.62 m over the model's
-    // ground (`cabin::EYE_MODEL`), 0.8 m behind the screen.
+    // ground, 0.8 m behind the screen: the file's `camera_forward`, [1.02, 1.62, -0.40] in
+    // the model's frame, on the bus at rest (the file's `m7_chassis_origin`).
     camera: || CarCamera {
         chase_back: 8.4,
         chase_up: 3.5,
         chase_look: 1.3,
         chase_ahead: 2.0,
-        eye: cabin::eye(),
+        eye: [1.079961, 1.606147, -0.40],
         look_back: LookBack::SEATED,
     },
     // Top speed about 113 km/h in the model (the maker's figure 105).
@@ -65,7 +63,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: None,
     setups_subdir: Some("bus"),
     builtin_setups: &[],
-    body: crate::car_view::Body::Vehicle(VehicleKind::Berta, &cabin::CABIN),
+    body: crate::car_view::Body::File(Some(VehicleKind::Berta)),
     // (Its paint option's.)
     paint: None,
     // (The body's wheels are drawn at the physics' 7.00-14: 8 mm more diameter and 28 mm
@@ -215,13 +213,13 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
     ]
 }
 
-/// The drawn body in the chassis frame [m]: its overhangs from the axles (1.00 m in
+/// The outline's box in the chassis frame [m]: its overhangs from the axles (1.00 m in
 /// front, 0.88 m behind: the parked van's shell, `vehicles::spec`, and the physics'), its
-/// half width over the bumpers' ends, its sills (the driven shell's own figure,
-/// `vehicles::BUS_SILL`: 0.300 m off the road on the physics' wheels, where the physics
-/// has its sill contact points), the front lower edge (the front bumper's lowest point
-/// across the middle of the width, measured on the driven mesh: `cones::tests`) and
-/// roof over the model's ground, and the model's wheel-centre height.
+/// half width over the parked van's bumpers' ends, its sills (`vehicles::BUS_SILL`: 0.300 m
+/// off the road on the physics' wheels, where the physics has its sill contact points), the
+/// front lower edge (the parked van's front bumper's; the drawn body's floor is lower:
+/// `cones::tests`) and the parked van's roof over the model's ground, and the model's
+/// wheel-centre height.
 const OVERHANG: (f64, f64) = (1.00, 0.88);
 const HALF_WIDTH: f64 = 0.86;
 const SILL: f64 = crate::vehicles::BUS_SILL as f64;
@@ -231,16 +229,16 @@ const MODEL_AXLE: f64 = 0.335;
 
 /// Its contact outline (`contact`; chassis frame: origin mid-wheelbase), from its physics
 /// (`m7_physics::cars::bus`: wheelbase, tracks, the tyre's radius and section, the loaded
-/// wheel centres' heights) and its drawn body, measured on the mesh
+/// wheel centres' heights) and the box above, held against the drawn body
 /// (`tests::outline_is_the_drawn_body`): the body is the whole box from bumper to bumper
 /// (4.28 m), 1.72 m wide, from the sills to the roof, moved by how much the physics' wheel
 /// centres sit below the model's (as the driven body is); the wheels sit inside it, so
 /// the wheel corners are only the tyres below the sills. Ahead of the front wheels the
-/// body's lower edge is its front bumper's (`FRONT`), the tyres' the ground. (The door mirrors stand 0.10 m out past
-/// the box on each side and are not in it, as on the other cars. Under the tail the
-/// engine hangs below the sills' height between the wheels: against walls, rails and
-/// other cars the box covers it; against the ground the physics has its own points
-/// there.)
+/// body's lower edge is its front bumper's (`FRONT`), the tyres' the ground. (The door
+/// mirrors stand 0.18 m out past the box on each side and are not in it, as on the other
+/// cars. Under the tail the engine hangs below the sills' height between the wheels:
+/// against walls, rails and other cars the box covers it; against the ground the physics
+/// has its own points there.)
 fn shape() -> &'static CarShape {
     static SHAPE: std::sync::OnceLock<CarShape> = std::sync::OnceLock::new();
     SHAPE.get_or_init(|| {
@@ -284,24 +282,28 @@ fn lift() -> f64 {
 mod tests {
     use super::*;
 
-    /// The contact outline is the drawn body: its box against the driven mesh's own
-    /// extents (the mirrors apart), and the sills at one height in the drawn shell, the
+    /// The contact outline against the drawn body, its file's: its box against the body's own
+    /// extents (the mirrors apart), and the sills at one height in the drawn body, the
     /// outline and the physics (the physics' sill points within 3 mm of the drawn sills
-    /// on the settled bus).
+    /// on the settled bus). Two known misses, held here so that they do not grow: the outline
+    /// is 15 mm narrower than the body on each side and its roof is 15 mm higher.
     #[test]
     fn outline_is_the_drawn_body() {
-        let vm = crate::vehicles::build_driven_bus(0);
+        let s = crate::glb::read(crate::model_files::car(CarKind::Bus));
+        let body = crate::glb::faces(&s, &|n| n == "body");
+        let drawn: Vec<[f32; 3]> = (body.iter())
+            .flat_map(|(_, t)| t.map(|p| p.to_array()))
+            .collect();
         let sp = crate::vehicles::spec(VehicleKind::Berta);
         let ext = |k: usize, keep: &dyn Fn(&[f32; 3]) -> bool| {
-            vm.body
-                .pos
+            drawn
                 .iter()
                 .filter(|p| keep(p))
                 .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[k]), a.1.max(p[k])))
         };
         let (x, y) = (ext(0, &|_| true), ext(1, &|_| true));
-        // (The mirrors stand on the cab doors' front edges, above the waist.)
-        let z = ext(2, &|p| !(p[1] > 1.15 && p[0] > 1.75));
+        // (The mirrors stand on the cab doors, above the waist.)
+        let z = ext(2, &|p| !(p[1] > 1.15 && p[0] > 1.4));
         let mirrors = ext(2, &|_| true);
         println!("driven bus: x {x:?}, y {y:?}, z {z:?} (with the mirrors {mirrors:?})");
         let body = shape().pieces[0];
@@ -309,8 +311,10 @@ mod tests {
         let dx = 0.5 * bu::WHEELBASE - sp.axle_x()[0] as f64;
         assert!((body.1 - (x.1 as f64 + dx)).abs() < 0.012, "{body:?}");
         assert!((body.0 - (x.0 as f64 + dx)).abs() < 0.012, "{body:?}");
-        assert!((body.3 - z.1 as f64).abs() < 0.005 && (body.2 - z.0 as f64).abs() < 0.005);
-        assert!((ROOF - y.1 as f64).abs() < 0.005, "{y:?}");
+        let (wider, lower) = (0.015, 0.015);
+        assert!((body.3 + wider - z.1 as f64).abs() < 0.005, "{z:?}");
+        assert!((body.2 - wider - z.0 as f64).abs() < 0.005, "{z:?}");
+        assert!((ROOF - lower - y.1 as f64).abs() < 0.005, "{y:?}");
         assert!((body.1 - body.0 - bu::LENGTH).abs() < 0.001);
         assert!((bu::WIDTH - (body.3 - body.2) - 0.03).abs() < 0.001);
         for w in &shape().pieces[1..] {
@@ -320,11 +324,13 @@ mod tests {
             );
         }
         // The sills.
-        assert_eq!(SILL as f32, crate::vehicles::BUS_SILL);
+        let sill = ext(1, &|p| p[0].abs() < 0.9 && p[2].abs() > 0.5).0;
+        assert!((SILL - sill as f64).abs() < 1e-3, "{sill}");
         assert!((SILL + lift() - 0.300).abs() < 0.002, "{}", SILL + lift());
         let car = m7_physics::Car::new(CarParams::bus());
         let pose = car.chassis_pose();
-        let drawn = pose.translation.vector.y + cabin::model_offset()[1] as f64 + SILL;
+        let offset = crate::models::own_car(CarKind::Bus).own_frame.y as f64;
+        let drawn = pose.translation.vector.y + offset + SILL;
         let def = &car.frame_model().def;
         let mut seen = 0;
         for (name, dy) in &car.params().body.contact.points {

@@ -1,8 +1,8 @@
 //! The cup hatchback: the five-door front-drive supermini of about 2000 prepared for club
-//! circuit racing (`m7_physics::cars::peperina`), drawn from its vehicle model with
-//! its own cabin (a race seat, a cage, a rev counter with shift lights). Its options: its
-//! tyres and engine, which it keeps from one choice of it to the next (`Holder::Kept`),
-//! and its livery.
+//! circuit racing (`m7_physics::cars::peperina`), drawn from its file
+//! (`car_view::Body::File`), its bare cabin with it (a race seat, a cage, a rev counter with
+//! shift lights). Its options: its tyres and engine, which it keeps from one choice of it to
+//! the next (`Holder::Kept`), and its livery.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
@@ -37,13 +37,14 @@ pub static DEF: CarDef = CarDef {
     // A low car: the chase camera a little lower than the hatchback's. The driver sits on
     // the left in a race seat, low and back: the eyes about 1.05 m off the ground under
     // the 1.34 m roof (helmet clear of the cage's roof bars), about 0.5 m behind the
-    // steering wheel's centre (`peperina_cabin`).
+    // steering wheel's centre: the file's `camera_forward`, [-0.21, 1.08, -0.36] in the
+    // model's frame, on the car at rest on its slicks (the file's `m7_chassis_origin`).
     camera: || CarCamera {
         chase_back: 6.3,
         chase_up: 2.1,
         chase_look: 0.8,
         chase_ahead: 2.0,
-        eye: crate::peperina_cabin::eye(),
+        eye: [-0.131043, 1.073646, -0.36],
         // (The seated driver's figures, more than a harnessed driver in a bucket seat
         // could turn: a liberty, so that the view back is of use; an assumption.)
         look_back: LookBack::SEATED,
@@ -65,7 +66,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: None,
     setups_subdir: Some("peperina"),
     builtin_setups: &[],
-    body: crate::car_view::Body::Vehicle(VehicleKind::Peperina, &crate::peperina_cabin::CABIN),
+    body: crate::car_view::Body::File(Some(VehicleKind::Peperina)),
     // (Its livery option's.)
     paint: None,
     drawn_tyre: Some(drawn_tyre),
@@ -151,7 +152,7 @@ pub static DEF: CarDef = CarDef {
                 names: |_| options::palette_names(crate::vehicles::PALETTE.len()),
                 help: FlagHelp {
                     about: "La Peperina's livery this run: a palette colour by name or number\n\
-                            (0 to 15; a larger number goes round again), two-tone with white.",
+                            (0 to 15; a larger number goes round again), the colour of the body.",
                     default: "the livery last chosen in the drawer (red)",
                     example: "--car peperina --livery sea-blue",
                 },
@@ -305,16 +306,18 @@ fn set_bar_mm(p: &mut CarParams, mm: f64) {
 
 /// Its contact outline (`contact`) on tyre set `set` (chassis frame: origin
 /// mid-wheelbase), from its physics (`m7_physics::cars::peperina`: wheelbase, tracks, the fitted tyre's
-/// radius and section width, the loaded wheel centres' height) and its drawn body: the
+/// radius and section width, the loaded wheel centres' height) and the body built in code: the
 /// body is the whole box from bumper to bumper (3.828 m, overhangs 0.77 / 0.612 m), the
-/// body's width (1.634 m), from the sills to the roof as drawn (0.17 and 1.31 m over the
-/// prop's ground, moved by how much the physics' wheel centres sit above or below the
-/// prop's 0.25 m, as the driven body is); the wheels sit inside it, so the wheel corners
-/// are only the tyres below the sills. The frame's ground is the slick's: the bigger road
+/// body's width (1.634 m), from the sills to the roof (0.17 and 1.31 m over the prop's
+/// ground, moved by how much the physics' wheel centres sit above or below the prop's
+/// 0.25 m, as the driven body is); the wheels sit inside it, so the wheel corners are only
+/// the tyres below the sills. How far the drawn body is off it is held in
+/// `tests::outline_is_the_drawn_body`. The frame's ground is the slick's: the bigger road
 /// tyre reaches below it by the difference of the radii (the axles do not move in the
 /// frame, the tyre lifts the car). Ahead of the front wheels the body's lower edge is its
-/// front spoiler's, 0.175 m over the prop's ground, moved the same way (the drawn body's
-/// lowest point there, measured: `cones::tests`), the tyres' their own lower edge.
+/// front spoiler's, 0.175 m over the prop's ground, moved the same way (measured on the body
+/// built in code; the drawn body's is higher: `cones::tests`), the tyres' their own lower
+/// edge.
 fn shape(set: TyreSet) -> &'static CarShape {
     static SHAPES: [std::sync::OnceLock<CarShape>; 2] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
@@ -348,4 +351,59 @@ fn shape(set: TyreSet) -> &'static CarShape {
             ],
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::math::Vec3;
+
+    /// The contact outline's box against the drawn body's extents, its file's, the door mirrors
+    /// apart. Known misses, held here so that they do not grow: the front bumper ends 43 mm
+    /// inside the outline and the rear one stands 26 mm out of it, each side stands 15 mm out,
+    /// the roof is 19 mm higher and the sills 10 mm.
+    #[test]
+    fn outline_is_the_drawn_body() {
+        let frame = crate::models::own_car(CarKind::Peperina).own_frame;
+        let s = crate::glb::read(crate::model_files::car(CarKind::Peperina));
+        let body = crate::glb::faces(&s, &|n| n == "body");
+        let all: Vec<Vec3> = (body.into_iter())
+            .flat_map(|(_, t)| t)
+            .map(|p| p + frame)
+            .collect();
+        let over = |of: &dyn Fn(&Vec3) -> f32| all.iter().map(of).fold(f32::MIN, f32::max);
+        // (The mirrors stand on the front doors, above the waist.)
+        let mirror = |p: &Vec3| p.y > 0.86 && p.z.abs() > 0.84;
+        let side = |s: f32| over(&|p| if mirror(p) { 0.0 } else { s * p.z });
+        let is = [
+            over(&|p| p.x),
+            over(&|p| -p.x),
+            side(1.0),
+            side(-1.0),
+            over(&|p| p.y),
+            // (The sills: the lowest of the sides between the wheels.)
+            -over(&|p| {
+                if p.x.abs() < 0.9 && p.z.abs() > 0.7 {
+                    -p.y
+                } else {
+                    f32::MIN
+                }
+            }),
+        ];
+        let outline = shape(TyreSet::Slick);
+        let (rear, front, left, right, _) = outline.pieces[0];
+        let (sill, roof) = outline.piece_y[0];
+        let with_misses = [
+            front - 0.043,
+            -rear + 0.026,
+            right + 0.015,
+            -left + 0.015,
+            roof + 0.019,
+            sill + 0.010,
+        ];
+        println!("la Peperina: ahead, behind, right, left, roof, sills: drawn {is:.3?}, with the misses {with_misses:.3?}");
+        for (is, want) in is.into_iter().zip(with_misses) {
+            assert!((is as f64 - want).abs() < 0.005, "{is} against {want}");
+        }
+    }
 }

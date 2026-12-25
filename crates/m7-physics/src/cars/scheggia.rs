@@ -164,7 +164,7 @@ pub fn body_for(occupants: Occupants) -> Body {
             ]
             .map(|(n, dy)| (n.to_string(), dy))
             .to_vec(),
-            // No points on the outer skin. Measured from our mesh (`car_view::body_mesh`,
+            // No points on the outer skin. Measured from our mesh (the body of the outline,
             // over 3000 directions the skin vertex furthest past these points and the
             // tyres): the nose cone's tip stands 34.5 cm past them, the bodywork's top
             // corner over the front suspension 20.4 cm, the tail 16.4 cm, the rear wings

@@ -16,7 +16,7 @@
 //! time; [`fly`] puts it on the game's camera after the game's own camera system has run
 //! (whose result is the shot's end). The clock and the globe's side are `globe::shot`.
 
-use crate::camera::MainCamera;
+use crate::camera::{CamState, MainCamera};
 use crate::globe::{Globe, Shot};
 use bevy::prelude::*;
 
@@ -37,6 +37,10 @@ const TILT: [f64; 2] = [0.2, 0.92];
 const ARRIVE_FROM: f64 = 0.6;
 /// The globe's field of view (`globe::FOV`), which the descent starts with [rad].
 pub const FOV: f32 = 40.0 * std::f32::consts::PI / 180.0;
+/// Nearer than this to its end the camera is there [m]: from the seat, about to enter the
+/// driver's head, which is then not drawn. ESTIMATE: a helmet is some 0.3 m across, the eye at
+/// its front, and the near plane is a few centimetres ahead of the camera.
+const THERE: f32 = 0.5;
 
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -100,15 +104,28 @@ pub fn globe_alpha(t: f64) -> f32 {
 pub fn fly(
     globe: Res<Globe>,
     sim: Res<crate::SimRes>,
-    mut cams: Query<(&mut Transform, &mut Projection, Option<&mut DistanceFog>), With<MainCamera>>,
+    mut cams: Query<
+        (
+            &mut Transform,
+            &mut Projection,
+            Option<&mut DistanceFog>,
+            &mut CamState,
+        ),
+        With<MainCamera>,
+    >,
     fog_base: Option<Res<crate::world::FogBase>>,
 ) {
     let Some(Shot::Descent { t, rate0 }) = globe.shot else {
+        for (.., mut st) in &mut cams {
+            if st.on_the_way {
+                st.on_the_way = false;
+            }
+        }
         return;
     };
     let car = crate::car_view::iso_to_transform(&sim.0.cars[0].car.chassis_pose()).translation
         + Vec3::Y * 0.5;
-    for (mut tf, mut proj, fog) in &mut cams {
+    for (mut tf, mut proj, fog, mut st) in &mut cams {
         let end = Pose {
             pos: tf.translation,
             rot: tf.rotation,
@@ -118,6 +135,7 @@ pub fn fly(
             },
         };
         let p = pose(t, rate0, car, end);
+        st.on_the_way = p.pos.distance(end.pos) > THERE;
         *tf = Transform {
             translation: p.pos,
             rotation: p.rot,
@@ -212,6 +230,52 @@ mod tests {
         assert!(p.pos.distance(end.pos) < 1e-4);
         assert!(apart(p.rot, end.rot) < 1e-5);
         assert!((p.fov - end.fov).abs() < 1e-6);
+    }
+
+    /// Down into the cockpit: the view is not from the seat, so the driver's head is drawn
+    /// (`car_view`), until the camera is at the eye; then it is, and after the shot.
+    #[test]
+    fn the_view_is_from_the_seat_only_once_the_camera_is_there() {
+        use crate::camera::CamMode;
+        let sim = crate::sim::Sim::with_settings(crate::controls::settings::Settings::fixture());
+        let car = crate::car_view::iso_to_transform(&sim.cars[0].car.chassis_pose()).translation;
+        let eye = Transform::from_translation(car + Vec3::new(0.1, 0.8, 0.3));
+        let mut app = App::new();
+        app.insert_resource(crate::SimRes(sim))
+            .insert_resource(Globe::new(None, false, crate::world_fetch::Side::Local))
+            .add_systems(Update, fly);
+        let mut st = CamState::default();
+        st.mode = CamMode::Cockpit;
+        let cam = app
+            .world_mut()
+            .spawn((MainCamera, st, eye, Projection::default()))
+            .id();
+        let mut at = |shot: Option<Shot>| {
+            app.world_mut().resource_mut::<Globe>().shot = shot;
+            // (The game's own camera system puts the camera at the eye every frame.)
+            *app.world_mut().get_mut::<Transform>(cam).unwrap() = eye;
+            app.update();
+            let e = app.world().entity(cam);
+            let gap = e
+                .get::<Transform>()
+                .unwrap()
+                .translation
+                .distance(eye.translation);
+            (e.get::<CamState>().unwrap().from_the_seat(), gap)
+        };
+        assert_eq!(at(None), (true, 0.0), "driving");
+        for t in [0.0, 1.0, 2.0] {
+            let (seat, gap) = at(Some(Shot::Descent { t, rate0: 0.0 }));
+            assert!(!seat && gap > THERE, "{t}: {gap} m away");
+        }
+        let (seat, gap) = at(Some(Shot::Descent {
+            t: DESCENT - 0.01,
+            rate0: 0.0,
+        }));
+        assert!(seat && gap < 0.05, "arriving: {gap} m away");
+        // A jump given up on the way: the game's camera is back at the eye.
+        at(Some(Shot::Descent { t: 1.0, rate0: 0.0 }));
+        assert_eq!(at(None), (true, 0.0), "after the shot");
     }
 
     #[test]

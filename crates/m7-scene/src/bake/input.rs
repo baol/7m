@@ -185,6 +185,72 @@ pub fn osm_content(v: &serde_json::Value) -> u64 {
     crate::format::fnv1a(&parts.into_iter().flat_map(|p| p.2).collect::<Vec<u8>>())
 }
 
+/// The files of a data folder the repository may keep and a bake reads.
+const TRACKED: [&str; 5] = ["window.json", "ortho.json", "osm.json", "osm_extra.json", "osm_water.json"];
+
+/// Check a data folder against the inputs of its scene that are kept in the repository
+/// (`data/<scene>/` of the checkout this baker was built in): the window, the photo's tiles and
+/// the map must be the same, so a bake is of what the repository describes. An error names each
+/// file that differs or is missing; else what was compared, to print.
+pub fn check_tracked(dir: &Path, scene: &str) -> Result<String, String> {
+    let tracked = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data").join(scene);
+    let Ok(tracked) = tracked.canonicalize() else {
+        return Ok(format!("inputs: NOT COMPARED, there is no {} (the checkout this baker was built in)", tracked.display()));
+    };
+    check_against(&tracked, dir)
+}
+
+/// `check_tracked` with the tracked folder given.
+fn check_against(tracked: &Path, dir: &Path) -> Result<String, String> {
+    if !dir.is_dir() {
+        return Err(format!("{}: no such folder", dir.display()));
+    }
+    if dir.canonicalize().is_ok_and(|d| d == tracked) {
+        return Ok(format!("inputs: the checkout's own folder, as it is now ({})", tracked.display()));
+    }
+    let same = same_inputs(tracked, dir).map_err(|e| {
+        // (the folder that was meant is mostly the one beside it)
+        let beside = dir.canonicalize().ok().and_then(|d| Some(std::fs::read_dir(d.parent()?).ok()?.flatten().map(|e| e.path()).collect::<Vec<_>>())).unwrap_or_default();
+        let right: Vec<String> = beside.iter().filter(|p| same_inputs(tracked, p).is_ok_and(|s| !s.is_empty())).map(|p| p.display().to_string()).collect();
+        let bake_from = if right.is_empty() { format!("a folder with the files of {}", tracked.display()) } else { right.join(" or ") };
+        format!("{e}\n  expected: {bake_from}\n  (--own-inputs goes on with these)")
+    })?;
+    Ok(format!("inputs: the same as in {} ({})", tracked.display(), same.join(", ")))
+}
+
+/// `dir` holds the inputs of `tracked`: the same files, and the map's content by its checksums.
+fn same_inputs(tracked: &Path, dir: &Path) -> Result<Vec<String>, String> {
+    let same = same_files(tracked, dir)?;
+    check_osm_content(dir, &read_manifest(dir)?)?;
+    Ok(same)
+}
+
+/// Every one of `TRACKED` that `tracked` has is in `dir` with the same bytes, and `dir` has no
+/// other: the bake would read it. A map file whose content `window.json` gives a checksum of is left to that (`check_osm_content`): two fetches
+/// of one map differ in their bytes.
+fn same_files(tracked: &Path, dir: &Path) -> Result<Vec<String>, String> {
+    let summed: Vec<String> = read_manifest(tracked)?.osm_content.into_iter().map(|c| c.0).collect();
+    let (mut same, mut differ) = (Vec::new(), Vec::new());
+    for name in TRACKED.iter().filter(|n| !summed.iter().any(|s| s == *n)) {
+        let Ok(want) = std::fs::read(tracked.join(name)) else {
+            if dir.join(name).exists() {
+                differ.push(format!("{name} is there, and not in the other"));
+            }
+            continue;
+        };
+        match std::fs::read(dir.join(name)) {
+            Ok(b) if b == want => same.push(name.to_string()),
+            Ok(_) => differ.push(format!("{name} differs")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => differ.push(format!("{name} is missing")),
+            Err(e) => differ.push(format!("{name}: {e}")),
+        }
+    }
+    if differ.is_empty() {
+        return Ok(same);
+    }
+    Err(format!("{}: not the inputs kept in {} ({})", dir.display(), tracked.display(), differ.join(", ")))
+}
+
 /// Check the OSM files of a data folder against the checksums its `window.json` lists
 /// (`Manifest::osm_content`): a file fetched from the Overpass API holds the map as it was
 /// at the date in its query only if the query was not changed and the service kept its
@@ -197,7 +263,7 @@ pub fn check_osm_content(dir: &Path, m: &Manifest) -> Result<(), String> {
         let got = osm_content(&v);
         if got != *want {
             return Err(format!(
-                "{}: its content ({} elements, checksum {got:016x}) is not what the scene is made from ({want:016x} in window.json): fetch it again with tools/fetch-data.sh, or bake from other data by taking osm_content out of window.json",
+                "{}: its content ({} elements, checksum {got:016x}) is not what the scene is made from ({want:016x} in window.json): fetch it again with tools/fetch-data.sh, or, to bake from other data, take osm_content out of the folder's window.json and give --own-inputs",
                 p.display(),
                 v["elements"].as_array().map_or(0, |a| a.len())
             ));
@@ -836,6 +902,68 @@ mod osm_content_tests {
             let c: serde_json::Value = serde_json::from_str(&text.replacen(from, to, 1)).unwrap();
             assert_ne!(osm_content(&c), sum, "{from} -> {to}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tracked_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_with_another_window_is_refused() {
+        let at = std::env::temp_dir().join(format!("m7-tracked-{}", std::process::id()));
+        let (kept, other) = (at.join("kept"), at.join("other"));
+        let mut window: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/busa/window.json")).unwrap()).unwrap();
+        // (a checksum of one map file alone)
+        window["osm_content"] = serde_json::json!({ "osm.json": "0" });
+        let window = window.to_string();
+        for d in [&kept, &other] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("window.json"), &window).unwrap();
+            std::fs::write(d.join("ortho.json"), "{}").unwrap();
+        }
+        // (files the bake does not read, and the map the window has a checksum of, are not compared)
+        std::fs::write(kept.join(".DS_Store"), "x").unwrap();
+        std::fs::write(kept.join("osm.json"), "one fetch").unwrap();
+        std::fs::write(other.join("osm.json"), "another fetch").unwrap();
+        assert_eq!(same_files(&kept, &other).unwrap(), ["window.json", "ortho.json"]);
+        // (a map file only the given folder has would be read by the bake)
+        std::fs::write(other.join("osm_water.json"), "{}").unwrap();
+        assert!(same_files(&kept, &other).unwrap_err().contains("osm_water.json is there"));
+        std::fs::remove_file(other.join("osm_water.json")).unwrap();
+        std::fs::write(other.join("window.json"), window.replacen('1', "2", 1)).unwrap();
+        std::fs::remove_file(other.join("ortho.json")).unwrap();
+        let e = same_files(&kept, &other).unwrap_err();
+        assert!(e.contains("window.json differs") && e.contains("ortho.json is missing"), "{e}");
+        std::fs::remove_dir_all(&at).unwrap();
+    }
+
+    /// The refusal names the folder beside the wrong one that has the same inputs, the map's
+    /// content with them; not one with the same window and another map.
+    #[test]
+    fn the_refusal_names_the_folder_that_was_meant() {
+        let at = std::env::temp_dir().join(format!("m7-meant-{}", std::process::id()));
+        let map = |id: u64| format!(r#"{{"elements":[{{"type":"node","id":{id},"lat":45.5,"lon":10.5}}]}}"#);
+        let mut window: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/busa/window.json")).unwrap()).unwrap();
+        window["osm_content"] = serde_json::json!({ "osm.json": format!("{:016x}", osm_content(&serde_json::from_str(&map(1)).unwrap())) });
+        let folder = |name: &str, window: &str, id: u64| {
+            let d = at.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("window.json"), window).unwrap();
+            std::fs::write(d.join("osm.json"), map(id)).unwrap();
+            d
+        };
+        let text = window.to_string();
+        let kept = folder("tracked/scene", &text, 1);
+        let (wrong, edited, right) = (folder("maps/wrong", &format!("{text} "), 1), folder("maps/edited", &text, 2), folder("maps/right", &text, 1));
+        assert!(check_against(&kept, &right).unwrap().contains("the same as in"));
+        for d in [&wrong, &edited] {
+            let e = check_against(&kept, d).unwrap_err();
+            let expected = e.lines().find(|l| l.contains("expected:")).unwrap_or_else(|| panic!("{e}"));
+            assert!(expected.ends_with("right") && !expected.contains("edited"), "{e}");
+        }
+        assert!(check_against(&kept, &at.join("nowhere")).unwrap_err().contains("no such folder"));
+        std::fs::remove_dir_all(&at).unwrap();
     }
 }
 

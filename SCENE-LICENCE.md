@@ -1,13 +1,20 @@
-# Licence of the baked scene files
+# Licence of the baked scenes
 
-This covers the baked real-road scenes (`tusa-cefalu.m7scene`, `busa.m7scene`), not the
-game's code. The code is under the MIT or Apache 2.0 licence (see the README).
+This covers the baked real-road scenes, not the game's code. The code is under the MIT or
+Apache 2.0 licence (see the README).
 
-Each scene file is a database made by the baker (`m7-bake`) from the sources below. It is
-derived from OpenStreetMap data, so it is made available under the
-[Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/). You may
-copy, share and adapt it as long as you keep these credits and offer any database you
-derive from it under the same licence.
+The scenes come as scene bricks: in the scene pack (in every release package) and
+online. They are databases made by the baker (`m7-bake`, and `7m --bake-world` for the
+bricks) from the sources below, kept in two sets, each with its own licence file:
+
+- **`osm/`**, the map set (roads, junctions, structures, buildings, trees, land cover, the
+  roads' carving, the pictures from above): derived from OpenStreetMap data, so it is made
+  available under the [Open Database License (ODbL)
+  1.0](https://opendatacommons.org/licenses/odbl/1-0/). You may copy, share and adapt it as
+  long as you keep these credits and offer any database you derive from it under the same
+  licence.
+- **`open/`**, the heights set: the ground as measured, only resampled, with nothing from the
+  map in it, under its sources' own licences.
 
 ## Sources and credits
 
@@ -27,6 +34,12 @@ derive from it under the same licence.
   (2023), doi:10.13127/tinitaly/1.1. <https://doi.org/10.13127/tinitaly/1.1>. Not lidar.
   Modified: interpolated bicubically from its 10 m posts onto the scene's 2 m nodes,
   with the roads, junctions and cuttings carved in.
+- **Road widths and ground types, `tusa-cefalu`:** measured on the AGEA orthophotos of 2019
+  (20 cm) shown by the map service of the Regione Siciliana (SITR), with the junction islands,
+  river beds and terraces; some features the map lacks were drawn from them.
+  <https://map.sitr.regione.sicilia.it> No part of the pictures is in the scene: the
+  measurements are numbers, kept in `crates/m7-scene/measurements/`, and the drawn features are
+  in `crates/m7-scene/features/`.
 - **Panorama and lidar hole filling:** contains modified Copernicus DEM data, © DLR e.V.
   2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
   the European Union and ESA. Modified: resampled to 60 m, shifted by the median lidar −
@@ -39,9 +52,6 @@ For `tusa-cefalu` (nothing of the kind was used for `busa`):
 
 - Copernicus Sentinel-2 imagery (2025), to check the colours of the ground, the sea and
   the hills: contains modified Copernicus Sentinel data 2025.
-- AGEA orthophotos (2019, 20 cm, via the Sicilian regional map service), to measure road
-  widths, ground cover and junction islands. The measurements (no imagery) are kept in
-  `crates/m7-scene/measurements/`.
 - Photographs and films of the places, to judge shapes and colours.
 
 Landmarks, houses and vegetation are simplified low-poly models made for the game; they
@@ -49,8 +59,9 @@ are not surveys of the real objects.
 
 ## Open point
 
-The terrain is CC BY 4.0 data inside an ODbL database. Both licences are honoured here by
-the credits above, but whether CC BY 4.0 material may be relicensed as part of an ODbL
-database without the source's agreement is not settled. If the Ministry, the Province or
-INGV objects, the terrain layer of its scene is the part to take out or to license
-separately.
+The map set (`osm/`) holds content made from CC BY 4.0
+elevation data inside an ODbL database: the heights of roads, buildings and trees. Both licences are honoured here by the credits above,
+but whether CC BY 4.0 material may be relicensed as part of an ODbL database without the
+source's agreement is not settled. If the Ministry, the Province or INGV objects, what is
+made from its data is the part to take out or to license separately. The heights set
+(`open/`) is apart for this reason.

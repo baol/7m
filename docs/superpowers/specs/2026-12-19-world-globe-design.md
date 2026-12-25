@@ -55,8 +55,8 @@ their lights or sky: every colour is the colour on screen.
 |---|---|
 | The earth's data file and its reader (`m7-scene`) | built |
 | The grid's lines, cell patches, lit cells (`m7-scene`) | built |
-| The view: sphere, fills, lines, camera, drag, wheel, keys, readout (`m7-app`) | built, behind `--globe [LAT,LON,KM]` |
-| What exists, from the world's directories followed down to the tiles | built (`globe_world`), read in the background from this run's source; tried on the bucket: 111 tiles |
+| The view: sphere, fills, lines, camera, drag, wheel, keys, readout (`m7-app`) | built |
+| What exists, from the world's directories followed down to the tiles | built (`globe_world`), read in the background from the source shown; tried on the bucket: 111 tiles |
 | Tiles on disk: those listed that are in the folder or the cache | built; asked again once a second while the globe is open |
 | Tiles in the cloud: those listed that are not | built; driven to, they are fetched |
 | When no directory can be read | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104) |
@@ -66,12 +66,12 @@ their lights or sky: every colour is the colour on screen.
 | The jump: a click chooses a place, Enter drives there | built (`globe_jump`), for a tile on this disk; tried on the Busa from a folder |
 | The jump's shot: the globe dives onto the place and hands over to the game's camera, which comes down behind the car | built (section 12); seen as stills of six moments, not yet in motion |
 | A jump to a tile in the cloud | built: its ground is fetched first (Arco from the bucket: 10 s) |
-| The way in (choosing the world scene opens the globe) and the key while driving | not built: the key, the gamepad button and the touch entry are still to be named |
-| Touch: drag and two-finger zoom | not built |
+| The way in: the key while driving (Cmd-G, Ctrl-G) and the touch menu's row | built (`globe::Ask`); a gamepad button is still to be named |
+| The switch: this machine's bricks or the online ones | built (`world_fetch::Side`, `globe::switch_side`) |
+| Touch: drag, two-finger zoom, tap, Drive there and Close | built; not tried on a touch screen |
 
-`--globe` is a preview door, to be removed or kept as a tool when the world scene opens
-the globe itself. Without the option nothing of the globe is made: no camera, no mesh, no
-change to any existing run, test or self-test line.
+`--globe [LAT,LON,KM]` starts with it open. Until it is first opened nothing of the globe is
+made and nothing read: no camera, no mesh, no change to any run, test or self-test line.
 
 ## 4. The earth's data
 
@@ -177,7 +177,7 @@ colours by the share gave a brown that is in no legend; discarded.)
 `GlobeTiles { cloud, disk, sums, fetches }` holds cells of level 13 and `GlobeWorld` the
 places and the areas. The view only reads them. They are filled on a thread of its own
 when the globe is made (`globe::load_world`, taken in by `receive`), through a reader
-(`globe_world::Reader`): this run's source (`Run`: `world_fetch`, a baked folder or the
+(`globe_world::Reader`): the source shown (`Fetched`: `world_fetch`, a baked folder or the
 bucket with its cache), or a folder (`Folder`: the bake's own use and the tests). Until it
 is done the globe shows the earth alone.
 
@@ -275,7 +275,7 @@ camera.
    to know which exist. Proposed: one small root object in the bucket listing the
    directories that exist. It is an addition to the world scene's design, so it is
    raised here and not made. Below a directory nothing more is needed (section 6).
-2. **The key, the gamepad button and the touch entry** that open the globe while driving.
+2. **The gamepad button** that opens the globe while driving.
 3. **Lake Garda**: take the missing large lakes from Natural Earth's fine set (2.7 MB of
    source), or leave the globe without them and let the world's own far objects show the
    lake close in.
@@ -323,8 +323,8 @@ camera.
 - **One offscreen render stalled once** (50 minutes, until stopped) among some thirty that
   took seconds, while other builds were running on the machine; not seen again, cause not
   found.
-- **Touch**: not built: no drag with a finger, no two-finger zoom.
-- **The note key** while the globe is open is not handled (both use the game's hold).
+- **Touch**: built and tested with made-up touches; no finger has tried it.
+- **Notes** taken over the globe leave it as it was: open, the game held still.
 - **Web and iOS**: compiled for the web only as part of the usual check; not run in a
   browser or on a device.
 - **Many tiles**: the lit cells of the whole world are walked on every change of view.
