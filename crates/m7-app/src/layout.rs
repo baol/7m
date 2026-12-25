@@ -297,6 +297,36 @@ pub struct Layout {
     pub wall_thickness: f64,
     /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).
     pub grid: Option<ObstacleGrid>,
+    /// The lot's places outside its walls, in the order the terrain asks them (the
+    /// training area, then the challenges' ground): read from the lot's record with the
+    /// rest (`parking_lot`, `lot_record`). Empty for a road scene.
+    pub lot_areas: Vec<crate::training::Area>,
+    /// Per cone of `cones`, placed with a brick (the lot's props in the world scene:
+    /// `world_store`): the box it is kept in and whether it is out from the start. Empty on the lot, whose cones are kept
+    /// in their spot's place (`place_bounds`) and whose first `lot_cones` are out.
+    pub placed_cones: Vec<([f64; 4], bool)>,
+    /// The lot placed at sea in the world scene (`world_store`, the piece named
+    /// `lot_brick::LOT`): where it lies and where its props start in `cones`. None on
+    /// the lot scene itself.
+    pub lot_props: Option<LotProps>,
+}
+
+/// The lot's props in a world scene's layout: placed by `at` (the placement of the piece
+/// of brick `brick` they were put by), from cone `first` on, its own `own` cones first
+/// (out) and then its challenges' in the table's order, as on the lot from cone 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LotProps {
+    pub brick: u64,
+    pub at: crate::lot_brick::Placement,
+    pub first: usize,
+    pub own: usize,
+}
+
+impl LotProps {
+    /// Where the lot's courses' cones start in the layout's list (`courses::courses`).
+    pub fn courses_from(&self) -> usize {
+        self.first + self.own
+    }
 }
 
 /// The lot's rows of bays: (z of the bay mouth, z of the bay back, x range).
@@ -314,7 +344,42 @@ pub fn bay_rows() -> Vec<(f64, f64, f64, f64)> {
 }
 
 impl Layout {
+    /// Cone `i` of `cones` standing on its spot, on `terrain`'s ground, kept in its box: a
+    /// placed one's (`placed_cones`), else its spot's place (`Cone::on_spot`).
+    pub fn cone_on_spot(&self, i: usize, terrain: &dyn m7_physics::Terrain) -> crate::cones::Cone {
+        let at = self.cones[i];
+        match self.placed_cones.get(i) {
+            Some(&(bounds, _)) => crate::cones::Cone::new(at, terrain.height(at[0], at[1]), bounds),
+            None => crate::cones::Cone::on_spot(at, terrain),
+        }
+    }
+
+    /// Whether cone `i` is out from the start (a brick's says so; the lot's first
+    /// `lot_cones`).
+    pub fn cone_out(&self, i: usize) -> bool {
+        self.placed_cones.get(i).map_or(i < self.lot_cones, |c| c.1)
+    }
+
+    /// The parking lot with the places round it, as read from the lot's record
+    /// (`lot_record`), which is written from the builders (`built_lot`, `terrain_built`)
+    /// once a run and read back once; every call gets its own copy.
     pub fn parking_lot() -> Layout {
+        static LOT: std::sync::OnceLock<(Layout, Vec<crate::training::Area>)> =
+            std::sync::OnceLock::new();
+        let (layout, areas) = LOT.get_or_init(|| {
+            crate::lot_record::read(crate::lot_record::of_today())
+                .unwrap_or_else(|e| panic!("the lot's record: {e}"))
+        });
+        Layout {
+            lot_areas: areas.clone(),
+            ..layout.clone()
+        }
+    }
+
+    /// The parking lot as the code builds it (obstacles, cones, parked cars, paint, raised
+    /// ground, starts), from which the lot's record is written (`lot_record`). Its places
+    /// are not in it (`lot_areas` empty): `terrain_built` gives them.
+    pub fn built_lot() -> Layout {
         let mut l = Layout {
             wall_thickness: 0.6,
             ..Default::default()
@@ -673,7 +738,19 @@ impl Layout {
     /// The road surface: flat asphalt at Y = 0 plus every raised feature, and the
     /// places outside the walls: the training area (west), then the challenges' ground
     /// in the table's order (`challenges`): the circuit (east), the yard (south).
+    /// The places are the layout's own (`lot_areas`: the lot's record's; none in a road
+    /// scene).
     pub fn terrain(&self) -> crate::training::LotTerrain {
+        let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
+        crate::training::LotTerrain {
+            lot: Composite::new(0.0, &f),
+            areas: self.lot_areas.clone(),
+        }
+    }
+
+    /// `terrain` with the places as the code builds them (the training area's and the
+    /// challenges' statics), from which the lot's record is written (`lot_record`).
+    pub fn terrain_built(&self) -> crate::training::LotTerrain {
         let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
         crate::training::LotTerrain {
             lot: Composite::new(0.0, &f),

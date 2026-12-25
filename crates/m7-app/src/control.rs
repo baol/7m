@@ -500,7 +500,8 @@ fn is_builtin_only_in(dir: &Path, kind: CarKind, name: &str) -> bool {
 }
 
 /// The one-line hint for a road scene driven on the default setup (None otherwise; the
-/// built-in `road` setup is the roadster's).
+/// built-in `road` setup is the roadster's). None on the lot, and on its deck at sea in
+/// the world (`Sim::lot_point`), which is the lot.
 pub fn road_setup_hint(sim: &Sim) -> Option<String> {
     if builtin_setup_for(sim.cars[0].kind, "road").is_none() {
         return None;
@@ -509,7 +510,8 @@ pub fn road_setup_hint(sim: &Sim) -> Option<String> {
     let is_default = !tuning::registry()
         .iter()
         .any(|t| differs(t, sim.cars[0].car.params(), &def));
-    (sim.scene != crate::scene::SceneId::Lot && is_default)
+    let c = sim.cars[0].car.cg_position();
+    (sim.lot_point(c.x, c.z).is_none() && is_default)
         .then(|| "road setup available: load 'road' (setup drawer, Engine & setups)".to_string())
 }
 
@@ -1062,7 +1064,8 @@ pub fn control_system(
 
 /// A road scene entered on the default setup: one hint toast that the built-in `road`
 /// setup exists (the setup is never switched automatically; not again when the scene is
-/// only read again, `--watch-scene`).
+/// only read again, `--watch-scene`). Raised again while it still shows (G to another area
+/// of the world, two seconds later), it stays one line, shown for its full time from then.
 pub fn setup_hint_system(
     sim: Res<SimRes>,
     mut ui: ResMut<ControlUi>,
@@ -1070,14 +1073,18 @@ pub fn setup_hint_system(
     mut seen: Local<Option<u32>>,
 ) {
     let gen = sim.0.scene_gen.wrapping_sub(sim.0.scene_reloads);
-    if *seen == Some(gen) {
+    // (In the world: once the car is put down where it goes, so the ground under it says.)
+    if *seen == Some(gen) || sim.0.world_place.is_some() {
         return;
     }
     *seen = Some(gen);
     if let Some(h) = road_setup_hint(&sim.0) {
         info!("{h}");
-        ui.toasts
-            .push((h, time.elapsed_secs_f64() + 2.0 * TOAST_SECS));
+        let (now, until) = (time.elapsed_secs_f64(), time.elapsed_secs_f64() + 2.0 * TOAST_SECS);
+        match ui.toasts.iter_mut().find(|t| t.0 == h && t.1 > now) {
+            Some(shown) => shown.1 = shown.1.max(until),
+            None => ui.toasts.push((h, until)),
+        }
     }
 }
 
@@ -1121,6 +1128,49 @@ mod tests {
         let mut s = Sim::new();
         s.cars[0].log = Some(Box::default());
         s
+    }
+
+    /// The road setup's hint raised for a new scene while it still shows (G from one area
+    /// of the world to another, two seconds apart) stays one line, kept for its full time
+    /// from the second; raised after it has gone, it shows again; a third scene (world ->
+    /// area -> world) still one line.
+    #[test]
+    fn the_road_hint_shows_once_while_it_shows() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut s = sim();
+        s.scene = crate::scene::SceneId::World;
+        assert!(road_setup_hint(&s).is_some());
+        let mut w = bevy::prelude::World::new();
+        w.insert_resource(crate::SimRes(s));
+        w.insert_resource(ControlUi::default());
+        w.insert_resource(Time::<()>::default());
+        let step = |w: &mut bevy::prelude::World, secs: f64| {
+            w.resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f64(secs));
+            w.resource_mut::<crate::SimRes>().0.scene_gen += 1;
+            w.run_system_once(setup_hint_system).unwrap();
+        };
+        let hints = |w: &bevy::prelude::World| {
+            let now = w.resource::<Time>().elapsed_secs_f64();
+            let ui = w.resource::<ControlUi>();
+            ui.toasts
+                .iter()
+                .filter(|t| t.0.contains("'road'") && t.1 > now)
+                .map(|t| t.1 - now)
+                .collect::<Vec<_>>()
+        };
+        step(&mut w, 1.0);
+        assert_eq!(hints(&w), vec![2.0 * TOAST_SECS]);
+        for _ in 0..2 {
+            step(&mut w, 2.0);
+            assert_eq!(
+                hints(&w),
+                vec![2.0 * TOAST_SECS],
+                "raised again while it shows"
+            );
+        }
+        step(&mut w, 3.0 * TOAST_SECS);
+        assert_eq!(hints(&w), vec![2.0 * TOAST_SECS], "gone, then raised anew");
     }
 
     /// A car with pressures of its own and one set of tyres (none to fit): after a

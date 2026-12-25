@@ -630,6 +630,55 @@ and in Sarro).
   30 km away, the land north of 38 N and east of 15 E) is missing.
 - Zafferana's streets are not drivable beyond 260 m from the route.
 
+## The lot at sea
+
+The parking lot, the training area, the Scrub Loop and the Test Yard also stand on a
+platform in the northern Adriatic, in brick `477d1ac` (44.6992 N, 13.2202 E), as one
+region of scene bricks. `7m --bake-lot --bake-out DIR` writes it under `DIR/v11/` in
+under a minute and with no source data: into an empty folder, a pack of its own in its
+level-5 cell's frame; into a world folder, beside its areas, or, where a region already
+holds bricks in that cell (the Busa's in the coast-and-Busa pack), as one more brick of
+that region, in its frame.
+
+- **The sea**: sea level 0 m and cover `Sea` all round, over a flat seabed at -40 m (an
+  estimate of the open water's depth there). No 2 m ground: the far field answers.
+- **The deck**: 810 m by 420 m, its top 90 m above the sea, its middle (the lot's point
+  122.5, 40) at the brick's middle to the whole metre; its sides and underside are drawn
+  as a plain box for now.
+- **The lot on it**, in two sections of the brick's object, each with its placement (the
+  offset into the frame, the lift of 90 m): `SHAP`, the exact ground (the lot's raised
+  features over its flat ground, and the places' pieces and height fields with their
+  soils, and what the ground shows between the places: the bare deck by default);
+  `OBST`, the fixed obstacles in their order, the parked cars' boxes among them. They are
+  today's builders turned into data, so the deck drives to the bit as the lot does.
+- **Its parked cars** are boxes in `OBST`, not records of the bricks' `PARK` section: a
+  `PARK` record becomes a capsule sized from its vehicle, not the lot's box (half 0.92 m
+  across, 2.12 m along): la Berta's (the van) 6 cm narrower and 2 cm longer, la
+  Paciosa's (the saloon) 7 cm narrower and 1.5 cm longer, la Lepre's (the sports saloon)
+  12.5 cm narrower and 19 cm shorter, the box's corners 0.39 to 0.55 m outside it, turned
+  by the car's yaw where the box is not, added with the tiles' obstacles ahead of the
+  lot's (so every index after them moves), and drawn a second time beside the lot's own
+  drawing. A `PARK` kind that holds an exact box comes with the picture step.
+- **Its cones** are loose props, not the brick's: the lot's 23 (out) and the challenges'
+  (the yard's 33, waiting for their run) come from the game's record of the lot, placed
+  on the deck by its placement, each kept in its place.
+- **Its places**: `lot` at the lot's spawn, where G stops, and the 50 start names of the
+  lot (`gravel`, `circuit`, `yard-slalom`, ...), which G passes by; `--at` takes them all.
+- **Its area** is `lot`: the region's name in its headers, so the areas already in a
+  folder keep theirs.
+
+The lot's picture on the deck is still drawn from the game's own record of the lot, by
+the piece's `between`: bare concrete between the places, with no grass or trees (the
+default), or today's garden; the brick holds what the physics reads.
+
+**Its timed runs are the lot's**, through the piece's one placement: the courses are built
+in the lot's own metres, their cones where the lot's props start in the world's list
+(`layout::LotProps`), and the car, its cones and its moves (the restart key's home, R's safe
+spots, judged on the piece's own ground) are taken through the placement; the start marks
+and the minimap's dots stand at the lot's points placed, and a ghost is kept in the lot's
+metres, so one recorded on the lot drives on the deck and back. Not there yet: the legs
+and the boom, and water (off the deck the car falls to the seabed).
+
 ## Editing the map
 
 The features no map data has (the village squares and car parks, the jetty, the station's
@@ -771,7 +820,8 @@ corrects them, for every scene in one file:
 Points are latitude and longitude. `near` says which place of that name: the nearest
 that starts within 1.5 km of it. `heading_deg` is a compass bearing; without one the car goes
 onto the road nearest `at`. The changes are made in order, each on the names as the one before
-left them. G stops at a `town` or a `village` unless a `stop` says otherwise. The file is built
+left them. G stops at a `town`, a `village` or a `lot` (the platform's, above) unless a
+`stop` says otherwise. The file is built
 into the baker: build it again, then bake any brick of the level-5 cell, and the changes
 hold for all of that cell's bricks. A place belongs to the brick it lies in on the map; its
 start, on the road beside it, may lie in the next one, and the bake of either brings it up
