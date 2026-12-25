@@ -168,8 +168,8 @@ mod tests {
     #[test]
     fn query_to_args() {
         assert_eq!(
-            args_from_query("?scene=tusa-cefalu&quality=low&x=1"),
-            ["7m", "--scene", "tusa-cefalu", "--quality", "low"]
+            args_from_query("?scene=lot&quality=low&x=1"),
+            ["7m", "--scene", "lot", "--quality", "low"]
         );
         assert_eq!(args_from_query(""), ["7m"]);
         assert_eq!(args_from_query("?at=100%2C20"), ["7m", "--at", "100,20"]);

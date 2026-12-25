@@ -1158,7 +1158,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 The game starts at the scene's own start: the west end of the parking lot, or the
 world scene's first place. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
-and a heading in degrees; on the road scenes the metres changed with scene pack 6, and
+and a heading in degrees; a place noted in the road scenes of an older game has other metres, and
 [developing.md](developing.md) says how to convert a place noted before), and on a road scene a distance along the route in metres or a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
@@ -2155,7 +2155,7 @@ tests and evaluators named below), not driven by a person.
 | Brake bias (front) | 0.62 | 0.66 | under hard braking the fronts lock before the rears (lowest locking pedal front 0.55, rear 0.70; default 0.65 and 0.60), so the car stays straight; keyboard braking on the 6.5 % downhill peaks at 0.4 deg of body slip (default 0.8) |
 
 How it was checked: `road_eval.rs` drives the default and `road` over fixed stretches of
-the `tusa-cefalu` scene through the game's own simulation loop (ride at 100-170 km/h, a
+the coast road through the game's own simulation loop (ride at 100-170 km/h, a
 crest, a viaduct, a bumpy bendy stretch, braking 150 to 60 km/h downhill, cornering limits,
 lift-off and keyboard provocations, a verge) and on level asphalt (heave and pitch kicks,
 steering steps, pulses and lane changes at 80, 120 and 160 km/h). `road` keeps the
