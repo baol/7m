@@ -75,8 +75,9 @@ const R: f64 = 6371.0;
 const SEA_UNDER: f64 = 3.0;
 /// The render layer of everything on the globe, and of nothing else: the globe's camera is
 /// on it alone, so whatever is loaded and wherever the car is, the world is not in its
-/// picture (0 to 9 are the world's and the views': `views::eye_layer`).
-pub const LAYER: usize = 10;
+/// picture (0 to 10 are the world's and the views', with room for one more:
+/// `views::eye_layer`).
+pub const LAYER: usize = 7 + crate::views::MAX;
 /// The camera's vertical field of view.
 const FOV: f32 = 40.0 * std::f32::consts::PI / 180.0;
 /// The camera's height above the ground [km]: from a tile filling the view (a tile is
