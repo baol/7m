@@ -540,7 +540,7 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
     assert!((len / c.length() - 1.0).abs() < 0.02, "the list's {len} m against the course's {:.0} m", c.length());
     // The drawn box is the course's, and its START board stands off every road, clear of
     // the houses.
-    let drawn = crate::course_view::start_box(&r.scene, t, Some(&c)).expect("the list's coast entry");
+    let drawn = crate::course_view::start_box(&r.scene, t, &c).expect("the list's coast entry");
     assert!((drawn.mid[0] - m[0]).hypot(drawn.mid[2] - m[1]) < 1e-6);
     assert!((drawn.yaw - c.box_at.1).abs() < 1e-6, "the box turned as the file's");
     let (q, _) = drawn.board.expect("a clear spot for the START board");

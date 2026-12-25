@@ -965,16 +965,11 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
 
 /// Whether `place`'s course is built on the ground open now (`Runs::courses`, the list
 /// the run reads). The one rule for what the game offers of a challenge: its start box,
-/// flag, START board, minimap dot and start arrow are drawn, its ring shown on the globe
-/// and its Go offered only for a course built here (`entry_built`, `go_refused`).
+/// flag, START board, minimap dot and start arrow are drawn and its Go offered only for a
+/// course built here (`go_refused`); what leads into the world scene (the globe's rings,
+/// G's and `--at`'s challenge stops) asks the same of the world (`world_builds`).
 pub fn built(runs: &Runs, place: Place) -> bool {
     runs.courses.iter().any(|c| c.place == place)
-}
-
-/// Whether a list entry's challenge has its course built on the ground open now
-/// (`built`; an entry with a box and no course never has).
-pub fn entry_built(runs: &Runs, e: &crate::challenge_list::Entry) -> bool {
-    place_of(e).is_some_and(|p| built(runs, p))
 }
 
 /// What the courses were built for (the scene's generation, and whether the lot's props
@@ -1031,10 +1026,29 @@ fn scene_of(place: Place) -> &'static str {
 }
 
 /// Whether the ground open now builds `place`'s course (what `build_courses` will make of
-/// it, before the runs are stepped).
+/// it, before the runs are stepped): a lot place where the lot's courses are, the coast run
+/// where its file fits the road scene (`road_course::for_scene`, as `earth_courses` asks).
 fn builds(sim: &crate::sim::Sim, place: Place) -> bool {
-    lot_courses(sim).is_some_and(|(c, _)| c.iter().any(|c| c.place == place))
-        || earth_courses(sim).is_some_and(|(c, _)| c.place == place)
+    if place.def().lot.is_some() {
+        return lot_courses(sim).is_some();
+    }
+    place == Place::Coast
+        && sim
+            .road
+            .as_ref()
+            .is_some_and(|r| road_course::for_scene(r).is_some())
+}
+
+/// The places on the earth whose course a world of bricks builds (`earth_courses` there):
+/// none yet; the coast run on bricks is the next stage's.
+const WORLD_EARTH: &[Place] = &[];
+
+/// Whether a world of bricks builds the course of a list entry on the earth
+/// (`WORLD_EARTH`). A globe's dive, a G stop and an `--at` with a challenge's name always
+/// land in the world scene, so its rings and its challenge stops are judged by what the
+/// world builds, not by the ground open now (from a road scene too).
+pub fn world_builds(e: &crate::challenge_list::Entry) -> bool {
+    e.on_earth() && place_of(e).is_some_and(|p| WORLD_EARTH.contains(&p))
 }
 
 /// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
@@ -2767,7 +2781,6 @@ mod tests {
         // A box and no course yet: refused, nothing moves.
         let mut only = entry("coast");
         only.id = "box-only".into();
-        only.start.at[0] += 0.0005;
         assert_eq!(place_of(&only), None);
         let before = observe(&sim).pos;
         assert_eq!(go(&mut r, &mut sim, &only), Err(no_run_text(&only)));

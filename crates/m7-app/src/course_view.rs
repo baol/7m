@@ -150,7 +150,9 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
                 .chain([mark(r.finish_road, r.finish.s, r.finish.m, Kind::Finish, r.posts[1])])
                 .collect()
         }),
-        start_box: start_box(&road.scene, &road.terrain, course.as_deref()),
+        start_box: course
+            .as_deref()
+            .and_then(|r| start_box(&road.scene, &road.terrain, r)),
     });
     let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, v)) = c.iter().find(|(k, _)| *k == key) {
@@ -162,16 +164,15 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
 
 /// Where the coast run's start box and flag are drawn, from its entry in the list
 /// (`challenge_list::on_scene`; none on a scene with no entry), with its START board from
-/// the run's file `r` (`StartBox`); none without the run's file fitting the scene (`r`
-/// none: no course is built, `course_run::built`). The box itself is the run's file's, the
-/// box the run is judged by: a list whose box lies more than `LIST_BOX_OFF` from it is
+/// the run's file `r` (`StartBox`), which fits the scene (the caller has none to give where
+/// no course is built, `course_run::built`). The box itself is the run's file's, the box
+/// the run is judged by: a list whose box lies more than `LIST_BOX_OFF` from it is
 /// reported, and the file's is drawn.
 pub fn start_box(
     scene: &m7_scene::Scene,
     t: &SceneTerrain,
-    r: Option<&crate::road_course::Resolved>,
+    r: &crate::road_course::Resolved,
 ) -> Option<StartBox> {
-    let r = r?;
     let (_, m) = crate::challenge_list::on_scene(scene)
         .into_iter()
         .find(|(e, _)| e.id == crate::road_course::PLACE.key)?;

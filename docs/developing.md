@@ -1512,8 +1512,10 @@ marks that stand at its start before it is accepted: the start box (`start`: its
 and the run's way) and the flag (`flag`: its pole and the way its cloth flies). On the
 earth a point is a latitude and longitude and a way a compass bearing (`heading_deg`); on
 the lot a point is the lot's metres and a way a car's yaw (`yaw_deg`). Nothing of a
-challenge is baked into a scene: every entry on a scene stands its box and flag, and the
-parked cars keep clear of them when the scene loads (`parking::clear_of_starts`). The
+challenge is baked into a scene: an entry's box and flag stand only where its course is
+built on the ground (`course_run::built`, the courses the run reads; an entry with no
+course file has none), and the parked cars keep clear of the coast run's when its road
+scene loads (`parking::clear_of_starts`). The
 coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the
 log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is

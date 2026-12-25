@@ -114,7 +114,8 @@ impl SceneId {
 }
 
 /// The places of the scene of bricks `w`, of every region of its folder, that have their
-/// starting brick there, and every challenge on the earth whose start box does, in G's order
+/// starting brick there, and every challenge on the earth whose start box does and whose
+/// course the world builds (`offered`), in G's order
 /// (`m7_scene::places`): the listed ones, with the headers' for bricks no list answers for.
 /// None: not a scene of bricks, or one baked before places were listed.
 pub fn places(w: &World) -> Option<Vec<Place>> {
@@ -146,10 +147,16 @@ fn header_places(regions: &[Arc<crate::world_bricks::Bricks>]) -> Vec<Place> {
     regions.iter().flat_map(of).collect()
 }
 
-/// `v` and the challenges on the earth, those whose brick `w`'s folder holds, in G's order.
+/// `v` and the challenges on the earth whose course a world of bricks builds
+/// (`course_run::world_builds`: none yet), those whose brick `w`'s folder holds, in G's
+/// order: G and `--at` stop at no box with no run.
 fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
     let list = crate::challenge_list::list();
-    v.extend(list.iter().filter(|e| e.on_earth()).map(|e| Place::new(&e.name, "challenge", e.start.at, Some(e.start.deg))));
+    v.extend(
+        list.iter()
+            .filter(|e| e.on_earth() && crate::course_run::world_builds(e))
+            .map(|e| Place::new(&e.name, "challenge", e.start.at, Some(e.start.deg))),
+    );
     v.retain(|p| w.area_of(p.brick).is_some());
     v.sort_by(|a, b| a.order().cmp(&b.order()));
     v

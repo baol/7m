@@ -1198,7 +1198,8 @@ is there, and after a second a line on the screen says it is reading the ground.
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
 then every 30 seconds, and the line says so and when the next try is; the game goes on by
 itself once it is read. In the world scene G goes from place to place instead of from
-scene to scene: to the next town, village or challenge start whose ground is baked,
+scene to scene: to the next town, village or challenge start whose ground is baked (a challenge's only
+where its run is in the world),
 always in the same order, each beside the last on the map where it can be, and its name
 shows for three seconds. With several scenes in one folder or zip (the coast road and
 the Busa, say) G goes through the places of them all, and `--at` takes their names. Going from one of the scenes to another, the game stands still for a moment (a few seconds on a slow machine): the screen names the place and says it is loading the ground. The place becomes the car's start (back to the start, Cmd-R / Ctrl-R, comes
@@ -1210,8 +1211,8 @@ only where its run is: on the bricks the lot's, on its deck; the coast run's box
 Lampare is not drawn there until its run is (it is on its own scene, `tusa-cefalu`). The road and kilometre readout and
 `--at` with a place's name or a station are there with bricks baked from now on (older
 ones do not list the roads' stations: there a name goes to the road nearest the place).
-Bricks that list their places also take the challenges' names, and a name whose own ground
-is not baked is not known.
+Bricks that list their places also take the names of the challenges whose run is in the
+world, and a name whose own ground is not baked is not known.
 The parking lot, with the training area, the Scrub Loop and the Test Yard, also stands in
 the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
 bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)).
@@ -1992,7 +1993,7 @@ The **Records** entry of the drawer, or the touch menu's **Records** row, opens 
 records pane over the game, which waits paused behind it. On its left, one table of every
 challenge: its name, its type, its length, its place and your best with the car you are
 driving (a dash if you have none); hover over a name for its description. A challenge
-whose only marks are its box and flag (a list entry with no course file yet) says "box
+whose only marks are its box and flag (an entry with no course file yet) says "box
 only" as its type. Every row has **Go**: it closes the pane and takes you to the
 challenge's start box, stopped, facing the way out, loading its scene first if you are on
 another (not during a timed run, see [Timed runs](#timed-runs): then the pane stays open

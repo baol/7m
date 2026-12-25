@@ -3126,6 +3126,15 @@ mod tests {
             ResMut<'w, Assets<Mesh>>,
             ResMut<'w, Assets<StandardMaterial>>,
         );
+        // (A world's ground read round every list entry's box and flag first, so a box it
+        // would draw is drawn: a start drawn without its course shows.)
+        if let Some(w) = sim.world.clone() {
+            for (_, m) in crate::challenge_list::in_world(&w) {
+                for p in [m.box_at, m.flag_at] {
+                    let _ = w.read_round(p, &mut sim.layout);
+                }
+            }
+        }
         let mut runs = crate::course_run::Runs::for_tests();
         crate::course_run::step(&mut runs, &mut sim, false);
         let mut built: Vec<&'static str> = runs.courses.iter().map(|c| c.place.key()).collect();
@@ -3173,9 +3182,10 @@ mod tests {
     /// arrow, which follow the `StartSpot`s) are those of the courses built there, from
     /// the same list the run reads: the lot scene's two, the deck's two at sea in a world,
     /// the coast run's on tusa-cefalu (skipped without `M7_SCENES`), and on the world from
-    /// bricks on the coast none of the coast run's while its course is not built there
-    /// (skipped without `M7_WORLD`; the lot's, if its deck is in the pack and read, are
-    /// its own). One row per ground: what must be built and drawn there, and what must
+    /// bricks on the coast none of the coast run's while its course is not built there,
+    /// the ground under the list's boxes read first so a box drawn without its course
+    /// would show (skipped without `M7_WORLD`; the lot's, if its deck is in the pack and
+    /// read, are its own). One row per ground: what must be built and drawn there, and what must
     /// not; every ground that is wrong is named in one message.
     #[test]
     fn every_ground_draws_the_starts_of_its_built_courses() {
