@@ -1,17 +1,21 @@
-//! The car on screen: flat-shaded low-poly roadster body (chassis frame), wheels and cycle
-//! wings from `wheel_pose`, suspension rods from `links`, and the strain-coloured
-//! spaceframe from `deformed_nodes` / `tube_strain`.
+//! The car on screen: the body, its glass and its cabin on the chassis pose, wheels, cycle
+//! wings and a rigid axle from `wheel_pose`, suspension rods from `links`, and the
+//! strain-coloured frame from `deformed_nodes` / `tube_strain` (the roadster's spaceframe, the
+//! others' unibody as its equivalent beam frame).
 //!
-//! The hatchback 4x4 is drawn from its vehicle model (`vehicles::build_driven`): the body
-//! on the chassis pose, its four wheels (`wheel_part`) and its rigid rear axle on the wheel
-//! poses, a plain cabin inside for the cockpit view; its "frame" is the unibody's
-//! equivalent beam frame, strain coloured like the roadster's spaceframe.
+//! Every car's body and cabin come from its model file (`Body::File`, `model_car`). In code are
+//! what the physics shows (the rods, the frame, the contact shadow) and the city car's cloth
+//! roof as it slides (`cloth_roof`).
 
-use crate::meshes::{arc_into, ball, cylinder, section, unit_rod, MeshBuilder};
+use crate::camera::{CamState, MainCamera};
+use crate::figure::LimbRule;
+use crate::meshes::{unit_rod, MeshBuilder};
 use crate::rewind::{ch, Pose, View};
 use crate::sim::Sim;
 use crate::sim_car::SimCar;
+use crate::views::{Follows, ViewId};
 use crate::SimRes;
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use m7_physics::nalgebra::{Isometry3, Point3};
@@ -26,10 +30,12 @@ impl Plugin for CarViewPlugin {
             .add_systems(Startup, (spawn_car, spawn_blob))
             .add_systems(
                 Update,
-                (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode)
+                (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode)
                     .chain()
                     .in_set(crate::Stage::View),
             )
+            // (By where this frame's cameras are: a jump from the globe moves them last.)
+            .add_systems(Update, hide_heads.after(crate::Stage::Camera).after(crate::globe_shot::fly))
             .add_systems(PostUpdate, place_blob.before(TransformSystems::Propagate));
     }
 }
@@ -111,13 +117,7 @@ fn spawn_blob(
 #[allow(clippy::type_complexity)]
 fn place_blob(
     sim: Res<SimRes>,
-    suns: Query<
-        &DirectionalLight,
-        (
-            Without<crate::world::SkyFill>,
-            Without<bevy::camera::visibility::RenderLayers>,
-        ),
-    >,
+    suns: Query<&DirectionalLight, With<crate::views::SceneSun>>,
     // (the wheels have no parent: their `Transform` is this frame's place, the global one
     // is last frame's until propagation)
     wheels: Query<(&WheelVis, &CarVisual, &Transform), Without<ContactBlob>>,
@@ -213,6 +213,13 @@ pub struct Shown {
     pub live: bool,
 }
 
+impl Shown {
+    /// How far the steering wheel is turned to the right [deg], past a full turn too.
+    pub(crate) fn wheel_deg(&self) -> f32 {
+        self.view.ch[ch::STEER].clamp(-1.0, 1.0) * self.lock_deg
+    }
+}
+
 /// How a car is fitted as far as it shows: its paint (`cars::CarKind::paint`) and its tyres'
 /// radius and width [m], where they are drawn as fitted (`cars::CarDef::drawn_tyre`).
 #[derive(Component, Clone, Copy, PartialEq, Debug, Default)]
@@ -235,6 +242,10 @@ impl Look {
 pub struct SimCarOf(pub usize);
 #[derive(Component)]
 pub(crate) struct BodyPart;
+/// The head of the figure in the driver's seat, with what it wears (a car from its file,
+/// `model_car`): not drawn in the view from its own eyes (`hide_heads`).
+#[derive(Component)]
+pub(crate) struct DriversHead;
 #[derive(Component)]
 pub(crate) struct WheelVis(pub(crate) usize);
 #[derive(Component)]
@@ -266,14 +277,30 @@ pub(crate) struct SteeringWheelVis {
     pub(crate) base: Quat,
 }
 
-/// The city car's speedometer needle: turns about the dial's normal (`axis`, through
-/// `centre`, chassis frame) with the road speed.
-#[derive(Component)]
-pub(crate) struct SpeedoNeedle {
-    pub(crate) centre: Vec3,
-    pub(crate) axis: Vec3,
-    /// The needle's frame pointing straight up the dial.
-    pub(crate) base: Quat,
+impl SteeringWheelVis {
+    /// The wheel turned `deg` to the right. (That is clockwise as the driver sees it: negative
+    /// about the column's axis, which points at the driver.)
+    pub(crate) fn turned(&self, deg: f32) -> Transform {
+        Transform::from_translation(self.centre)
+            .with_rotation(Quat::from_axis_angle(self.axis, -deg.to_radians()) * self.base)
+    }
+}
+
+/// A part of an arm whose hand holds the steering wheel (a car from its file, `model_car`): the
+/// hand goes with its place on the rim as far as the figure's hands go, and holds there while
+/// the wheel turns on (`update_arms`).
+#[derive(Component, Clone, Copy)]
+pub(crate) struct ArmVis {
+    pub(crate) rule: LimbRule,
+    /// Which of the arm's two parts this is, from the shoulder.
+    pub(crate) part: usize,
+    /// The shoulder's joint, which stays where it is (chassis frame).
+    pub(crate) shoulder: Vec3,
+    /// Where the hand holds, in the steering wheel's own frame.
+    pub(crate) hand: Vec3,
+    /// How far the hand goes round with the wheel, each way [deg]
+    /// (`figure::Figure::hands_fixed_deg`: never less than nought).
+    pub(crate) fixed_deg: f32,
 }
 
 /// What a dial shows (`DialNeedle`).
@@ -285,29 +312,50 @@ pub(crate) enum DialSource {
     Revs,
 }
 
-/// A dial's needle, the mechanism for a new car's cabin (the saloon's two dials): it turns
-/// about `axis` through `centre` from 0 to `max` of its `source` over `DIAL_SWEEP_DEG`
-/// (`dial_angle`), in the replay too. (The city car's `SpeedoNeedle` and the cup
-/// hatchback's `RevNeedle` came first, each with its own law and tests, and stay as they
-/// are.)
+/// A dial's needle: it turns about `axis` (the dial's normal, towards the driver) through
+/// `centre`, both in the chassis frame, to where its `scale` has the value of its `source`, in
+/// the replay too (`update_dials`).
 #[derive(Component)]
 pub(crate) struct DialNeedle {
     pub(crate) centre: Vec3,
     pub(crate) axis: Vec3,
     /// The needle's frame pointing straight up the dial.
     pub(crate) base: Quat,
-    pub(crate) max: f32,
+    pub(crate) scale: DialScale,
     pub(crate) source: DialSource,
 }
 
-/// A `DialNeedle`'s sweep [deg]: 0 at the lower left, full scale at the lower right.
-pub(crate) const DIAL_SWEEP_DEG: f32 = 270.0;
+/// A dial's scale: the values at its two ends and where the needle points there [deg],
+/// clockwise from straight up as the driver sees it. A car's file gives it on the needle's node
+/// (`model_extras::dial`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct DialScale {
+    pub(crate) values: [f32; 2],
+    pub(crate) deg: [f32; 2],
+}
 
-/// Where a `DialNeedle` points at `value` on a scale to `max`: the angle clockwise from
-/// straight up [rad] as the driver sees it, held at the scale's ends.
-pub(crate) fn dial_angle(value: f32, max: f32) -> f32 {
-    let k = if value.is_finite() && max > 0.0 { (value / max).clamp(0.0, 1.0) } else { 0.0 };
-    (DIAL_SWEEP_DEG * (k - 0.5)).to_radians()
+impl DialScale {
+    /// A scale from 0 at the lower left to `max` at the lower right, over 270 degrees: the
+    /// cars' dials, for the tests.
+    #[cfg(test)]
+    pub(crate) const fn to(max: f32) -> DialScale {
+        DialScale {
+            values: [0.0, max],
+            deg: [-135.0, 135.0],
+        }
+    }
+
+    /// Where the needle points at `value`: the angle clockwise from straight up [rad] as the
+    /// driver sees it, held at the scale's ends.
+    pub(crate) fn angle(&self, value: f32) -> f32 {
+        let ([low, high], [from, to]) = (self.values, self.deg);
+        let k = if value.is_finite() && high > low {
+            ((value - low) / (high - low)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (0.5 * (from + to) + (to - from) * (k - 0.5)).to_radians()
+    }
 }
 
 /// A gear lever: leans about its `pivot` (chassis frame) into the gear's
@@ -322,45 +370,39 @@ pub(crate) struct GearLeverVis {
     pub(crate) gate: Gate,
 }
 
-/// Where a gear lever leans in each gear (forwards, to the right) [rad]. Gear 0 is neutral,
-/// a negative one reverse.
+/// Where a gear lever leans in each gear (forwards, to the right) [rad], from the car's file
+/// (`model_extras::GATE` on its `gear_lever`): reverse first, then each gear. Gear 0 is neutral,
+/// a negative one reverse; neutral is upright, and so is a gear the table does not have.
 #[derive(Clone)]
-pub(crate) enum Gate {
-    /// A car's own law in code (`piera_cabin::lever_lean`, `peperina_cabin::lever_lean`, ...).
-    Law(fn(i32) -> (f32, f32)),
-    /// From the car's file (`model_car::GATE` on its `gear_lever`): reverse first, then each
-    /// gear. Neutral is upright, and so is a gear the table does not have.
-    Table(Vec<(f32, f32)>),
-}
+pub(crate) struct Gate(pub(crate) Vec<(f32, f32)>);
 
 impl Gate {
     pub(crate) fn at(&self, gear: i32) -> (f32, f32) {
-        match self {
-            Gate::Law(law) => law(gear),
-            Gate::Table(leans) => match gear {
-                0 => (0.0, 0.0),
-                g if g < 0 => leans.first().copied().unwrap_or_default(),
-                g => leans.get(g as usize).copied().unwrap_or_default(),
-            },
+        let leans = &self.0;
+        match gear {
+            0 => (0.0, 0.0),
+            g if g < 0 => leans.first().copied().unwrap_or_default(),
+            g => leans.get(g as usize).copied().unwrap_or_default(),
         }
     }
 }
 
-/// The cup hatchback's rev counter needle: turns about the dial's normal (`axis`, through
-/// `centre`, chassis frame) with the engine speed, on a scale to `max` rpm.
-#[derive(Component)]
-pub(crate) struct RevNeedle {
-    pub(crate) centre: Vec3,
-    pub(crate) axis: Vec3,
-    /// The needle's frame pointing straight up the dial.
-    pub(crate) base: Quat,
-    pub(crate) max: f32,
-}
-
-/// One of the cup hatchback's shift lights, lit from `rpm` (`peperina_cabin::shift_lamp_rpm`).
+/// A shift light, lit from `rpm`: as far below the engine's limiter as its node in the car's
+/// file says (`model_extras::LAMP_BELOW`).
 #[derive(Component)]
 pub(crate) struct ShiftLamp {
     pub(crate) rpm: f32,
+}
+
+/// Where a driver's eyes are, on the root of a car drawn from its file: its `camera_forward`,
+/// which goes with the model as it stands on the chassis. (The camera takes it from here,
+/// `camera::update_camera`.)
+#[derive(Component, Clone, Copy)]
+pub(crate) struct DriversEye {
+    /// The car it was drawn for: a car just changed keeps the old one's root for a frame.
+    pub(crate) car: crate::cars::CarKind,
+    /// In the chassis frame.
+    pub(crate) at: Vec3,
 }
 
 /// The city car's fabric roof as drawn: how far open it is (0 closed, 1 folded right
@@ -419,21 +461,14 @@ fn sunroof_eased(open: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The roadster's screen: a light blue tint, fainter in the see-through body modes.
-pub(crate) const SCHEGGIA_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
-    solid: Color::srgba(0.6, 0.85, 1.0, 0.28),
-    see_through: Color::srgba(0.6, 0.85, 1.0, 0.12),
-};
-
 /// On a drawn car's root: what it was drawn from.
 #[derive(Component)]
 pub(crate) struct CarAssets {
-    /// The model's frame in the chassis frame (None: the roadster's, which has its own).
-    pub(crate) offset: Option<Vec3>,
+    /// The model's frame in the chassis frame.
+    pub(crate) offset: Vec3,
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
-    /// A cabin with a material of its own (the city car's), see-through with the body.
-    /// The city car's cabin materials (paint and bright parts; black trim).
+    /// The materials of the other parts (the cabin's, the figures'), see-through with the body.
     pub(crate) cabin_mat: Vec<Handle<StandardMaterial>>,
     frame_mesh: Handle<Mesh>,
     nodes: Vec<Point3<f64>>,
@@ -444,8 +479,8 @@ pub(crate) struct CarAssets {
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     scheggia: bool,
     /// How the glass material is tinted in each body mode (the model's own,
-    /// `vehicles::GlassTint`; the roadster's screen has its own).
-    glass: crate::vehicles::GlassTint,
+    /// `vehicles::GlassTint`).
+    pub(crate) glass: crate::vehicles::GlassTint,
     /// The physics tick the frame mesh was last built at.
     frame_built: Option<u64>,
 }
@@ -478,308 +513,7 @@ pub fn wp3(p: &Point3<f64>) -> Vec3 {
     crate::origin::to_render(p.x, p.y, p.z)
 }
 
-// ---- Palette ------------------------------------------------------------------------
-pub(crate) const GREEN: [f32; 4] = [0.05, 0.55, 0.22, 1.0];
-const YELLOW: [f32; 4] = [1.0, 0.80, 0.05, 1.0];
-const BLACK: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
-const DARK: [f32; 4] = [0.12, 0.12, 0.14, 1.0];
-const ALU: [f32; 4] = [0.78, 0.80, 0.84, 1.0];
-const CHROME: [f32; 4] = [0.92, 0.92, 0.95, 1.0];
-const SUIT: [f32; 4] = [0.15, 0.25, 0.75, 1.0];
-const HELMET: [f32; 4] = [0.98, 0.98, 0.98, 1.0];
-const RED: [f32; 4] = [0.9, 0.1, 0.1, 1.0];
-const LAMP: [f32; 4] = [1.0, 0.98, 0.8, 1.0];
-
-/// The body shell in the chassis frame (X fwd, Y up, Z right; ground at Y = 0).
-fn body_mesh(rear_wheel_centre: [Vec3; 2]) -> Mesh {
-    body_builder(rear_wheel_centre).build()
-}
-
-/// `body_mesh`'s triangles before they become a mesh (measured by `cones`' tests).
-pub(crate) fn body_builder(rear_wheel_centre: [Vec3; 2]) -> MeshBuilder {
-    let mut b = MeshBuilder::new();
-    // Nose cone (yellow), x 1.72 → 1.45.
-    b.colour = YELLOW;
-    b.loft(
-        &[
-            section(1.74, 0.11, 0.21, 0.35, 0.05),
-            section(1.64, 0.20, 0.15, 0.41, 0.06),
-            section(1.45, 0.25, 0.12, 0.44, 0.07),
-        ],
-        true,
-        false,
-    );
-    // Grille.
-    b.colour = BLACK;
-    b.cuboid(
-        Vec3::new(1.742, 0.28, 0.0),
-        Vec3::new(0.006, 0.05, 0.075),
-        Quat::IDENTITY,
-    );
-    // Bonnet + tub (green), nose joint to the rear panel.
-    b.colour = GREEN;
-    b.loft(
-        &[
-            section(1.45, 0.25, 0.12, 0.44, 0.07),
-            section(1.10, 0.30, 0.11, 0.50, 0.06),
-            section(0.70, 0.36, 0.10, 0.53, 0.05),
-            section(0.30, 0.50, 0.10, 0.58, 0.04),
-            section(-0.75, 0.52, 0.10, 0.62, 0.04),
-            section(-1.25, 0.47, 0.17, 0.64, 0.05),
-            section(-1.42, 0.43, 0.22, 0.60, 0.06),
-        ],
-        false,
-        true,
-    );
-    // Yellow stripe along the bonnet top.
-    b.colour = YELLOW;
-    b.quad(
-        Vec3::new(1.44, 0.444, -0.05),
-        Vec3::new(1.44, 0.444, 0.05),
-        Vec3::new(0.32, 0.584, 0.05),
-        Vec3::new(0.32, 0.584, -0.05),
-        Some(Vec3::new(0.9, 0.0, 0.0)),
-    );
-    // Bonnet louvres.
-    b.colour = DARK;
-    for k in 0..4 {
-        let x = 0.95 - 0.09 * k as f32;
-        for s in [-1.0f32, 1.0] {
-            b.cuboid(
-                Vec3::new(x, 0.52, s * 0.22),
-                Vec3::new(0.02, 0.012, 0.07),
-                Quat::from_rotation_x(s * 0.35),
-            );
-        }
-    }
-    // Cockpit opening, seats, driver.
-    b.colour = BLACK;
-    b.cuboid(
-        Vec3::new(-0.24, 0.607, 0.0),
-        Vec3::new(0.46, 0.014, 0.44),
-        Quat::IDENTITY,
-    );
-    b.colour = DARK;
-    b.cuboid(
-        Vec3::new(-0.62, 0.70, 0.24),
-        Vec3::new(0.05, 0.16, 0.18),
-        Quat::from_rotation_z(0.25),
-    );
-    b.cuboid(
-        Vec3::new(-0.62, 0.68, -0.24),
-        Vec3::new(0.05, 0.14, 0.18),
-        Quat::from_rotation_z(0.25),
-    );
-    b.colour = SUIT;
-    b.cuboid(
-        Vec3::new(-0.50, 0.73, 0.24),
-        Vec3::new(0.10, 0.13, 0.16),
-        Quat::from_rotation_z(0.2),
-    );
-    // Arms toward the wheel.
-    for s in [-1.0f32, 1.0] {
-        b.prism(
-            Vec3::new(-0.45, 0.80, 0.24 + s * 0.15),
-            Vec3::new(0.08, 0.72, 0.24 + s * 0.11),
-            0.032,
-        );
-    }
-    b.colour = HELMET;
-    ball(
-        &mut b,
-        Vec3::new(-0.47, 0.95, 0.24),
-        0.13,
-        Vec3::new(1.05, 1.0, 0.95),
-    );
-    b.colour = RED;
-    b.cuboid(
-        Vec3::new(-0.47, 1.065, 0.24),
-        Vec3::new(0.11, 0.025, 0.025),
-        Quat::IDENTITY,
-    );
-    b.colour = BLACK;
-    b.cuboid(
-        Vec3::new(-0.355, 0.95, 0.24),
-        Vec3::new(0.03, 0.045, 0.085),
-        Quat::IDENTITY,
-    );
-    // Steering wheel.
-    b.colour = BLACK;
-    let wc = Vec3::new(0.10, 0.71, 0.24);
-    let n = 10;
-    for k in 0..n {
-        let a0 = k as f32 / n as f32 * std::f32::consts::TAU;
-        let a1 = (k + 1) as f32 / n as f32 * std::f32::consts::TAU;
-        let rot = Quat::from_rotation_z(0.35);
-        let p0 = wc + rot * Vec3::new(0.0, a0.cos() * 0.13, a0.sin() * 0.13);
-        let p1 = wc + rot * Vec3::new(0.0, a1.cos() * 0.13, a1.sin() * 0.13);
-        b.prism(p0, p1, 0.011);
-    }
-    // Windscreen frame.
-    b.colour = ALU;
-    for s in [-1.0f32, 1.0] {
-        b.prism(
-            Vec3::new(0.33, 0.57, s * 0.48),
-            Vec3::new(0.21, 0.90, s * 0.46),
-            0.015,
-        );
-    }
-    b.prism(
-        Vec3::new(0.21, 0.90, -0.46),
-        Vec3::new(0.21, 0.90, 0.46),
-        0.015,
-    );
-    // Roll bar.
-    b.colour = DARK;
-    for s in [-1.0f32, 1.0] {
-        b.prism(
-            Vec3::new(-0.76, 0.60, s * 0.46),
-            Vec3::new(-0.80, 1.06, s * 0.40),
-            0.024,
-        );
-        b.prism(
-            Vec3::new(-0.80, 1.06, s * 0.40),
-            Vec3::new(-1.15, 0.63, s * 0.30),
-            0.018,
-        );
-    }
-    b.prism(
-        Vec3::new(-0.80, 1.06, -0.40),
-        Vec3::new(-0.80, 1.06, 0.40),
-        0.024,
-    );
-    // Headlights on stalks.
-    for s in [-1.0f32, 1.0] {
-        b.colour = DARK;
-        b.prism(
-            Vec3::new(1.18, 0.42, s * 0.30),
-            Vec3::new(1.24, 0.60, s * 0.40),
-            0.015,
-        );
-        b.colour = CHROME;
-        cylinder(
-            &mut b,
-            Vec3::new(1.18, 0.62, s * 0.40),
-            Vec3::X,
-            0.13,
-            0.085,
-            10,
-        );
-        b.colour = LAMP;
-        cylinder(
-            &mut b,
-            Vec3::new(1.31, 0.62, s * 0.40),
-            Vec3::X,
-            0.006,
-            0.07,
-            10,
-        );
-    }
-    // Side exhaust on the left (passenger side of the RHD car).
-    b.colour = CHROME;
-    cylinder(
-        &mut b,
-        Vec3::new(0.55, 0.27, -0.58),
-        -Vec3::X,
-        1.15,
-        0.05,
-        8,
-    );
-    for k in 0..4 {
-        let z = -0.36;
-        let x = 0.95 - 0.07 * k as f32;
-        b.prism(
-            Vec3::new(x, 0.38, z),
-            Vec3::new(0.55 - 0.03 * k as f32, 0.27, -0.56),
-            0.018,
-        );
-    }
-    // Tail lights.
-    b.colour = RED;
-    for s in [-1.0f32, 1.0] {
-        b.cuboid(
-            Vec3::new(-1.43, 0.48, s * 0.33),
-            Vec3::new(0.01, 0.035, 0.035),
-            Quat::IDENTITY,
-        );
-    }
-    // Rear wings (full mudguards), fixed to the body, plus their stays to the tub.
-    for (i, c) in rear_wheel_centre.iter().enumerate() {
-        let s = if i == 0 { -1.0 } else { 1.0 };
-        b.colour = GREEN;
-        arc_into(&mut b, *c, 0.31, 0.30, 0.02, 0.25, 2.95, 12);
-        b.colour = GREEN;
-        // Inner panel joining the wing to the body side.
-        b.quad(
-            *c + Vec3::new(0.20, 0.24, -s * 0.14),
-            *c + Vec3::new(-0.27, 0.20, -s * 0.14),
-            Vec3::new(c.x - 0.27, c.y + 0.20, s * 0.44),
-            Vec3::new(c.x + 0.20, c.y + 0.24, s * 0.48),
-            Some(*c + Vec3::new(0.0, -1.0, 0.0)),
-        );
-    }
-    b
-}
-
-/// The widths of the roadster's front and rear wheels as they are drawn [m].
-pub(crate) const SCHEGGIA_WHEELS: [f32; 2] = [0.19, 0.215];
-
-/// Wheel mesh in the wheel frame (X fwd, Y up, axle Z): faceted tyre, dark rim, four
-/// bright spokes so rotation is easy to read.
-pub(crate) fn wheel_mesh(width: f32) -> Mesh {
-    let mut b = MeshBuilder::new();
-    let (r_tyre, r_rim, segs) = (0.27f32, 0.17f32, 14);
-    let ring = |r: f32, z: f32| -> Vec<Vec3> {
-        (0..segs)
-            .map(|k| {
-                let a = (k as f32 + 0.5) / segs as f32 * std::f32::consts::TAU;
-                Vec3::new(r * a.cos(), r * a.sin(), z)
-            })
-            .collect()
-    };
-    let hw = width * 0.5;
-    b.colour = [0.07, 0.07, 0.08, 1.0];
-    b.loft(&[ring(r_tyre, -hw), ring(r_tyre, hw)], false, false);
-    // Sidewalls (annulus) on both faces, slightly bulged.
-    for s in [-1.0f32, 1.0] {
-        let o = ring(r_tyre, s * hw);
-        let i = ring(r_rim, s * (hw - 0.015));
-        for k in 0..segs {
-            let j = (k + 1) % segs;
-            b.quad(o[k], o[j], i[j], i[k], Some(Vec3::new(0.0, 0.0, -s * 1.0)));
-        }
-        // Rim face.
-        b.colour = [0.25, 0.26, 0.30, 1.0];
-        let c = Vec3::new(0.0, 0.0, s * (hw - 0.03));
-        let rim = ring(r_rim, s * (hw - 0.03));
-        for k in 0..segs {
-            let j = (k + 1) % segs;
-            b.tri(c, rim[k], rim[j], Some(Vec3::new(0.0, 0.0, -s)));
-        }
-        // Spokes.
-        b.colour = YELLOW;
-        for k in 0..4 {
-            let a = k as f32 * std::f32::consts::FRAC_PI_2;
-            let rot = Quat::from_rotation_z(a);
-            b.cuboid(
-                c + rot * Vec3::new(0.09, 0.0, s * 0.006),
-                Vec3::new(0.075, 0.017, 0.008),
-                rot,
-            );
-        }
-        // Hub nut.
-        b.colour = CHROME;
-        b.cuboid(
-            c + Vec3::new(0.0, 0.0, s * 0.01),
-            Vec3::new(0.03, 0.03, 0.012),
-            Quat::IDENTITY,
-        );
-        b.colour = [0.07, 0.07, 0.08, 1.0];
-    }
-    b.build()
-}
-
-/// How the driven car is drawn when it is not built in code in the paint of its option.
+/// How the driven car is drawn: from which files, and in which paint.
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct DrawnAs {
     /// The cars that come from files (`--models`).
@@ -816,17 +550,19 @@ fn spawn_car(
 }
 
 /// The car drawn as the game draws it, just put down, in an app with no window and no
-/// renderer, with the options of a tool run (as `main` starts one, no flag given): what
-/// `model_export` reads. `drawn`: from which files, and in which paint. (Two frames: on the
+/// renderer, with the options of a tool run (as `main` starts one, no flag given), for the
+/// tests. `drawn`: from which files, and in which paint. (Two frames: on the
 /// first the body mode shows every part of the body, the shift lamps with them, and the next
 /// puts those out.)
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
-        .init_resource::<ViewSettings>()
+        // (What the game's visibility plugin gives every mesh: the body modes act on it.)
+        .register_required_components::<Mesh3d, Visibility>();
+    app.init_resource::<ViewSettings>()
         .init_resource::<crate::telemetry::Rewind>()
         // (Sixty frames a second whatever the machine does: what eases is the same each run.)
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -836,7 +572,7 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
         .add_systems(Startup, spawn_car)
         .add_systems(
             Update,
-            (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain(),
+            (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode, hide_heads).chain(),
         );
     let values = crate::cars::options::all_from_args(&[], true, kind);
     for (k, v) in crate::cars::CarKind::ALL.into_iter().zip(&values) {
@@ -852,17 +588,11 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
 }
 
 /// What the one car drawn in `w` was drawn from.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn assets_of(w: &World) -> &CarAssets {
     w.try_query::<&CarAssets>()
         .and_then(|mut q| q.single(w).ok())
         .expect("one drawn car")
-}
-
-/// `windowless_as`, built in code in its own paint.
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) fn windowless(kind: crate::cars::CarKind) -> App {
-    windowless_as(kind, DrawnAs::default())
 }
 
 /// Draw car `i` of the simulation.
@@ -879,10 +609,10 @@ fn draw_sim_car(
     commands.entity(root).insert(SimCarOf(i));
 }
 
-/// Draw a car like `car` with this look, from its own file if this run was given one
-/// (`--models`): its root. The model's frame goes where `car`'s wheels are now, or at
-/// `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as the
-/// driver's own does, and the driver's eye, which goes with it, stays).
+/// Draw a car like `car` with this look, from its file among `files`: its root. (Without
+/// `files`, in tests, from the game's own file.) The model's frame goes where `car`'s wheels are
+/// now, or at `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as
+/// the driver's own does, and the driver's eye, which goes with it, stays).
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_kind(
     commands: &mut Commands,
@@ -894,13 +624,9 @@ pub fn spawn_kind(
     materials: &mut Assets<StandardMaterial>,
 ) -> Entity {
     let root = commands.spawn_empty().id();
-    match (files.and_then(|f| f.car(car.kind)), &car.kind.def().body) {
-        (Some(file), _) => file.spawn(commands, root, car, place, look, meshes, materials),
-        (None, Body::Own(spawn)) => spawn(commands, root, car, meshes, materials),
-        (None, Body::Vehicle(kind, cabin)) => {
-            spawn_prop_car(commands, root, car, place, meshes, materials, *kind, cabin, look)
-        }
-    }
+    let given = files.and_then(|f| f.car(car.kind));
+    let file = given.unwrap_or_else(|| crate::models::own_car(car.kind));
+    file.spawn(commands, root, car, place, look, meshes, materials);
     let shown = Shown {
         view: live_view(car),
         lock_deg: lock_deg(car),
@@ -987,133 +713,17 @@ pub fn despawn(commands: &mut Commands, root: Entity, parts: &Query<(Entity, &Ca
     }
 }
 
-/// The roadster's own model (`Body::Own`).
-pub fn spawn_scheggia(
-    commands: &mut Commands,
-    root: Entity,
-    sim_car: &SimCar,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let car = &sim_car.car;
-    let pose = car.chassis_pose();
-    // Rear wheel centres in the chassis frame at design.
-    let rear: [Vec3; 2] = [2, 3].map(|i| {
-        let w = car.wheel_pose(i);
-        p3(&pose.inverse_transform_point(&Point3::from(w.translation.vector)))
-    });
-    let body_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.45,
-        metallic: 0.0,
-        ..default()
-    });
-    let glass_mat = materials.add(StandardMaterial {
-        base_color: SCHEGGIA_GLASS.colour(BodyMode::Solid),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.1,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    let vcol_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.6,
-        ..default()
-    });
-
-    commands
-        .entity(root)
-        .insert((
-            CarRoot,
-            CarVisual(root),
-            iso_to_transform(&pose),
-            Visibility::default(),
-        ))
-        .with_children(|p| {
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(body_mesh(rear))),
-                MeshMaterial3d(body_mat.clone()),
-            ));
-            // Windscreen glass.
-            let mut g = MeshBuilder::new();
-            g.quad(
-                Vec3::new(0.325, 0.585, -0.465),
-                Vec3::new(0.325, 0.585, 0.465),
-                Vec3::new(0.215, 0.885, 0.445),
-                Vec3::new(0.215, 0.885, -0.445),
-                None,
-            );
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(g.build())),
-                MeshMaterial3d(glass_mat.clone()),
-            ));
-            p.spawn((
-                FrameVis,
-                Mesh3d(meshes.add(MeshBuilder::placeholder())),
-                MeshMaterial3d(vcol_mat.clone()),
-                Visibility::Hidden,
-            ));
-        });
-
-    // Wheels.
-    let front = meshes.add(wheel_mesh(SCHEGGIA_WHEELS[0]));
-    let rear_m = meshes.add(wheel_mesh(SCHEGGIA_WHEELS[1]));
-    for i in 0..4 {
-        let m = if i < 2 { front.clone() } else { rear_m.clone() };
-        commands.spawn((
-            CarVisual(root),
-            WheelVis(i),
-            Mesh3d(m),
-            MeshMaterial3d(vcol_mat.clone()),
-            iso_to_transform(&car.wheel_pose(i)),
-        ));
-    }
-    // Front cycle wings (steer and move with the uprights, do not spin).
-    let mut w = MeshBuilder::new();
-    w.colour = GREEN;
-    arc_into(&mut w, Vec3::ZERO, 0.30, 0.24, 0.018, 0.35, 2.55, 10);
-    // Stay down to the hub.
-    w.colour = DARK;
-    w.prism(Vec3::new(0.0, 0.0, 0.0), Vec3::new(-0.05, 0.29, 0.0), 0.012);
-    let wing = meshes.add(w.build());
-    for i in 0..2 {
-        commands.spawn((
-            CarVisual(root),
-            BodyPart,
-            CycleWing(i),
-            Mesh3d(wing.clone()),
-            MeshMaterial3d(body_mat.clone()),
-            Transform::default(),
-        ));
-    }
-
-    spawn_scheggia_links(
-        commands,
-        root,
-        sim_car,
-        meshes,
-        materials,
-        body_mat,
-        glass_mat,
-        Vec::new(),
-    );
-}
-
-/// The roadster's suspension rods, and the drawn car's `CarAssets` with its body's and its
-/// glass' materials (`other_mats`: what else the body modes see through, from a file).
+/// The roadster's suspension rods, every one of them and each in its colour, and the drawn
+/// car's `CarAssets`.
 pub(crate) fn spawn_scheggia_links(
     commands: &mut Commands,
     root: Entity,
     sim_car: &SimCar,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    body_mat: Handle<StandardMaterial>,
-    glass_mat: Handle<StandardMaterial>,
-    other_mats: Vec<Handle<StandardMaterial>>,
+    body: DrawnBody,
 ) {
+    let DrawnBody { offset, glass_tint, body_mat, glass_mat, cabin_mats, .. } = body;
     // Suspension rods.
     let rod = meshes.add(unit_rod(6));
     let wishbone = materials.add(StandardMaterial {
@@ -1161,195 +771,30 @@ pub(crate) fn spawn_scheggia_links(
     ));
 
     commands.entity(root).insert(CarAssets {
-        offset: None,
+        offset,
         body_mat,
         glass_mat,
-        cabin_mat: other_mats,
+        cabin_mat: cabin_mats,
         frame_mesh: Handle::default(),
         nodes: Vec::new(),
         strain: Vec::new(),
         applied_mode: None,
         car_gen: sim_car.car_gen,
         scheggia: true,
-        glass: SCHEGGIA_GLASS,
+        glass: glass_tint,
         frame_built: None,
     });
 }
 
-/// A car drawn from its vehicle model: body and glass on the chassis pose (the model's
-/// frame moved so its wheel centres sit on the physics model's), a plain cabin inside, a
-/// steering wheel, four wheels and the rigid rear axle on the wheel poses, the suspension
-/// links, the strain-coloured equivalent frame.
-#[allow(clippy::too_many_arguments)]
-fn spawn_prop_car(
-    commands: &mut Commands,
-    root: Entity,
-    sim_car: &SimCar,
-    place: Option<Vec3>,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    kind: crate::vehicles::VehicleKind,
-    cabin: &Cabin,
-    look: Look,
-) {
-    use crate::vehicles;
-    let car = &sim_car.car;
-    let pose = car.chassis_pose();
-    let sp = vehicles::spec(kind);
-    // The model's frame (ground, footprint centre) in the chassis frame: its wheel centres
-    // on the physics model's (mean of the four, as they stand now).
-    let phys: Vec3 = (0..4)
-        .map(|i| {
-            let w = car.wheel_pose(i);
-            p3(&pose.inverse_transform_point(&Point3::from(w.translation.vector)))
-        })
-        .sum::<Vec3>()
-        / 4.0;
-    let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
-    let offset = place.unwrap_or(Vec3::new(phys.x - model.x, phys.y - model.y, 0.0));
-    // (The cabin's own parts come with the body: the city car's fabric roof, which opens;
-    // the cup hatchback's bare cabin, drawn without the roof's shadow.)
-    let (vm, extra) = (cabin.build)(kind, look.paint, offset);
-    let glass_tint = vm.tint;
-    let paint = vehicles::PALETTE[look.paint % vehicles::PALETTE.len()].1;
-    let body_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.5,
-        ..default()
-    });
-    // Glass one-sided (clear from inside), see-through from outside.
-    let glass_mat = materials.add(StandardMaterial {
-        base_color: glass_tint.colour(BodyMode::Solid),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.12,
-        reflectance: 0.7,
-        ..default()
-    });
-    let vcol_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.6,
-        ..default()
-    });
-    let wheel_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.55,
-        ..default()
-    });
-    let wheel = (cabin.wheel_place)();
-    // A cabin with materials of its own (the city car's, the cup hatchback's): a little
-    // glossy for the painted metal and the ivory and bright parts, dull for the black trim
-    // (carpet, vinyl, rubber), and lit as if the roof cast no shadow into it (the shell is
-    // one-sided and the sun would leave it black), so the body-colour dashboard reads as
-    // paint.
-    let cabin_mats: Vec<Handle<StandardMaterial>> = if cabin.own_materials {
-        [0.45, 0.95]
-            .map(|perceptual_roughness| {
-                materials.add(StandardMaterial {
-                    base_color: Color::WHITE,
-                    perceptual_roughness,
-                    ..default()
-                })
-            })
-            .into()
-    } else {
-        Vec::new()
-    };
-    commands
-        .entity(root)
-        .insert((
-            CarRoot,
-            CarVisual(root),
-            iso_to_transform(&pose),
-            Visibility::default(),
-        ))
-        .with_children(|p| {
-            let at = Transform::from_translation(offset);
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(vm.body.build())),
-                MeshMaterial3d(body_mat.clone()),
-                at,
-            ));
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(vm.glass.build())),
-                MeshMaterial3d(glass_mat.clone()),
-                at,
-            ));
-            (cabin.spawn)(
-                p,
-                CabinParts {
-                    car: sim_car,
-                    meshes: &mut *meshes,
-                    materials: &mut *materials,
-                    body_mat: &body_mat,
-                    cabin_mats: &cabin_mats,
-                    offset,
-                    at,
-                    wheel,
-                    paint,
-                    extra,
-                },
-            );
-            p.spawn((
-                FrameVis,
-                Mesh3d(meshes.add(MeshBuilder::placeholder())),
-                MeshMaterial3d(vcol_mat.clone()),
-                Visibility::Hidden,
-            ));
-        });
-    // Wheels: left ones with their outer face to -Z (the wheel pose's Z points right).
-    for i in 0..4 {
-        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-        let mut part = vehicles::wheel_part_driven(kind, paint, side);
-        if let Some((r, w)) = look.tyre {
-            // (The prop's wheels are smaller than the physics' tyres: drawn at their size.)
-            let k = Vec3::new(r / sp.axle_height(), r / sp.axle_height(), w / sp.tyre_section);
-            for p in &mut part.pos {
-                *p = (Vec3::from(*p) * k).to_array();
-            }
-            for n in &mut part.nor {
-                *n = (Vec3::from(*n) / k).normalize_or_zero().to_array();
-            }
-        }
-        let m = meshes.add(part.build());
-        commands.spawn((
-            CarVisual(root),
-            WheelVis(i),
-            Mesh3d(m),
-            MeshMaterial3d(wheel_mat.clone()),
-            iso_to_transform(&car.wheel_pose(i)),
-        ));
-    }
-    if let Some(axle) = vm.axle {
-        commands.spawn((
-            CarVisual(root),
-            AxleVis,
-            Mesh3d(meshes.add(axle.build())),
-            MeshMaterial3d(vcol_mat.clone()),
-            Transform::default(),
-        ));
-    }
-    let body = DrawnBody {
-        offset,
-        glass_tint,
-        tied: &vm.tied,
-        hidden_links: vm.hidden_links,
-        body_mat,
-        glass_mat,
-        cabin_mats,
-    };
-    spawn_links(commands, root, sim_car, meshes, materials, body);
-}
-
-/// What the drawn car's links and its `CarAssets` take from its body (`spawn_prop_car`).
+/// What the drawn car's links and its `CarAssets` take from its body
+/// (`model_car::DrivenCar::spawn`).
 pub(crate) struct DrawnBody<'a> {
     /// The model's frame in the chassis frame.
     pub(crate) offset: Vec3,
     pub(crate) glass_tint: crate::vehicles::GlassTint,
-    /// `vehicles::VehicleMesh`'s.
+    /// What its file says (`model_extras`).
     pub(crate) tied: &'a [(Vec3, Vec3, f32)],
-    pub(crate) hidden_links: &'static [usize],
+    pub(crate) hidden_links: &'a [usize],
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     pub(crate) cabin_mats: Vec<Handle<StandardMaterial>>,
@@ -1398,7 +843,7 @@ pub(crate) fn spawn_links(
         ));
     }
     commands.entity(root).insert(CarAssets {
-        offset: Some(offset),
+        offset,
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,
@@ -1415,456 +860,17 @@ pub(crate) fn spawn_links(
 
 /// How a car is drawn (`cars::CarDef::body`).
 pub enum Body {
-    /// Its own model, spawned by this (the roadster's).
-    Own(fn(&mut Commands, Entity, &SimCar, &mut Assets<Mesh>, &mut Assets<StandardMaterial>)),
-    /// From a vehicle model (`vehicles`) on the physics' wheel centres, with this cabin.
-    Vehicle(crate::vehicles::VehicleKind, &'static Cabin),
+    /// From its file alone (`model_car`), on the physics' wheel centres. The kind has
+    /// its dimensions, and is what it is when parked (None: a car that is not parked anywhere,
+    /// whose file says where it sits on the chassis).
+    File(Option<crate::vehicles::VehicleKind>),
 }
 
-/// A driven vehicle model's cabin (`Body::Vehicle`): how the body is built with the cabin's
-/// own parts (the model's kind, its palette colour and the model's frame in the chassis
-/// frame), where the steering wheel sits, whether the cabin has materials of its own, and
-/// what is spawned inside.
-pub struct Cabin {
-    pub build: fn(
-        crate::vehicles::VehicleKind,
-        usize,
-        Vec3,
-    ) -> (crate::vehicles::VehicleMesh, Option<MeshBuilder>),
-    pub wheel_place: fn() -> (Vec3, Vec3, Quat),
-    pub own_materials: bool,
-    pub spawn: fn(&mut ChildSpawnerCommands, CabinParts),
-}
-
-/// What a cabin is spawned with: the body's material, the cabin's own (glossy, dull), the
-/// model's frame in the chassis frame (`offset`, `at`), the steering wheel's place, the
-/// paint, and the cabin's part built with the body.
-pub struct CabinParts<'a> {
-    pub car: &'a SimCar,
-    pub meshes: &'a mut Assets<Mesh>,
-    pub materials: &'a mut Assets<StandardMaterial>,
-    pub body_mat: &'a Handle<StandardMaterial>,
-    pub cabin_mats: &'a [Handle<StandardMaterial>],
-    pub offset: Vec3,
-    pub at: Transform,
-    pub wheel: (Vec3, Vec3, Quat),
-    pub paint: [f32; 4],
-    pub extra: Option<MeshBuilder>,
-}
-
-/// The hatchback 4x4's cabin: its shell's inside and a period two-spoke steering wheel
-/// (`cars::CarDef::body`; the other cars' cabins are in their own modules, `piera_cabin`,
-/// `peperina_cabin`).
-pub const CAMOSCIO_CABIN: Cabin = Cabin {
-    build: |kind, colour, _| (crate::vehicles::build_driven(kind, colour), None),
-    wheel_place: steering_wheel_place,
-    own_materials: false,
-    spawn: spawn_camoscio_cabin,
-};
-
-fn spawn_camoscio_cabin(p: &mut ChildSpawnerCommands, parts: CabinParts) {
-    let CabinParts {
-        meshes,
-        body_mat,
-        offset,
-        at,
-        wheel: (wheel_c, axis, base),
-        ..
-    } = parts;
-    p.spawn((
-        BodyPart,
-        Mesh3d(meshes.add(camoscio_cabin())),
-        MeshMaterial3d(body_mat.clone()),
-        at,
-    ));
-    p.spawn((
-        BodyPart,
-        SteeringWheelVis {
-            centre: wheel_c + offset,
-            axis,
-            base,
-        },
-        Mesh3d(meshes.add(steering_wheel_mesh())),
-        MeshMaterial3d(body_mat.clone()),
-        Transform::from_translation(wheel_c + offset).with_rotation(base),
-    ));
-}
-
-/// Where the hatchback's steering wheel sits in its model's frame (ground, footprint
-/// centre; left-hand drive): its centre, the column's axis (towards the driver: back and
-/// up) and the wheel's frame at rest (X along the axis, +Y up the rim, Z to the left).
-/// A small car's proportions: the centre about 0.84 m off the ground and 0.6 m ahead of
-/// and 0.3 m below the driver's eyes (`cars::CarCamera::eye`), so the bonnet and the road
-/// show over the rim and the instruments through its top half.
-fn steering_wheel_place() -> (Vec3, Vec3, Quat) {
-    // The rim's plane leans back 25 degrees from upright.
-    let a = 25f32.to_radians();
-    let axis = Vec3::new(-a.cos(), a.sin(), 0.0);
-    let up = Vec3::new(a.sin(), a.cos(), 0.0);
-    let base = Quat::from_mat3(&Mat3::from_cols(axis, up, axis.cross(up)));
-    (Vec3::new(0.32, 0.84, -0.33), axis, base)
-}
-
-/// Outer radius of the hatchback's steering wheel rim [m] (370 mm across) and the half
-/// thickness of its rim.
-const WHEEL_R: f32 = 0.185;
-const WHEEL_RIM: f32 = 0.011;
-
-/// A period two-spoke steering wheel in its own frame: a thin round rim in the YZ plane
-/// about the origin, two flat spokes dipping a little from the hub to the rim's sides, a
-/// hub pad, and the column out of the back of the hub along -X (the frame's X points at
-/// the driver), short and thinner than the pad so it stays hidden behind it.
-fn steering_wheel_mesh() -> Mesh {
-    use std::f32::consts::TAU;
-    let mut b = MeshBuilder::new();
-    b.colour = [0.07, 0.07, 0.075, 1.0];
-    // Rim: a closed ring of 28 segments with a six-sided section (no seams, no caps).
-    let (n, m) = (28usize, 6usize);
-    let rc = WHEEL_R - WHEEL_RIM;
-    let ring = |k: usize, j: usize| {
-        let a = k as f32 / n as f32 * TAU;
-        let t = j as f32 / m as f32 * TAU;
-        let radial = Vec3::new(0.0, a.cos(), a.sin());
-        radial * (rc + WHEEL_RIM * t.cos()) + Vec3::X * (WHEEL_RIM * t.sin())
-    };
-    for k in 0..n {
-        let a = (k as f32 + 0.5) / n as f32 * TAU;
-        let mid = Vec3::new(0.0, a.cos(), a.sin()) * rc;
-        for j in 0..m {
-            b.quad(
-                ring(k, j),
-                ring(k + 1, j),
-                ring(k + 1, j + 1),
-                ring(k, j + 1),
-                Some(mid),
-            );
-        }
-    }
-    // Spokes: flat bars from the hub out to the rim at a little below its sides, a shade
-    // lighter than the rim so the wheel's turning shows.
-    b.colour = [0.20, 0.20, 0.21, 1.0];
-    let dip = 12f32.to_radians();
-    for s in [-1.0f32, 1.0] {
-        let dir = Vec3::new(0.0, -dip.sin(), s * dip.cos());
-        let (a, c) = (dir * 0.04, dir * (rc - 0.004));
-        let mid = (a + c) * 0.5;
-        let rot = Quat::from_rotation_arc(Vec3::Z, dir);
-        b.cuboid(
-            mid - Vec3::X * 0.006,
-            Vec3::new(0.005, 0.016, 0.5 * (c - a).length()),
-            rot,
-        );
-    }
-    // Hub pad facing the driver, and the column behind it.
-    b.colour = [0.10, 0.10, 0.105, 1.0];
-    b.cuboid(
-        Vec3::new(-0.004, -0.004, 0.0),
-        Vec3::new(0.016, 0.042, 0.05),
-        Quat::IDENTITY,
-    );
-    b.colour = [0.05, 0.05, 0.055, 1.0];
-    b.prism(Vec3::new(-0.02, 0.0, 0.0), Vec3::new(-0.24, 0.0, 0.0), 0.024);
-    b.build()
-}
-
-/// The hatchback 4x4's cabin as seen from the driver's seat, in its model's frame: the
-/// shell is one-sided, so the inside of the doors, the roof, the pillars and the floor are
-/// drawn here; a dashboard with the instruments in front of the left-hand seat; two seats.
-fn camoscio_cabin() -> Mesh {
-    camoscio_cabin_parts().build()
-}
-
-/// `camoscio_cabin`, before it is made a mesh.
-fn camoscio_cabin_parts() -> MeshBuilder {
-    let mut b = MeshBuilder::new();
-    let trim = [0.16, 0.16, 0.17, 1.0];
-    let dark = [0.08, 0.08, 0.085, 1.0];
-    let liner = [0.80, 0.78, 0.72, 1.0];
-    // Roof lining (facing down) and floor (facing up).
-    b.colour = liner;
-    b.quad(
-        Vec3::new(0.24, 1.37, -0.56),
-        Vec3::new(0.24, 1.37, 0.56),
-        Vec3::new(-1.18, 1.43, 0.56),
-        Vec3::new(-1.18, 1.43, -0.56),
-        Some(Vec3::new(-0.4, 3.0, 0.0)),
-    );
-    b.colour = dark;
-    b.quad(
-        Vec3::new(0.70, 0.27, -0.66),
-        Vec3::new(0.70, 0.27, 0.66),
-        Vec3::new(-1.20, 0.30, 0.66),
-        Vec3::new(-1.20, 0.30, -0.66),
-        Some(Vec3::new(-0.2, -3.0, 0.0)),
-    );
-    // Door and side trims up to the sills, facing in: their tops meet the glass (the
-    // sill rises from 0.953 m at the screen's foot to 1.003 m at the rear side window's
-    // end, quickly at first, 0.685 to 0.666 m off the centre line; the trims' straight
-    // tops lie 7 to 16 mm over it and 4 mm inside).
-    b.colour = trim;
-    for s in [-1.0f32, 1.0] {
-        b.quad(
-            Vec3::new(0.70, 0.28, s * 0.655),
-            Vec3::new(-1.20, 0.30, s * 0.655),
-            Vec3::new(-1.20, 1.018, s * 0.662),
-            Vec3::new(0.70, 0.969, s * 0.680),
-            Some(Vec3::new(-0.2, 0.6, s * 3.0)),
-        );
-        // A pillars (screen frame sides), B pillars.
-        // (Kept inside the shell, which is thin: the pillars' inner faces.)
-        b.prism(Vec3::new(0.66, 0.96, s * 0.60), Vec3::new(0.25, 1.33, s * 0.515), 0.025);
-        // (The B pillar's panel is 0.094 m wide, x -0.40 to -0.494.)
-        b.prism(Vec3::new(-0.447, 0.99, s * 0.61), Vec3::new(-0.447, 1.37, s * 0.535), 0.05);
-    }
-    // The mirrors' sails: black triangles inside the glass at its front corners, where
-    // the door mirrors are fixed outside.
-    b.colour = dark;
-    for s in [-1.0f32, 1.0] {
-        b.tri(
-            Vec3::new(0.67, 0.955, s * 0.635),
-            Vec3::new(0.50, 0.955, s * 0.645),
-            Vec3::new(0.62, 1.085, s * 0.600),
-            Some(Vec3::new(0.6, 1.0, s * 3.0)),
-        );
-    }
-    // Screen header.
-    b.prism(Vec3::new(0.24, 1.345, -0.52), Vec3::new(0.24, 1.345, 0.52), 0.025);
-    // Dashboard: a slab across under the screen; in front of the driver a binnacle on it,
-    // with a flat instrument face, two round dials and their needles.
-    b.colour = dark;
-    b.cuboid(Vec3::new(0.55, 0.84, 0.0), Vec3::new(0.13, 0.08, 0.65), Quat::IDENTITY);
-    b.cuboid(Vec3::new(0.47, 0.915, -0.33), Vec3::new(0.06, 0.05, 0.15), Quat::IDENTITY);
-    // The shell is one-sided, so every painted part of it in sight from the seat needs a
-    // face inside, or the road shows through it. The points below are the shell's own,
-    // taken at its section stations (`camoscio_ring`), and the faces next to the skin
-    // split their quads along the same diagonal as the body's (front section's point i to
-    // the rear section's point i + 1), so they keep their distance to it everywhere.
-    //
-    // The dash top's forward run to the foot of the screen. The slab stops at x 0.68, 0.92
-    // high, short of the screen's foot (x 0.715: the roof edge's rounding runs from 0.913
-    // at the side up to 0.943, and the top rises from there to 0.951 on the centre line
-    // with the bonnet's crown); sight lines over the slab would pass under that foot into
-    // the hollow under the bonnet. The strip runs from the slab's front edge to the
-    // shell's ring at the foot, sharing its edge, then on to the bonnet's last key section
-    // 45 mm ahead (x 0.760), 4 mm lower than the skin there (1.5 to 4 mm from it square to
-    // the skin: less on the rounded side edges), to catch any sight line through a
-    // rasterised crack at that edge. Every piece faces the driver's eye (`cars.rs`, chassis frame; the
-    // model frame is within a few centimetres of it, which no piece's facing depends on).
-    // It spans the shell's full inner width; the slab is widened from 0.63 to 0.65, which
-    // runs it about 6 to 9 mm into the door trims, so the two meet.
-    let eye = Vec3::new(-0.28, 1.17, -0.33);
-    let x_foot = crate::vehicles::camoscio_screen_foot();
-    let foot = crate::vehicles::camoscio_ring(x_foot);
-    let ahead = crate::vehicles::camoscio_ring(0.760);
-    // (ring indices: 4 the window sill, 5 the roof edge's foot, 8 the crown, 12 the left
-    // sill)
-    let towards_eye = |b: &mut MeshBuilder, q: [Vec3; 4]| {
-        let c = (q[0] + q[1] + q[2] + q[3]) * 0.25;
-        b.quad(q[0], q[1], q[2], q[3], Some(c + (c - eye)));
-    };
-    for i in 5..11 {
-        let j = i + 1;
-        let back = |v: Vec3| Vec3::new(0.68, 0.92, v.z);
-        towards_eye(&mut b, [back(foot[i]), back(foot[j]), foot[j], foot[i]]);
-        let down = Vec3::Y * 0.004;
-        towards_eye(&mut b, [ahead[i] - down, ahead[j] - down, foot[j], foot[i]]);
-    }
-    // The pillars' feet: the painted side of the shell between the door glass's front edge
-    // (x 0.60, a section of the body's) and the screen's foot, from the sill to the screen
-    // glass's edge (ring segments 4-5 and 5-6; 6-7 is the screen's wrap). The door trims
-    // stop at x 0.70 and the mirror sails and the pillars leave slivers of it open. A
-    // lining 4 mm in from it across the car, facing in: square to the skin that is 0.4 mm
-    // where the sill segment leans furthest out and up to 3.7 mm on the steeper parts.
-    b.colour = trim;
-    let door = crate::vehicles::camoscio_ring(0.60);
-    let inset = |v: Vec3| Vec3::new(v.x, v.y, v.z - v.z.signum() * 0.004);
-    for (i, j) in [(4, 5), (5, 6), (11, 12), (10, 11)] {
-        let q = [foot[i], foot[j], door[j], door[i]].map(inset);
-        b.quad(
-            q[0],
-            q[1],
-            q[2],
-            q[3],
-            Some(Vec3::new(0.65, 1.0, door[i].z * 3.0)),
-        );
-    }
-    let behind = Vec3::new(1.0, 0.9, -0.33);
-    b.colour = [0.025, 0.025, 0.03, 1.0];
-    b.quad(
-        Vec3::new(0.408, 0.872, -0.47),
-        Vec3::new(0.408, 0.872, -0.19),
-        Vec3::new(0.408, 0.958, -0.19),
-        Vec3::new(0.408, 0.958, -0.47),
-        Some(behind),
-    );
-    for z in [-0.395f32, -0.265] {
-        let c = Vec3::new(0.406, 0.914, z);
-        let rim = |k: usize| {
-            let a = k as f32 / 10.0 * std::f32::consts::TAU;
-            c + Vec3::new(0.0, a.sin(), a.cos()) * 0.038
-        };
-        b.colour = [0.14, 0.14, 0.15, 1.0];
-        for k in 0..10 {
-            b.tri(c, rim(k), rim(k + 1), Some(behind));
-        }
-        // The needle, resting down to the left.
-        b.colour = [0.92, 0.55, 0.15, 1.0];
-        let tip = c + Vec3::new(-0.001, -0.022, -0.022);
-        let side = Vec3::new(0.0, 0.003, -0.003);
-        b.tri(c - Vec3::X * 0.001 + side, c - Vec3::X * 0.001 - side, tip, Some(behind));
-    }
-    // Seats: cushion and back, each side; a rear bench.
-    b.colour = trim;
-    for z in [-0.33f32, 0.33] {
-        b.cuboid(Vec3::new(-0.30, 0.45, z), Vec3::new(0.24, 0.06, 0.22), Quat::IDENTITY);
-        b.cuboid(
-            Vec3::new(-0.56, 0.78, z),
-            Vec3::new(0.05, 0.30, 0.21),
-            Quat::from_rotation_z(0.22),
-        );
-    }
-    b.cuboid(Vec3::new(-1.00, 0.47, 0.0), Vec3::new(0.20, 0.07, 0.58), Quat::IDENTITY);
-    // Gear lever and the 4x4 lever beside it.
-    b.colour = dark;
-    b.prism(Vec3::new(0.25, 0.36, 0.0), Vec3::new(0.18, 0.62, 0.0), 0.01);
-    b.prism(Vec3::new(0.12, 0.33, 0.06), Vec3::new(0.08, 0.52, 0.06), 0.009);
-    camoscio_rear(&mut b, trim, dark, liner);
-    b
-}
-
-/// The hatchback 4x4's cabin behind the seats, seen when the driver looks back
-/// (`camera`'s cockpit view in reverse): the shell's inside from the rear side windows to
-/// the tail, a lining 4 mm inside the skin on the shell's own section points
-/// (`vehicles::camoscio_ring`), open where the body has glass; the rails over the side
-/// windows; the rear wheels' arches, the bench's back, the load floor and the tail's
-/// panel under the tailgate's window. Shapes of our own on the body's measures: the
-/// boxes' and the panels' sizes are drawn estimates.
-fn camoscio_rear(b: &mut MeshBuilder, trim: [f32; 4], dark: [f32; 4], liner: [f32; 4]) {
-    use crate::vehicles::{camoscio_ring, camoscio_stations, CAMOSCIO_REAR_GLASS};
-    let [side_glass, rear_glass] = CAMOSCIO_REAR_GLASS;
-    // A point 4 mm in from the skin, towards the car's axis at seat height.
-    let inset = |v: Vec3| {
-        let axis = Vec3::new(v.x, 0.85, 0.0);
-        v + (axis - v).normalize() * 0.004
-    };
-    // The lining of ring segment `i` between two stations, facing in, split along the
-    // body's diagonal (the front ring's point i to the rear ring's point i + 1).
-    let line = |b: &mut MeshBuilder, f: &[Vec3], r: &[Vec3], i: usize| {
-        let q = [f[i], f[i + 1], r[i + 1], r[i]].map(inset);
-        let c = (q[0] + q[1] + q[2] + q[3]) * 0.25;
-        let axis = Vec3::new(c.x, 0.85, 0.0);
-        b.quad(q[0], q[1], q[2], q[3], Some(c + (c - axis)));
-    };
-    let xs: Vec<f32> = camoscio_stations()
-        .into_iter()
-        .filter(|&x| x < 0.16)
-        .collect();
-    let rings: Vec<Vec<Vec3>> = xs.iter().map(|&x| camoscio_ring(x)).collect();
-    // (ring segments: 0 the underside's corner, 1-3 the side up to the window sill, 4 the
-    // side window's height, 5 the roof's edge, 6-7 across the top to the crown, then the
-    // left side the same, 15 down to 8)
-    for (k, x) in xs.windows(2).enumerate() {
-        let mid = 0.5 * (x[0] + x[1]);
-        let behind_seats = mid < -1.15;
-        let glass_side = mid < side_glass.0 && mid > side_glass.1;
-        let glass_top = mid < rear_glass.0 && mid > rear_glass.1;
-        for i in 0..16 {
-            let j = i.min(15 - i);
-            let lined = match j {
-                // The rails over the side windows, all the way from the screen's header.
-                5 => true,
-                // The sides below the sills (the door trims end at x -1.20).
-                0..=3 => behind_seats,
-                // The pillar behind the rear side window.
-                4 => behind_seats && !glass_side,
-                // The roof edge's inner half: the body's glass wraps round it beside the
-                // tailgate's window; lined all the same, so the pillar meets the rail.
-                6 => behind_seats,
-                // The roof behind the headlining and the tail under the window.
-                _ => behind_seats && !glass_top,
-            };
-            if lined {
-                b.colour = if j >= 5 && !glass_top { liner } else { trim };
-                line(b, &rings[k], &rings[k + 1], i);
-            }
-        }
-    }
-    // The pillar's raked front edge over the rear side window's upper rear corner, as the
-    // body paints it outside: from 0.175 m ahead of the window's end at the rail down to
-    // the sill at its end.
-    let at = |x: f32, i: usize| {
-        let k = xs.windows(2).position(|w| x <= w[0] && x >= w[1]).unwrap();
-        let t = (x - xs[k]) / (xs[k + 1] - xs[k]);
-        rings[k][i].lerp(rings[k + 1][i], t)
-    };
-    b.colour = trim;
-    for (lo, hi) in [(4, 5), (12, 11)] {
-        let q = [at(-1.060, hi), at(side_glass.1, hi), at(side_glass.1, lo)].map(inset);
-        b.tri(q[0], q[1], q[2], Some(q[0] + Vec3::Z * q[0].z));
-    }
-    // The rear wheels' houses: the cabin's side of a box over each tyre (0.80 m long,
-    // its inner wall 0.53 m off the centre line), with room for the axle's travel; a
-    // drawn estimate.
-    let xr = crate::vehicles::spec(crate::vehicles::VehicleKind::Camoscio).axle_x()[1];
-    b.colour = dark;
-    for s in [-1.0f32, 1.0] {
-        crate::vehicles::wheel_house(b, Vec3::new(xr, 0.44, s * 0.61), Vec3::new(0.40, 0.22, 0.08));
-    }
-    // The bench's back.
-    b.colour = trim;
-    b.cuboid(
-        Vec3::new(-1.21, 0.75, 0.0),
-        Vec3::new(0.045, 0.22, 0.58),
-        Quat::from_rotation_z(0.22),
-    );
-    // The load floor behind the bench with its step up from the cabin's floor, and the
-    // tail's panel: upright ahead of the lamps' housings (which reach 0.09 m into the
-    // shell) to the sill's height, then back to the foot of the tailgate's window.
-    // (As wide as the lining beside it: 0.692 m at the crease, 0.668 m at the sill.)
-    let (x_step, x_tail, y_load, half) = (-1.20, -1.56, 0.44, 0.668);
-    // (The window's foot is crowned and narrower than the panel: the strip follows it,
-    // from the crown over the point beside it to the roof edge's inner point each side.)
-    let ring = camoscio_ring(rear_glass.1);
-    let up = Vec3::new(0.004, 0.002, 0.0);
-    let (foot, mid, end) = (ring[8] + up, ring[7] + up, ring[6] + up);
-    b.colour = dark;
-    b.quad(
-        Vec3::new(x_step, 0.30, -0.69),
-        Vec3::new(x_step, 0.30, 0.69),
-        Vec3::new(x_step, y_load, 0.69),
-        Vec3::new(x_step, y_load, -0.69),
-        Some(Vec3::new(-3.0, 0.4, 0.0)),
-    );
-    b.quad(
-        Vec3::new(x_step, y_load, -0.69),
-        Vec3::new(x_step, y_load, 0.69),
-        Vec3::new(x_tail, y_load, 0.69),
-        Vec3::new(x_tail, y_load, -0.69),
-        Some(Vec3::new(-1.4, -3.0, 0.0)),
-    );
-    b.colour = trim;
-    b.quad(
-        Vec3::new(x_tail, y_load, -0.692),
-        Vec3::new(x_tail, y_load, 0.692),
-        Vec3::new(x_tail, 0.925, 0.692),
-        Vec3::new(x_tail, 0.925, -0.692),
-        Some(Vec3::new(-3.0, 0.7, 0.0)),
-    );
-    b.quad(
-        Vec3::new(x_tail, 0.925, -0.692),
-        Vec3::new(x_tail, 0.925, 0.692),
-        Vec3::new(x_tail, 1.0, half),
-        Vec3::new(x_tail, 1.0, -half),
-        Some(Vec3::new(-3.0, 0.7, 0.0)),
-    );
-    for s in [-1.0f32, 1.0] {
-        let (mid, end) = (
-            Vec3::new(mid.x, mid.y, s * mid.z.abs()),
-            Vec3::new(end.x, end.y, s * end.z.abs()),
-        );
-        let part = Vec3::new(x_tail, 1.0, mid.z);
-        b.quad(Vec3::new(x_tail, 1.0, 0.0), part, mid, foot, Some(Vec3::new(-3.0, 0.0, 0.0)));
-        b.quad(part, Vec3::new(x_tail, 1.0, s * half), end, mid, Some(Vec3::new(-3.0, 0.0, 0.0)));
+impl Body {
+    /// The kind of vehicle it is, if it is one of those that are parked.
+    pub fn vehicle(&self) -> Option<crate::vehicles::VehicleKind> {
+        let Body::File(kind) = self;
+        *kind
     }
 }
 
@@ -2001,11 +1007,27 @@ fn update_car(
         let Ok((shown, _)) = cars.get(of.parent()) else {
             continue;
         };
-        // (Steering right turns the rim clockwise as the driver sees it: negative about the
-        // column's axis, which points at the driver.)
-        let turned = shown.view.ch[ch::STEER].clamp(-1.0, 1.0) * shown.lock_deg;
-        *t = Transform::from_translation(sw.centre)
-            .with_rotation(Quat::from_axis_angle(sw.axis, -turned.to_radians()) * sw.base);
+        *t = sw.turned(shown.wheel_deg());
+    }
+}
+
+/// The driver's arms on the steering wheel: each hand goes round with the place it holds for the
+/// first degrees each way (`ArmVis::fixed_deg`) and stays there beyond, the rim sliding through
+/// it. (By the wheel's turn as `update_car` has it, from what is shown: in a replay and on a ghost
+/// as in the car. A wheel's drawn turn would not say which time round it is.)
+fn update_arms(
+    cars: Query<&Shown>,
+    wheels: Query<(&ChildOf, &SteeringWheelVis)>,
+    mut arms: Query<(&ArmVis, &ChildOf, &mut Transform)>,
+) {
+    for (arm, of, mut t) in &mut arms {
+        let wheel = wheels.iter().find(|(w, _)| w.parent() == of.parent());
+        let (Some((_, wheel)), Ok(shown)) = (wheel, cars.get(of.parent())) else {
+            continue;
+        };
+        let deg = shown.wheel_deg().clamp(-arm.fixed_deg, arm.fixed_deg);
+        let hand = wheel.turned(deg).transform_point(arm.hand);
+        t.set_if_neq(arm.rule.posed(arm.shoulder, hand).0[arm.part]);
     }
 }
 
@@ -2047,28 +1069,15 @@ fn update_frame(
     }
 }
 
-/// The city car's instruments and lever: the speedometer's needle on the road speed (the
-/// replay: the recorded one), the gear lever where the gearbox is.
-#[allow(clippy::type_complexity)]
+/// The gear lever where the gearbox is, and the shift lamps by the engine speed (the replay:
+/// the recorded ones).
 fn update_cabin(
     time: Res<Time>,
     cars: Query<&Shown>,
-    mut q_needle: Query<(&SpeedoNeedle, &ChildOf, &mut Transform), (Without<GearLeverVis>, Without<RevNeedle>)>,
-    mut q_lever: Query<(&mut GearLeverVis, &ChildOf, &mut Transform), (Without<SpeedoNeedle>, Without<RevNeedle>)>,
-    mut q_rev: Query<(&RevNeedle, &ChildOf, &mut Transform), (Without<SpeedoNeedle>, Without<GearLeverVis>)>,
+    mut q_lever: Query<(&mut GearLeverVis, &ChildOf, &mut Transform)>,
     mut q_lamps: Query<(&ShiftLamp, &ChildOf, &mut Visibility)>,
 ) {
     let of = |c: &ChildOf| cars.get(c.parent()).ok();
-    for (n, c, mut t) in &mut q_needle {
-        if let Some(car) = of(c) {
-            *t = needle_transform(n, car.view.ch[ch::SPEED]);
-        }
-    }
-    for (n, c, mut t) in &mut q_rev {
-        if let Some(car) = of(c) {
-            *t = rev_transform(n, car.view.ch[ch::RPM]);
-        }
-    }
     for (l, c, mut v) in &mut q_lamps {
         let lit = of(c).is_some_and(|car| car.view.ch[ch::RPM] >= l.rpm);
         v.set_if_neq(if lit { Visibility::Inherited } else { Visibility::Hidden });
@@ -2102,22 +1111,10 @@ fn update_dials(
     }
 }
 
-/// A dial's needle at `value`: clockwise as the driver sees it.
+/// A dial's needle at `value`: clockwise as the driver sees it (negative about the dial's
+/// normal, which points at the driver).
 fn dial_transform(n: &DialNeedle, value: f32) -> Transform {
-    let ang = dial_angle(value, n.max);
-    Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
-}
-
-/// The needle at `kmh`: clockwise as the driver sees it (negative about the dial's normal,
-/// which points at the driver).
-fn needle_transform(n: &SpeedoNeedle, kmh: f32) -> Transform {
-    let ang = crate::piera_cabin::speedo_angle(kmh);
-    Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
-}
-
-/// The rev counter's needle at `rpm`: clockwise as the driver sees it.
-fn rev_transform(n: &RevNeedle, rpm: f32) -> Transform {
-    let ang = crate::peperina_cabin::rev_angle(rpm, n.max);
+    let ang = n.scale.angle(value);
     Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
 }
 
@@ -2152,7 +1149,7 @@ fn update_sunroof(
             let at = sunroof_eased(open);
             for (h, m) in [
                 (&roof.moving, crate::vehicles::piera_fabric(at)),
-                (&roof.lining, crate::piera_cabin::fabric_lining(at)),
+                (&roof.lining, crate::cloth_roof::lining(at)),
             ] {
                 if let Some(mut existing) = meshes.get_mut(h) {
                     *existing = m.build();
@@ -2174,6 +1171,30 @@ fn update_sunroof(
                 }
             }
         }
+    }
+}
+
+/// A driver's head is not drawn in a view from that driver's own eyes, and is in every other:
+/// another player's, the minimap, the cameras outside. (By the views' layers: the body modes
+/// have the parts' visibility. It keeps its shadow, `views::SHADOW_LAYER`.) A ghost's is
+/// always drawn: no view sits in it.
+fn hide_heads(
+    views: Query<(&ViewId, &Follows, &CamState), With<MainCamera>>,
+    cars: Query<&SimCarOf>,
+    mut heads: Query<(&ChildOf, &mut RenderLayers), With<DriversHead>>,
+) {
+    // (What nearly every head has, made once.)
+    let everyone = crate::views::world_layers();
+    for (of, mut layers) in &mut heads {
+        let car = cars.get(of.parent()).ok().map(|c| c.0);
+        let inside = |f: &Follows, st: &CamState| Some(f.car) == car && st.from_the_seat();
+        let want = if views.iter().any(|(_, f, st)| inside(f, st)) {
+            let outside = views.iter().filter(|(_, f, st)| !inside(f, st));
+            crate::views::layers_of(outside.map(|(id, ..)| *id))
+        } else {
+            everyone.clone()
+        };
+        layers.set_if_neq(want);
     }
 }
 
@@ -2219,9 +1240,45 @@ fn apply_body_mode(
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod drawn_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A needle given a value that is no number stands at its scale's start, and so does one
+    /// given less than that; the speedometer shows the speed without its sign, so reversing is
+    /// read off it as going ahead is.
+    #[test]
+    fn a_needle_without_a_number_and_in_reverse() {
+        let scale = DialScale::to(120.0);
+        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -30.0] {
+            assert_eq!(scale.angle(v), scale.angle(0.0), "{v}");
+        }
+        assert_eq!(scale.angle(200.0), scale.angle(120.0));
+
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut app = windowless_as(crate::cars::CarKind::Piera, DrawnAs::default());
+        // (As a ghost is: what is put in `Shown` stays there.)
+        let w = app.world_mut();
+        let mut q = w.query_filtered::<Entity, With<CarRoot>>();
+        let root = q.single(w).unwrap();
+        w.entity_mut(root).remove::<SimCarOf>();
+        for (speed, reads) in [(60.0, 60.0), (-60.0, 60.0), (f32::NAN, 0.0)] {
+            let w = app.world_mut();
+            let mut q = w.query::<&mut Shown>();
+            q.single_mut(w).unwrap().view.ch[ch::SPEED] = speed;
+            app.update();
+            let w = app.world_mut();
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
+            let (n, at) = q.single(w).unwrap();
+            assert_eq!(n.source, DialSource::Speed);
+            assert_eq!(*at, dial_transform(n, reads), "{speed} km/h");
+        }
+    }
 
     /// Looking back from the driver's seat (`camera::cockpit_seat`, turned half way and
     /// all the way), no cabin is see-through. The shells are one-sided, so from inside a
@@ -2231,19 +1288,12 @@ mod tests {
     /// meets nothing drawn at all, the outside shows through the metal. (A housing of the
     /// body's that stands a little into the cabin in front of a lining is crossed from
     /// behind too, and is no hole.) Every ray of a 1600 x 900 picture's 10 pixel grid, for
-    /// every car drawn from
-    /// a vehicle model (the roadster is its frame and panels; the bus's cabin has its own
-    /// test in every direction, the turned eye among its eyes).
+    /// il Camoscio, la Peperina, la Paciosa and la Piera under her closed roof, measured on
+    /// their files (the roadster is its frame and panels; the bus's cabin has its own test in every
+    /// direction, the turned eye among its eyes).
     #[test]
     fn looking_back_no_cabin_is_see_through() {
         use crate::cars::CarKind;
-        use crate::vehicles::{self, VehicleKind};
-        let tris = |m: &MeshBuilder| -> Vec<[Vec3; 3]> {
-            m.pos
-                .chunks(3)
-                .map(|t| [0, 1, 2].map(|k| Vec3::from(t[k])))
-                .collect()
-        };
         // The distance along the ray to a triangle, and whether its front is seen.
         let ray_hit = |o: Vec3, d: Vec3, t: &[Vec3; 3]| -> Option<(f32, bool)> {
             let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
@@ -2262,54 +1312,34 @@ mod tests {
             let dist = e2.dot(q) / det;
             (dist > 1e-4).then_some((dist, e1.cross(e2).dot(d) < 0.0))
         };
-        let paint = vehicles::PALETTE[0].1;
-        // (the car, its body and glass, its cabin, the eyes in the model's frame)
-        let camoscio = vehicles::build_driven(VehicleKind::Camoscio, 0);
-        let (piera, _) = vehicles::build_driven_piera(0);
-        let (peperina, peperina_cab) = vehicles::build_driven_peperina(0);
-        let paciosa = vehicles::build_driven_paciosa(0);
-        let cars = [
-            (
-                CarKind::Camoscio,
-                &camoscio,
-                camoscio_cabin_parts(),
-                Vec3::from_array(CarKind::Camoscio.camera().eye),
-            ),
-            (
-                CarKind::Piera,
-                &piera,
-                crate::piera_cabin::cabin(paint),
-                crate::piera_cabin::EYE,
-            ),
-            (
-                CarKind::Peperina,
-                &peperina,
-                peperina_cab,
-                crate::peperina_cabin::EYE_MODEL,
-            ),
-            (
-                CarKind::Paciosa,
-                &paciosa,
-                crate::cars::paciosa::cabin::cabin(),
-                crate::cars::paciosa::cabin::EYE_MODEL,
-            ),
-        ];
+        // The body, the glass and the cabin, by the names of the file's nodes, and the eyes; and
+        // the metal that hides the outside: the body (a closed cloth roof with it) without its
+        // bright trims, which stand outside the glass on its edges (a window's frame is lifted
+        // off the shell with its glass, and the eye sees past its inner half as it does through
+        // the glass).
+        let filed = |kind: CarKind| {
+            let s = crate::glb::read(crate::model_files::car(kind));
+            let eye = s.nodes.iter().find(|n| n.name == "camera_forward").unwrap();
+            let eye = Vec3::from(crate::glb::axes::vector_back(eye.translation));
+            let of = |which: &dyn Fn(&str) -> bool| crate::glb::faces(&s, which);
+            let all = |v: Vec<(usize, [Vec3; 3])>| v.into_iter().map(|(_, t)| t).collect::<Vec<_>>();
+            let body = of(&|n| {
+                let cloth = n == "roof_fabric";
+                n.starts_with("body") || cloth || crate::model_contract::attachment(n)
+            });
+            let bright = |m: usize| s.materials[m].name.starts_with("chrome");
+            let metal = body.iter().filter(|(m, _)| !bright(*m)).map(|(_, t)| *t).collect();
+            let glass = all(of(&|n| n.starts_with("glass")));
+            let cab = all(of(&|n| n.starts_with("cabin") && !n.starts_with("cabin_open")));
+            (kind, [all(body), metal, glass, cab], eye)
+        };
+        // (the car, its body, its metal, its glass and its cabin, the eyes in the model's frame)
+        let cars = [CarKind::Camoscio, CarKind::Peperina, CarKind::Paciosa, CarKind::Piera];
         // A lining may lie a little beyond the skin it lines (the 4x4's trims lean out
         // to the glass): within 5 cm it lines it.
         const LINED: f32 = 0.05;
         let mut worst: Vec<(CarKind, f32, usize)> = Vec::new();
-        for (kind, vm, cab, eye) in cars {
-            let (cab, body, glass) = (tris(&cab), tris(&vm.body), tris(&vm.glass));
-            // The metal that hides the outside: the body without its bright trims, which
-            // stand outside the glass on its edges (a window's frame is lifted off the
-            // shell with its glass, and the eye sees past its inner half as it does
-            // through the glass).
-            let metal: Vec<[Vec3; 3]> = body
-                .iter()
-                .zip(vm.body.col.chunks(3))
-                .filter(|(_, c)| c[0] != vehicles::CHROME)
-                .map(|(t, _)| *t)
-                .collect();
+        for (kind, [body, metal, glass, cab], eye) in cars.map(filed) {
             let cc = crate::cars::CarCamera {
                 eye: eye.to_array(),
                 ..kind.camera()
@@ -2360,29 +1390,10 @@ mod tests {
                 worst.push((kind, e, open.len()));
             }
         }
-        // What is left, as ceilings (rays of 14,400; measured on 22 December 2026, each
-        // with a little room). Turned all the way the 4x4 is closed. The cup keeps 11
-        // rays: thin seams where its rear pillars' linings meet and along the glass's
-        // foot. The saloon keeps 23: seams where the door linings end at the rear arch
-        // and along the door tops. The city car keeps 129, along the edges of its
-        // windows, most at the wide rear one: its panes stand off the shell (10 mm at
-        // the back) and the eye sees past a pane's edge between it and the shell. Half-way
-        // through the turn the eye passes the front cabins' own seams (pillar feet, door
-        // tops), which the forward view never shows: 63, 234, 29 and 81 rays, in
-        // passing. A lining that comes apart shows as hundreds more (the cup's tail
-        // alone was 495, the city car's shelf 1240).
-        let ceiling = |kind: CarKind, e: f32| match (kind, e == 1.0) {
-            (CarKind::Camoscio, true) => 2,
-            (CarKind::Peperina, true) => 16,
-            (CarKind::Paciosa, true) => 28,
-            (CarKind::Piera, true) => 138,
-            (CarKind::Camoscio, false) => 70,
-            (CarKind::Peperina, false) => 36,
-            (CarKind::Paciosa, false) => 90,
-            _ => 245,
-        };
+        // (Closed all the way round: 2 rays of 14,400 are room for a ray along an edge. A lining
+        // that comes apart shows as hundreds.)
         for (kind, e, n) in worst {
-            assert!(n <= ceiling(kind, e), "{kind:?} turned {e}: {n} rays see through");
+            assert!(n <= 2, "{kind:?} turned {e}: {n} rays see through");
         }
     }
 
@@ -2426,7 +1437,7 @@ mod tests {
             .init_resource::<DrawnAs>()
             .init_resource::<crate::telemetry::Rewind>()
             .add_systems(Startup, spawn_car)
-            .add_systems(Update, (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
+            .add_systems(Update, (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
         let mut sim = Sim::new();
         sim.set_car(0, kind);
         app.insert_resource(SimRes(sim));
@@ -2438,8 +1449,8 @@ mod tests {
         (a.translation - b.translation).length() < 1e-4 && a.rotation.angle_between(b.rotation) < 1e-3
     }
 
-    /// The hatchback 4x4 driven off screen (accelerate, steer, brake, with the 4x4 lever
-    /// in for a while): no physics faults, and every frame its wheels are drawn where the
+    /// The hatchback 4x4, drawn from its file, driven off screen (accelerate, steer, brake, with
+    /// the 4x4 lever in for a while): no physics faults, and every frame its wheels are drawn where the
     /// physics puts them, its rigid axle on the two rear wheel centres, its body on the
     /// chassis.
     #[test]
@@ -2460,6 +1471,9 @@ mod tests {
         };
         // (Two leaf springs in two halves each and the propeller shaft tied to the axle.)
         assert_eq!(count(&mut app), (4, 1, 0, 5, 1));
+        let w = app.world_mut();
+        assert_eq!(w.query::<&DialNeedle>().iter(w).count(), 1);
+        assert_eq!(w.query::<&GearLeverVis>().iter(w).count(), 1);
         let (mut max_steer, mut moved) = (0.0f64, 0.0);
         for frame in 0..420 {
             let t = frame as f64 / 60.0;
@@ -2527,7 +1541,76 @@ mod tests {
             .set_car(0, CarKind::Scheggia);
         app.update();
         app.update();
-        assert_eq!(count(&mut app), (4, 0, 2, 0, 0));
+        assert_eq!(count(&mut app), (4, 0, 2, 0, 1));
+    }
+
+    /// The roadster, drawn from its file, driven off screen (pull away, steer, brake): no physics
+    /// faults, and every frame its wheels are drawn where the physics puts them, its front wings
+    /// on the front wheels' centres and across their axles, upright on the car, and its body on
+    /// the chassis; the steering wheel turns with the steering and the needles with their dials.
+    #[test]
+    fn scheggia_drawn_where_physics_says() {
+        let mut app = app(CarKind::Scheggia);
+        let w = app.world_mut();
+        assert_eq!(w.query::<&WheelVis>().iter(w).count(), 4);
+        assert_eq!(w.query::<&CycleWing>().iter(w).count(), 2);
+        assert_eq!(w.query::<&DialNeedle>().iter(w).count(), 2);
+        assert_eq!(w.query::<&GearLeverVis>().iter(w).count(), 1);
+        assert_eq!(w.query::<&LinkRod>().iter(w).count(), 18);
+        assert_eq!(w.query::<&DeDionTube>().iter(w).count(), 1);
+        let (mut turned, mut fastest) = (0.0f32, 0.0f32);
+        for frame in 0..300 {
+            let t = frame as f64 / 60.0;
+            let raw = RawInput {
+                throttle: if t < 3.0 { 0.6 } else { 0.0 },
+                brake: if t >= 4.0 { 1.0 } else { 0.0 },
+                steer: if (1.0..4.0).contains(&t) { 0.4 } else { 0.0 },
+                direct_steer: true,
+                direct_pedals: true,
+                ..Default::default()
+            };
+            {
+                let mut sim = app.world_mut().resource_mut::<SimRes>();
+                for _ in 0..17 {
+                    sim.0.tick(&raw);
+                }
+            }
+            app.update();
+            let w = app.world_mut();
+            let sim = &w.resource::<SimRes>().0;
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            let want: [Transform; 4] =
+                std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
+            let tl = sim.cars[0].car.telemetry();
+            let (kmh, rpm) = ((tl.speed * 3.6).abs() as f32, tl.rpm as f32);
+            fastest = fastest.max(kmh);
+            let mut q = w.query::<(&WheelVis, &Transform)>();
+            for (v, t) in q.iter(w) {
+                assert!(close(t, &want[v.0]), "frame {frame}: wheel {} at {t:?}", v.0);
+            }
+            let mut q = w.query::<(&CycleWing, &Transform)>();
+            for (v, t) in q.iter(w) {
+                let wheel = &want[v.0];
+                assert!((t.translation - wheel.translation).length() < 1e-4, "frame {frame}");
+                let along = (t.rotation * Vec3::Z).dot(wheel.rotation * Vec3::Z);
+                assert!(along > 0.9999, "frame {frame}: wing {} off its axle", v.0);
+                let up = (t.rotation * Vec3::Y).dot(chassis.rotation * Vec3::Y);
+                assert!(up > 0.9, "frame {frame}: wing {} turns with its wheel", v.0);
+            }
+            let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
+            assert!(close(q.single(w).unwrap(), &chassis));
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
+            for (n, t) in q.iter(w) {
+                let v = if n.source == DialSource::Speed { kmh } else { rpm };
+                assert!(close(t, &dial_transform(n, v)), "frame {frame}: {:?}", n.source);
+            }
+            let mut q = w.query::<(&SteeringWheelVis, &Transform)>();
+            let (v, t) = q.single(w).unwrap();
+            turned = turned.max(v.base.angle_between(t.rotation));
+        }
+        assert!(fastest > 20.0, "the car hardly moved ({fastest:.1} km/h)");
+        assert!(turned > 0.5, "the steering wheel hardly turned ({turned:.2} rad)");
     }
 
     /// The city car's fabric roof: closed until opened; the sunroof key does nothing on
@@ -2568,7 +1651,7 @@ mod tests {
             let count = |p: RoofPart| shown.iter().filter(|&&s| s == p).count();
             (open, cloth.0, cloth.1, [RoofPart::Fabric, RoofPart::Lining, RoofPart::CabinClosed, RoofPart::CabinOpen].map(count))
         };
-        let closed_n = crate::vehicles::build_driven_piera(cars::piera_colour()).1.pos.len();
+        let closed_n = crate::vehicles::piera_fabric_closed().pos.len();
         let open_n = crate::vehicles::piera_fabric(1.0).pos.len();
         let mut app = new();
         assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
@@ -2625,12 +1708,11 @@ mod tests {
     /// brake): no physics faults; every frame its four wheels are drawn at the physics'
     /// poses, so the rear wheels lean as their swinging arms move (the camber the physics
     /// reports is the camber drawn, and it changes with the load in the turn) and the
-    /// front ones steer; its body is on the chassis, the model's frame where
-    /// `piera_cabin::MODEL_OFFSET` says; the steering wheel turns with the steering, the
+    /// front ones steer; its body is on the chassis, its eyes and its steering wheel where its
+    /// file has them there; the steering wheel turns with the steering, the
     /// speedometer's needle shows the road speed, the gear lever goes where the gearbox is.
     #[test]
     fn piera_drawn_where_physics_says() {
-        use crate::piera_cabin as cc;
         let mut app = app(CarKind::Piera);
         let count = |app: &mut App| {
             let w = app.world_mut();
@@ -2640,22 +1722,41 @@ mod tests {
             let axles = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<SteeringWheelVis>>();
             let steering = q.iter(w).count();
-            let mut q = w.query_filtered::<(), With<SpeedoNeedle>>();
+            let mut q = w.query_filtered::<(), With<DialNeedle>>();
             let needles = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             (wheels, axles, steering, needles, q.iter(w).count())
         };
         assert_eq!(count(&mut app), (4, 0, 1, 1, 1));
-        // The model's frame on the chassis: the steering wheel is where the cabin puts it.
+        // The model's frame on the chassis: the steering wheel is where the file has it, and so
+        // are the eyes, which are the descriptor's too.
+        let file = crate::glb::read(crate::model_files::car(CarKind::Piera));
+        let node = |name: &str| file.nodes.iter().find(|n| n.name == name).unwrap();
         {
             let w = app.world_mut();
+            let place = |name: &str| Vec3::from(crate::glb::axes::vector_back(node(name).translation));
+            let mut q = w.query::<&CarAssets>();
+            let offset = q.single(w).unwrap().offset;
             let mut q = w.query::<&SteeringWheelVis>();
-            let sw = q.single(w).unwrap();
-            let off = sw.centre - cc::wheel_place().0;
-            assert!((off.x - crate::piera_cabin::MODEL_OFFSET[0]).abs() < 0.004 && (off.y - crate::piera_cabin::MODEL_OFFSET[1]).abs() < 0.004 && off.z == 0.0, "{off:?}");
-            let eye = Vec3::from_array(crate::piera_cabin::CHASSIS_EYE) - Vec3::new(crate::piera_cabin::MODEL_OFFSET[0], crate::piera_cabin::MODEL_OFFSET[1], 0.0);
-            assert!((eye - cc::EYE).length() < 1e-6);
+            let hub = q.single(w).unwrap().centre;
+            assert!((hub - place("steering_wheel") - offset).length() < 1e-6, "{hub:?}");
+            let mut q = w.query::<&DriversEye>();
+            let eye = q.single(w).unwrap().at;
+            assert!((eye - place("camera_forward") - offset).length() < 1e-6, "{eye:?}");
+            let own = Vec3::from_array(CarKind::Piera.camera().eye);
+            assert!((eye - own).length() < 1e-5, "{eye:?}, the descriptor's {own:?}");
         }
+        // The lever's lean in a gear, forwards and to the right [rad], from the gate in the file
+        // (reverse first, then each gear).
+        let says = node("gear_lever").extras.as_ref().unwrap();
+        let leans = says[crate::model_extras::GATE].as_array().unwrap().clone();
+        let lever_lean = |gear: i32| {
+            let of = |k: usize| (leans[k].as_f64().unwrap() as f32).to_radians();
+            match gear {
+                0 => (0.0, 0.0),
+                g => (of(2 * g.max(0) as usize), of(2 * g.max(0) as usize + 1)),
+            }
+        };
         // Camber of a drawn wheel against the drawn body [rad]: its axle's lean out of
         // the body's floor plane (positive: top of the wheel leaning to the car's right).
         let lean = |wheel: &Transform, body: &Transform| {
@@ -2735,20 +1836,22 @@ mod tests {
             if steer.abs() < 1e-9 {
                 assert!(ang.1.abs() < 1e-4, "frame {frame}: wheel turned {} with the steering straight", ang.1);
             }
-            let mut q = w.query::<(&SpeedoNeedle, &Transform)>();
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
             let (n, t) = q.single(w).unwrap();
-            let want_n = needle_transform(n, (tl.speed * 3.6) as f32);
+            // (Backwards it reads the speed too: `update_dials`.)
+            let want_n = dial_transform(n, (tl.speed * 3.6).abs() as f32);
             assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: needle {t:?}, wanted {want_n:?} at {} km/h", tl.speed * 3.6);
             let up = t.rotation * Vec3::Y;
-            // Its angle from straight up the dial (60 km/h) is the scale's.
+            // Its angle from straight up the dial (60 km/h) is the scale's: 135 degrees at 0 and
+            // at 120, evenly between.
             let shown = up.angle_between(n.base * Vec3::Y).to_degrees();
-            let scale = cc::speedo_angle((tl.speed * 3.6) as f32).abs().to_degrees();
+            let scale = 135.0 * ((tl.speed * 3.6).abs().min(120.0) as f32 / 60.0 - 1.0).abs();
             assert!((shown - scale).abs() < 0.05, "frame {frame}: needle {shown} deg from upright at {:.1} km/h, scale {scale}", tl.speed * 3.6);
             let mut q = w.query::<(&GearLeverVis, &Transform)>();
             let (l, t) = q.single(w).unwrap();
             // (It eases to its place: always within the gate, and nearer every frame.)
-            let (fore, side) = cc::lever_lean(gear);
-            let gate = cc::lever_lean(1);
+            let (fore, side) = lever_lean(gear);
+            let gate = lever_lean(1);
             assert!(l.lean.x.abs() <= gate.0.abs() + 1e-4 && l.lean.y.abs() <= gate.1.abs() + 1e-4, "frame {frame}: lever at {:?}", l.lean);
             in_gear = if gears.last() == Some(&gear) { in_gear + 1 } else { 0 };
             let away = (l.lean - Vec2::new(fore, side)).length();
@@ -2791,52 +1894,62 @@ mod tests {
             .set_car(0, CarKind::Camoscio);
         app.update();
         app.update();
-        assert_eq!(count(&mut app), (4, 1, 1, 0, 0));
+        assert_eq!(count(&mut app), (4, 1, 1, 1, 1));
     }
 
-    /// The cup hatchback driven off screen (pull away up through the gears, a hard turn
-    /// at speed, brake): no physics faults; every frame its four wheels are drawn at the
+    /// The cup hatchback, drawn from its file, driven off screen (pull away up through the
+    /// gears, a hard turn at speed, brake): no physics faults; every frame its four wheels are drawn at the
     /// physics' poses, the inside rear one too as it goes light in the turn (drawn where
     /// the physics has it: off the road if the physics lifts it, which at this car's roll
     /// stiffness is a few millimetres at most, not put back on the road); its body on the
-    /// chassis, the cabin's eye where `peperina_cabin::eye` says (in the body, where the body
-    /// is); the deep-dish wheel turns with the steering (lock to lock what the rack gives), the rev counter's needle shows the
-    /// engine speed and the shift lights come on from the bottom near the limiter.
+    /// chassis, the cockpit camera's eye where the file has it (in the body, where the body
+    /// is); the deep-dish wheel turns with the steering (lock to lock what the rack gives), the
+    /// rev counter's needle shows the engine speed, the speedometer's the road speed, and the
+    /// shift lights come on from the first near the limiter.
     #[test]
     fn peperina_drawn_where_physics_says() {
-        use crate::peperina_cabin as cc;
         let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = app(CarKind::Peperina);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Peperina));
+        let place = |name: &str| {
+            let n = file.nodes.iter().find(|n| n.name == name).unwrap();
+            Vec3::from(crate::glb::axes::vector_back(n.translation))
+        };
         let count = |app: &mut App| {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
             let wheels = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<SteeringWheelVis>>();
             let steering = q.iter(w).count();
-            let mut q = w.query_filtered::<(), With<RevNeedle>>();
+            let mut q = w.query_filtered::<(), With<DialNeedle>>();
             let needles = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<ShiftLamp>>();
             let lamps = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             (wheels, steering, needles, lamps, q.iter(w).count())
         };
-        assert_eq!(count(&mut app), (4, 1, 1, 5, 1));
+        assert_eq!(count(&mut app), (4, 1, 2, 5, 1));
         {
             let w = app.world_mut();
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
-            let off = sw.centre - cc::wheel_place().0;
+            let off = sw.centre - place("steering_wheel");
             // (The model's frame on the physics' wheel centres, as the sim has them.)
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Peperina).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = cc::model_offset();
-            assert!((off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0, "{off:?} {o:?}");
-            assert!((o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004, "{o:?} {want:?}");
-            let eye = Vec3::from_array(cc::eye()) - Vec3::new(o[0], o[1], 0.0);
-            assert!((eye - cc::EYE_MODEL).length() < 1e-6);
+            let o = assets_of(w).offset;
+            assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
+            assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
+            // (The car table's eye, which stands in where no car is drawn, is the file's, on
+            // the slicks at rest.)
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
+            let table = Vec3::from_array(CarKind::Peperina.camera().eye);
+            assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut lifted, mut lift_max, mut turned, mut max_rpm, mut lamps_lit) = (0, 0.0f64, 0.0f32, 0.0f32, 0);
         let mut gears = Vec::new();
@@ -2902,10 +2015,20 @@ mod tests {
             if steer.abs() < 1e-9 {
                 assert!(ang.1.abs() < 1e-4, "frame {frame}: wheel turned {} with the steering straight", ang.1);
             }
-            let mut q = w.query::<(&RevNeedle, &Transform)>();
-            let (n, t) = q.single(w).unwrap();
-            let want_n = rev_transform(n, tl.rpm as f32);
-            assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: rev needle {t:?} at {} rpm", tl.rpm);
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
+            for (n, t) in q.iter(w) {
+                let shown = match n.source {
+                    DialSource::Revs => tl.rpm as f32,
+                    DialSource::Speed => (tl.speed * 3.6).abs() as f32,
+                };
+                let want_n = dial_transform(n, shown);
+                assert!(
+                    t.translation == want_n.translation
+                        && t.rotation.abs_diff_eq(want_n.rotation, 1e-6),
+                    "frame {frame}: {:?} needle {t:?} at {shown}",
+                    n.source
+                );
+            }
             max_rpm = max_rpm.max(tl.rpm as f32);
             let mut q = w.query::<(&ShiftLamp, &Visibility)>();
             for (l, v) in q.iter(w) {
@@ -2926,18 +2049,51 @@ mod tests {
         println!("inside rear drawn off the ground in {lifted} frames, up to {:.1} mm", lift_max * 1000.0);
     }
 
-    /// The bus as drawn: the driven body of its own on the physics' four wheels (no axle
+    /// The cup hatchback's five shift lamps light from the first to the last over the last
+    /// 1000 rpm before the shift point, 400 rpm under the limiter of the engine fitted, with
+    /// either engine.
+    #[test]
+    fn shift_lamps_follow_the_limiter() {
+        use crate::cars::options::{choose, find, Role};
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let kind = CarKind::Peperina;
+        let mut app = app(kind);
+        for (engine, limiter) in [(0, 7200.0f32), (1, 7500.0)] {
+            {
+                let car = &mut app.world_mut().resource_mut::<SimRes>().0.cars[0];
+                choose(car, find(kind, Role::Engine).unwrap(), engine).unwrap();
+                assert_eq!(car.car.params().engine.limiter_rpm as f32, limiter);
+                // (Drawn anew, as when it is put down.)
+                car.car_gen += 1;
+            }
+            app.update();
+            app.update();
+            let w = app.world_mut();
+            let mut lit: Vec<f32> = w.query::<&ShiftLamp>().iter(w).map(|l| l.rpm).collect();
+            lit.sort_by(f32::total_cmp);
+            let want = [1400.0, 1150.0, 900.0, 650.0, 400.0].map(|below| limiter - below);
+            assert_eq!(lit, want);
+        }
+    }
+
+    /// The bus as drawn from its file: on the physics' four wheels (no axle
     /// part: the swing axles' wheels follow their own poses, camber and all), its model
     /// frame on the physics' wheel centres and its ground within 25 mm of the road under
-    /// the settled bus, the cabin's eye where `bus_cabin::eye` says; one dial, the
+    /// the settled bus, the cockpit camera's eye where the file has it; one dial, the
     /// speedometer to 120 km/h, and no rev counter; the wheel turns with the steering
     /// (2.8 turns lock to lock), the lever is there; driven off screen (up through three
     /// gears, a turn, a stop) the wheels are drawn where the physics puts them every
     /// frame and the needle shows the road speed; no more links than the replay keeps.
     #[test]
     fn bus_drawn_where_physics_says() {
-        use crate::cars::bus_cabin as bc;
         let mut app = app(CarKind::Bus);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Bus));
+        let place = |name: &str| {
+            let n = file.nodes.iter().find(|n| n.name == name).unwrap();
+            Vec3::from(crate::glb::axes::vector_back(n.translation))
+        };
         {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -2945,15 +2101,13 @@ mod tests {
             let mut q = w.query_filtered::<(), Or<(With<AxleVis>, With<TiedRod>)>>();
             assert_eq!(q.iter(w).count(), 0);
             let mut q = w.query::<&DialNeedle>();
-            let dials: Vec<(DialSource, f32)> = q.iter(w).map(|d| (d.source, d.max)).collect();
-            assert_eq!(dials, [(DialSource::Speed, 120.0)]);
-            let mut q = w.query_filtered::<(), Or<(With<SpeedoNeedle>, With<RevNeedle>)>>();
-            assert_eq!(q.iter(w).count(), 0);
+            let dials: Vec<(DialSource, DialScale)> = q.iter(w).map(|d| (d.source, d.scale)).collect();
+            assert_eq!(dials, [(DialSource::Speed, DialScale::to(120.0))]);
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             assert_eq!(q.iter(w).count(), 1);
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
-            let off = sw.centre - bc::wheel_place().0;
+            let off = sw.centre - place("steering_wheel");
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4)
@@ -2970,16 +2124,13 @@ mod tests {
                 .sum::<Vec3>()
                 / 4.0;
             let want = phys - model;
-            let o = bc::model_offset();
+            let o = assets_of(w).offset;
+            assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!(
-                (off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0,
-                "{off:?} {o:?}"
-            );
-            assert!(
-                (o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004,
+                (o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004,
                 "{o:?} {want:?}"
             );
-            let ground = pose.translation.vector.y as f32 + o[1];
+            let ground = pose.translation.vector.y as f32 + o.y;
             let mut links = Vec::new();
             sim.cars[0].car.links(&mut links);
             println!(
@@ -2989,9 +2140,12 @@ mod tests {
             );
             assert!(ground.abs() < 0.025, "{ground}");
             assert!(links.len() <= crate::rewind::NLINK);
-            let eye = Vec3::from_array(bc::eye()) - Vec3::new(o[0], o[1], 0.0);
-            assert!((eye - bc::EYE_MODEL).length() < 1e-6);
-            assert_eq!(CarKind::Bus.camera().eye, bc::eye());
+            // (The car table's eye, which stands in where no car is drawn, is the file's.)
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
+            let table = Vec3::from_array(CarKind::Bus.camera().eye);
+            assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut turned, mut max_kmh, mut camber) =
             (0.0f32, 0.0f32, [f32::INFINITY, f32::NEG_INFINITY]);
@@ -3101,18 +2255,22 @@ mod tests {
         assert!(camber[1] - camber[0] > 1.0, "{camber:?}");
     }
 
-    /// The saloon as drawn: four wheels at the physics' poses in every frame of a drive
-    /// (pulling away, up through its gears, a turn, a stop), the rigid axle with its
+    /// The saloon as drawn from its file: four wheels at the physics' poses in every frame of
+    /// a drive (pulling away, up through its gears, a turn, a stop), the rigid axle with its
     /// differential housing between the rear wheel centres, its body on the chassis at
     /// the physics' ride height (the model's frame on the physics' wheel centres), the
-    /// cabin's eye where `paciosa_cabin::eye` says; the thin-rimmed wheel turns with the
+    /// cockpit camera's eye where the file has it; the thin-rimmed wheel turns with the
     /// steering (lock to lock what the steering gear gives: 4 turns), its two dials'
     /// needles (`DialNeedle`) show the engine speed to 7000 rpm and the road speed to
     /// 200 km/h.
     #[test]
     fn paciosa_drawn_where_physics_says() {
-        use crate::cars::paciosa_cabin as sc;
         let mut app = app(CarKind::Paciosa);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Paciosa));
+        let place = |name: &str| {
+            let n = file.nodes.iter().find(|n| n.name == name).unwrap();
+            Vec3::from(crate::glb::axes::vector_back(n.translation))
+        };
         {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -3122,33 +2280,27 @@ mod tests {
             let mut q = w.query_filtered::<(), With<TiedRod>>();
             assert_eq!(q.iter(w).count(), 1, "the propeller shaft");
             let mut q = w.query::<&DialNeedle>();
-            let mut dials: Vec<(DialSource, f32)> = q.iter(w).map(|d| (d.source, d.max)).collect();
-            dials.sort_by(|a, b| a.1.total_cmp(&b.1));
-            assert_eq!(dials, [(DialSource::Speed, 200.0), (DialSource::Revs, 7000.0)]);
-            let mut q = w.query_filtered::<(), Or<(With<SpeedoNeedle>, With<RevNeedle>)>>();
-            assert_eq!(q.iter(w).count(), 0, "no needle on la Piera's or la Peperina's scale");
+            let mut dials: Vec<(DialSource, DialScale)> = q.iter(w).map(|d| (d.source, d.scale)).collect();
+            dials.sort_by(|a, b| a.1.values[1].total_cmp(&b.1.values[1]));
+            assert_eq!(dials, [(DialSource::Speed, DialScale::to(200.0)), (DialSource::Revs, DialScale::to(7000.0))]);
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             assert_eq!(q.iter(w).count(), 1);
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
-            let off = sw.centre - sc::wheel_place().0;
+            let off = sw.centre - place("steering_wheel");
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Paciosa).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = sc::model_offset();
-            assert!((off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0, "{off:?} {o:?}");
-            assert!((o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004, "{o:?} {want:?}");
+            let o = assets_of(w).offset;
+            assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
+            assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
             // The body's height: the model's ground within 25 mm of the road under the
             // settled car (the physics' loaded wheel centres against the model's 0.295 m).
-            let ground = pose.translation.vector.y as f32 + o[1];
+            let ground = pose.translation.vector.y as f32 + o.y;
             println!("la Paciosa: model offset {o:?}, the model's ground {:.1} mm over the lot", ground * 1000.0);
             assert!(ground.abs() < 0.025, "{ground}");
-            let eye = Vec3::from_array(sc::eye()) - Vec3::new(o[0], o[1], 0.0);
-            assert!((eye - sc::EYE_MODEL).length() < 1e-6);
-            // The camera's eye is the cabin's.
-            assert_eq!(CarKind::Paciosa.camera().eye, sc::eye());
             // The links not drawn are the front springs, found by what they are: the
             // only links from pickups high in the wings (over 0.8 m, ahead of the
             // cabin), one a side.
@@ -3161,8 +2313,19 @@ mod tests {
             let springs: Vec<usize> = (0..links.len())
                 .filter(|&k| ends(k).iter().any(|p| p.y > 0.8 && p.x > 1.0))
                 .collect();
-            assert_eq!(springs, crate::vehicles::build_driven_paciosa(0).hidden_links);
+            assert_eq!(springs.len(), 2);
             assert!(ends(springs[0])[0].z * ends(springs[1])[0].z < 0.0, "one a side");
+            let all = links.len();
+            let mut q = w.query::<&LinkRod>();
+            let drawn: Vec<usize> = q.iter(w).map(|l| l.0).collect();
+            let missing: Vec<usize> = (0..all).filter(|k| !drawn.contains(k)).collect();
+            assert_eq!(springs, missing);
+            // (The car table's eye, which stands in where no car is drawn, is the file's.)
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
+            let table = Vec3::from_array(CarKind::Paciosa.camera().eye);
+            assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut turned, mut max_rpm, mut max_kmh) = (0.0f32, 0.0f32, 0.0f32);
         let (mut travel, mut gears) = ([f32::INFINITY, f32::NEG_INFINITY], Vec::new());
@@ -3236,7 +2399,7 @@ mod tests {
                 // for the full scale.)
                 let rest = dial_transform(n, 0.0).rotation;
                 let swept = (t.rotation * rest.inverse()).to_axis_angle().1.to_degrees();
-                assert!((swept - 270.0 * (value / n.max).clamp(0.0, 1.0)).abs() < 0.05, "frame {frame}: {:?} {swept} deg at {value}", n.source);
+                assert!((swept - (n.scale.angle(value) - n.scale.angle(0.0)).to_degrees()).abs() < 0.05, "frame {frame}: {:?} {swept} deg at {value}", n.source);
             }
             max_rpm = max_rpm.max(tl.rpm as f32);
             max_kmh = max_kmh.max(kmh);

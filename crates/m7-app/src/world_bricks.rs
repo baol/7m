@@ -40,6 +40,7 @@ use m7_scene::lattice::{Dense, Lattice};
 use m7_scene::meshfile::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
+use m7_scene::topview::{TopList, TopPicture};
 use m7_scene::world::{self, TILE_LEVEL};
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -435,8 +436,8 @@ pub fn bake_road_with(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Pat
     for (rel, b) in payload.iter().chain(&place_lists) {
         write(&root, rel, b)?;
     }
-    write(&root, &format!("{}/LICENCE.txt", bricks::OSM), include_bytes!("../../../packaging/world/v11/LICENCE-osm.txt"))?;
-    write(&root, &format!("{}/LICENCE.txt", bricks::OPEN), include_bytes!("../../../packaging/world/v11/LICENCE-open.txt"))?;
+    write(&root, &format!("{}/LICENCE.txt", bricks::OSM), LICENCES[0].1)?;
+    write(&root, &format!("{}/LICENCE.txt", bricks::OPEN), LICENCES[1].1)?;
     let mut held: Vec<Cell> = match std::fs::read(root.join(bricks::INDEX)) {
         Ok(b) => bricks::index_of(&b)?,
         Err(_) => Vec::new(),
@@ -979,8 +980,12 @@ type Made = (Arc<Scene>, Seas, bool);
 /// where it is, not everywhere.
 pub type Seas = Arc<[(Cell, f64)]>;
 
-/// The folders opened this run, each with its regions.
-static OPEN: Mutex<Vec<(PathBuf, Arc<[Arc<Bricks>]>)>> = Mutex::new(Vec::new());
+/// A folder's regions, once read; locked while they are.
+type Opened = Arc<Mutex<Option<Arc<[Arc<Bricks>]>>>>;
+
+/// The folders opened this run, each with its regions. The list is never locked while a
+/// folder is read: an address that answers slowly holds up only who asks for that address.
+static OPEN: Mutex<Vec<(PathBuf, Opened)>> = Mutex::new(Vec::new());
 
 /// The folders found not to hold bricks this run (`of`): the answer is kept for the whole
 /// run, so a folder that becomes one of bricks while the game runs (a bake into it) is
@@ -991,8 +996,8 @@ static NOT_BRICKS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 /// the order of their cells; or None when `root` is not one (a `v10` folder: found once per
 /// run).
 pub fn regions(root: &Path) -> Option<Result<Arc<[Arc<Bricks>]>, String>> {
-    if let Some((_, r)) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|b| b.0 == root) {
-        return Some(Ok(r.clone()));
+    if OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|b| b.0 == root) {
+        return Some(open(root));
     }
     if NOT_BRICKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r == root) {
         return None;
@@ -1023,12 +1028,22 @@ pub fn area(root: &Path, name: &str) -> Option<Arc<Bricks>> {
 
 /// The folder of bricks at `root`, opened once per run.
 fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
-    let mut v = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, r)) = v.iter().find(|b| b.0 == root) {
+    let slot = {
+        let mut v = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        match v.iter().find(|b| b.0 == root) {
+            Some(b) => b.1.clone(),
+            None => {
+                v.push((root.to_path_buf(), Opened::default()));
+                v[v.len() - 1].1.clone()
+            }
+        }
+    };
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(r) = &*slot {
         return Ok(r.clone());
     }
     let r: Arc<[Arc<Bricks>]> = Bricks::read_regions(root, true)?.into_iter().map(Arc::new).collect();
-    v.push((root.to_path_buf(), r.clone()));
+    *slot = Some(r.clone());
     Ok(r)
 }
 
@@ -1336,7 +1351,7 @@ impl Bricks {
             scene.waters = k.waters;
             let t1 = t.elapsed().as_secs_f64();
             let terrain = Arc::new(SceneTerrain::new(&scene));
-            let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+            let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
             let t2 = t.elapsed().as_secs_f64();
             // (the parked vehicles as the brick's bake placed them, not placed again)
             crate::parking::preset(&road, full.parked.clone());
@@ -1354,6 +1369,34 @@ impl Bricks {
             self.drawn.lock().unwrap().retain(|h| !Arc::ptr_eq(&h.1, &slot));
         }
         out
+    }
+
+    /// Tile `c` seen from straight above, drawn on `canvas` (the draw groups `keep` says):
+    /// its brick's pieces at full geometry, the coarse ground where they leave a gap, the
+    /// water over both, and the lot where the brick carries it. From the brick and its margin
+    /// alone, so the same whatever else the folder holds.
+    pub fn draw_from_above(&self, c: Cell, canvas: &mut m7_scene::topview::Canvas, keep: impl Fn(u8) -> bool) -> Result<(), String> {
+        for mut o in self.build_chunks(c, false)?.into_values() {
+            let origin = world_bake::build_origin(&self.frame, o.cell);
+            let unknown = world_bake::expand(&mut o, origin);
+            if unknown > 0 {
+                return Err(format!("tile {}: {unknown} records this build cannot draw", c.token()));
+            }
+            canvas.draw(&o, &keep);
+        }
+        let d = self.drawn(c.parent(BRICK_LEVEL))?;
+        let coarse = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * MID_CELL))?;
+        canvas.fill(&world_bake::coarse_ground_of(&coarse, &self.frame, c));
+        canvas.draw(&world_bake::waters_of(&d.road, &self.frame, c), |_| true);
+        // (the lot is drawn by the game on the exact piece that carries it, not stored)
+        let bb = self.frame.bbox(c);
+        for p in self.full(c.parent(BRICK_LEVEL))?.placed.iter().flat_map(|p| &p.pieces).map(|(p, _)| p).filter(|p| p.name == crate::lot_brick::LOT) {
+            let b = p.at.box_to_frame(p.outline);
+            if b[0] < bb[1] && b[1] > bb[0] && b[2] < bb[3] && b[3] > bb[2] {
+                canvas.draw(&crate::world::lot_from_above(p, c), |_| true);
+            }
+        }
+        Ok(())
     }
 
     /// The picture of level-15 cell `c` (an empty object where nothing is drawn).
@@ -1400,7 +1443,7 @@ impl Bricks {
         scene.waters = k.waters;
         scene.panorama = self.panorama(b)?;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        Ok(RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() })
+        Ok(RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() })
     }
 
     /// The middle (level 11) or far (level 9) view of `c`, built from the coarse cells as
@@ -1716,6 +1759,91 @@ fn piece_diff(a: Option<&MeshObject>, b: Option<&MeshObject>) -> String {
     if out.is_empty() { "same content, other bytes".into() } else { out.join(", ") }
 }
 
+/// The licence written beside each set of scene bricks.
+const LICENCES: [(&str, &[u8]); 2] = [
+    (bricks::OSM, include_bytes!("../../../packaging/world/v11/LICENCE-osm.txt")),
+    (bricks::OPEN, include_bytes!("../../../packaging/world/v11/LICENCE-open.txt")),
+];
+
+/// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
+/// list names is there under its own checksum, kind and cell, each brick has its measured
+/// ground, the places read, both licences are there as this version writes them, and no list lies there that the index does
+/// not name. Where the globe's pictures are baked (`5/<token>.top.m7l`), they are of these
+/// bricks, and every picture listed is there, whole. Every fault is named.
+pub fn check_whole(dir: &str) -> Result<String, String> {
+    let root = crate::world_fetch::version_root(Path::new(dir));
+    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
+    let cells = read(bricks::INDEX).and_then(|b| bricks::index_of(&b)).map_err(|e| format!("{}: {e}", root.display()))?;
+    let (mut faults, mut rows, mut named) = (Vec::new(), Vec::new(), BTreeSet::new());
+    let (mut pictures, mut picture_bytes) = (0, 0);
+    for (set, text) in LICENCES {
+        let fault = || Err(format!("{set}/LICENCE.txt: not this version's text (packaging/world/v11/LICENCE-{set}.txt)"));
+        faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b == text { Ok(()) } else { fault() }).err());
+    }
+    for c in &cells {
+        let places = m7_scene::places::List::path(*c);
+        if root.join(&places).is_file() {
+            faults.extend(read(&places).and_then(|b| m7_scene::places::List::from_bytes(&b).map_err(|e| format!("{places}: {e}"))).err());
+        }
+        let tops = format!("{}/{}", bricks::OSM, TopList::path(*c));
+        if root.join(&tops).is_file() {
+            match read(&tops).and_then(|b| TopList::from_bytes(&b).map_err(|e| format!("{tops}: {e}"))) {
+                Ok(l) if l.cell == *c => {
+                    if read(&List::path(*c)).is_ok_and(|b| !l.is_of(&b)) {
+                        faults.push(format!("{tops}: pictures of other bricks than the list's: draw them again (7m --bake-top)"));
+                    }
+                    for (cell, sum) in l.pictures {
+                        let rel = format!("{}/{}", bricks::OSM, TopPicture::path(cell, sum));
+                        let one = read(&rel).and_then(|b| {
+                            picture_bytes += b.len();
+                            let p = TopPicture::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+                            let same = TopPicture::checksum(&b) == sum && p.cell == cell && l.made.is_none_or(|(m, _)| m.size == p.size);
+                            same.then_some(()).ok_or(format!("{rel}: another picture's bytes"))
+                        });
+                        faults.extend(one.err());
+                        pictures += 1;
+                    }
+                }
+                Ok(_) => faults.push(format!("{tops}: another cell's list")),
+                Err(e) => faults.push(e),
+            }
+        }
+        match read(&List::path(*c)).and_then(|b| List::from_bytes(&b)) {
+            Ok(l) if l.rows.iter().all(|r| r.cell().parent(bricks::LIST_LEVEL) == *c) => rows.extend(l.rows),
+            Ok(_) => faults.push(format!("{}: a row of another cell", List::path(*c))),
+            Err(e) => faults.push(format!("{}: {e}", c.token())),
+        }
+    }
+    // (a list the index does not name is never read: its bricks would be lost unsaid)
+    let on_disk = std::fs::read_dir(root.join(bricks::OSM).join(bricks::LIST_LEVEL.to_string())).into_iter().flatten().flatten();
+    let lost = on_disk.filter_map(|e| Cell::from_token(e.file_name().to_string_lossy().strip_suffix(".list")?)).filter(|c| !cells.contains(c));
+    faults.extend(lost.map(|c| format!("{}: not named by {}", List::path(c), bricks::INDEX)));
+    let mut bytes = 0;
+    for r in &rows {
+        let one = read(&r.path()).and_then(|b| {
+            bytes += b.len();
+            let o = bricks::Object::from_bytes(&b).map_err(|e| format!("{}: {e}", r.path()))?;
+            match bricks::Object::checksum(&b) == r.sum && o.kind == r.kind && o.cell == r.cell() {
+                true => Ok(()),
+                false => Err(format!("{}: another object's bytes", r.path())),
+            }
+        });
+        faults.extend(one.err());
+        named.insert((r.id, r.kind));
+    }
+    for (map, ground) in [(bricks::Kind::Brick, bricks::Kind::Heights), (bricks::Kind::Coarse, bricks::Kind::CoarseHeights)] {
+        faults.extend(rows.iter().filter(|r| r.kind == map && !named.contains(&(r.id, ground))).map(|r| format!("{}: no measured ground beside it", r.path())));
+    }
+    if rows.is_empty() {
+        faults.push("no brick listed".into());
+    }
+    let count = |k| rows.iter().filter(|r| r.kind == k).count();
+    match faults.is_empty() {
+        true => Ok(format!("{}: {} bricks and {} coarse cells in {} lists, {} objects whole, {:.1} MB; {pictures} pictures from above, {:.1} MB", root.display(), count(bricks::Kind::Brick), count(bricks::Kind::Coarse), cells.len(), rows.len(), bytes as f64 / 1e6, picture_bytes as f64 / 1e6)),
+        false => Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  "))),
+    }
+}
+
 /// `--check-bricks DIR --against V10DIR`: the bricks of `v11` read back against the `v10`
 /// bake of the same area file: each felt tile's scene equal to the brick read back (the
 /// ground node for node), and each level-15 picture built from the bricks equal to the
@@ -2007,7 +2135,7 @@ pub(crate) mod tests {
 
     /// `made_up_area` with its ground's shape moved by `by` [m] (the same ground at another
     /// place of the frame).
-    fn made_up_area_moved(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64), by: [f64; 2]) -> (RoadScene, Scene, S2Frame) {
+    pub(crate) fn made_up_area_moved(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64), by: [f64; 2]) -> (RoadScene, Scene, S2Frame) {
         let made_up_height = |x: f64, z: f64| made_up_height(x - by[0], z - by[1]);
         use m7_scene::format::{CoverGrid, FrameRec, Grid, Road, RoadKind, RoadSample, RoughSpec, Tree, WorldExt};
         let f = S2Frame::of(&t);
@@ -2091,7 +2219,7 @@ pub(crate) mod tests {
         heights.panorama = scene.panorama.clone();
         let heights = Scene::from_bytes(&heights.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() }, heights, f)
+        (RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() }, heights, f)
     }
 
     /// A road with its kerbed pavements drawn about 136 km from the frame's centre (the
@@ -2161,7 +2289,7 @@ pub(crate) mod tests {
         scene.sea_level = sea;
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() }
+        RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() }
     }
 
     /// The border report on the coast road: baked as two overlapping halves (west, then
@@ -2218,7 +2346,7 @@ pub(crate) mod tests {
         }
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let edited = RoadScene { scene, terrain, path: road.path.clone(), modified: None, file: Default::default() };
+        let edited = RoadScene { scene, terrain, path: road.path.clone(), file: Default::default() };
         show(&format!("patch over {}", p.token()), &bake_road(&edited, &hs, &f, &a, Some(&[p])).unwrap());
         let _ = std::fs::remove_dir_all(&a);
     }
@@ -2359,7 +2487,7 @@ pub(crate) mod tests {
         h.grid.fine.map_values(|v| v + dy as f32);
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene, terrain, path: area.path.clone(), modified: None, file: Default::default() }, h)
+        (RoadScene { scene, terrain, path: area.path.clone(), file: Default::default() }, h)
     }
 
     /// Two places under one level-9 cell, far from their level-5 cell's centre, whose ground
@@ -2465,7 +2593,7 @@ pub(crate) mod tests {
         let mut hm = ha.clone();
         hm.panorama = moved.panorama.clone();
         let terrain = Arc::new(SceneTerrain::new(&moved));
-        let a2 = RoadScene { scene: moved, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+        let a2 = RoadScene { scene: moved, terrain, path: PathBuf::new(), file: Default::default() };
         let pano_at = |br: &Bricks, q: [f64; 2]| br.panorama(world::grow([q[0], q[0], q[1], q[1]], 500.0)).unwrap().sample(q[0] + 31.0, q[1] - 17.0);
         let (pa, pb) = (pano_at(&bricks, qa), pano_at(&bricks, qb));
         bake_road(&a2, &hm, &f, &r1, None).unwrap();
@@ -3061,7 +3189,7 @@ pub(crate) mod tests {
         let h = (0..n * n).map(|k| made_up_height(x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell) as f32).collect();
         scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n] });
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+        let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
         assert_ne!(world_bake::build_origin(&f, tile), [0.0, 0.0], "drawn from the brick's corner");
         let sh = road_view::shared(&road.terrain, &road.scene);
@@ -3255,7 +3383,7 @@ pub(crate) mod tests {
             let sdf = nodes().map(|(x, z)| (across(x, z).abs() - 3.5) as f32).collect();
             scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n] });
             let terrain = Arc::new(SceneTerrain::new(&scene));
-            let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+            let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
             let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
             let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
             let pics = brick_pictures(&road, &sh, &f, tile.face, tile, low);
@@ -3348,7 +3476,7 @@ pub(crate) mod tests {
         let (x1, z1) = (x0 + 24.0, z0 + 24.0);
         scene.paint.push(m7_scene::format::Paint { pts: vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]], width: 0.0, dash: [0.0, 0.0], kind: m7_scene::format::paint::SETTS });
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+        let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
         let sh = road_view::shared(&road.terrain, &road.scene);
         let pics = brick_pictures(&road, &sh, &f, tile.face, tile, false);
@@ -3436,7 +3564,7 @@ pub(crate) mod tests {
         for b in [west, east] {
             let cut = brick_cut(&road, &keys, &f, b).0;
             let terrain = Arc::new(SceneTerrain::new(&cut));
-            let part = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+            let part = RoadScene { scene: cut, terrain, path: PathBuf::new(), file: Default::default() };
             let tiles: BTreeSet<Cell> = (-32..=32).map(|j| f.cell(q[0] + 8.0 * j as f64, step, TILE_LEVEL)).filter(|c| c.parent(BRICK_LEVEL) == b).collect();
             let tris = |r: &RoadScene, c: Cell| {
                 let sh = road_view::shared(&r.terrain, &r.scene);
@@ -3555,7 +3683,7 @@ pub(crate) mod tests {
         let mut scene = road0.scene.clone();
         scene.places[0].start = Some([qa[0], qa[1], 0.0]);
         scene.places[0].name = "Start Town".into();
-        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene, path: PathBuf::new(), modified: None, file: Default::default() };
+        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene, path: PathBuf::new(), file: Default::default() };
         let base = scratch("globe");
         let root = base.join(m7_scene::bricks::FOLDER);
         bake_road(&road, &h, &f, &root, None).unwrap();
@@ -3580,11 +3708,91 @@ pub(crate) mod tests {
             let opt = crate::cli::OPTIONS.iter().find(|o| o.name == "--baked-url").unwrap();
             assert_eq!((opt.check)(&v), Ok(()), "{v}");
         }
-        // (`--bake-top` says the bricks' pictures are not baked)
-        assert!(crate::globe_top::bake(&root).is_err_and(|e| e.contains("scene bricks")));
-        // (a folder holding both formats is read in this build's, v10)
+        // (`--check-bricks`: whole; a byte changed in an object, or its file gone, is named)
+        let folder = base.to_string_lossy().to_string();
+        check_whole(&folder).unwrap();
+        let brick = held[0].id();
+        let five = Cell::from_id(brick).unwrap().parent(bricks::LIST_LEVEL);
+        let row = List::from_bytes(&std::fs::read(root.join(List::path(five))).unwrap()).unwrap().rows.into_iter().find(|r| r.id == brick).unwrap();
+        let whole = std::fs::read(root.join(row.path())).unwrap();
+        let mut bad = whole.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        std::fs::write(root.join(row.path()), bad).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains(&row.path()));
+        std::fs::remove_file(root.join(row.path())).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains(&row.path()));
+        std::fs::write(root.join(row.path()), whole).unwrap();
+        let licence = root.join(bricks::OPEN).join("LICENCE.txt");
+        let text = std::fs::read(&licence).unwrap();
+        std::fs::remove_file(&licence).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("open/LICENCE.txt"));
+        std::fs::write(&licence, "an older text").unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("open/LICENCE.txt: not this version's text"));
+        std::fs::write(&licence, text).unwrap();
+        // (a cell the made-up scene does not lie in)
+        let other = ["1314", "4784", "477c"].iter().map(|t| root.join(List::path(Cell::from_token(t).unwrap()))).find(|p| !p.exists()).unwrap();
+        std::fs::copy(root.join(List::path(five)), &other).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("not named by"));
+        std::fs::remove_file(&other).unwrap();
+        check_whole(&folder).unwrap();
+        // (a folder of any name that holds the index is read as it is)
+        let named = base.join("any name");
+        std::fs::rename(&root, &named).unwrap();
+        check_whole(&named.to_string_lossy()).unwrap();
+        std::fs::rename(&named, &root).unwrap();
+        // (`--bake-top`: a picture of every tile, listed with how it was made, and read back
+        // by the globe; the same again; a picture changed or gone is named by the check)
+        use m7_scene::topview::{Form, Made};
+        let made = Made { form: Form::Jpeg(60), size: 64 };
+        let baked = crate::globe_top::bake(&root, Some(made)).unwrap();
+        assert_eq!((baked.pictures[0] + baked.empty, baked.removed), (tiles.len(), 0), "{baked:?}");
+        let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));
+        assert_eq!(l.pictures.len(), baked.pictures.iter().sum::<usize>());
+        let tops = root.join(bricks::OSM).join(TopList::path(five));
+        let list = std::fs::read(&tops).unwrap();
+        assert_eq!(TopList::from_bytes(&list).unwrap().made, Some((made, m7_scene::format::fnv1a(&std::fs::read(root.join(List::path(five))).unwrap()))));
+        check_whole(&folder).unwrap();
+        assert_eq!(crate::globe_top::bake(&root, Some(made)).unwrap(), baked);
+        assert_eq!(std::fs::read(&tops).unwrap(), list, "the same pictures from the same bricks");
+        let (cell, sum) = TopList::from_bytes(&list).unwrap().pictures[0];
+        let one = root.join(bricks::OSM).join(TopPicture::path(cell, sum));
+        let whole = std::fs::read(&one).unwrap();
+        assert_eq!(TopPicture::from_bytes(&whole).unwrap().size, 64);
+        std::fs::write(&one, &whole[..whole.len() - 1]).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains(&TopPicture::path(cell, sum)));
+        std::fs::remove_file(&one).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains(&TopPicture::path(cell, sum)));
+        // (other settings, and the folder above given: all of them again, the older ones gone)
+        let other = crate::globe_top::bake(&base, None).unwrap();
+        assert_eq!(other.removed, baked.pictures.iter().sum::<usize>() - 1, "{other:?}");
+        check_whole(&folder).unwrap();
+        // (the bricks baked anew: the pictures are of others)
+        let lists = root.join(List::path(five));
+        let whole = std::fs::read(&lists).unwrap();
+        let mut rows = List::from_bytes(&whole).unwrap().rows;
+        // (its picture made from it and its margin: the same with no other brick there)
+        let picture = |t: Cell| {
+            let b = Bricks::open_uncached(&root).unwrap();
+            let mut canvas = m7_scene::topview::Canvas::new(t, b.frame, 64);
+            b.draw_from_above(t, &mut canvas, |_| true).unwrap();
+            canvas.finish()
+        };
+        let tile = Cell::from_id(brick).unwrap().children(world::TILE_LEVEL - BRICK_LEVEL).next().unwrap();
+        let among = picture(tile);
+        let all = rows.len();
+        rows.retain(|r| r.id == brick || Cell::from_id(r.id).unwrap().level < BRICK_LEVEL);
+        assert!(rows.len() < all && !among.is_empty(), "no other brick to take away");
+        std::fs::write(&lists, List::of(rows).to_bytes()).unwrap();
+        assert!(picture(tile) == among, "another picture without the bricks round it");
+        assert!(check_whole(&folder).unwrap_err().contains("pictures of other bricks"));
+        // (a list that cannot be read: nothing drawn, no picture removed)
+        std::fs::write(&lists, &whole[..whole.len() - 1]).unwrap();
+        assert!(crate::globe_top::bake(&root, None).is_err() && tops.is_file());
+        std::fs::write(&lists, &whole).unwrap();
+        check_whole(&folder).unwrap();
+        // (a folder holding an older version beside them is read in its bricks)
         std::fs::create_dir_all(base.join(m7_scene::world::version_folder()).join("5")).unwrap();
-        assert_eq!(crate::world_fetch::version_root(&base), base.join(m7_scene::world::version_folder()));
+        assert_eq!(crate::world_fetch::version_root(&base), root);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -3615,7 +3823,7 @@ pub(crate) mod tests {
         let mut scene = road0.scene.clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+        let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
         let root = scratch("parked");
         bake_road(&road, &h, &f, &root, None).unwrap();
         let bricks = Bricks::open_uncached(&root).unwrap();
@@ -4081,7 +4289,7 @@ pub(crate) mod tests {
         let now = scene.trees[k].p;
         let terrain = Arc::new(SceneTerrain::new(&scene));
         // (from the same file: the parking rows beside it fill the same marked rows)
-        let edited = RoadScene { scene, terrain, path: road.path.clone(), modified: None, file: Default::default() };
+        let edited = RoadScene { scene, terrain, path: road.path.clone(), file: Default::default() };
         // (rebaked over the bake before, as an edit is published: a copy of it)
         let b = scratch("edit-b");
         std::fs::create_dir_all(&b).unwrap();

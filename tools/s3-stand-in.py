@@ -10,7 +10,7 @@
   its MD5 as the ETag. Listings come five keys a page, so paging is exercised (DIR/page
   holds another page size, if present); fields in R2's order (Key, Size, LastModified, ETag, StorageClass); ETags are quoted as &#34; (as some S3 services
   quote them). A storage-class header, if a PUT sends one, is kept in its record.
-- /public/KEY: anyone reads (GET, logged to DIR/public.log), with the Cache-Control and
+- /public/KEY: anyone reads (GET, logged to DIR/public.log, and HEAD), with the Cache-Control and
   ETag it was put with. A GET through the endpoint answers with them too.
 - The objects are kept under DIR; PUTs are logged in order to DIR/put.log.
 - DIR/damage holds a key (if present): that object is read back with one byte changed.
@@ -122,11 +122,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         # An object's headers through the endpoint (signed): no body.
         raw_path, _ = self.split()
-        if not raw_path.startswith("/%s/" % BUCKET):
+        if raw_path.startswith("/public/"):
+            key = urllib.parse.unquote(raw_path[len("/public/"):])
+        elif not raw_path.startswith("/%s/" % BUCKET):
             return self.reply(404)
-        if not self.authorised("HEAD"):
+        elif not self.authorised("HEAD"):
             return
-        key = urllib.parse.unquote(raw_path[len(BUCKET) + 2:])
+        else:
+            key = urllib.parse.unquote(raw_path[len(BUCKET) + 2:])
         p = path_of(key)
         if not os.path.isfile(p):
             self.send_response(404)

@@ -1101,7 +1101,7 @@ impl SetupChanged {
     }
 }
 
-/// Where the world scene's bricks come from (`world_fetch::source`).
+/// Where the open world's bricks come from (`world_source`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorldSource {
     /// Over the network.
@@ -1110,8 +1110,6 @@ pub enum WorldSource {
     Folder,
     /// A zip of scene bricks on this computer.
     Zip,
-    /// None set.
-    None,
 }
 
 /// Where the scene being driven comes from, for the readout under the frame rate.
@@ -1120,27 +1118,15 @@ pub enum SceneFrom {
     /// A baked scene file: its format version and the release's scene pack it is (None:
     /// not the pack's file, a bake of one's own).
     File { format: u32, pack: Option<u32> },
-    /// The world scene's bricks: their format's folder ("v10"), where they come from and
-    /// whether a list of them was taken from the cache because the network did not answer.
+    /// The world scene's bricks: where they come from and whether a list of them was taken from the cache because the network did not answer.
     World {
-        format: String,
         source: WorldSource,
         stale: bool,
     },
 }
 
-/// The world scene's format in the readout: its version folder ("v10"), or the scene
-/// bricks' ("v11 (scene bricks)") when the area open is a folder of them.
-pub fn world_format(bricks: bool) -> String {
-    match bricks {
-        true => format!("{} (scene bricks)", m7_scene::bricks::FOLDER),
-        false => m7_scene::world::version_folder(),
-    }
-}
-
 /// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
-/// | format v10", "world | online | format v10", "world | from a folder | format v11
-/// (scene bricks)".
+/// | format v10", "world | from a folder | format v11 (scene bricks)".
 pub fn scene_label(key: &str, from: &SceneFrom) -> String {
     match from {
         SceneFrom::File { format, pack } => format!(
@@ -1150,43 +1136,45 @@ pub fn scene_label(key: &str, from: &SceneFrom) -> String {
                 None => "own bake".to_string(),
             }
         ),
-        SceneFrom::World { format, source, stale } => format!(
-            "{key} | {} | format {format}",
+        SceneFrom::World { source, stale } => format!(
+            "{key} | {} | format {} (scene bricks)",
             match (source, stale) {
                 (WorldSource::Online, false) => "online",
                 (WorldSource::Online, true) => "offline: cached copy",
                 (WorldSource::Folder, _) => "from a folder",
                 (WorldSource::Zip, _) => "from a zip",
-                (WorldSource::None, _) => "no source",
-            }
+            },
+            m7_scene::bricks::FOLDER,
         ),
     }
 }
 
 /// The scene readout's line, worked out again only when the scene or its file changes or,
-/// on the world scene, once a second (whether the network answered: `out_of_date` takes the
+/// on the world scene, once a second (whether the network answered: `download_at` takes the
 /// fetcher's lock, which a download holds while it trims the cache).
 #[derive(Default)]
 pub struct SceneLine {
-    /// (the scene, its file's id, when it was asked)
-    key: Option<(crate::scene::SceneId, crate::scene::FileId)>,
+    /// (the scene, its count, as the globe opens another source's world in the same scene, and
+    /// its file's id; when it was asked)
+    key: Option<(crate::scene::SceneId, u32, crate::scene::FileId)>,
     asked: Option<bevy::platform::time::Instant>,
-    source: Option<WorldSource>,
     line: Option<String>,
 }
 
 impl SceneLine {
     fn get(&mut self, s: &crate::sim::Sim) -> Option<&str> {
         use crate::scene::SceneId;
-        let key = (s.scene, s.road.as_ref().map(|r| r.file).unwrap_or_default());
+        let key = (s.scene, s.scene_gen, s.road.as_ref().map(|r| r.file).unwrap_or_default());
         let world = s.scene == SceneId::World;
         let stale = self.asked.is_none_or(|t| world && t.elapsed().as_secs_f32() >= 1.0);
         if self.key != Some(key) || stale {
             let from = match (s.scene, &s.road) {
-                (SceneId::World, _) => Some(SceneFrom::World {
-                    format: world_format(s.world.as_ref().and_then(|w| w.areas.iter().find(|a| a.name == w.area)).is_some_and(|a| a.bricks.is_some())),
-                    source: *self.source.get_or_insert_with(world_source_now),
-                    stale: crate::world_fetch::out_of_date(),
+                (SceneId::World, _) => s.world.as_ref().map(|w| {
+                    let (source, stale) = world_source(&w.root);
+                    SceneFrom::World {
+                        source,
+                        stale,
+                    }
                 }),
                 (_, Some(r)) => {
                     let name = r.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -1205,14 +1193,13 @@ impl SceneLine {
     }
 }
 
-/// Where the world's bricks come from this run (asked once: it reads the command line, the
-/// environment and the disk).
-fn world_source_now() -> WorldSource {
-    match crate::world_fetch::source() {
-        Some(crate::world_fetch::Source::Http(_)) => WorldSource::Online,
-        Some(crate::world_fetch::Source::Folder(_)) => WorldSource::Folder,
-        Some(crate::world_fetch::Source::Zip(_)) => WorldSource::Zip,
-        None => WorldSource::None,
+/// Where the bricks of the world read from `root` come from, and whether they may be out of
+/// date.
+fn world_source(root: &std::path::Path) -> (WorldSource, bool) {
+    match crate::world_fetch::download_at(root) {
+        Some(stale) => (WorldSource::Online, stale),
+        None if root.is_file() => (WorldSource::Zip, false),
+        None => (WorldSource::Folder, false),
     }
 }
 
@@ -1922,16 +1909,11 @@ mod tests {
         assert_eq!(scene_label("tusa-cefalu", &pack), "tusa-cefalu | pack 5 | format v9");
         let own = SceneFrom::File { format: 10, pack: None };
         assert_eq!(scene_label("busa", &own), "busa | own bake | format v10");
-        let w = |source, stale| SceneFrom::World { format: "v10".into(), source, stale };
-        assert_eq!(scene_label("world", &w(WorldSource::Online, false)), "world | online | format v10");
-        assert_eq!(scene_label("world", &w(WorldSource::Online, true)), "world | offline: cached copy | format v10");
-        assert_eq!(scene_label("world", &w(WorldSource::Folder, false)), "world | from a folder | format v10");
-        // (the world's format as the readout names it: the version folder, or the bricks')
-        assert_eq!(world_format(false), m7_scene::world::version_folder());
-        let bricks = SceneFrom::World { format: world_format(true), source: WorldSource::Folder, stale: false };
-        assert_eq!(scene_label("world", &bricks), "world | from a folder | format v11 (scene bricks)");
-        let zip = SceneFrom::World { format: world_format(true), source: WorldSource::Zip, stale: false };
-        assert_eq!(scene_label("world", &zip), "world | from a zip | format v11 (scene bricks)");
+        let w = |source, stale| scene_label("world", &SceneFrom::World { source, stale });
+        assert_eq!(w(WorldSource::Online, false), "world | online | format v11 (scene bricks)");
+        assert_eq!(w(WorldSource::Online, true), "world | offline: cached copy | format v11 (scene bricks)");
+        assert_eq!(w(WorldSource::Folder, false), "world | from a folder | format v11 (scene bricks)");
+        assert_eq!(w(WorldSource::Zip, false), "world | from a zip | format v11 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps

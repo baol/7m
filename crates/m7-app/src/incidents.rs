@@ -355,7 +355,7 @@ pub fn run(path: &str) -> bool {
     let there = match scene {
         SceneId::Lot => false,
         // (the pictures' folder: several areas, and the recording does not say which)
-        SceneId::World if crate::world_store::world(None).is_ok_and(|w| w.areas.len() > 1) => {
+        SceneId::World if crate::world_store::world().is_ok_and(|w| w.areas.len() > 1) => {
             println!("(off-road check skipped: these bricks hold several areas)");
             false
         }

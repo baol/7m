@@ -1626,50 +1626,50 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
   circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
   back through penalty contact.
-- **A cone against the car** (`cones`): the cone is a 0.50 m cone on a 0.17 m rim, so
-  its flank leans back 18.8 degrees from the vertical. Each piece of the car's outline
-  is a box from its lower edge (`CarShape::piece_y`: the body's sills or floor, the
-  tyres from the ground) up, except ahead of the front wheels, where the body's lower
-  edge is its front lower edge (the fifth figure of the piece: the drawn body's lowest
-  point there across the middle 0.8 m of its width, measured on each car's mesh, from
-  0.12 m on la Scheggia to 0.40 m on la Paciosa). It meets the cone with a face (a rim
-  point or the tip inside the box, pushed out through the nearest side or the
-  underside) or with a lower edge on the flank (the flank's normal at the edge's
-  deepest point). A bumper edge above the base therefore presses the cone away and
-  slightly down, and the force acts where the two meet: no lift of its own and no fixed
-  lever. Each contact is a spring and damper of 25 Hz and a damping ratio of 0.40, a
-  restitution of 0.26 (estimated 0.2-0.5 for a hollow PVC cone on a bumper) while the
-  wall holds. The wall is elastic-plastic: where the springs' sum would pass the load it
-  folds at, 819 N (classical buckling of a thin conical shell with a flexible PVC wall
-  of 25 MPa and 3 mm, both estimates; the same formula gives 330-2900 N over their
-  ranges), the overlap past it is a fold, its work is lost, and on the way out the
-  springs give back only what is left past the fold; the fold springs back once the
-  car is off the cone. So a gentle hit bounces the cone off and a hard one folds it and
-  carries it along. Measured (`sim::tests::cone_hit_square_figures`, hit square): at
-  20 km/h a cone met low leaves at 1.23-1.36 times the car's speed (a restitution of
-  0.23-0.36), at 40 km/h 0.95-1.21 times, at 60 km/h 1.00-1.02 times; one met higher
-  (la Paciosa, the bus) tips under the car and is run over at 0.6-0.8 times. It rises
-  at most 0.13 m. Fast hits, measured the same way at 90 and 120 km/h on every car:
-  the cone crosses the car's way at no more than 0.10 times its speed (no sideways
-  pop), rises at most 0.23 m (la Peperina's at 120 km/h: 0.82 m), reaches
-  0.47-1.02 times the car's speed at 90 km/h and only 0.39-0.47 times at 120, and ends
-  behind the stopped car (la Scheggia's at 90 km/h just ahead of it). Limits: the rear
-  of the box still reaches down to the sills; the fold is plastic only during one
-  contact and has no shape (the cone keeps its own); and the wall's load stays 819 N
-  however far it has folded. A real cone folded flat is solid against the bumper, but
-  here the overlap a hit needs to bring the cone up to the car's speed grows as the
-  square of the speed (v^2 / 2a, a = 819 N / 1.2 kg = 680 m/s^2: 0.20 m at 60 km/h,
-  0.46 m at 90, 0.81 m at 120), past the cone's own depth along the push (0.13 m
-  square at 0.3 m up). So a fast hit passes partly through the nose: the cone sits up
-  to 0.24-0.43 m inside the car's outline beyond what its wall could fold at 90-120
-  km/h, up to 0.28 m at 20-60 km/h on the cars that meet it high (la Paciosa) and none
-  at 20-40 km/h on la Scheggia and la Peperina (`Cone::overlap_past_fold`, the
-  cone's chord along the push less its two walls). Stopping the fold at that depth and
-  taking the rest as a rigid impact was tried and measured: it brought the 120 km/h
-  cone to 0.51-0.84 times the car's speed but left 0.12-0.31 m of overlap (a deep
-  overlap pushes the rim points out through the nearest face of the box, which can be
-  its underside or its rear) and changed la Paciosa's and the bus's hits at 20-40
-  km/h, so it is not in.
+- **A cone against the car** (`cones`): the cone is a 0.50 m cone on a 0.17 m rim, so its
+  flank leans back 18.8 degrees from the vertical. Each piece of the car's outline is a box
+  from its lower edge (`CarShape::piece_y`: the body's sills or floor, the tyres from the
+  ground) up, except ahead of the front wheels, where the body's lower edge is its front lower
+  edge (the fifth figure of the piece: the drawn body's lowest point there across the middle
+  0.8 m of its width, measured on each car's mesh, from 0.12 m on la Scheggia to 0.40 m on la
+  Paciosa; six are off their modelled bodies: la Piera's, 0.225 m, is 78 mm under it, whose
+  lowest part there is the bumper, il Camoscio's, 0.285 m, 45 mm, la Peperina's, 0.169 m, 15
+  mm and la Scheggia's 9 mm; la Paciosa's, 0.399 m, is 50 mm over it, whose number plate hangs
+  lower, and il Bus's, 0.386 m, 86 mm, whose floor reaches forward to the bumper). It meets
+  the cone with a face (a rim point or the tip inside the box, pushed out through the nearest
+  side or the underside) or with a lower edge on the flank (the flank's normal at the edge's
+  deepest point). A bumper edge above the base therefore presses the cone away and slightly
+  down, and the force acts where the two meet: no lift of its own and no fixed lever. Each
+  contact is a spring and damper of 25 Hz and a damping ratio of 0.40, a restitution of 0.26
+  (estimated 0.2-0.5 for a hollow PVC cone on a bumper) while the wall holds. The wall is
+  elastic-plastic: where the springs' sum would pass the load it folds at, 819 N (classical
+  buckling of a thin conical shell with a flexible PVC wall of 25 MPa and 3 mm, both
+  estimates; the same formula gives 330-2900 N over their ranges), the overlap past it is a
+  fold, its work is lost, and on the way out the springs give back only what is left past the
+  fold; the fold springs back once the car is off the cone. So a gentle hit bounces the cone
+  off and a hard one folds it and carries it along. Measured
+  (`sim::tests::cone_hit_square_figures`, hit square): at 20 km/h a cone met low leaves at
+  1.23-1.36 times the car's speed (a restitution of 0.23-0.36), at 40 km/h 0.95-1.21 times, at
+  60 km/h 1.00-1.02 times; one met higher (la Paciosa, the bus) tips under the car and is run
+  over at 0.6-0.8 times. It rises at most 0.13 m. Fast hits, measured the same way at 90 and
+  120 km/h on every car: the cone crosses the car's way at no more than 0.10 times its speed
+  (no sideways pop), rises at most 0.23 m (la Peperina's at 120 km/h: 0.82 m), reaches
+  0.47-1.02 times the car's speed at 90 km/h and only 0.39-0.47 times at 120, and ends behind
+  the stopped car (la Scheggia's at 90 km/h just ahead of it). Limits: the rear of the box
+  still reaches down to the sills; the fold is plastic only during one contact and has no
+  shape (the cone keeps its own); and the wall's load stays 819 N however far it has folded. A
+  real cone folded flat is solid against the bumper, but here the overlap a hit needs to bring
+  the cone up to the car's speed grows as the square of the speed (v^2 / 2a, a = 819 N / 1.2
+  kg = 680 m/s^2: 0.20 m at 60 km/h, 0.46 m at 90, 0.81 m at 120), past the cone's own depth
+  along the push (0.13 m square at 0.3 m up). So a fast hit passes partly through the nose:
+  the cone sits up to 0.24-0.43 m inside the car's outline beyond what its wall could fold at
+  90-120 km/h, up to 0.28 m at 20-60 km/h on the cars that meet it high (la Paciosa) and none
+  at 20-40 km/h on la Scheggia and la Peperina (`Cone::overlap_past_fold`, the cone's chord
+  along the push less its two walls). Stopping the fold at that depth and taking the rest as a
+  rigid impact was tried and measured: it brought the 120 km/h cone to 0.51-0.84 times the
+  car's speed but left 0.12-0.31 m of overlap (a deep overlap pushes the rim points out
+  through the nearest face of the box, which can be its underside or its rear) and changed la
+  Paciosa's and the bus's hits at 20-40 km/h, so it is not in.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
@@ -1781,34 +1781,39 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   only; frame tubes drawn deformed and coloured by strain, at their true size (the
   ×20 / ×100 exaggeration of the first versions is gone).
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
-- Cameras: chase, cockpit, orbit, top-down. Reversing, the chase camera turns round
-  the car and the cockpit's driver looks back (`camera.rs`: `ReverseWatch` decides from
-  gear and speed, each view's `CamState` carries its swing). The look back is a seated
-  body's (`cars::LookBack`, every car's the same so far; `camera::cockpit_seat` carries
-  the eye point through it): the hips fixed in the seat, a spine of 0.52 m leaning back
-  20 degrees with the seat up to the base of the neck, the eyes 0.10 m ahead of that
-  and 0.15 m above. The trunk twists 45 degrees about the spine, bends 10 degrees
-  towards the middle and comes 6 degrees off the backrest; the neck turns the head 70
-  degrees; the eyes turn 35 in the head and hold the look at its usual angle under
-  level. Twisting about a raked spine tips the shoulders towards the turn; the neck
-  rights the head but for a quarter of that tilt. What comes out: the view 148 degrees
-  round, the picture tilted 5 degrees, the eyes 0.09 m back, 0.19 m towards the middle
-  and 2 mm lower, to the side away from the door (read from the side the eye sits on).
-  The turn takes 1.6 s (`camera::LOOK_S`; at the chase swing's 0.7 s the owner found
-  it sickening): the eyes over the first 35 % of it, the neck from 5 to 75 %, the trunk
-  from 20 % to the end, each with zero speed and acceleration at its ends; the view
-  turns at under 250 deg/s. All of these figures are estimates (range of motion,
-  rounded sitting dimensions, shares and the righting by eye), none measured on a
-  driver. La Peperina's harnessed
-  driver is given the same turn, more than the belts would allow: a liberty taken so
-  the view is of use. The cabins were built for the view ahead; for the view back the
-  4x4 got its rear (pillars, roof rails, load floor, wheel arch boxes, tail panel,
-  following the body's own sections 4 mm inside the skin), la Peperina's driven
-  tailgate lost the prop's inner panel behind the glass and got its frame lined,
-  la Piera's shelf and la Paciosa's were moved to the glass's foot. A test casts the
-  picture's rays from the turned eye (half-way and all the way) and counts those that
-  reach the outside through painted metal (`car_view::tests::
-  looking_back_no_cabin_is_see_through`, with what is left as ceilings).
+- Cameras: chase, cockpit, orbit, top-down. Reversing, the chase camera turns round the car
+  and the cockpit's driver looks back (`camera.rs`: `ReverseWatch` decides from gear and
+  speed, each view's `CamState` carries its swing). The look back is a seated body's
+  (`cars::LookBack`, every car's the same so far; `camera::cockpit_seat` carries the eye point
+  through it): the hips fixed in the seat, a spine of 0.52 m leaning back 20 degrees with the
+  seat up to the base of the neck, the eyes 0.10 m ahead of that and 0.15 m above. The trunk
+  twists 45 degrees about the spine, bends 10 degrees towards the middle and comes 6 degrees
+  off the backrest; the neck turns the head 70 degrees; the eyes turn 35 in the head and hold
+  the look at its usual angle under level. Twisting about a raked spine tips the shoulders
+  towards the turn; the neck rights the head but for a quarter of that tilt. What comes out:
+  the view 148 degrees round, the picture tilted 5 degrees, the eyes 0.09 m back, 0.19 m
+  towards the middle and 2 mm lower, to the side away from the door (read from the side the
+  eye sits on). The turn takes 1.6 s (`camera::LOOK_S`; at the chase swing's 0.7 s the owner
+  found it sickening): the eyes over the first 35 % of it, the neck from 5 to 75 %, the trunk
+  from 20 % to the end, each with zero speed and acceleration at its ends; the view turns at
+  under 250 deg/s. All of these figures are estimates (range of motion, rounded sitting
+  dimensions, shares and the righting by eye), none measured on a driver. La Peperina's
+  harnessed driver is given the same turn, more than the belts would allow: a liberty taken so
+  the view is of use. The cabins were built for the view ahead; for the view back il
+  Camoscio's model has its rear lined all the way round, la Peperina's has no panel behind the
+  tailgate's glass and its frame lined, la Piera's shelf and la Paciosa's were moved to the
+  glass's foot. A test casts the picture's rays from the turned eye (half-way and all the way)
+  and counts those that reach the outside through painted metal (`car_view::tests::
+  looking_back_no_cabin_is_see_through`: 2 of 14,400 at most).
+- **La Piera's cloth roof** (`cloth_roof`) is the one part of a car's body whose shape code
+  makes, for it changes as it moves: 0.6 s from closed to folded
+  (`car_view::SUNROOF_SECONDS`), eased at both ends. The cloth lies on the roof's surface as
+  the city car built in code has it, between 0.34 m ahead of the middle of her footprint and
+  0.42 m behind, and folds up in three at the rear. Under the open roof each point of the
+  cabin is brightened by the share of the sky it sees through that opening (its form factor),
+  up to 2.5 times: the full sky's gain is an assumption. The opening in her modelled body lies
+  80 mm further forward (0.42 to -0.34 m), and the cabin under the closed roof has the strip
+  in between lined in the cloth's colour.
 - HUD: speedometer and rev counter as twin dials with the gear, a clock (the sky's time
   and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
@@ -2464,7 +2469,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   from the north the way it runs). The finish line counts crossed either way: its
   `Step::alt` is the same line the other way round, so a one-way course's rule (a line
   counts from the side before it) passes both. The course is measured along the main
-  road: 24.13 km. Where the car is (`Resolved::locate`) is read from the nearest of the
+  road: 24.13 km. The game measures along the centre lines the run's file carries,
+  placed by latitude and longitude, so a scene file and scene bricks give the same metres;
+  the ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
   climb, the route between the climb's join and the main road's way in (past it, the
   distance to that point), and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
@@ -2599,52 +2606,44 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 `cars/paciosa.rs` is la Paciosa's game side; its limits:
 
-- The body has the parked saloon's size (4.27 m long, 1.70 m wide, 1.36 m high) and is
-  built as a four-door, where the physics uses the published 4.34 m. The 70 mm are in
-  the overhangs: the model's wheelbase and tracks (2.58 m, 1.42 m) are within 2 mm of the
-  physics' (2.579 m, 1.422 m). The contact outline follows what is drawn, so it is 70 mm
-  shorter than the published car. The driven shell (`vehicles::paciosa_shell_driven`) is
-  the parked one's with the sills 25 mm higher, the valances turned under the bumpers
-  and one section less in the rear pillar; the parked two-door saloons are unchanged (a
-  hash test holds every colour's mesh).
+- She is drawn from her file (`assets/models/cars/paciosa.glb`): a four-door, 4.28 m long,
+  1.70 m wide (her one door mirror, on the left, apart) and 1.36 m high, where the physics uses
+  the published 4.34 m. The 60 mm are in the overhangs: the model's wheelbase and tracks
+  (2.58 m, 1.42 m) are within 2 mm of the physics' (2.579 m, 1.422 m).
+- The contact outline is the box of the parked saloon's shell built in code, 4.27 m long, with
+  the front lower edge measured on the driven body built in code. Where the drawn body is off
+  it, tests hold how far: the front bumper ends 15 mm inside the outline and the rear one stands
+  27 mm out of it; the sills are drawn 55 mm higher; the front lower edge, at the number plate,
+  is 50 mm lower.
 - Ground clearance: no figure was found for this car. The physics' lowest point is the
   crossmember under the engine, 144 mm off the road at rest, an estimate from the
-  suspension's pivots. The sills are assumed level with it: the driven shell's sills are
-  drawn there (0.165 m in the model's frame, which stands 21 mm lower on the loaded
-  tyres) and the physics' three sill contact points a side were moved from the sill
-  sections' centres (0.22 to 0.24 m) down to their undersides (0.145 m). Drawing, contact
-  outline and contact points now agree on 0.14 m; before, the body was drawn 0.12 m off
-  the road and touched down at 0.14 m in front and 0.22 m along the sills.
+  suspension's pivots. The sills are assumed level with it: the contact outline's sills are
+  there (0.165 m in the model's frame, which stands 21 mm lower on the loaded tyres), and so are
+  the physics' three sill contact points a side. The drawn sills are 0.20 m off the road, so
+  her sides touch down 55 mm before the drawing does.
 - The glass of the driven car is the driven cars' one-sided blended glass (`car_view`):
   clear from inside, each pane seen only from outside, so no pane is sorted against
-  another. It is tinted the way la Piera's clear glass is when driven: the panes are
-  plain white in the model and the model carries the tint of its glass material
-  (`vehicles::GlassTint`: a light green, a quarter opaque, fainter in the see-through
-  body modes), so the cabin and the far side show through; each pane has a thin dark
-  rubber surround.
+  another. Its tint is the file's material `glass`: a light green, a quarter opaque,
+  fainter in the see-through body modes, so the cabin and the far side show through.
 - The model's frame is put on the physics' wheel centres at spawn, as for la
   Peperina. The physics' loaded wheel centres sit 21 mm lower than the model's 0.295 m
   (the tyres' deflection under the car), so the driven body stands 21 mm lower than a
   parked one.
 - The rear axle is drawn as a tube with a differential housing of 105 mm radius (an
   estimate: no dimension was used) between the physics' rear wheel centres, and the
-  propeller shaft's rear half as a rod tied to it. The boot floor's underside is drawn
-  0.53 m over the model's ground. It clears the housing by 38 mm with the axle 92 mm up,
-  which is where three times the rear springs' load at rest puts it by the physics' own
-  force laws: 79 mm to where the bump rubbers are met and 13 mm on (springs 14.7 kN/m at
-  the lower arms' axle ends; the rubbers are in the damper units, which shorten 1.016 mm
-  for each millimetre of wheel travel, start at 100 kN/m and stiffen as they are
-  pressed); the body test solves this with the physics' functions. Three times the load
-  is assumed, a round figure for a hard bump. The housing would reach the drawn floor
-  130 mm up, at about sixteen times the springs'
-  load at rest: the drawing does not limit the axle, the physics does. The physics' links
+  propeller shaft's rear half as a rod tied to it. The floor is drawn 0.22 m over the model's
+  ground and passes under the axle: from outside, the housing's lowest 27 mm show below it, and
+  the axle rises inside the body. Three times the rear springs' load at rest (assumed, a round
+  figure for a hard bump) puts the axle 92 mm up by the physics' own force laws: 79 mm to where
+  the bump rubbers are met and 13 mm on (springs 14.7 kN/m at the lower arms' axle ends; the
+  rubbers are in the damper units, which shorten 1.016 mm for each millimetre of wheel travel,
+  start at 100 kN/m and stiffen as they are pressed). The housing's top is then 0.50 m up, under
+  the back of the cabin, whose faces over it are 0.66 m up. The physics' links
   are drawn as dark rods, as on every car (the front arms and tie bars, the rear axle's
   four links, the rear springs and dampers), except the two front springs: the physics has
   them as rates at the ball joints with pickups 0.9 m up, and rods along them would stand
-  through the wings (`vehicles::VehicleMesh::hidden_links`; in no body mode, the
-  frame-only view included). From the chase camera the
-  axle and the exhaust are hidden by the tail; they show from low behind and when the car
-  is on its side.
+  through the wings (the file's `m7_springs_hidden`; in no body mode, the frame-only view
+  included).
 - The contact outline (`contact::CarShape`) has five pieces, the body and four wheel
   corners. Against walls, rails and other cars that leaves no gap under the tail: the
   body's box spans the whole footprint from the sills (0.14 m) up, below the axle. The
@@ -2652,15 +2651,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   as il Camoscio's), and the physics' underbody points are a few on the body, so
   a rock or a kerb's edge between the wheels that would catch the differential housing
   (about 0.17 m off the road) is not felt.
-- The cabin (`cars/paciosa/cabin.rs`) is an original interior. Estimates, none from a
-  drawing: seat base 0.16 m over a floor 0.20 m over the model's ground, the eyes 0.75 m
-  over the seat base (as la Peperina's cabin derives them), the wheel's diameter
-  (400 mm), the dials' sizes and places. The speedometer's and the rev counter's needles
+- The cabin, in her file, is an original interior. Estimates, none from a drawing: the
+  eyes 1.11 m over the model's ground (a floor 0.20 m up, a seat base 0.16 m over it and the
+  eyes 0.75 m over that, as la Peperina's cabin derives them), the wheel's diameter (406 mm),
+  the dials' sizes and places. The speedometer's and the rev counter's needles
   follow the sim; the fuel and temperature gauges are fixed (the sim has neither).
-  `the_road_shows_over_the_dashboard` measures where level road first shows from the
-  eyes, straight ahead: 7.9 m ahead for la Paciosa, limited by the bonnet's front edge
-  (the cabin's parts alone would allow 5.7 m), and 5.8 m for la Peperina, limited
-  by its scuttle.
+  `driver_view_tests` measures where level road first shows from the eyes, straight ahead:
+  8.3 m ahead, limited by the bonnet's front edge (the cabin's parts alone would allow 5.9 m).
 - Tyre pressures: `paciosa::k_radial` is the only thing in this car's tyre data that
   follows the pressure, and the tunable says so. The spring tunables hold the rates at
   the springs; `front_coilover.rate` and `rear_coilover.rate` are those times the lever
@@ -2670,8 +2667,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (a smooth six: no half order, no pulse, less edge than the fours). They are assumed:
   no recording was used, and nobody has listened to it yet.
 - The two dials' needles are `car_view::DialNeedle`, one mechanism for a speed or an
-  engine-speed dial on any scale (270 degrees from zero to full scale). La Piera's
-  speedometer and la Peperina's rev counter keep their own older needles.
+  engine-speed dial on every car. Its scale (`car_view::DialScale`: the values at the two
+  ends and the angles there) is the car's file's: 270 degrees from zero to full scale on
+  every dial so far.
 
 ### The sky of the real day (`solar.rs`, `sky_clock.rs`, `sky.rs`)
 
@@ -2847,70 +2845,54 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 `cars/bus.rs` is the bus's game side; its limits:
 
-- The body is the parked van's shape and size, built again by a builder of its own
-  (`vehicles::build_driven_bus`): 4.28 m long as the physics, 1.72 m wide over the panels
-  and bumpers (the published width is 1.75 m) and 1.94 m high (1.925 m), on the physics'
-  wheelbase with tracks of 1.37 and 1.36 m (1.375 and 1.360 m). It is an original shape
-  made from published outside dimensions and by eye; no drawing was measured. The driven
-  shell (`vehicles::bus_shell`) is the parked one's sections with the sills at the
-  physics' 0.300 m (the parked van's are drawn at 0.24 m), the valances under the bumpers
-  at the physics' panel feet (0.40 m) and a front that rounds in more gently; the front
-  panel stands out 45 mm at its middle (by eye). The parked vans are unchanged (a hash
-  test holds every colour's mesh), and the driven body's own meshes are recorded the
-  same way.
-- It costs 1666 triangles without its wheels, more than the about 1500 asked of a body
-  (the parked van is 1477 with its wheels): the panes' frames and rubber, the rounded
-  front panel, the door lines and what is under the tail make the difference. Its cabin
-  is another 1648 (the reveals round every pane and the floor's step are in it). An
-  offscreen cockpit picture on the coast road ran at the same frame rate as la Paciosa's
-  from the same place (145 and 138 frames a second on the machine it was made on); the
-  frame-rate bench was not run.
-- Under the tail the gearbox and the engine are drawn as two blocks with their
-  undersides at the physics' contact points for them (0.34 and 0.25 m over the road) and
-  a silencer across behind; their shapes are placeholders. The lowest point of the bus
-  is the front axle's lower tube (0.22 m, the published 225 mm), which is drawn only as
-  the physics' links, as dark rods, like every car's suspension.
+- It is drawn from its file alone (`assets/models/cars/bus.glb`, `car_view::Body::File`):
+  4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
+  width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
+  made from published outside dimensions and by eye; no drawing was measured. Its sills
+  are at the physics' 0.300 m. The parked vans are la Berta's own file (1477 triangles
+  with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
+- It is 2399 triangles: 1082 the body, 22 the glass, 392 the four wheels and 903 the
+  cabin with its steering wheel, lever and needle.
+- The lowest point of the bus is the front axle's lower tube (0.22 m, the published 225
+  mm), which is drawn only as the physics' links, as dark rods, like every car's
+  suspension.
 - The wheels are parts on the physics' wheel poses, so the swing axles' camber shows:
   the drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says`
   prints the range over a short drive). The model's frame is put on the physics' wheel
   centres at spawn; they sit 14 mm lower than the model's 0.335 m (the tyres'
   deflection), so the driven body stands 14 mm lower than a parked one. The wheels are
   drawn at the physics' tyre size (7.00-14).
-- The glass is the driven cars' one-sided blended glass with a tint of its own
-  (`vehicles::BUS_GLASS_TINT`, about a fifth opaque, by eye). The screen's corner
-  pillars are the parked van's: the cab doors' glass ends upright where the screen
-  leans back, which leaves a pillar that widens towards its foot.
-- The contact outline (`contact::CarShape`) is the drawn body's box from the sills to
-  the roof and the four tyres below it, measured on the mesh
-  (`outline_is_the_drawn_body`). The mirrors stand 0.10 m out past it on each side and
-  touch nothing. The physics' `skin` points (the outer skin's points for the body's own
-  contact) are measured from this mesh, as the other cars' (see the body contact notes):
-  eight pairs, three of them on the centreline; the skin stands at most 3.9 cm past the
-  contact points and tyres (it was 18.2 cm). If the mesh changes they are to be measured
-  again (`skin_points_at_their_measured_places` holds the measured places).
-- The cabin (`cars/bus/cabin.rs`) is an original interior. Estimates, none from a
-  drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
-  deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base
-  (as the other cabins derive them) and 0.12 m behind the front axle (the physics has
-  the driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's
-  angle (66 degrees from level) and its height, the lever's length, the dial's size and
-  place, the step in the floor under the rear bench (0.62 m, over the drawn gearbox).
-  The wheel and the dial are placed for reading: at 1600 x 900 with the HUD on, the
-  dial's pod stands 11 px over the HUD's pedal panel and 15 px under the rim's inner
-  edge, and the rim's top stays under the line from the eyes over the screen's foot
-  (`the_dial_shows`, `the_road_shows_over_the_dashboard`); with the wheel turned more
-  than about 84 degrees a spoke passes over it. The HUD's panels in that test are
-  measured on a picture, so another window size or HUD layout is not covered by it.
-  The shell and the glass are drawn from outside only, so the cabin closes itself:
-  `the_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them and from a
-  passenger's eyes in every direction and finds a face of the cabin or a pane first
-  (each pane has a reveal from the lining out to the skin); `nothing_flickers` finds no
-  two faces of different colours in one plane, in the cabin or on the body. One
-  dial, the speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev
-  counter in the cabin, as in buses of the period, while the HUD's rev counter is the
-  game's own and stays, as for la Piera. `the_road_shows_over_the_dashboard`
-  measures where level road first shows from the eyes, straight ahead: 4.5 m ahead, 3.4
-  m ahead of the front bumper, limited by the wiper lying along the screen's foot.
+- The glass is the driven cars' one-sided blended glass, in the colour and opacity of the
+  file's material `glass` (about a fifth opaque, by eye).
+- The contact outline (`contact::CarShape`) is the parked van's box from the sills to the roof
+  and the four tyres below it, held against the drawn body (`outline_is_the_drawn_body`): as
+  long, 15 mm narrower on each side, 15 mm higher at the roof. The mirrors stand 0.18 m out
+  past it on each side and touch nothing. The physics' `skin` points (the outer skin's points
+  for the body's own contact) are measured from the bus's body in code
+  (`vehicles::build_driven_bus`), not from the file, by the method of the other cars' (see the
+  body contact notes): eight pairs, three of them on the centreline; the skin stands at most
+  3.9 cm past the contact points and tyres (it was 18.2 cm). If the mesh changes they are to
+  be measured again (`skin_points_at_their_measured_places` holds the measured places).
+- The cabin is an original interior, in the file. Estimates, none from a drawing: the eyes
+  0.77 m over the driver's cushion and 0.12 m behind the front axle (the physics has the
+  driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's angle (66
+  degrees from level) and its height, the lever's length, the dial's size and place.
+  `driver_view_tests` measures on the file what the driver sees. Level road first shows 5.1 m
+  ahead of the eyes, 4.0 m ahead of the front bumper, limited by the screen's lower frame
+  (`the_buss_road_shows_over_the_dashboard`). At 1600 x 900 with the HUD on, every mark of the
+  dial is in view with the wheel straight, 4 px over the HUD's pedal panel; the foot of the
+  dial's housing, under the scale's open part, is 12 px behind that panel, and with the wheel
+  turned 9 degrees or more a spoke can pass over a mark (`the_buss_dial_shows`). The HUD's
+  panels in that test are measured on a picture, so another window size or HUD layout is not
+  covered by it. The body and the glass are drawn from outside only, so the cabin closes
+  itself: `the_buss_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them,
+  from where they turn to look back and from a passenger's in every direction, and finds a
+  face of the cabin, a pane or a pane's frame first. `nothing_flickers_in_the_bus` finds no
+  two faces of different colours in one plane in the cabin, and eight pairs on the body: a
+  chrome strip and the white post behind each cab door's window overlap by 6 mm. One dial, the
+  speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev counter in the
+  cabin, as in buses of the period, while the HUD's rev counter is the game's own and stays,
+  as for la Piera.
 - Tunables: `bus::k_radial` is the only thing in this car's tyre data that follows the
   pressure, and the tunable says so. The springs are listed by their torsion rates. The
   common coil spring rates (zero on this car) and the perch offsets are hidden: on a
@@ -4954,11 +4936,17 @@ its half widths (to 3 m) where they run into footprints inside a drivable area, 
 only near the changes so the route elsewhere is unchanged to the bit.
 `features::seat_buildings` (before the junction patches) cuts the ground under each
 footprint in the area and in a 6.5 m strip to its street down to the street edge (at most
-4 m), so no bank stands between pavement and facade. Footprints that clash with a
-carriageway are trimmed (corner points moved to the formation edge, at most 3 m and 40 %
-of the area) or skipped and reported with id, centre and reason; in a drivable area a
-footprint may stand at a street's or the route's formation edge, and in a junction patch
-at its paved edge (not past the 1 m verge the patch gives the ground). Railway decks over a
+4 m), so no bank stands between pavement and facade. A footprint that reaches onto a road,
+anywhere in a scene, is cut along the road's edge (`features::off_the_roads`): marching squares
+on a 0.2 m grid laid along the footprint (0.05 m where that leaves a side on the road), each
+crossing found by halving, the outline then reduced to within 3 cm with its corners put back;
+the wall stands 6 cm from the edge. Its sides are asked for a road every 5 cm. The edge is
+the formation's, and in a junction patch the paving's (in a drivable area) or that of the
+patch's 1 m verge. A road through a building leaves a house on each side; one wholly
+inside it leaves it as mapped, and the report names it. What is left is built
+from 3 m2 and 1 m of depth on (assumed: less is no house); a building with nothing left is named
+in the bake's report. The rule reads the footprint and the roads at it alone, so a brick baked
+by itself holds the same houses. Railway decks over a
 street take their clearance from the lidar (median DSM minus street, 2.2-8 m), else OSM
 `maxheight` + 0.1 m, else 3 m. Each deck is one straight slab between the way's ends,
 with parapets. The lidar classes these decks as ground, so `ground::rail_underpasses`

@@ -30,7 +30,7 @@ moves the hour.
 
 ![A guard rail bent where a car hit it at 100 km/h, its posts pushed back with it, the car farther down the road](docs/img/bent-rail.png)
 
-![The minimap, top right: the road ahead from above, heading up, the compass's red needle pointing north; above it the scene, its scene pack and format; along the top the car, its engine and the input](docs/img/minimap.png)
+![The minimap, top right: the road ahead from above, heading up, the compass's red needle pointing north; above it the scene and where its bricks are read from; along the top the car, its engine and the input](docs/img/minimap.png)
 
 ## Download and first run
 
@@ -101,7 +101,7 @@ Six cars, switched with O (or start with `7m --car camoscio`,
 - **La Paciosa** (berlina), the saloon: a mid-1970s four-door family saloon, a 2.3 litre V6 in front, four
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
-  inside rear wheel. Sixteen paints, every second one with a black vinyl roof.
+  inside rear wheel. Sixteen paints.
 - **Il Bus**: an early-1960s forward-control bus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
@@ -161,19 +161,19 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 On the coast road a timed run goes from the restaurant on the Lampare beach at Castel di
 Tusa, up the village's streets and along the SS113 into Cefalù's old town, 24.1 km with
 ten splits at named places on the way, and keeps records by car and by driver
-(`7m --scene tusa-cefalu --at lampare`; see
+(`7m --scene world --at lampare`; see
 [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
 
 ![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, the run's card above it (Lampare - Cefalù, 24.13 km, 10 splits) and the chequered flag beside it; the START board and the start gate rise once the start is pressed](docs/img/coast-run.png)
 
 Every challenge is a row of the records pane (the drawer's **Records** entry), with **Go**
 to its start box, beside the chosen one's hall of fame by car or by driver and the splits
-of its best runs; the globe rings each one on the earth in gold
-(see [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
+of its best runs; Go is greyed where the challenge has no run, and the globe rings in gold
+each one on the earth whose run is in the world scene (see [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
 
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
-![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the scene's bricks in the cloud](docs/img/globe-challenges.png)
+![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the scene's bricks from straight above, land and sea](docs/img/globe-challenges.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
 Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.
@@ -220,7 +220,8 @@ clicked (here with `--control`, this computer only, and a made-up key):
 
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT licence](LICENSE-MIT), at your option. This covers the car models and their sources too
-([models/LICENCE.md](models/LICENCE.md)). The road scene files are offered under the
-ODbL 1.0, with credits to OpenStreetMap contributors, the Italian Ministry of the
-Environment's lidar, the Autonomous Province of Trento's lidar and Copernicus: see
+([models/LICENCE.md](models/LICENCE.md)). The scene bricks' map set is offered under the
+ODbL 1.0 and their heights under their sources' licences, with credits to OpenStreetMap contributors, the Italian Ministry of the
+Environment's lidar, the Autonomous Province of Trento's lidar, INGV's TINITALY
+and Copernicus: see
 [SCENE-LICENCE.md](SCENE-LICENCE.md).

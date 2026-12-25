@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
 # Build the web version of 7m into web/dist/ (see docs/developing.md, "Web build").
 #
-#   web/build.sh                 release wasm + the tusa-cefalu scene
-#   SCENES="" web/build.sh       the parking lot only
+#   web/build.sh                 release wasm (the parking lot)
 #   WASM_OPT=0 web/build.sh      skip wasm-opt even when it is installed
 #
 # Needs: rustup target add wasm32-unknown-unknown, and wasm-bindgen-cli at the version of
 # the wasm-bindgen crate in Cargo.lock (the script says which). wasm-opt (binaryen) is
-# used when it is on the PATH. Scene files come from $M7_SCENES or assets/scenes/.
+# used when it is on the PATH.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT=web/dist
 TARGET_DIR=${CARGO_TARGET_DIR:-target}
-SCENES=${SCENES-tusa-cefalu}
-SCENE_DIR=${M7_SCENES:-assets/scenes}
 
 want=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3; exit }' Cargo.lock)
 have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }' || true)
@@ -30,7 +27,7 @@ RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=. --remap-path-prefix=${CARGO
     cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m
 
 rm -rf "$OUT"
-mkdir -p "$OUT/assets/scenes"
+mkdir -p "$OUT"
 wasm-bindgen --target web --no-typescript --out-dir "$OUT" --out-name 7m \
     "$TARGET_DIR/wasm32-unknown-unknown/release/7m.wasm"
 
@@ -43,13 +40,6 @@ if [ "${WASM_OPT:-1}" != 0 ] && command -v wasm-opt > /dev/null; then
 fi
 
 cp web/index.html "$OUT/"
-for s in $SCENES; do
-    if [ -f "$SCENE_DIR/$s.m7scene" ]; then
-        cp "$SCENE_DIR/$s.m7scene" "$OUT/assets/scenes/"
-    else
-        echo "web/build.sh: $SCENE_DIR/$s.m7scene not found; ?scene=$s will fall back to the lot" >&2
-    fi
-done
 cp SCENE-LICENCE.md "$OUT/"
 
 size() { wc -c < "$1" | tr -d ' '; }

@@ -175,7 +175,7 @@ pub fn car_names() -> Vec<String> {
     CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
 }
 pub fn scene_names() -> Vec<String> {
-    SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
+    SceneId::PLAYED.iter().map(|s| s.key().to_string()).collect()
 }
 fn reverse_view_names() -> Vec<String> {
     crate::camera::ReverseView::ALL
@@ -299,7 +299,7 @@ fn at_values() -> String {
          NAME: one of the scene's names below (case, - and _ as spaces do not matter; on a\n\
          road scene the start of a name will do: castel, finale)",
     );
-    for id in SceneId::ALL {
+    for id in SceneId::PLAYED {
         let line = match crate::sim::start_names(id) {
             Ok(names) if names.is_empty() => "(no named start points)".to_string(),
             Ok(names) => names.join(", "),
@@ -331,7 +331,7 @@ fn setup_values() -> String {
 }
 
 fn scene_values() -> String {
-    SceneId::ALL
+    SceneId::PLAYED
         .iter()
         .map(|s| {
             format!(
@@ -341,7 +341,7 @@ fn scene_values() -> String {
                 if s.available() {
                     ""
                 } else {
-                    " (its baked file is not here)"
+                    " (no bricks on this machine)"
                 }
             )
         })
@@ -371,29 +371,18 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("NAME"),
         group: Group::Start,
-        about: "Start in this world. A road scene needs its baked file (scripts/fetch-scenes.sh,\n\
-                docs/real-roads.md); without it 7m stops with an error. world, the baked bricks\n\
-                read over the network, is a beta: offered (G) only when asked for, by this,\n\
-                --globe or --baked-url.",
+        about: "Start in this scene: the parking lot, or the world, the roads baked in bricks.\n\
+                The world is read from this machine (--baked-url, M7_WORLD, assets/world/v11);\n\
+                without bricks there 7m stops with an error. The online bricks are chosen on\n\
+                the globe (Cmd-G or Ctrl-G, then Space), or by giving their address with --baked-url.",
         values: scene_values,
         default: "lot",
         needs: None,
-        check: |v| one_of(v, &scene_names(), SceneId::parse(v).is_some()),
-        example: "--scene tusa-cefalu",
-    },
-    Opt {
-        name: "--watch-scene",
-        short: None,
-        takes: Takes::Nothing,
-        group: Group::Start,
-        about: "Read the road scene again whenever its file changes (a map edit baked by\n\
-                `m7-bake --region ... --watch`): the world is rebuilt round the car, which stays\n\
-                where it is, stopped. Not in the browser.",
-        values: none,
-        default: "off",
-        needs: Some("--scene"),
-        check: any,
-        example: "--scene tusa-village --watch-scene",
+        check: |v| match SceneId::parse(v).filter(|id| !id.played()) {
+            Some(id) => Err(crate::scene::no_file_scene(id)),
+            None => one_of(v, &scene_names(), SceneId::parse_played(v).is_some()),
+        },
+        example: "--scene world",
     },
     Opt {
         name: "--watch-challenges",
@@ -409,7 +398,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "off",
         needs: None,
         check: any,
-        example: "--scene tusa-cefalu --watch-challenges",
+        example: "--scene world --watch-challenges",
     },
     Opt {
         name: "--at",
@@ -425,7 +414,7 @@ pub static OPTIONS: &[Opt] = &[
             Some(r) => r.map(|_| ()),
             None => not_empty(v),
         },
-        example: "--scene tusa-cefalu --at finale",
+        example: "--scene world --at finale",
     },
     Opt {
         name: "--setup",
@@ -451,7 +440,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "the name last set in the records pane, else Player",
         needs: None,
         check: not_empty,
-        example: "--scene tusa-cefalu --at lampare --driver Mia",
+        example: "--scene world --at lampare --driver Mia",
     },
     Opt {
         name: "--road-roughness",
@@ -463,7 +452,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "1",
         needs: None,
         check: not_negative,
-        example: "--scene tusa-cefalu --road-roughness 0.5",
+        example: "--scene world --road-roughness 0.5",
     },
     // --- window, graphics and panels
     Opt {
@@ -716,16 +705,16 @@ pub static OPTIONS: &[Opt] = &[
     Opt {
         name: "--models",
         short: None,
-        takes: Takes::Value("DIR|builtin"),
+        takes: Takes::Value("DIR"),
         group: Group::Window,
-        about: "Draw the parked vehicles and the driven cars from GLB files: DIR/parked/KIND.glb\n\
-                or DIR/cars/CAR.glb, where there is one, stands in for that kind's or car's own\n\
-                model, in every paint (--export-models writes such a folder). A car's file also\n\
-                gives the same car parked, where DIR/parked has none (la Berta is il Bus's). A\n\
-                file that breaks the rules stops the run and says why. The environment\n\
-                variable M7_MODELS=DIR does the same. builtin: the files that are in the game,\n\
-                every kind and every car (a folder of that name is ./builtin). A folder is for\n\
-                the desktop only; builtin is in the web build too (?models=builtin).",
+        about: "Try car models of one's own: DIR/cars/CAR.glb or DIR/parked/KIND.glb, where\n\
+                there is one, takes the place of the game's own file of that car or parked\n\
+                kind, in every paint; the rest are the game's. A car's file also gives the same\n\
+                car parked, where DIR/parked has none. DIR/people/NAME.glb is a figure for the\n\
+                seats in the cars' files, over the game's of that name or beside them. A file\n\
+                that breaks the rules stops the run and says why, as does a folder with no\n\
+                model in it. The environment variable M7_MODELS=DIR does the same. Desktop\n\
+                only.",
         values: || {
             let cars = crate::cars::CarKind::ALL.map(|k| k.key()).join(", ");
             format!("KIND: {}; CAR: {cars}", vehicle_names().join(", "))
@@ -733,7 +722,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--models builtin --show-vehicle paciosa,mustard --orbit 30,15,8",
+        example: "--models my-models --show-vehicle paciosa,mustard --orbit 30,15,8",
     },
     // --- controllers, wheel, tuning
     Opt {
@@ -908,7 +897,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--shots shots.txt --scene tusa-cefalu",
+        example: "--shots shots.txt --scene world",
     },
     Opt {
         name: "--frames",
@@ -987,7 +976,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "30 seconds",
         needs: None,
         check: positive,
-        example: "--bench 20 --scene tusa-cefalu --quality low",
+        example: "--bench 20 --scene world --quality low",
     },
     Opt {
         name: "--bench-speed",
@@ -999,7 +988,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "50",
         needs: None,
         check: positive,
-        example: "--bench --scene tusa-cefalu --bench-speed 80",
+        example: "--bench --scene world --bench-speed 80",
     },
     Opt {
         name: "--bench-road",
@@ -1019,7 +1008,7 @@ pub static OPTIONS: &[Opt] = &[
                 Ok(())
             }
         },
-        example: "--bench 20 --scene tusa-cefalu --bench-road Ruggero --bench-speed 20",
+        example: "--bench 20 --scene world --bench-road Ruggero --bench-speed 20",
     },
     Opt {
         name: "--bench-off",
@@ -1190,9 +1179,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::ValueAndFile("NAME", "OUT.glb"),
         group: Group::Tools,
-        about: "Write a car as the game draws it when driven to OUT.glb: every part a node with\n\
-                its pivot, the cabin included, and the driver's view as a camera. In the paint\n\
-                and with the options of a tool run (--screenshot). No window.",
+        about: "Write a car's own file to OUT.glb, as the game has it: every part a node with its\n\
+                pivot, the cabin included, and the driver's view as a camera. No window.",
         values: || car_names().join(", "),
         default: "",
         needs: None,
@@ -1288,12 +1276,28 @@ pub static OPTIONS: &[Opt] = &[
         about: "Bake the globe's map of a baked world folder: a picture from straight above of\n\
                 every tile in it, and of the cells above them, written beside them, with a list\n\
                 of them beside each directory (a part per area). DIR: a version folder (holding\n\
-                5/) or a folder holding one (v10/). No window.",
+                5/) or a folder holding one (v10/), or a finished folder of scene bricks or\n\
+                one holding it (v11/, taken first): run it again after any brick is baked anew.\n\
+                No window.",
         values: none,
         default: "",
         needs: None,
         check: any,
         example: "--bake-top tiles",
+    },
+    Opt {
+        name: "--top-picture",
+        short: None,
+        takes: Takes::Value("HOW"),
+        group: Group::Tools,
+        about: "How the pictures of scene bricks are written: lossless, or jpeg:QUALITY (1 to\n\
+                100); then ,SIDE for a smaller side (256, 128 or 64 pixels). The list keeps it;\n\
+                the game needs no setting.",
+        values: none,
+        default: "jpeg:75,512",
+        needs: Some("--bake-top"),
+        check: |v| crate::globe_top::made_of(v).map(|_| ()),
+        example: "--bake-top world --top-picture jpeg:75,256",
     },
     Opt {
         name: "--check-world",
@@ -1345,16 +1349,18 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Check a folder of scene bricks (--world-format v11) against the v10 bake of the\n\
-                same area file (--against): every felt tile equal to its\n\
+        about: "Check a folder of scene bricks (--world-format v11): the index, every list and\n\
+                every object they name whole and under its own checksum, the places and the\n\
+                licences there. With --against, also against the v10 bake of the same area\n\
+                file: every felt tile equal to its\n\
                 brick read back, the ground node for node, and every level-15 picture built from\n\
                 the bricks equal to the stored one, at low and full geometry; with the build\n\
                 times. DIR, V10DIR: a version folder or a folder holding one. No window.",
         values: none,
         default: "",
-        needs: Some("--against"),
+        needs: None,
         check: any,
-        example: "--check-bricks world --against world --sample 12",
+        example: "--check-bricks world",
     },
     Opt {
         name: "--against",
@@ -1376,7 +1382,7 @@ pub static OPTIONS: &[Opt] = &[
         about: "--check-bricks only N tiles, spread over the area (0: every tile).",
         values: none,
         default: "0",
-        needs: Some("--check-bricks"),
+        needs: Some("--against"),
         check: not_negative,
         example: "--check-bricks world --against world --sample 12",
     },
@@ -1389,7 +1395,7 @@ pub static OPTIONS: &[Opt] = &[
                 measure other compressors on them).",
         values: none,
         default: "",
-        needs: Some("--check-bricks"),
+        needs: Some("--against"),
         check: any,
         example: "--check-bricks world --against world --payloads /tmp/payloads",
     },
@@ -1479,17 +1485,15 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("URL"),
         group: Group::Tools,
         about: "Where the world scene's bricks are read from: an http(s) address, a folder\n\
-                or a zip of scene bricks (--zip-bricks)\n\
-                (the world scene is a beta: this option offers it with the others, G).\n\
-                The bricks of every area of a map format are in one folder of it, v10/ for this\n\
-                build: a bucket's address or a folder holding v10/ is read in its v10/; an\n\
-                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. A\n\
-                folder of scene bricks (v11, its index.m7i) is read as given, a folder holding\n\
-                only v11/ in its v11/. Wins\n\
-                over M7_WORLD (read the same way) and over the address compiled in from\n\
-                packaging/world.txt.",
+                or a zip of scene bricks (--zip-bricks). An address is asked from the\n\
+                start of the run; without one no host is, until online is chosen on the\n\
+                globe.\n\
+                The bricks of every area are in one folder, v11/: a bucket's address or a\n\
+                folder holding v11/ is read in its v11/, an address ending in /v11 or a folder\n\
+                holding the bricks' index.m7i itself as given. Older versions are refused. Wins\n\
+                over M7_WORLD (read the same way) and over the game's own bricks.",
         values: none,
-        default: "packaging/world.txt's address, in its v10/",
+        default: "assets/world/v11, here or by the program",
         needs: None,
         check: |v| {
             if let Some(e) = crate::world_fetch::wrong_version(v) {
@@ -1499,11 +1503,11 @@ pub static OPTIONS: &[Opt] = &[
                 return z.map(|_| ());
             }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
-            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() || local.join(m7_scene::bricks::INDEX).is_file() {
+            if v.starts_with("http://") || v.starts_with("https://") || local.join(m7_scene::bricks::INDEX).is_file() {
                 Ok(())
             } else {
                 Err(format!(
-                    "neither an http(s) address nor a folder or a zip of baked bricks ({} holds no 5/ and no {})",
+                    "neither an http(s) address nor a folder or a zip of baked bricks ({} holds no {})",
                     local.display(),
                     m7_scene::bricks::INDEX
                 ))
@@ -1516,8 +1520,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Optional("LAT,LON,KM[,jump]"),
         group: Group::Tools,
-        about: "Open the world scene's globe over the game (a beta, offered with the other scenes\n\
-                this run): the earth, the grid of the world's objects and the bricks that exist\n\
+        about: "Start with the world scene's globe open over the game (a beta; in the game Cmd-G\n\
+                or Ctrl-G opens it): the earth, the grid of the world's objects and the bricks that exist\n\
                 (docs/developing.md). LAT,LON,KM puts\n\
                 the camera over a place at a height; with ,jump the car is driven to that place\n\
                 at once, as a click and Enter do. Esc closes it.",
@@ -1919,19 +1923,19 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             }
         }
     }
-    // (The models are written as a tool run without flags has them: a car's option flag
-    // would change nothing, so it is refused rather than ignored.)
+    // (The cars are written as their files are: a car's option flag would change nothing, so it
+    // is refused rather than ignored.)
     let export = seen.iter().find(|n| n.starts_with("--export-"));
     let flags = options::flag_names();
     if let (Some(export), Some(flag)) = (export, seen.iter().find(|n| flags.contains(n))) {
         return Err(Wrong(format!(
-            "{flag} does not work with {export}: cars are written in the paint and with the \
-             options of a tool run (--export-vehicle takes a colour: paciosa,mustard)"
+            "{flag} does not work with {export}: cars are written as their files in the \
+             game are (--export-vehicle takes a colour: paciosa,mustard)"
         )));
     }
     if let (Some(export), true) = (export, seen.contains(&"--models")) {
         return Err(Wrong(format!(
-            "--models does not work with {export}: it writes the models built in code"
+            "--models does not work with {export}: it writes the game's own models"
         )));
     }
     // (--shots draws one view, straight into the picture, with the HUD's camera off; it is
@@ -2263,8 +2267,8 @@ mod tests {
             &[][..],
             &["--car", "piera", "--scene", "lot", "--at", "-80,0,90"],
             &["--at", "-120.5,40,15,free"],
-            &["--scene", "tusa-cefalu", "--at", "castel-di-tusa"],
-            &["--scene", "tusa-cefalu", "--at", "12000"],
+            &["--scene", "world", "--at", "castel-di-tusa"],
+            &["--scene", "world", "--at", "12000"],
             &["--bench"],
             &["--bench", "--scene", "lot"],
             &["--bench", "20", "--bench-off", "msaa,hud"],
@@ -2304,7 +2308,7 @@ mod tests {
             "{m}"
         );
         let m = wrong(&["--scene", "moon"]);
-        assert!(m.contains("not one of: lot, tusa-cefalu"), "{m}");
+        assert!(m.contains("not one of: lot, world"), "{m}");
         let m = wrong(&["--quality", "ultra"]);
         assert!(m.contains("low, medium, high, auto"), "{m}");
         let m = wrong(&["--frames", "12x"]);

@@ -62,6 +62,27 @@ impl Cover {
         Cover::Gravel,
     ];
 
+    /// The class of land nothing maps, from its height, its slope and its place: the baker's
+    /// where there is no orthophoto, and the game's beyond a scene's land cover, so the two
+    /// meet without an edge.
+    pub fn unmapped(h: f64, slope: f64, x: f64, z: f64) -> Cover {
+        if slope > 1.1 {
+            return Cover::Rock;
+        }
+        if h < 4.0 {
+            return Cover::Sand;
+        }
+        // Hills: scrub with patches of trees and dry grass.
+        let v = ((x * 0.013).sin() * (z * 0.017).cos() + (x * 0.031 + z * 0.023).sin() * 0.5) * 0.7;
+        if v > 0.35 {
+            Cover::Trees
+        } else if v < -0.45 {
+            Cover::Grass
+        } else {
+            Cover::Scrub
+        }
+    }
+
     pub fn from_u8(v: u8) -> Cover {
         Cover::ALL.get(v as usize).copied().unwrap_or(Cover::Grass)
     }
@@ -1802,6 +1823,20 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Land nothing maps has one mix of classes at every height above the beach: no line
+    /// round a hill, and none where a scene's land cover ends (Etna's: grey beyond it).
+    #[test]
+    fn unmapped_land_does_not_change_with_height() {
+        for k in 0..2000 {
+            let (x, z) = (k as f64 * 37.0, k as f64 * -53.0);
+            let low = Cover::unmapped(10.0, 0.3, x, z);
+            assert!([Cover::Scrub, Cover::Trees, Cover::Grass].contains(&low));
+            assert!([299.0, 301.0, 899.0, 1499.0, 1501.0, 3000.0].iter().all(|h| Cover::unmapped(*h, 0.3, x, z) == low));
+            assert_eq!(Cover::unmapped(500.0, 1.2, x, z), Cover::Rock);
+            assert_eq!(Cover::unmapped(1.0, 0.3, x, z), Cover::Sand);
+        }
+    }
 
     fn sample() -> Scene {
         let h = vec![1.234f32, -3.0, 100.0, 7.5];

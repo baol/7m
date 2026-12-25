@@ -1,26 +1,20 @@
 //! Car models written as GLB files (`glb`), for Blender: `7m --export-vehicle`,
 //! `--export-car` and `--export-models`. No window.
 //!
-//! A parked vehicle is taken from its builder (`vehicles`). A driven car is spawned in an
-//! app without a window (`car_view::windowless_as`), as the game spawns it, and every entity
-//! of it is written, named by its marker component: the file holds what the game draws,
-//! and follows it by being written again.
+//! A parked vehicle is taken from its builder (`vehicles`). A driven car is its file
+//! (`model_files`), which is written byte for byte.
 //!
 //! The files are in the model frame: on the ground (y = 0), metres, in glTF's axes. The
 //! names of nodes, materials and cameras are a contract with whoever edits the files
 //! (`model_contract`), which `models` reads back.
 
-use crate::car_view;
-use crate::cars::{CarCamera, CarKind};
+use crate::cars::CarKind;
 use crate::glb::{self, axes};
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, WHEELS};
 use crate::models::Pieces;
 use crate::vehicles::{self, VehicleKind, PALETTE};
-use bevy::math::{DQuat, DVec3};
-use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
-use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -51,18 +45,9 @@ struct Part {
     at: Transform,
     soup: Soup,
     surface: Surface,
-    /// Not shown when the car is put down.
-    hidden: bool,
     /// For each triangle, whether its colour changes with the paint (None: not known; the
     /// colour alone decides, `paint_shade`).
     repainted: Option<Vec<bool>>,
-}
-
-/// A view from the car: where the eye is (model frame) and how the camera is turned.
-struct View {
-    name: &'static str,
-    eye: Vec3,
-    turn: Quat,
 }
 
 /// A model before it is written.
@@ -71,9 +56,6 @@ struct Model {
     /// The body colour (sRGB).
     paint: [f32; 4],
     parts: Vec<Part>,
-    views: Vec<View>,
-    /// The physics' chassis origin in the model frame.
-    chassis_origin: Option<Vec3>,
     /// What the game draws and the file does not hold, and what else to say of it.
     notes: Vec<String>,
 }
@@ -195,6 +177,7 @@ impl Materials {
             roughness: s.roughness,
             blend: s.blend,
             double_sided: s.double_sided,
+            extras: None,
         });
         self.list.len() - 1
     }
@@ -256,11 +239,7 @@ struct Summary {
 fn scene(model: &Model) -> (glb::Scene, Summary) {
     let mut out = glb::Scene::default();
     let mut names = Names::default();
-    let mut root = glb::Node::new(&names.claim(&model.name), None);
-    root.extras = model
-        .chassis_origin
-        // (+ 0: no -0 in the file)
-        .map(|o| json!({ "m7_chassis_origin": axes::vector(o.into()).map(|x| x + 0.0) }));
+    let root = glb::Node::new(&names.claim(&model.name), None);
     out.nodes.push(root);
     let mut materials = Materials::default();
     let mut sum = Summary {
@@ -321,25 +300,11 @@ fn scene(model: &Model) -> (glb::Scene, Summary) {
         node.rotation = axes::rotation(part.at.rotation).to_array();
         node.scale = axes::scale(part.at.scale).to_array();
         node.mesh = Some(out.meshes.len());
-        node.extras = part.hidden.then(|| json!({ "m7_hidden": true }));
         out.nodes.push(node);
         out.meshes.push(glb::Mesh {
             name,
             primitives: prims,
         });
-    }
-    for v in &model.views {
-        let mut node = glb::Node::new(&names.claim(v.name), Some(0));
-        node.translation = axes::vector(v.eye.into());
-        node.rotation = axes::camera(v.turn).to_array();
-        node.camera = Some(out.cameras.len());
-        out.cameras.push(glb::Camera {
-            name: node.name.clone(),
-            yfov: COCKPIT_FOV_DEG.to_radians(),
-            aspect: VIEW_ASPECT,
-            znear: VIEW_NEAR,
-        });
-        out.nodes.push(node);
     }
     out.materials = materials.list;
     sum.nodes = out.nodes.len();
@@ -399,7 +364,7 @@ fn wheel_as_drawn(whole: &MeshBuilder, wheel: MeshBuilder, centre: Vec3) -> Mesh
 /// A parked vehicle in palette colour `colour`.
 fn parked(kind: VehicleKind, colour: usize) -> Model {
     let mut model = parked_whole(kind, colour);
-    split(&mut model, &attachments(Some(kind), false));
+    split(&mut model, &attachments(kind));
     model
 }
 
@@ -421,7 +386,6 @@ fn parked_whole(kind: VehicleKind, colour: usize) -> Model {
         at: Transform::from_translation(at),
         soup: soup(b),
         surface: surface(glass),
-        hidden: false,
         repainted,
     };
     let vm = vehicles::build_body(kind, colour);
@@ -449,8 +413,6 @@ fn parked_whole(kind: VehicleKind, colour: usize) -> Model {
         name: kind.name().into(),
         paint,
         parts,
-        views: Vec::new(),
-        chassis_origin: None,
         notes,
     }
 }
@@ -464,14 +426,13 @@ struct Cut {
     hi: [f32; 3],
 }
 
-/// Where a model built in code has its attachments (`vehicle` None: the roadster). The
-/// builders make them in one mesh with the body, so they are found by a rule: each piece of
-/// the body (triangles joined by their corners, `Pieces`) that lies wholly in the box is the
-/// attachment's. The boxes are measured on the models, about a centimetre round each part;
-/// how much each must find is in the tests. A model that has none of these parts, or has one
-/// in one piece with something else, has no row: the van parked and the sports saloon, and the
-/// roadster's exhaust along its side.
-fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
+/// Where a model built in code has its attachments. The builders make them in one mesh with the
+/// body, so they are found by a rule: each piece of the body (triangles joined by their corners,
+/// `Pieces`) that lies wholly in the box is the attachment's. The boxes are measured on the
+/// models, about a centimetre round each part; how much each must find is in the tests. A model
+/// that has none of these parts, or has one in one piece with something else, has no row: the van
+/// and the sports saloon.
+fn attachments(kind: VehicleKind) -> Vec<Cut> {
     let mut out = Vec::new();
     let mut one = |name, lo: [f32; 3], hi: [f32; 3]| out.push(Cut { name, lo, hi });
     // (Given for the right side, z > 0; the left one's is its mirror image.)
@@ -486,38 +447,27 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
     }
     const MIRRORS: [&str; 2] = ["mirror_l", "mirror_r"];
     const WIPERS: [&str; 2] = ["wiper_l", "wiper_r"];
-    match vehicle {
-        None => one("hoop", [-1.18, 0.59, -0.50], [-0.73, 1.10, 0.50]),
-        Some(VehicleKind::Piera) => {
+    match kind {
+        VehicleKind::Piera => {
             one("mirror_l", [0.54, 0.90, -0.63], [0.58, 0.97, -0.55]);
             pair(&mut one, WIPERS, [0.65, 0.92, 0.07], [0.745, 1.03, 0.31]);
         }
-        Some(VehicleKind::Berta) if driven => {
-            pair(&mut one, MIRRORS, [1.82, 1.20, 0.82], [1.91, 1.45, 1.06]);
-            pair(&mut one, WIPERS, [1.99, 1.25, 0.09], [2.02, 1.27, 0.55]);
-            one("tailpipe", [-2.15, 0.27, 0.33], [-1.98, 0.34, 0.43]);
-        }
-        Some(VehicleKind::Paciosa) => {
+        VehicleKind::Paciosa => {
             pair(&mut one, MIRRORS, [0.65, 0.88, 0.68], [0.75, 0.96, 0.78]);
-            if driven {
-                one("wiper_l", [0.74, 0.88, -0.59], [0.81, 0.98, -0.09]);
-                one("wiper_r", [0.74, 0.91, 0.01], [0.81, 0.955, 0.51]);
-                one("tailpipe", [-2.11, 0.21, -0.42], [-2.02, 0.29, -0.34]);
-            }
         }
-        Some(VehicleKind::Codamozza) => {
+        VehicleKind::Codamozza => {
             pair(&mut one, MIRRORS, [0.715, 0.92, 0.55], [0.805, 1.02, 0.63]);
             pair(&mut one, WIPERS, [0.76, 0.90, 0.05], [0.82, 0.965, 0.63]);
             one("wiper_rear", [-1.70, 0.98, -0.35], [-1.67, 1.24, 0.065]);
             one("tailpipe", [-1.705, 0.185, 0.385], [-1.565, 0.255, 0.455]);
         }
-        Some(VehicleKind::Camoscio) => {
+        VehicleKind::Camoscio => {
             pair(&mut one, MIRRORS, [0.54, 0.94, 0.615], [0.62, 1.05, 0.815]);
             pair(&mut one, WIPERS, [0.66, 0.965, 0.04], [0.71, 1.02, 0.57]);
             one("wiper_rear", [-1.62, 1.07, 0.005], [-1.435, 1.255, 0.315]);
             one("tailpipe", [-1.69, 0.315, 0.39], [-1.30, 0.395, 0.49]);
         }
-        Some(VehicleKind::Peperina) => {
+        VehicleKind::Peperina => {
             pair(
                 &mut one,
                 MIRRORS,
@@ -532,7 +482,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             );
             one("tailpipe", [-1.935, 0.24, -0.395], [-1.815, 0.31, -0.325]);
         }
-        Some(VehicleKind::Berta | VehicleKind::Lepre) => {}
+        VehicleKind::Berta | VehicleKind::Lepre => {}
     }
     out
 }
@@ -551,7 +501,6 @@ impl Part {
                 col: corners().map(|i| self.soup.col[i]).collect(),
             },
             surface: self.surface,
-            hidden: self.hidden,
             repainted: (self.repainted.as_ref()).map(|v| kept.iter().map(|&t| v[t]).collect()),
         }
     }
@@ -577,409 +526,22 @@ fn split(model: &mut Model, cuts: &[Cut]) {
     model.parts[b] = model.parts[b].only("body", |t| !taken[t]);
 }
 
-// ---- Driven cars -------------------------------------------------------------------------
-
-/// The cockpit camera's vertical field of view [deg] (`camera::view_from`, its cockpit arm)
-/// and near distance [m] (`camera::spawn_views`). Copies: the camera has them as plain
-/// numbers inside those functions. (Where it stands and looks is `camera::cockpit_seat`'s.)
-const COCKPIT_FOV_DEG: f32 = 75.0;
-const VIEW_NEAR: f32 = 0.05;
-/// The game window's own shape, 1600 by 900.
-const VIEW_ASPECT: f32 = 16.0 / 9.0;
-
-/// The views from the driver's eye, in the chassis frame: ahead, and over the shoulder at
-/// the end of the turn to look back.
-fn views(cc: &CarCamera) -> Vec<View> {
-    [("camera_forward", 0.0), ("camera_back", 1.0)]
-        .map(|(name, turned)| {
-            let (eye, turn) = crate::camera::cockpit_seat(cc, turned);
-            View { name, eye, turn }
-        })
-        .into()
-}
-
-/// An entity's mesh as the game has it.
-fn mesh_soup(mesh: &Mesh) -> Result<Soup, String> {
-    let (Some(VertexAttributeValues::Float32x3(pos)), Some(VertexAttributeValues::Float32x3(nor))) = (
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION),
-        mesh.attribute(Mesh::ATTRIBUTE_NORMAL),
-    ) else {
-        return Err("a mesh without positions or normals".into());
-    };
-    let col = match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
-        Some(VertexAttributeValues::Float32x4(c)) => c.clone(),
-        None => vec![[1.0; 4]; pos.len()],
-        Some(_) => return Err("a mesh with colours of another kind".into()),
-    };
-    let order: Vec<usize> = match mesh.indices() {
-        Some(i) => i.iter().collect(),
-        None => (0..pos.len()).collect(),
-    };
-    Ok(Soup {
-        pos: order.iter().map(|&i| pos[i]).collect(),
-        nor: order.iter().map(|&i| nor[i]).collect(),
-        col: order.iter().map(|&i| col[i]).collect(),
-    })
-}
-
-/// What an entity of the drawn car is.
-enum Is {
-    /// A part of the file, and where it rests if its marker says (chassis frame).
-    Part(String, Option<Transform>),
-    /// Drawn by the game from the physics each frame: not in the file.
-    Physics(&'static str),
-}
-
-fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
-    use car_view::*;
-    let rest = |at: Vec3, turn: Quat| Some(Transform::from_translation(at).with_rotation(turn));
-    let assets = assets_of(w);
-    let mat = w.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| &m.0);
-    let dull = mat.is_some() && mat == assets.cabin_mat.get(1);
-    if w.get::<LinkRod>(e).is_some() {
-        return Is::Physics("suspension link");
-    }
-    if w.get::<TiedRod>(e).is_some() {
-        return Is::Physics("rod tied to the axle");
-    }
-    if w.get::<DeDionTube>(e).is_some() {
-        return Is::Physics("de Dion tube");
-    }
-    if w.get::<FrameVis>(e).is_some() {
-        return Is::Physics("strain-coloured frame");
-    }
-    let mut at = None;
-    let name = if let Some(v) = w.get::<WheelVis>(e) {
-        WHEELS[v.0].to_string()
-    } else if let Some(v) = w.get::<CycleWing>(e) {
-        ["wing_fl", "wing_fr"][v.0].to_string()
-    } else if w.get::<AxleVis>(e).is_some() {
-        "axle_rear".into()
-    } else if let Some(v) = w.get::<SteeringWheelVis>(e) {
-        at = rest(v.centre, v.base);
-        "steering_wheel".into()
-    } else if let Some(v) = w.get::<SpeedoNeedle>(e) {
-        at = rest(v.centre, v.base);
-        "needle_speed".into()
-    } else if let Some(v) = w.get::<RevNeedle>(e) {
-        at = rest(v.centre, v.base);
-        "needle_revs".into()
-    } else if let Some(v) = w.get::<DialNeedle>(e) {
-        at = rest(v.centre, v.base);
-        match v.source {
-            DialSource::Speed => "needle_speed".into(),
-            DialSource::Revs => "needle_revs".into(),
-        }
-    } else if let Some(v) = w.get::<GearLeverVis>(e) {
-        at = rest(v.pivot, v.base);
-        "gear_lever".into()
-    } else if w.get::<ShiftLamp>(e).is_some() {
-        // (numbered from 1 in the order they are spawned, `number_lamps`)
-        "shift_lamp".into()
-    } else if let Some(v) = w.get::<RoofPart>(e) {
-        let name = match v {
-            RoofPart::Fabric => "roof_fabric",
-            RoofPart::Lining => "roof_lining",
-            RoofPart::CabinClosed => "cabin_closed",
-            RoofPart::CabinOpen => "cabin_open",
-        };
-        format!("{name}{}", if dull { "_trim" } else { "" })
-    } else if mat == Some(&assets.glass_mat) {
-        "glass".into()
-    } else if dull {
-        "cabin_trim".into()
-    } else if mat == Some(&assets.body_mat) && !body_taken {
-        "body".into()
-    } else if mat == Some(&assets.body_mat) || (mat.is_some() && mat == assets.cabin_mat.first()) {
-        // (A cabin without materials of its own is drawn with the body's.)
-        "cabin".into()
-    } else {
-        "part".into()
-    };
-    Is::Part(name, at)
-}
-
-/// Names that count from 1: the shift lamps, and parts nothing else names.
-fn number_repeats(parts: &mut [Part]) {
-    for role in ["shift_lamp", "part"] {
-        for (n, p) in parts.iter_mut().filter(|p| p.name == role).enumerate() {
-            p.name = format!("{role}_{}", n + 1);
-        }
-    }
-}
-
-/// The city car's cabin under the open roof without the daylight it is drawn with
-/// (`piera_cabin::sky_lit`, which `model_car` puts on again): each face in the one colour it
-/// has, which a paint can be put on. `soup`: as drawn, for the paint `paint`.
-fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
-    use crate::piera_cabin::{cabin_open, roof_frame, split_trim};
-    let (painted, trim) = split_trim(cabin_open(paint));
-    let plain = [painted, trim, roof_frame(paint)]
-        .into_iter()
-        .find(|b| b.pos == soup.pos)
-        .ok_or("a part of the open roof's cabin that its builder does not know")?;
-    soup.col = plain.col.iter().map(|c| linear(*c)).collect();
-    Ok(())
-}
-
-/// The driven car in palette colour `paint` (None: its own option's), and which of its
-/// colours are paint.
-fn driven(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
-    let mut model = driven_whole(kind, paint)?;
-    let vehicle = match kind.def().body {
-        car_view::Body::Own(_) => None,
-        car_view::Body::Vehicle(vehicle, _) => Some(vehicle),
-    };
-    split(&mut model, &attachments(vehicle, true));
-    Ok(model)
-}
-
-/// `driven`, what stands on the body still in it.
-fn driven_whole(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
-    let mut model = drawn(kind, paint)?;
-    if matches!(kind.def().body, car_view::Body::Own(_)) {
-        // (One paint only: told by its colour.)
-        return Ok(model);
-    }
-    follow_paint(
-        &mut model,
-        paint.unwrap_or(kind.paint()) % PALETTE.len(),
-        |c| drawn(kind, Some(c)),
-    )?;
-    Ok(model)
-}
-
-/// Find the triangles of `model` (in palette colour `colour`) that are paint, by the same
-/// car in other colours: those that are a share of the paint, and in another colour that
-/// gives the part the same shape the same share of that one. (One colour does not settle
-/// it: the cup hatchback's livery gives the paint to the other end in every second one.)
-fn follow_paint(
-    model: &mut Model,
-    colour: usize,
-    drawn: impl Fn(usize) -> Result<Model, String>,
-) -> Result<(), String> {
-    let share = |part: &Part, t: usize, paint: [f32; 4]| {
-        let [r, g, b, a] = srgb(triangle_colour(part, t)?);
-        paint_shade([r, g, b], paint).filter(|_| a == 1.0)
-    };
-    let shares: Vec<Vec<Option<f32>>> = model
-        .parts
-        .iter()
-        .map(|p| {
-            let n = if p.surface.glass {
-                0
-            } else {
-                p.soup.pos.len() / 3
-            };
-            (0..n).map(|t| share(p, t, model.paint)).collect()
-        })
-        .collect();
-    let mut follows: Vec<Vec<bool>> = shares.iter().map(|s| vec![false; s.len()]).collect();
-    // (Whether another colour gave the part this shape.)
-    let mut seen: Vec<bool> = shares
-        .iter()
-        .map(|s| s.iter().all(Option::is_none))
-        .collect();
-    for other in (0..PALETTE.len()).filter(|&c| c != colour) {
-        let mut each = shares.iter().zip(&follows);
-        if each.all(|(s, f)| s.iter().zip(f).all(|(s, f)| s.is_none() || *f)) {
-            break;
-        }
-        let o = drawn(other)?;
-        for (((p, s), f), seen) in (model.parts.iter().zip(&shares))
-            .zip(&mut follows)
-            .zip(&mut seen)
-        {
-            // (By its shape too: a second part of one name gets its number in `scene`.)
-            let same = |q: &&Part| q.name == p.name && q.soup.pos == p.soup.pos;
-            let Some(q) = o.parts.iter().find(same) else {
-                continue;
-            };
-            *seen = true;
-            for (t, k) in s.iter().enumerate().filter_map(|(t, k)| Some((t, (*k)?))) {
-                let there = share(q, t, o.paint);
-                f[t] |= there.is_some_and(|x| (x - k).abs() < 1e-5)
-                    && triangle_colour(p, t) != triangle_colour(q, t);
-            }
-        }
-    }
-    for ((p, f), seen) in model.parts.iter_mut().zip(follows).zip(seen) {
-        if !seen {
-            model.notes.push(format!(
-                "{}: no other palette colour gives this shape: none of it is taken for paint",
-                p.name
-            ));
-        }
-        p.repainted = Some(f);
-    }
-    Ok(())
-}
-
-/// The car as the game draws it when it is put down, in palette colour `paint` (None: its
-/// own option's).
-fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
-    let as_said = car_view::DrawnAs { paint, ..default() };
-    let mut app = car_view::windowless_as(kind, as_said);
-    let paint = match kind.def().body {
-        car_view::Body::Own(_) => car_view::GREEN,
-        car_view::Body::Vehicle(..) => PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1,
-    };
-    let w = app.world_mut();
-    let mut q = w.query_filtered::<(Entity, &Transform), With<car_view::CarRoot>>();
-    let (root, chassis) = q
-        .single(w)
-        .map(|(e, t)| (e, *t))
-        .map_err(|e| format!("the drawn car: {e}"))?;
-    // Every entity with its place in the chassis frame and whether it is hidden, in the
-    // order they were spawned: the body's children first, then the parts on their own.
-    let mut found: Vec<(Entity, Transform, bool)> = Vec::new();
-    let hidden = |w: &World, e: Entity| w.get::<Visibility>(e) == Some(&Visibility::Hidden);
-    let mut open: Vec<(Entity, Transform, bool)> = vec![(root, Transform::IDENTITY, false)];
-    while let Some((e, at, hid)) = open.pop() {
-        found.push((e, at, hid));
-        let kids = w.get::<Children>(e).map(|c| c.to_vec()).unwrap_or_default();
-        for k in kids.into_iter().rev() {
-            let own = w.get::<Transform>(k).copied().unwrap_or_default();
-            open.push((k, at * own, hid || hidden(w, k)));
-        }
-    }
-    // (Those stand in the world, tens of metres from its origin: taken back to the chassis
-    // in f64.)
-    let back = chassis.rotation.as_dquat().normalize().inverse();
-    let mut q = w.query_filtered::<(Entity, &Transform), (
-        With<car_view::CarVisual>,
-        Without<car_view::CarRoot>,
-        Without<ChildOf>,
-    )>();
-    let mut alone: Vec<(Entity, Transform)> = q.iter(w).map(|(e, t)| (e, *t)).collect();
-    alone.sort_by_key(|(e, _)| e.index_u32());
-    for (e, t) in alone {
-        let p: DVec3 = back * (t.translation.as_dvec3() - chassis.translation.as_dvec3());
-        let r: DQuat = back * t.rotation.as_dquat();
-        let at = Transform {
-            translation: p.as_vec3(),
-            rotation: r.normalize().as_quat(),
-            scale: t.scale,
-        };
-        // (A wheel straight from the physics: its place is what the file is put on the
-        // physics by, and the way through the world in f32 loses some micrometres.)
-        let at = match w.get::<car_view::WheelVis>(e) {
-            Some(v) => {
-                crate::model_car::wheel_at_rest(&w.resource::<crate::SimRes>().0.cars[0].car, v.0)
-            }
-            None => at,
-        };
-        found.push((e, at, hidden(w, e)));
-    }
-
-    let mut parts: Vec<Part> = Vec::new();
-    let mut left: Vec<(&'static str, usize)> = Vec::new();
-    for (e, at, hidden) in found {
-        let (Some(mesh), Some(mat)) = (
-            w.get::<Mesh3d>(e),
-            w.get::<MeshMaterial3d<StandardMaterial>>(e),
-        ) else {
-            continue;
-        };
-        let body_taken = parts.iter().any(|p| p.name == "body");
-        let (name, rest) = match what_is(w, e, body_taken) {
-            Is::Part(name, rest) => (name, rest),
-            Is::Physics(what) => {
-                match left.iter_mut().find(|l| l.0 == what) {
-                    Some(l) => l.1 += 1,
-                    None => left.push((what, 1)),
-                }
-                continue;
-            }
-        };
-        let mesh = w.resource::<Assets<Mesh>>().get(&mesh.0);
-        let m = w.resource::<Assets<StandardMaterial>>().get(&mat.0);
-        let (Some(mesh), Some(m)) = (mesh, m) else {
-            return Err(format!("{name}: no mesh or material"));
-        };
-        let mut soup = mesh_soup(mesh).map_err(|e| format!("{name}: {e}"))?;
-        if name.starts_with("cabin_open") && !soup.pos.is_empty() {
-            without_daylight(&mut soup, paint).map_err(|e| format!("{name}: {e}"))?;
-        }
-        if soup.pos.is_empty() {
-            continue;
-        }
-        parts.push(Part {
-            surface: Surface {
-                base: m.base_color.to_linear().to_f32_array(),
-                roughness: m.perceptual_roughness,
-                blend: m.alpha_mode != AlphaMode::Opaque,
-                double_sided: m.double_sided,
-                glass: name == "glass",
-            },
-            name,
-            at: rest.unwrap_or(at),
-            soup,
-            hidden,
-            repainted: None,
-        });
-    }
-    number_repeats(&mut parts);
-
-    // The model frame in the chassis frame: where the vehicle model's body was put, or for
-    // a body in the chassis frame itself (the roadster's) the lowest point of its tyres.
-    let own = matches!(kind.def().body, car_view::Body::Own(_));
-    let frame = if own {
-        let low = parts
-            .iter()
-            .filter(|p| WHEELS.contains(&p.name.as_str()))
-            .flat_map(|p| {
-                p.soup
-                    .pos
-                    .iter()
-                    .map(|v| p.at.transform_point((*v).into()).y)
-            })
-            .fold(f32::INFINITY, f32::min);
-        Vec3::new(0.0, low, 0.0)
-    } else {
-        let body = parts.iter().find(|p| p.name == "body");
-        body.ok_or("a car with no body")?.at.translation
-    };
-    let mut views = views(&kind.camera());
-    for at in parts
-        .iter_mut()
-        .map(|p| &mut p.at.translation)
-        .chain(views.iter_mut().map(|v| &mut v.eye))
-    {
-        *at -= frame;
-    }
-    let notes = vec![format!(
-        "left out, drawn from the physics: {}, contact shadow",
-        left.iter()
-            .map(|(what, n)| if *n == 1 {
-                what.to_string()
-            } else {
-                format!("{n} x {what}")
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    )];
-    Ok(Model {
-        name: kind.key().into(),
-        paint,
-        parts,
-        views,
-        chassis_origin: Some(-frame),
-        notes,
-    })
-}
-
 // ---- Commands ----------------------------------------------------------------------------
 
-/// Write `model` to `path` (its folder made if needed) and print its line.
-fn save(model: &Model, path: &Path) -> Result<(), String> {
-    let (scene, s) = scene(model);
-    let bytes = glb::write(&scene);
+/// Write a file, its folder made if needed.
+fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(fail)?;
     }
-    std::fs::write(path, &bytes).map_err(fail)?;
+    std::fs::write(path, bytes).map_err(fail)
+}
+
+/// Write `model` to `path` and print its line.
+fn save(model: &Model, path: &Path) -> Result<(), String> {
+    let (scene, s) = scene(model);
+    let bytes = glb::write(&scene);
+    put(path, &bytes)?;
     let mut notes = model.notes.clone();
     if s.blended > 0 {
         notes.insert(
@@ -1006,48 +568,28 @@ fn save(model: &Model, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The file's content of a parked kind and of a driven car, for the tests that read it back.
+/// Write the file of `kind`: the game's own, byte for byte.
+fn save_car(kind: CarKind, path: &Path) -> Result<(), String> {
+    let bytes = crate::model_files::car(kind);
+    put(path, bytes)?;
+    println!(
+        "{}: {} bytes, the game's own file",
+        path.display(),
+        bytes.len()
+    );
+    Ok(())
+}
+
+/// The file's content of a parked kind, for the tests that read it back.
 #[cfg(test)]
 pub(crate) fn parked_scene(kind: VehicleKind, colour: usize) -> glb::Scene {
     scene(&parked(kind, colour)).0
 }
 
-/// A driven car's file content, made once for all the tests of a run and handed out as a
-/// copy: making one draws the car in several paints, each a car put down and settled, and
-/// most tests of the files start from one. What is made depends on the car and the paint
-/// alone (`car_view::windowless_as` starts every car from its options' defaults).
-#[cfg(test)]
-fn kept(whole: bool, kind: CarKind, paint: Option<usize>) -> glb::Scene {
-    type Key = (bool, &'static str, Option<usize>);
-    static KEPT: std::sync::Mutex<Vec<(Key, glb::Scene)>> = std::sync::Mutex::new(Vec::new());
-    let key = (whole, kind.key(), paint);
-    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, s)) = kept.iter().find(|(k, _)| *k == key) {
-        return s.clone();
-    }
-    let model = match whole {
-        true => driven_whole(kind, paint),
-        false => driven(kind, paint),
-    };
-    let s = scene(&model.unwrap()).0;
-    kept.push((key, s.clone()));
-    s
-}
-
+/// A driven car's file as a scene that a test may edit.
 #[cfg(test)]
 pub(crate) fn driven_scene(kind: CarKind) -> glb::Scene {
-    kept(false, kind, None)
-}
-
-/// A driven car's file as it was before the attachments had nodes: all of it in the body.
-#[cfg(test)]
-pub(crate) fn driven_scene_whole(kind: CarKind) -> glb::Scene {
-    kept(true, kind, None)
-}
-
-#[cfg(test)]
-pub(crate) fn driven_scene_in(kind: CarKind, paint: usize) -> glb::Scene {
-    kept(false, kind, Some(paint))
+    glb::read(crate::model_files::car(kind))
 }
 
 /// Every model: `DIR/parked/KIND.glb` in the first palette colour, `DIR/cars/NAME.glb`.
@@ -1059,10 +601,7 @@ fn save_all(dir: &Path) -> Result<(), String> {
         )?;
     }
     for k in CarKind::ALL {
-        save(
-            &driven(k, None)?,
-            &dir.join("cars").join(format!("{}.glb", k.key())),
-        )?;
+        save_car(k, &dir.join("cars").join(format!("{}.glb", k.key())))?;
     }
     Ok(())
 }
@@ -1082,7 +621,7 @@ pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
         }
         if let Some((what, out)) = car {
             let kind = CarKind::parse(&what).ok_or_else(|| format!("unknown car '{what}'"))?;
-            save(&driven(kind, None)?, &PathBuf::from(out))?;
+            save_car(kind, &PathBuf::from(out))?;
         }
         if let Some(dir) = all {
             save_all(&PathBuf::from(dir))?;
@@ -1095,8 +634,6 @@ pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cars::options;
-    use bevy::math::Affine3A;
 
     /// A corner to the bit: position, normal, linear colour (game axes, the part's frame).
     type Corner = ([u32; 3], [u32; 3], [u32; 4]);
@@ -1118,10 +655,6 @@ mod tests {
         at: Transform,
         triangles: Vec<Triangle>,
         materials: Vec<String>,
-        /// The materials' roughness, in their order.
-        roughness: Vec<f32>,
-        extras: Option<serde_json::Value>,
-        camera: Option<f32>,
     }
 
     /// The file read by the `gltf` crate, axes converted back.
@@ -1134,7 +667,6 @@ mod tests {
                 let (t, r, s) = n.transform().decomposed();
                 let mut tris = Vec::new();
                 let mut materials = Vec::new();
-                let mut roughness = Vec::new();
                 for p in n.mesh().iter().flat_map(|m| m.primitives()) {
                     let r = p.reader(|_| Some(&bin));
                     let pos: Vec<_> = r.read_positions().unwrap().map(axes::vector_back).collect();
@@ -1142,7 +674,6 @@ mod tests {
                     let base = p.material().pbr_metallic_roughness().base_color_factor();
                     let col: Option<Vec<_>> = r.read_colors(0).map(|c| c.into_rgba_f32().collect());
                     materials.push(p.material().name().unwrap().to_string());
-                    roughness.push(p.material().pbr_metallic_roughness().roughness_factor());
                     let idx: Vec<u32> = r.read_indices().unwrap().into_u32().collect();
                     assert_eq!(idx.len() % 3, 0);
                     tris.extend(idx.chunks(3).map(|t| -> Triangle {
@@ -1164,15 +695,6 @@ mod tests {
                     },
                     triangles: tris,
                     materials,
-                    roughness,
-                    extras: n
-                        .extras()
-                        .as_ref()
-                        .map(|e| serde_json::from_str(e.get()).unwrap()),
-                    camera: n.camera().map(|c| match c.projection() {
-                        gltf::camera::Projection::Perspective(p) => p.yfov(),
-                        _ => panic!("a camera of another kind"),
-                    }),
                 }
             })
             .collect();
@@ -1383,9 +905,6 @@ mod tests {
     /// nothing: the body and the parts taken out of it are the body that was, in their paint.
     #[test]
     fn attachments_of_the_models() {
-        let _lock = crate::cars::SUNROOF_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
         let found = |m: &Model| -> String {
             let on = m.parts.iter().filter(|p| contract::attachment(&p.name));
             on.map(|p| format!("{} {}", p.name, p.soup.pos.len() / 3))
@@ -1431,425 +950,6 @@ mod tests {
                 assert_eq!(found(&m), want, "{} {}", kind.name(), PALETTE[colour].0);
             }
             whole(&parked(kind, 0), &parked_whole(kind, 0), kind.name());
-        }
-        for (kind, want) in [
-            (CarKind::Scheggia, "hoop 40"),
-            (
-                CarKind::Camoscio,
-                "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
-            ),
-            (CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
-            (
-                CarKind::Peperina,
-                "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
-            ),
-            (
-                CarKind::Paciosa,
-                "mirror_l 12, mirror_r 12, wiper_l 8, wiper_r 8, tailpipe 8",
-            ),
-            (
-                CarKind::Bus,
-                "mirror_l 32, mirror_r 32, wiper_l 8, wiper_r 8, tailpipe 8",
-            ),
-        ] {
-            let m = driven(kind, None).unwrap();
-            assert_eq!(found(&m), want, "{}", kind.key());
-            whole(&m, &driven_whole(kind, None).unwrap(), kind.key());
-        }
-    }
-
-    /// The mesh of an entity of the drawn car.
-    fn entity_soup(w: &World, e: Entity) -> Soup {
-        let mesh = w.get::<Mesh3d>(e).unwrap();
-        mesh_soup(w.resource::<Assets<Mesh>>().get(&mesh.0).unwrap()).unwrap()
-    }
-
-    /// An entity's place in the car root's frame, from its own transform and its parents'.
-    fn in_chassis(w: &World, root: Entity, mut e: Entity) -> Affine3A {
-        let own = |e: Entity| w.get::<Transform>(e).unwrap().compute_affine();
-        let mut at = own(e);
-        while let Some(up) = w.get::<ChildOf>(e) {
-            e = up.parent();
-            if e == root {
-                return at;
-            }
-            at = own(e) * at;
-        }
-        own(root).inverse() * at
-    }
-
-    fn root_of(w: &mut World) -> Entity {
-        let mut q = w.query_filtered::<Entity, With<car_view::CarRoot>>();
-        q.single(w).unwrap()
-    }
-
-    /// Every part the file must hold, asked of the drawn car and not of the exporter: its
-    /// node's name, its entity, and its place in the chassis frame as drawn. (The needles
-    /// are drawn at their reading and the lever leans to its gear: their place is the pivot
-    /// they are drawn on, turned as at rest: straight up the dial, in neutral.)
-    fn drawn_parts(w: &mut World) -> Vec<(String, Entity, Affine3A)> {
-        use car_view::*;
-        let root = root_of(w);
-        let mut q = w.query_filtered::<Entity, (
-            With<Mesh3d>,
-            Without<LinkRod>,
-            Without<TiedRod>,
-            Without<DeDionTube>,
-            Without<FrameVis>,
-        )>();
-        let mut all: Vec<Entity> = q.iter(w).collect();
-        all.sort_by_key(|e| e.index_u32());
-        let mut lamps: Vec<f32> = w.query::<&ShiftLamp>().iter(w).map(|l| l.rpm).collect();
-        lamps.sort_by(f32::total_cmp);
-        let assets = assets_of(w);
-        let mut used: Vec<String> = Vec::new();
-        let mut out = Vec::new();
-        for e in all {
-            let mat = &w.get::<MeshMaterial3d<StandardMaterial>>(e).unwrap().0;
-            let trim = assets.cabin_mat.get(1) == Some(mat);
-            let mut place = in_chassis(w, root, e);
-            let mut rest = |centre: Vec3, base: Quat| {
-                let at = Vec3::from(place.translation);
-                assert!(at.distance(centre) < 1e-6, "off its pivot");
-                place = Affine3A::from_rotation_translation(base, centre);
-            };
-            let name = if let Some(v) = w.get::<WheelVis>(e) {
-                format!("wheel_{}", ["fl", "fr", "rl", "rr"][v.0])
-            } else if let Some(v) = w.get::<CycleWing>(e) {
-                format!("wing_{}", ["fl", "fr"][v.0])
-            } else if let Some(v) = w.get::<SpeedoNeedle>(e) {
-                rest(v.centre, v.base);
-                "needle_speed".into()
-            } else if let Some(v) = w.get::<RevNeedle>(e) {
-                rest(v.centre, v.base);
-                "needle_revs".into()
-            } else if let Some(v) = w.get::<DialNeedle>(e) {
-                rest(v.centre, v.base);
-                let speed = v.source == DialSource::Speed;
-                if speed { "needle_speed" } else { "needle_revs" }.into()
-            } else if let Some(v) = w.get::<ShiftLamp>(e) {
-                let k = lamps.iter().position(|r| *r == v.rpm).unwrap();
-                format!("shift_lamp_{}", k + 1)
-            } else if w.get::<AxleVis>(e).is_some() {
-                "axle_rear".into()
-            } else if w.get::<SteeringWheelVis>(e).is_some() {
-                "steering_wheel".into()
-            } else if let Some(v) = w.get::<GearLeverVis>(e) {
-                rest(v.pivot, v.base);
-                "gear_lever".into()
-            } else if let Some(v) = w.get::<RoofPart>(e) {
-                let name = match v {
-                    RoofPart::Fabric => "roof_fabric",
-                    RoofPart::Lining => "roof_lining",
-                    RoofPart::CabinClosed => "cabin_closed",
-                    RoofPart::CabinOpen => "cabin_open",
-                };
-                format!("{name}{}", if trim { "_trim" } else { "" })
-            } else if *mat == assets.glass_mat {
-                "glass".into()
-            } else if *mat == assets.body_mat && used.iter().all(|n| n != "body") {
-                "body".into()
-            } else {
-                format!("cabin{}", if trim { "_trim" } else { "" })
-            };
-            if entity_soup(w, e).pos.is_empty() {
-                continue;
-            }
-            used.push(name.clone());
-            let name = match used.iter().filter(|n| **n == name).count() {
-                1 => name,
-                k => format!("{name}_{k}"),
-            };
-            out.push((name, e, place));
-        }
-        out
-    }
-
-    /// The model frame in the chassis frame, worked out from the physics and the vehicle's
-    /// dimensions: the model's wheel centres on the physics' as they stand, or for the
-    /// roadster the lowest point of its tyres.
-    fn model_frame(w: &mut World, kind: CarKind) -> Vec3 {
-        let root = root_of(w);
-        if let car_view::Body::Vehicle(vehicle, _) = kind.def().body {
-            let car = &w.resource::<crate::SimRes>().0.cars[0].car;
-            let chassis = car.chassis_pose();
-            let centre = |i: usize| {
-                let c = (chassis.inverse() * car.wheel_pose(i)).translation.vector;
-                Vec3::new(c.x as f32, c.y as f32, c.z as f32)
-            };
-            let stand = (0..4).map(centre).sum::<Vec3>() / 4.0;
-            let model = vehicles::spec(vehicle).wheel_centres();
-            let model = model.iter().sum::<Vec3>() / 4.0;
-            return (stand - model) * Vec3::new(1.0, 1.0, 0.0);
-        }
-        let mut q = w.query_filtered::<Entity, With<car_view::WheelVis>>();
-        let wheels: Vec<Entity> = q.iter(w).collect();
-        let mut low = f32::INFINITY;
-        for e in wheels {
-            let at = in_chassis(w, root, e);
-            for p in entity_soup(w, e).pos {
-                low = low.min(at.transform_point3(p.into()).y);
-            }
-        }
-        Vec3::new(0.0, low, 0.0)
-    }
-
-    /// The files' cars are those of a tool run (`--screenshot --car NAME`), as the docs
-    /// say: the options, the car's parameters and where it stands.
-    #[test]
-    fn driven_cars_are_a_tool_runs() {
-        let _lock = crate::cars::SUNROOF_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        for (kind, paint, engine, tyres) in [
-            (CarKind::Scheggia, None, "", None),
-            (CarKind::Camoscio, None, "", None),
-            (CarKind::Piera, Some("red"), "", None),
-            (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
-            (CarKind::Paciosa, Some("mustard"), "", None),
-            (CarKind::Bus, Some("sea_blue"), "", None),
-        ] {
-            let n = kind.key();
-            let app = car_view::windowless(kind);
-            let car = &app.world().resource::<crate::SimRes>().0.cars[0];
-            // (What `main` does with the command line of a tool run.)
-            let args: Vec<String> = ["7m", "--car", n].map(String::from).into();
-            assert_eq!(crate::cars::from_args(&args, true), kind);
-            let values = options::all_from_args(&args, true, kind);
-            let mut run = crate::sim::Sim::new();
-            options::start(&mut run, kind, &values);
-            let run = &run.cars[0];
-            assert_eq!(options::now(kind, car), values[kind as usize], "{n}");
-            assert_eq!(
-                format!("{:?}", car.car.params()),
-                format!("{:?}", run.car.params()),
-                "{n}"
-            );
-            assert_eq!(car.car.chassis_pose(), run.car.chassis_pose(), "{n}");
-            let (p, model) = (car.car.params(), driven(kind, None).unwrap());
-            println!(
-                "{n}: paint {}, engine {}, tyres {:?}, roof open {:?}",
-                PALETTE[kind.paint()].0,
-                crate::control::engine_code(&p.engine),
-                crate::tuning::tyres_of(kind, p).map(|s| s.key()),
-                options::roof_open(kind)
-            );
-            if let Some(paint) = paint {
-                let want = PALETTE.iter().find(|(name, _)| *name == paint).unwrap().1;
-                assert_eq!(model.paint, want, "{n}");
-            }
-            if !engine.is_empty() {
-                assert_eq!(crate::control::engine_code(&p.engine), engine, "{n}");
-            }
-            if tyres.is_some() {
-                assert_eq!(
-                    crate::tuning::tyres_of(kind, p).map(|s| s.key()),
-                    tyres,
-                    "{n}"
-                );
-            }
-            assert_ne!(options::roof_open(kind), Some(true), "{n}");
-        }
-    }
-
-    /// Every driven car: the names of the contract; each node holds the triangles
-    /// of the entity it is named for, to the bit, and puts them where the game draws them,
-    /// for every entity but those drawn from the physics; the camera at the driver's eyes;
-    /// and the same bytes when written again.
-    #[test]
-    fn driven_files_hold_the_drawn_car() {
-        use car_view::*;
-        let _lock = crate::cars::SUNROOF_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        crate::cars::set_piera_sunroof(false);
-        for kind in CarKind::ALL {
-            let n = kind.key();
-            let model = driven(kind, None).unwrap();
-            let nodes = check_file(&model);
-            for want in contract::driven(kind)
-                .parts
-                .into_iter()
-                .chain(["camera_forward", "camera_back"])
-            {
-                named(&nodes, want);
-            }
-            let stray: Vec<&str> = nodes
-                .iter()
-                .map(|n| n.name.as_str())
-                .filter(|x| x.starts_with("part"))
-                .collect();
-            let order: Vec<&str> = nodes
-                .iter()
-                .map(|n| n.name.as_str())
-                .filter(|x| x.starts_with("wheel_"))
-                .collect();
-            assert_eq!(order, WHEELS, "{n}: in the order they are spawned");
-            assert!(
-                stray.is_empty(),
-                "{n}: parts with no name of their own: {stray:?}"
-            );
-
-            // The drawn car, asked anew: node by node, the entity it is, to the bit in its
-            // own frame, and where the game puts it.
-            let mut app = windowless(kind);
-            let w = app.world_mut();
-            let frame = model_frame(w, kind);
-            let drawn = drawn_parts(w);
-            // (What stands on the body is drawn in one mesh with it.)
-            let on_body: Vec<&Read> = (nodes.iter())
-                .filter(|n| contract::attachment(&n.name))
-                .collect();
-            assert!(!on_body.is_empty(), "{n}");
-            assert_eq!(
-                nodes.iter().filter(|n| !n.triangles.is_empty()).count() - on_body.len(),
-                drawn.len(),
-                "{n}: a node for each drawn part"
-            );
-            let mut low = f32::INFINITY;
-            for (name, e, place) in drawn {
-                let node = named(&nodes, &name);
-                let mat = w.get::<MeshMaterial3d<StandardMaterial>>(e).unwrap();
-                let mat = w
-                    .resource::<Assets<StandardMaterial>>()
-                    .get(&mat.0)
-                    .unwrap();
-                let mut soup = entity_soup(w, e);
-                if name.starts_with("cabin_open") {
-                    // (The daylight is the game's: the file has the faces' own colours.)
-                    let lit = soup.clone();
-                    without_daylight(&mut soup, PALETTE[kind.paint()].1).unwrap();
-                    assert!(lit.col != soup.col, "{n} {name}: no daylight");
-                }
-                let game = triangles(&soup, mat.base_color.to_linear().to_f32_array());
-                let mut held = node.triangles.clone();
-                if name == "body" {
-                    for on in &on_body {
-                        assert_eq!(on.at, node.at, "{n} {}", on.name);
-                        held.extend(&on.triangles);
-                    }
-                    held.sort_unstable();
-                }
-                assert!(held == game, "{n} {name}: the triangles differ");
-                for (m, r) in node.materials.iter().zip(&node.roughness) {
-                    assert_eq!(*r, mat.perceptual_roughness, "{n} {name}: {m}");
-                }
-                let place = Affine3A::from_translation(-frame) * place;
-                let at = node.at.compute_affine();
-                for (p, nor, _) in game.iter().flatten() {
-                    let p = Vec3::from(p.map(f32::from_bits));
-                    let nor = Vec3::from(nor.map(f32::from_bits));
-                    let (here, there) = (at.transform_point3(p), place.transform_point3(p));
-                    let turned = at.transform_vector3(nor) - place.transform_vector3(nor);
-                    // (A part on its own stands tens of metres from the world's origin in
-                    // f32: some hundredths of a millimetre.)
-                    assert!(
-                        here.distance(there) < 1e-4 && turned.length() < 1e-3,
-                        "{n} {name}: a corner at {here}, drawn at {there}"
-                    );
-                    if name.starts_with("wheel_") {
-                        low = low.min(here.y);
-                    }
-                }
-            }
-            // (Measured: 8 mm under the ground to 1 mm over it.)
-            assert!(low.abs() < 0.01, "{n}: stands on the ground ({low})");
-            let origin = &nodes[0].extras.as_ref().unwrap()["m7_chassis_origin"];
-            let origin: Vec3 =
-                axes::vector_back(std::array::from_fn(|k| origin[k].as_f64().unwrap() as f32))
-                    .into();
-            assert!((origin + frame).length() < 1e-4, "{n}: {origin}, {frame}");
-
-            // The camera is at the driver's eyes and looks along the car, a little down.
-            // (The field of view is this module's copy of `camera.rs`'s: this does not tie it
-            // to it.)
-            let eye = Vec3::from_array(kind.camera().eye) - frame;
-            let g = named(&nodes, "camera_forward");
-            let at = g.at.translation;
-            assert!((at - eye).length() < 1e-4, "{n}: {at}, {eye}");
-            assert_eq!(g.camera, Some(COCKPIT_FOV_DEG.to_radians()));
-            let (s, _) = scene(&model);
-            let c = s.nodes.iter().find(|n| n.name == "camera_forward").unwrap();
-            let q = Quat::from_array(c.rotation);
-            let (sin, cos) = crate::camera::COCKPIT_DOWN.sin_cos();
-            let ahead = Vec3::from(axes::vector([cos, -sin, 0.0]));
-            assert!((q * Vec3::NEG_Z - ahead).length() < 1e-6, "{n}: ahead");
-            let right = Vec3::from(axes::vector([0.0, 0.0, 1.0]));
-            assert!((q * Vec3::X - right).length() < 1e-6, "{n}: level");
-
-            // Looking back it is where the cockpit camera ends its turn: behind the forward
-            // one and nearer the middle, looking backwards as far under level.
-            let cc = kind.camera();
-            let (eye, look) = crate::camera::cockpit_seat(&cc, 1.0);
-            let g = named(&nodes, "camera_back");
-            let at = g.at.translation;
-            assert!((at - (eye - frame)).length() < 1e-4, "{n}: {at}, {eye}");
-            assert_eq!(g.camera, Some(COCKPIT_FOV_DEG.to_radians()));
-            let c = s.nodes.iter().find(|n| n.name == "camera_back").unwrap();
-            let q = Quat::from_array(c.rotation);
-            for (own, what) in [(Vec3::NEG_Z, "back"), (Vec3::Y, "upright")] {
-                let want = Vec3::from(axes::vector((look * own).to_array()));
-                assert!((q * own - want).length() < 1e-6, "{n}: {what}");
-            }
-            // (The file's axes: the nose towards +Z, up +Y.)
-            let gaze = q * Vec3::NEG_Z;
-            assert!(gaze.z < -0.7 && (gaze.y + sin).abs() < 1e-5, "{n}: {gaze}");
-            let ahead = named(&nodes, "camera_forward").at.translation;
-            assert!(at.x < ahead.x && at.z.abs() < ahead.z.abs(), "{n}: {at}");
-
-            for node in &nodes {
-                let hide = node.name.starts_with("shift_lamp")
-                    || node.name.starts_with("cabin_open")
-                    || node.name == "roof_lining";
-                let said = node.extras.as_ref().is_some_and(|e| e["m7_hidden"] == true);
-                assert_eq!(said, hide, "{n} {}", node.name);
-            }
-
-            let again = driven(kind, None).unwrap();
-            assert!(
-                glb::write(&scene(&again).0) == glb::write(&s),
-                "{n}: other bytes the second time"
-            );
-        }
-    }
-
-    /// The driven cars' paint, told by its colour, against the body and the cabin part
-    /// built with it in other palette colours.
-    #[test]
-    fn driven_paint_is_what_changes_with_the_paint() {
-        let _lock = crate::cars::SUNROOF_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        for kind in CarKind::ALL {
-            let car_view::Body::Vehicle(model, cabin) = &kind.def().body else {
-                continue;
-            };
-            // (Its real place: some cabins keep it for the rest of the run, `eye` among its
-            // readers.)
-            let offset = model_frame(car_view::windowless(kind).world_mut(), kind);
-            let colour = kind.paint();
-            for part in ["body", "cabin"] {
-                let build = |c: usize| {
-                    let (vm, extra) = (cabin.build)(*model, c, offset);
-                    if part == "body" {
-                        vm.body
-                    } else {
-                        extra.unwrap_or_default()
-                    }
-                };
-                let b = build(colour);
-                if b.pos.is_empty() {
-                    continue;
-                }
-                let n = format!("{} {part}", kind.key());
-                let diff = against_partner(&b, colour, build).expect("a partner colour");
-                let d = disagreements(&b, colour, &diff);
-                assert_eq!(
-                    d,
-                    [Vec::<[f32; 4]>::new(), Vec::new()],
-                    "{n}: by its colour, by two builds"
-                );
-            }
         }
     }
 }

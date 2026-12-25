@@ -344,22 +344,6 @@ pub fn unit_rod(segments: usize) -> Mesh {
     b.build()
 }
 
-/// Ring of `n` points in the YZ plane at `x`, an octagon-ish section with half width `hw`,
-/// from `y0` to `y1`, with chamfer `ch` on the corners.
-pub fn section(x: f32, hw: f32, y0: f32, y1: f32, ch: f32) -> Vec<Vec3> {
-    let ch = ch.min(hw * 0.9).min((y1 - y0) * 0.45);
-    vec![
-        Vec3::new(x, y0, -hw + ch),
-        Vec3::new(x, y0, hw - ch),
-        Vec3::new(x, y0 + ch, hw),
-        Vec3::new(x, y1 - ch, hw),
-        Vec3::new(x, y1, hw - ch),
-        Vec3::new(x, y1, -hw + ch),
-        Vec3::new(x, y1 - ch, -hw),
-        Vec3::new(x, y0 + ch, -hw),
-    ]
-}
-
 /// Cylinder from `a` along `axis` (unit) of length `len`, radius `r`, appended to `b`.
 pub fn cylinder(b: &mut MeshBuilder, a: Vec3, axis: Vec3, len: f32, r: f32, segs: usize) {
     let helper = if axis.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
@@ -395,56 +379,5 @@ pub fn ball(b: &mut MeshBuilder, c: Vec3, r: f32, scale: Vec3) {
             let j = (k + 1) % segs;
             b.quad(pts[i][k], pts[i][j], pts[i + 1][j], pts[i + 1][k], Some(c));
         }
-    }
-}
-
-/// Arc mudguard appended to `b`: around an axis parallel to Z through `centre`.
-pub fn arc_into(
-    b: &mut MeshBuilder,
-    centre: Vec3,
-    r: f32,
-    w: f32,
-    t: f32,
-    a0: f32,
-    a1: f32,
-    segs: usize,
-) {
-    let pt = |a: f32, rr: f32, z: f32| centre + Vec3::new(rr * a.cos(), rr * a.sin(), z);
-    let hz = w * 0.5;
-    for k in 0..segs {
-        let u0 = a0 + (a1 - a0) * k as f32 / segs as f32;
-        let u1 = a0 + (a1 - a0) * (k + 1) as f32 / segs as f32;
-        let um = 0.5 * (u0 + u1);
-        let (ro, ri) = (r + t, r);
-        let far = pt(um, r * 4.0, 0.0);
-        let mid = pt(um, r + 0.5 * t, 0.0);
-        b.quad(
-            pt(u0, ro, -hz),
-            pt(u1, ro, -hz),
-            pt(u1, ro, hz),
-            pt(u0, ro, hz),
-            Some(centre),
-        );
-        b.quad(
-            pt(u0, ri, -hz),
-            pt(u1, ri, -hz),
-            pt(u1, ri, hz),
-            pt(u0, ri, hz),
-            Some(far),
-        );
-        b.quad(
-            pt(u0, ri, hz),
-            pt(u1, ri, hz),
-            pt(u1, ro, hz),
-            pt(u0, ro, hz),
-            Some(mid - Vec3::Z),
-        );
-        b.quad(
-            pt(u0, ri, -hz),
-            pt(u1, ri, -hz),
-            pt(u1, ro, -hz),
-            pt(u0, ro, -hz),
-            Some(mid + Vec3::Z),
-        );
     }
 }

@@ -41,6 +41,7 @@ impl Plugin for WorldPlugin {
                 sync_world,
                 sync_lot_on_bricks,
                 crate::course_view::world_starts,
+                crate::course_view::course_marks,
                 update_cones,
                 update_start_marks,
             )
@@ -505,33 +506,13 @@ fn sync_world(
         None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
         Some(road) => {
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
-            // The rest of its course, shown once its run is accepted (`course_view`).
-            crate::course_view::spawn_marks(&mut commands, &mut meshes, &mut materials, road);
-            // The coast road's start: its flag and dot, and its board, which comes with
-            // the course when the run is accepted (`course_view`).
-            if let Some(b) = crate::course_view::marks(road).start_box {
-                spawn_start_mark(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    crate::courses::Place::Coast,
-                    b.mid,
-                    b.board,
-                    Some(b.flag),
-                    crate::quality::current().light_lot(),
-                );
-            }
-            // The flags of the list's other challenges on this scene (`challenge_list`):
-            // standing at all times, beside their painted boxes.
-            for b in crate::course_view::marks(road).others.iter() {
-                spawn_flag(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    b.flag,
-                    crate::quality::current().light_lot(),
-                );
-            }
+            spawn_road_starts(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                road,
+                crate::quality::current().light_lot(),
+            );
             // Aerial perspective: next to nothing within a few hundred metres, a clear tint
             // by 3-5 km, the mountains 15-30 km inland pale silhouettes.
             FogBase::Exponential(ROAD_FOG_DENSITY)
@@ -547,6 +528,31 @@ fn sync_world(
         f.falloff = base.falloff(0.0);
     }
     commands.insert_resource(base);
+}
+
+/// A road scene's starts (`spawn_start`): the coast run's box, flag and dot, and its
+/// board, which comes with the course when the run is accepted (`course_view`), drawn
+/// only when its course is built there (`course_view::start_box`, from `road_course::for_scene` as the run's courses
+/// are). The list's entries with no run on the scene have no start. Returns what was
+/// spawned.
+pub(crate) fn spawn_road_starts(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    road: &crate::scene::RoadScene,
+    coarse: bool,
+) -> Vec<Entity> {
+    match crate::course_view::start_box(road) {
+        Some(b) => spawn_start(
+            commands,
+            meshes,
+            materials,
+            &b.placed(crate::courses::Place::Coast),
+            road.terrain.as_ref(),
+            coarse,
+        ),
+        None => Vec::new(),
+    }
 }
 
 /// What is drawn of a brick's exact piece in the world scene (the platform's lot at sea).
@@ -682,6 +688,40 @@ fn spawn_lot_on(
         (WorldEntity, Mesh3d(meshes.add(deck.build())), MeshMaterial3d(mat)),
     );
     n
+}
+
+/// The lot of exact piece `p` for a picture from above (`m7_scene::topview`), on cell `c`:
+/// what the game draws there (`spawn_lot_on`), its meshes read back into one part in the
+/// piece's own metres. Without what is blended over the ground (stains, tyre marks).
+pub(crate) fn lot_from_above(p: &crate::lot_brick::Piece, c: m7_scene::s2cell::Cell) -> m7_scene::meshfile::MeshObject {
+    use m7_scene::meshfile::{quantise_colour, quantise_normal, Kind, MeshObject, Part};
+    let (mut meshes, mut materials) = (Assets::<Mesh>::default(), Assets::<StandardMaterial>::default());
+    let mut world = World::new();
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    spawn_lot_on(&mut Commands::new(&mut queue, &world), &mut meshes, &mut materials, false, p);
+    queue.apply(&mut world);
+    let mut part = Part::default();
+    for (mesh, material) in world.query::<(&Mesh3d, &MeshMaterial3d<StandardMaterial>)>().iter(&world) {
+        if materials.get(&material.0).is_none_or(|m| m.alpha_mode != AlphaMode::Opaque) {
+            continue;
+        }
+        let Some(m) = meshes.get(&mesh.0) else { continue };
+        let floats = |a| m.attribute(a).and_then(|v| v.as_float3());
+        let (Some(pos), Some(nor)) = (floats(Mesh::ATTRIBUTE_POSITION), floats(Mesh::ATTRIBUTE_NORMAL)) else { continue };
+        let Some(bevy::mesh::VertexAttributeValues::Float32x4(col)) = m.attribute(Mesh::ATTRIBUTE_COLOR) else { continue };
+        let corners: Vec<usize> = m.indices().map_or_else(|| (0..pos.len()).collect(), |i| i.iter().collect());
+        for t in corners.chunks_exact(3) {
+            for &k in t {
+                part.pos.push(pos[k]);
+                // (vertex colours are linear, the pictures' are the palette's sRGB)
+                part.col.push(quantise_colour(Color::from(LinearRgba::from_f32_array(col[k])).to_srgba().to_f32_array()));
+            }
+            let n = t.iter().map(|&k| Vec3::from(nor[k])).sum::<Vec3>().normalize_or(Vec3::Y);
+            part.nor.push(quantise_normal(n.into()));
+        }
+    }
+    let reference = [p.at.offset[0], p.at.lift, p.at.offset[1]];
+    MeshObject { cell: c, kind: Kind::ChunkFull, reference, parts: vec![part], grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
 }
 
 /// The deck's sides and underside under the outline `o` (x0, x1, z0, z1), `depth` deep below
@@ -853,8 +893,10 @@ const POLE_R: f32 = 0.06;
 /// Where the pole stands from the board's foot, in the board's frame [m]: just inside
 /// its outer end on the side away from the box (inside the margin beside its lettering,
 /// so it hides no letter from behind) and this far behind its face (beyond the board for
-/// a car leaving the box, out of its way).
+/// a car leaving the box, out of its way). (Tests only, as `flag_choices`.)
+#[cfg(test)]
 const POLE_IN: f32 = 0.08;
+#[cfg(test)]
 const POLE_BACK: f32 = 0.3;
 /// The cloth: its length out from the pole and its depth [m] (a 3:2 flag of about the
 /// size flown on a pole that tall), its top this far under the pole's top, and the
@@ -903,9 +945,6 @@ enum Part {
 #[derive(Component)]
 struct StartMark {
     place: crate::courses::Place,
-    /// A challenge of the list with no run in the game yet (`challenge_list`): its flag
-    /// stands at all times, whatever `place`'s run does.
-    always: bool,
     part: Part,
     /// Where it stands, world x, y, z (drawn in render space, `origin::to_render`: on a
     /// road scene the origin follows the car).
@@ -2003,10 +2042,10 @@ fn spawn_lot_in(
     spawn_lot_marks(commands, meshes, materials, &courses, terrain, None, coarse);
 }
 
-/// The lot's start markers: beside each place's start box a board on its exit edge, with
-/// a flag on a tall pole by it (drawn only: nothing to hit), of `courses` on the lot's
-/// ground `terrain`, placed by `at` in the scene (the deck at sea; none: the lot scene's
-/// own). Returns what was spawned.
+/// The lot's challenges' starts (`spawn_start`, the one path for every ground), of
+/// `courses` on the lot's ground `terrain`, placed by `at` in the scene (the deck at sea;
+/// none: the lot scene's own). Each is placed from its entry in the list of challenges
+/// (`lot_start`). Returns what was spawned.
 fn spawn_lot_marks(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -2017,36 +2056,326 @@ fn spawn_lot_marks(
     coarse: bool,
 ) -> Vec<Entity> {
     let mut spawned = Vec::new();
-    // (Each challenge's box is its course's, its board where its entry puts it:
-    // `challenges::Challenge::board`.)
+    let list = crate::challenge_list::list();
+    let ground = LotGround { t: terrain, at };
     for ((place, ch), course) in crate::challenges::Place::lot().zip(courses) {
-        let sb = course.start_box;
-        let (side, turn) = (ch.board)(sb);
-        let on = |x: f64, z: f64| match at {
-            Some(a) => {
-                let p = a.to_frame([x, z]);
-                [p[0], terrain.height(x, z) + a.lift, p[1]]
-            }
-            None => [x, terrain.height(x, z), z],
+        let Some(m) = list
+            .iter()
+            .find(|e| e.id == place.key())
+            .and_then(|e| e.marks(None))
+        else {
+            warn!(
+                "{}: not in the list of challenges: its start is not drawn",
+                place.key()
+            );
+            continue;
         };
-        let mid = on(0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3]));
-        let own_mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
-        // (The lot's places are open ground: the first of the flag's spots will do. Its
-        // foot sunk 10 cm, so a slope under it leaves no gap.)
-        let (q, fly) = flag_choices(own_mid, [side, sb[3]], turn)[0];
-        let pole = on(q[0], q[1]);
-        spawned.extend(spawn_start_mark(
-            commands,
-            meshes,
-            materials,
-            place,
-            mid,
-            Some((on(side, sb[3]), turn)),
-            Some(([pole[0], pole[1] - 0.1, pole[2]], fly)),
-            coarse,
+        let s = lot_start(place, ch, course, m, at);
+        spawned.extend(spawn_start(
+            commands, meshes, materials, &s, &ground, coarse,
         ));
     }
     spawned
+}
+
+/// A lot challenge's start as placed (`PlacedStart`), in the scene's metres by `at`: the
+/// box's middle and the run's way, and the flag, from its entry in the list (`m`, the
+/// file); for now the box's size from its course (`course.start_box`) and the START board
+/// from the table (`challenges::Challenge::board`), both to move into the challenge's own
+/// file (`circuit.json`, `yard.json`) when those files exist. Its start line: the
+/// course's line (the loop's, between its posts), or, for a course that starts on leaving
+/// the box (the yard's), the box's exit edge. A list whose box lies more than
+/// `course_view::LIST_BOX_OFF` from the course's, which the run judges, is reported and
+/// the box is drawn where it is judged, so its paint and its start line are where the
+/// clock starts.
+pub(crate) fn lot_start(
+    place: crate::courses::Place,
+    ch: &crate::challenges::Challenge,
+    course: &crate::courses::Course,
+    m: crate::challenge_list::Marks,
+    at: Option<crate::lot_brick::Placement>,
+) -> PlacedStart {
+    let frame = |p: [f64; 2]| at.map_or(p, |a| a.to_frame(p));
+    let sb = course.start_box;
+    let judged = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
+    let off = (judged[0] - m.box_at[0]).hypot(judged[1] - m.box_at[1]);
+    let mid_at = if off > crate::course_view::LIST_BOX_OFF {
+        warn!(
+            "the list's start box for {} is {off:.1} m off its course's, which is judged: \
+             drawn where it is judged",
+            place.key()
+        );
+        judged
+    } else {
+        m.box_at
+    };
+    let q = std::f64::consts::FRAC_PI_2;
+    let quarter = (m.box_yaw / q).round() * q;
+    if (m.box_yaw - quarter).abs() > 1e-6 {
+        warn!(
+            "the list turns {}'s start box {:.1} degrees, not a quarter turn: its course's box \
+             is drawn whole round it",
+            place.key(),
+            m.box_yaw.to_degrees()
+        );
+    }
+    let (side, turn) = (ch.board)(sb);
+    let size = turned_size(sb, m.box_yaw);
+    let mid = frame(mid_at);
+    let line = match course.start {
+        crate::courses::Start::Line(l) => Some(l.map(frame)),
+        crate::courses::Start::Box(_) => Some(exit_edge(mid, m.box_yaw, size)),
+    };
+    PlacedStart {
+        place,
+        mid,
+        yaw: m.box_yaw,
+        size,
+        line,
+        word: true,
+        board: Some((frame([side, sb[3]]), turn)),
+        flag: Some((frame(m.flag_at), m.flag_yaw as f32)),
+    }
+}
+
+/// The sides of a box given along x and z (x0, x1, z0, z1) as seen from a run's way `yaw`
+/// [m]: along it, and across it (exact at quarter turns, the lot's boxes' only turns).
+fn turned_size(b: [f64; 4], yaw: f64) -> [f64; 2] {
+    let (sx, sz) = (b[1] - b[0], b[3] - b[2]);
+    let (sn, cs) = yaw.sin_cos();
+    [
+        (cs * sx).abs() + (sn * sz).abs(),
+        (sn * sx).abs() + (cs * sz).abs(),
+    ]
+}
+
+/// A box's far edge along the run's way (world x, z ends): the line a car leaves it by.
+fn exit_edge(mid: [f64; 2], yaw: f64, size: [f64; 2]) -> [[f64; 2]; 2] {
+    let (sn, cs) = yaw.sin_cos();
+    let (f, n) = ([cs, -sn], [sn, cs]);
+    let (ha, hc) = (0.5 * size[0], 0.5 * size[1]);
+    let at = |v: f64| [mid[0] + f[0] * ha + n[0] * v, mid[1] + f[1] * ha + n[1] * v];
+    // (From the way's right side to its left as the car leaves, `n` being its right: the
+    // yard's order, so its squares stand as they were painted before.)
+    [at(hc), at(-hc)]
+}
+
+/// The lot's ground under its starts, as `course_view::Ground` asks it (the one drawing
+/// path's): the lot's own terrain, through the deck's placement at sea.
+struct LotGround<'a> {
+    t: &'a dyn m7_physics::Terrain,
+    at: Option<crate::lot_brick::Placement>,
+}
+
+impl crate::course_view::Ground for LotGround<'_> {
+    fn drawn_y(&self, p: [f64; 2]) -> f64 {
+        match self.at {
+            Some(a) => self.t.height(p[0] - a.offset[0], p[1] - a.offset[1]) + a.lift,
+            None => self.t.height(p[0], p[1]),
+        }
+    }
+    fn bare_y(&self, p: [f64; 2]) -> f64 {
+        self.drawn_y(p)
+    }
+}
+
+/// A challenge's start as placed on its ground, in the scene's metres: everything its
+/// marks are drawn from (`spawn_start`), placed and sized from the challenge's files.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PlacedStart {
+    pub place: crate::courses::Place,
+    /// The box's middle (world x, z) and its turn, a car's yaw: the run's way out of it.
+    pub mid: [f64; 2],
+    pub yaw: f64,
+    /// Its sides [m]: along the run's way, and across it.
+    pub size: [f64; 2],
+    /// The start line painted chequered by the box (world x, z ends), where the course
+    /// starts at one there; a box side it runs along is the line, not doubled. None where
+    /// the course draws its own (the coast run's band, `course_view::spawn_marks`).
+    pub line: Option<[[f64; 2]; 2]>,
+    /// "START" painted 2 m before the box, read by a car coming in along the run's way.
+    pub word: bool,
+    /// The START board's foot (world x, z) and turn.
+    pub board: Option<([f64; 2], f32)>,
+    /// The flag's pole's foot (world x, z) and turn (its cloth along the turned +X).
+    pub flag: Option<([f64; 2], f32)>,
+}
+
+/// The painted marks of a start (`start_paint`) as drawn: the start they are of.
+#[derive(Component)]
+pub(crate) struct StartPaint(
+    // (Read by the tests only: what was drawn where.)
+    #[cfg_attr(not(test), allow(dead_code))] pub PlacedStart,
+);
+
+/// A challenge's start on any ground (the lot scene, the deck at sea, a road scene, the
+/// world's bricks), one path for all: the box's outline (`course_view::BOX_LINE` wide),
+/// its start line and its START word painted on the ground `g` as a mesh of their own
+/// (`start_paint`, drawn at all times), and its flag, board and minimap dot
+/// (`spawn_start_mark`). Returns what was spawned.
+pub(crate) fn spawn_start(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    s: &PlacedStart,
+    g: &dyn crate::course_view::Ground,
+    coarse: bool,
+) -> Vec<Entity> {
+    // (its vertices from the box's middle, placed there and moved with the origin)
+    let paint = crate::meshes::with_origin(s.mid, || start_paint(s, g));
+    let mut spawned = vec![commands
+        .spawn((
+            WorldEntity,
+            StartPaint(*s),
+            crate::origin::Rebased,
+            Mesh3d(meshes.add(paint.build())),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                perceptual_roughness: 0.5,
+                ..default()
+            })),
+            Transform::from_translation(crate::origin::to_render(s.mid[0], 0.0, s.mid[1])),
+            bevy::light::NotShadowCaster,
+        ))
+        .id()];
+    spawned.extend(spawn_start_mark(
+        commands,
+        meshes,
+        materials,
+        s.place,
+        [s.mid[0], g.drawn_y(s.mid), s.mid[1]],
+        s.board.map(|(q, t)| ([q[0], g.bare_y(q), q[1]], t)),
+        // (Its foot sunk 10 cm, so a slope under it leaves no gap.)
+        s.flag.map(|(q, t)| ([q[0], g.bare_y(q) - 0.1, q[1]], t)),
+        coarse,
+    ));
+    spawned
+}
+
+/// The sides of a start's box painted plain (`start_paint`): each along the run's way or
+/// across it, on its side `k` (-1 or 1), with its ends from corner to corner (world x, z);
+/// a side the start line runs along is the line's, painted chequered, not among them.
+pub(crate) fn plain_sides(s: &PlacedStart) -> Vec<(bool, f64, [[f64; 2]; 2])> {
+    let (sn, cs) = s.yaw.sin_cos();
+    let (f, n) = ([cs, -sn], [sn, cs]);
+    let (ha, hc) = (0.5 * s.size[0], 0.5 * s.size[1]);
+    let pt = |u: f64, v: f64| {
+        [
+            s.mid[0] + f[0] * u + n[0] * v,
+            s.mid[1] + f[1] * u + n[1] * v,
+        ]
+    };
+    // (The line's middle: a side whose middle it is is the line's.)
+    let line_mid = s
+        .line
+        .map(|l| [0.5 * (l[0][0] + l[1][0]), 0.5 * (l[0][1] + l[1][1])]);
+    [(true, -1.0), (true, 1.0), (false, -1.0), (false, 1.0)]
+        .into_iter()
+        .filter_map(|(along, k)| {
+            let (ends, middle) = if along {
+                ([pt(-ha, k * hc), pt(ha, k * hc)], pt(0.0, k * hc))
+            } else {
+                ([pt(k * ha, -hc), pt(k * ha, hc)], pt(k * ha, 0.0))
+            };
+            let on_line =
+                line_mid.is_some_and(|m| (m[0] - middle[0]).hypot(m[1] - middle[1]) < 0.1);
+            (!on_line).then_some((along, k, ends))
+        })
+        .collect()
+}
+
+/// The lot's starts as the lot scene draws them (`spawn_lot_marks`' placing), in the
+/// lot's challenges' order (`challenges::Place::lot`).
+#[cfg(test)]
+pub(crate) fn lot_starts() -> Vec<PlacedStart> {
+    let list = crate::challenge_list::list();
+    let courses = crate::courses::courses(0);
+    crate::challenges::Place::lot()
+        .zip(&courses)
+        .map(|((place, ch), course)| {
+            let m = list
+                .iter()
+                .find(|e| e.id == place.key())
+                .and_then(|e| e.marks(None))
+                .expect("each lot challenge listed");
+            lot_start(place, ch, course, m, None)
+        })
+        .collect()
+}
+
+/// Whether two segments (x, z ends) are the same, either way round, to within 1 mm.
+#[cfg(test)]
+pub(crate) fn same_segment(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
+    let near = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3;
+    (near(a[0], b[0]) && near(a[1], b[1])) || (near(a[0], b[1]) && near(a[1], b[0]))
+}
+
+/// A start's paint on the ground `g`, its vertices from the thread's origin
+/// (`road_view::v3`): the box's four sides, `course_view::BOX_LINE` wide, half inside and
+/// half outside its edge, draped (a piece every metre or so); the start line, chequered
+/// (`circuit_view::chequer_cells`), over them; and "START" 2 m before the box. Lifted over
+/// the ground as the road's paint is (`road_view::PAINT_LIFT`), the chequer over the sides.
+pub(crate) fn start_paint(s: &PlacedStart, g: &dyn crate::course_view::Ground) -> MeshBuilder {
+    use crate::road_view::{v3, PAINT_LIFT};
+    let mut b = MeshBuilder::new();
+    let (sn, cs) = s.yaw.sin_cos();
+    // Along the box (the run's way) and across it, world x, z.
+    let (f, n) = ([cs, -sn], [sn, cs]);
+    let (ha, hc) = (0.5 * s.size[0], 0.5 * s.size[1]);
+    let pt = |u: f64, v: f64| {
+        [
+            s.mid[0] + f[0] * u + n[0] * v,
+            s.mid[1] + f[1] * u + n[1] * v,
+        ]
+    };
+    let on = |q: [f64; 2], lift: f64| v3(q[0], g.drawn_y(q) + lift, q[1]);
+    let side_lift = 1.6 * PAINT_LIFT;
+    b.colour = circuit_view::PAINT;
+    let w = 0.5 * crate::course_view::BOX_LINE;
+    // Each side from corner to corner, the corners' squares filled by the sides along
+    // the run's way.
+    for (along, k, _) in plain_sides(s) {
+        let ext = if along { ha + w } else { hc - w };
+        let pieces = (2.0 * ext).ceil().max(1.0) as usize;
+        let c = |x: f64, o: f64| {
+            if along {
+                pt(x, k * hc + o)
+            } else {
+                pt(k * ha + o, x)
+            }
+        };
+        for i in 0..pieces {
+            let a = -ext + 2.0 * ext * i as f64 / pieces as f64;
+            let e = -ext + 2.0 * ext * (i + 1) as f64 / pieces as f64;
+            let mid = on(c(0.5 * (a + e), 0.0), side_lift);
+            b.quad(
+                on(c(a, -w), side_lift),
+                on(c(e, -w), side_lift),
+                on(c(e, w), side_lift),
+                on(c(a, w), side_lift),
+                Some(mid - Vec3::Y),
+            );
+        }
+    }
+    if let Some([a, e]) = s.line {
+        for (q, black) in circuit_view::chequer_cells(a, e) {
+            b.colour = if black {
+                circuit_view::CHEQUER_BLACK
+            } else {
+                circuit_view::PAINT
+            };
+            let p = |v: [f64; 2]| on(v, 2.0 * PAINT_LIFT);
+            b.quad(p(q[0]), p(q[1]), p(q[2]), p(q[3]), Some(p(q[0]) - Vec3::Y));
+        }
+    }
+    if s.word {
+        b.colour = circuit_view::PAINT;
+        let fwd = Vec3::new(f[0] as f32, 0.0, f[1] as f32);
+        let px = (5.5 / crate::scenery_view::text_cols("START") as f32).min(0.2);
+        let at = on(pt(-ha - 2.0, 0.0), side_lift);
+        training_view::ground_text(&mut b, at, fwd, "START", px);
+    }
+    b
 }
 
 /// Where the flag may stand beside a START board at `board` (x, z) turned by `turn`, for
@@ -2054,7 +2383,11 @@ fn spawn_lot_marks(
 /// turn (its cloth out along the turned +X). First at the board's end away from the box,
 /// just inside it and `POLE_BACK` behind its face, the cloth flying out away from the box,
 /// then back over the board; then behind the board's middle, the same two ways (a
-/// shorter reach, where the first spots are not clear).
+/// shorter reach, where the first spots are not clear). Tests only: the game stands every
+/// flag where the list of challenges puts it; this is how the list's flags were first
+/// placed (`challenge_fix::write_list`), and a test holds the list's lot flags to it
+/// (`challenge_list`'s `the_lot_entries_are_the_lot_s_courses`).
+#[cfg(test)]
 pub(crate) fn flag_choices(mid: [f64; 2], board: [f64; 2], turn: f32) -> Vec<([f64; 2], f32)> {
     let rot = Quat::from_rotation_y(turn);
     let local = |x: f32, z: f32| {
@@ -2144,7 +2477,6 @@ pub(crate) fn spawn_start_mark(
                     WorldEntity,
                     StartMark {
                         place,
-                        always: false,
                         part: Part::Flag {
                             cloth,
                             coarse,
@@ -2174,7 +2506,6 @@ pub(crate) fn spawn_start_mark(
                     WorldEntity,
                     StartMark {
                         place,
-                        always: false,
                         part: Part::Board,
                         at,
                     },
@@ -2193,45 +2524,6 @@ pub(crate) fn spawn_start_mark(
         );
     }
     spawned
-}
-
-/// A flag that stands at all times (`StartMark::always`): a challenge of the list with no
-/// run in the game yet. Its pole's foot and turn as `spawn_start_mark`'s.
-pub(crate) fn spawn_flag(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    (pole, fly): ([f64; 3], f32),
-    coarse: bool,
-) -> Entity {
-    let (mesh, cloth) = flag_mesh(coarse);
-    commands
-        .spawn((
-            WorldEntity,
-            StartMark {
-                // (Not read for a flag that always stands.)
-                place: crate::courses::Place::Coast,
-                always: true,
-                part: Part::Flag {
-                    cloth,
-                    coarse,
-                    wave: 0.0,
-                },
-                at: pole,
-            },
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                perceptual_roughness: 0.9,
-                double_sided: true,
-                cull_mode: None,
-                ..default()
-            })),
-            Transform::from_translation(crate::origin::to_render(pole[0], pole[1], pole[2]))
-                .with_rotation(Quat::from_rotation_y(fly)),
-            Visibility::Hidden,
-        ))
-        .id()
 }
 
 /// The places outside the walls (x0, x1, z0, z1): the training area, the circuit, the
@@ -2265,6 +2557,7 @@ fn near_area(p: Vec3) -> bool {
 fn spawn_sun(mut commands: Commands) {
     let real_sky = crate::sky::enabled();
     commands.spawn((
+        crate::views::SceneSun,
         DirectionalLight {
             // The real sky (`sky.rs`): sunlight above the air (Bevy's `RAW_SUNLIGHT`, the
             // solar constant's 130 000 lux), dimmed and coloured by the atmosphere on its
@@ -2438,7 +2731,6 @@ fn update_start_marks(
             continue;
         };
         let (level, ready) = match mark.part {
-            _ if mark.always => (1.0, 0.0),
             Part::Board if mark.place == Place::Coast => (accepted, ready),
             _ => (level, ready),
         };
@@ -2865,6 +3157,33 @@ mod tests {
         }
     }
 
+    /// The deck in the globe's picture of its tile, though its brick holds no picture of it:
+    /// its asphalt and concrete are drawn at the deck's middle, the sea off its edge.
+    #[test]
+    fn lot_brick_is_in_the_picture_from_above() {
+        let b = crate::world_bricks::Bricks::open_uncached(crate::lot_brick::tests::baked()).unwrap();
+        let piece = b.full(crate::lot_brick::brick()).unwrap().placed.clone().expect("the platform's sections").pieces[0].0.clone();
+        let o = piece.outline;
+        // (the colour at a point of the lot's own metres, in the picture of its tile)
+        let at = |q: [f64; 2]| -> [u8; 3] {
+            let p = piece.at.to_frame(q);
+            let tile = b.frame.cell(p[0], p[1], m7_scene::world::TILE_LEVEL);
+            let mut canvas = m7_scene::topview::Canvas::new(tile, b.frame.clone(), 256);
+            b.draw_from_above(tile, &mut canvas, |_| true).unwrap();
+            let pic = canvas.finish();
+            assert!(pic.cover() > 0.99, "{}: {:.2} drawn", tile.token(), pic.cover());
+            let ((_, s, t), st) = (b.frame.st(p[0], p[1]), tile.st_bounds());
+            let [i, j] = [(s - st[0]) / (st[1] - st[0]), (t - st[2]) / (st[3] - st[2])].map(|v| (v * 256.0) as usize);
+            let k = 4 * (j * 256 + i);
+            [pic.rgba[k], pic.rgba[k + 1], pic.rgba[k + 2]]
+        };
+        let middle = at([0.5 * (o[0] + o[1]), 0.5 * (o[2] + o[3])]);
+        let sea = at([o[1] + 60.0, 0.5 * (o[2] + o[3])]);
+        let blue = |c: [u8; 3]| c[2] as i32 - c[0] as i32;
+        assert!(blue(middle) < 15, "the deck: {middle:?}");
+        assert!(blue(sea) > 15, "the sea: {sea:?}");
+    }
+
     /// The platform's brick on `low` in the world scene, at the deck's middle: the lot as
     /// drawn there (kept to the deck, the bare deck as baked and today's garden), the deck's
     /// box, and what the world's view draws round it (every chunk of the brick, the mid
@@ -3101,6 +3420,243 @@ mod tests {
             assert!(
                 d(*sweep.last().unwrap()) > d(q),
                 "{place:?}: the cloth flies away"
+            );
+        }
+    }
+
+    /// The starts drawn on `sim`'s ground by the paths the game draws them by (the lot
+    /// scene's, `spawn_lot`; a road scene's, `spawn_road_starts`; the deck's at sea,
+    /// `sync_lot_on_bricks`; a world's, `course_view::world_starts`), as the places of
+    /// their `StartSpot`s, world boxes and painted boxes (`StartPaint`), and the places of
+    /// the courses the run builds there (`course_run::Runs::courses`), each sorted; and
+    /// what is off in the painted boxes (`boxes_off`).
+    fn starts_and_courses(
+        mut sim: crate::sim::Sim,
+    ) -> (Vec<&'static str>, Vec<&'static str>, Vec<String>) {
+        use bevy::ecs::system::RunSystemOnce;
+        type St<'w, 's> = (
+            Commands<'w, 's>,
+            ResMut<'w, Assets<Mesh>>,
+            ResMut<'w, Assets<StandardMaterial>>,
+        );
+        // (A world's ground read round every list entry's box and flag first, so a box it
+        // would draw is drawn: a start drawn without its course shows.)
+        if let Some(w) = sim.world.clone() {
+            for (_, m) in crate::challenge_list::in_world(&w) {
+                for p in [m.box_at, m.flag_at] {
+                    let _ = w.read_round(p, &mut sim.layout);
+                }
+            }
+        }
+        let mut runs = crate::course_run::Runs::for_tests();
+        crate::course_run::step(&mut runs, &mut sim, false);
+        let mut built: Vec<&'static str> = runs.courses.iter().map(|c| c.place.key()).collect();
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let mut st: SystemState<St> = SystemState::new(&mut world);
+        {
+            let (mut c, mut m, mut mt) = st.get_mut(&mut world).unwrap();
+            let coarse = crate::quality::current().light_lot();
+            match &sim.road {
+                Some(road) => {
+                    spawn_road_starts(&mut c, &mut m, &mut mt, road, coarse);
+                }
+                None if sim.in_lot() => spawn_lot(&mut c, &sim, &mut m, &mut mt, coarse),
+                None => {}
+            }
+        }
+        st.apply(&mut world);
+        world.insert_resource(SimRes(sim));
+        world.insert_resource(runs);
+        world.run_system_once(sync_lot_on_bricks).unwrap();
+        world
+            .run_system_once(crate::course_view::world_starts)
+            .unwrap();
+        let mut drawn: Vec<&'static str> = world
+            .query::<&StartSpot>()
+            .iter(&world)
+            .map(|s| s.place.key())
+            .collect();
+        let paints: Vec<PlacedStart> = world
+            .query::<&StartPaint>()
+            .iter(&world)
+            .map(|p| p.0)
+            .collect();
+        drawn.extend(paints.iter().map(|p| p.place.key()));
+        let off = boxes_off(&paints, world.resource::<crate::course_run::Runs>());
+        for v in [&mut drawn, &mut built] {
+            v.sort_unstable();
+            v.dedup();
+        }
+        (drawn, built, off)
+    }
+
+    /// What is off in the boxes painted (`paints`) against the courses built (`runs`) and
+    /// the challenges' files: one box for each course built and none for any other, each
+    /// box's middle within 1 mm of its file's (the list's start for the lot's, `list.json`,
+    /// placed on the deck at sea; `coast.json`'s box for the coast run's), and its size
+    /// within 1 mm (the lot's: the box's reach along x and z, its corners', against
+    /// `Course::start_box`, the size's source until `circuit.json` and `yard.json` give
+    /// it; the coast's: the file's `size_m`, which must be `road_course::BOX_SIDE`
+    /// square, `road_course::from_file`).
+    fn boxes_off(paints: &[PlacedStart], runs: &crate::course_run::Runs) -> Vec<String> {
+        use crate::courses::Place;
+        let list = crate::challenge_list::list();
+        let mut off = Vec::new();
+        for c in &runs.courses {
+            let key = c.place.key();
+            let mine: Vec<_> = paints.iter().filter(|p| p.place == c.place).collect();
+            let [p] = mine.as_slice() else {
+                off.push(format!("{key}: {} boxes drawn for its course", mine.len()));
+                continue;
+            };
+            let (mid, size_off) = if c.place == Place::Coast {
+                let Some(r) = runs.coast.as_ref() else {
+                    off.push(format!("{key}: built with no run file"));
+                    continue;
+                };
+                let s = crate::road_course::BOX_SIDE;
+                (r.box_at.0, (p.size[0] - s).abs().max((p.size[1] - s).abs()))
+            } else {
+                let Some(m) = list
+                    .iter()
+                    .find(|e| e.id == key)
+                    .and_then(|e| e.marks(None))
+                else {
+                    off.push(format!("{key}: not in the list"));
+                    continue;
+                };
+                let sb = c.start_box;
+                let (sn, cs) = p.yaw.sin_cos();
+                let (f, n) = ([cs, -sn], [sn, cs]);
+                let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+                for (u, v) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let (u, v) = (0.5 * u * p.size[0], 0.5 * v * p.size[1]);
+                    for i in 0..2 {
+                        let q = p.mid[i] + f[i] * u + n[i] * v;
+                        lo[i] = lo[i].min(q);
+                        hi[i] = hi[i].max(q);
+                    }
+                }
+                let reach = [hi[0] - lo[0], hi[1] - lo[1]];
+                let d =
+                    ((reach[0] - (sb[1] - sb[0])).abs()).max((reach[1] - (sb[3] - sb[2])).abs());
+                (runs.scene(m.box_at), d)
+            };
+            let d = (p.mid[0] - mid[0]).hypot(p.mid[1] - mid[1]);
+            if d > 1e-3 || size_off > 1e-3 {
+                off.push(format!(
+                    "{key}: box {d:.4} m from its file's, its size {size_off:.4} m off"
+                ));
+            }
+        }
+        for p in paints {
+            if !runs.courses.iter().any(|c| c.place == p.place) {
+                off.push(format!(
+                    "{}: a box drawn with no course built",
+                    p.place.key()
+                ));
+            }
+        }
+        off
+    }
+
+    /// On every ground the starts drawn (box, flag, board, the minimap's dot and the
+    /// arrow, which follow the `StartSpot`s) are those of the courses built there, from
+    /// the same list the run reads, each painted box where its challenge's files put it
+    /// and of their size (`boxes_off`): the lot scene's two, the deck's two at sea in a world,
+    /// the coast run's on tusa-cefalu (skipped without `M7_SCENES`) and on the world from
+    /// bricks on the coast (skipped without `M7_WORLD`; the lot's, if its deck is in the
+    /// pack and read, are its own). One row per ground: what must be built and drawn there, and what must
+    /// not; every ground that is wrong is named in one message.
+    #[test]
+    fn every_ground_draws_the_starts_of_its_built_courses() {
+        use crate::scene::SceneId;
+        type Open = fn() -> Option<crate::sim::Sim>;
+        let lot: &[&str] = &["circuit", "yard"];
+        let coast: &[&str] = &["coast"];
+        let rows: [(&str, Open, &[&str], &[&str]); 4] = [
+            ("the lot scene", || Some(crate::sim::Sim::new()), lot, coast),
+            (
+                "the deck at sea in a world",
+                || {
+                    Some(crate::deck_tests::sim_at(
+                        Some(crate::lot_brick::placement()),
+                        crate::cars::CarKind::Scheggia,
+                        Layout::parking_lot().spawn.0,
+                        0.0,
+                    ))
+                },
+                lot,
+                coast,
+            ),
+            (
+                "tusa-cefalu",
+                || {
+                    let mut s = crate::sim::Sim::new();
+                    s.set_scene(SceneId::TusaCefalu).ok()?;
+                    Some(s)
+                },
+                coast,
+                lot,
+            ),
+            (
+                "the world from bricks on the coast",
+                || {
+                    std::env::var_os("M7_WORLD")?;
+                    let mut s = crate::road_bricks_tests::on_the_coast()?;
+                    let at = crate::road_course::here(&s).expect("the coast run").box_at.0;
+                    s.world.clone()?.read_round(at, &mut s.layout);
+                    Some(s)
+                },
+                coast,
+                &[],
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (ground, open, must, never) in rows {
+            let Some(sim) = open() else {
+                eprintln!("{ground}: not to be had here (M7_SCENES, M7_WORLD): skipped");
+                continue;
+            };
+            let (drawn, built, off) = starts_and_courses(sim);
+            let fits =
+                must.iter().all(|p| built.contains(p)) && !never.iter().any(|p| built.contains(p));
+            if drawn != built || !fits || !off.is_empty() {
+                wrong.push(format!(
+                    "{ground}: drawn {drawn:?}, built {built:?}; must {must:?}, never {never:?}; \
+                     {off:?}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("; "));
+    }
+
+    /// A list whose lot box lies further than `LIST_BOX_OFF` from its course's is drawn
+    /// where the run judges it: the box and its start line where the clock starts, the flag
+    /// where the list puts it.
+    #[test]
+    fn a_lot_box_moved_in_the_list_is_drawn_where_it_is_judged() {
+        let list = crate::challenge_list::list();
+        let courses = crate::courses::courses(0);
+        for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
+            let m = list
+                .iter()
+                .find(|e| e.id == place.key())
+                .and_then(|e| e.marks(None))
+                .expect("each lot challenge listed");
+            let sb = course.start_box;
+            let judged = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
+            let at = |box_at| {
+                let marks = crate::challenge_list::Marks { box_at, ..m };
+                lot_start(place, ch, course, marks, None)
+            };
+            let (exact, moved) = (at(judged), at([judged[0] + 3.0, judged[1]]));
+            assert!(
+                exact.mid == judged && moved.mid == judged && moved.line == exact.line,
+                "{}: the box moved with a list 3 m off its course",
+                place.key()
             );
         }
     }

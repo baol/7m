@@ -29,7 +29,7 @@ use m7_physics::Car;
 /// ground, its own lower edge.
 pub const CAR_PIECES: [(f64, f64, f64, f64, f64); 5] = [
     // Body: nose cone tip to rear panel, cockpit width; the nose's underside, 0.12 m off
-    // the ground where it meets the bonnet (`car_view::body_mesh`).
+    // the ground where it meets the bonnet (9 mm under the modelled body's: `cones::tests`).
     (-1.42, 1.72, -0.50, 0.50, 0.12),
     // Front wheels / cycle wings.
     (0.81, 1.41, -0.80, -0.54, 0.0),

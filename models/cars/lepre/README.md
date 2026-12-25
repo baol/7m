@@ -8,4 +8,10 @@ blender -b --python-exit-code 1 --python models/cars/lepre/build/001-build.py --
 blender -b --python-exit-code 1 target/models/lepre/lepre.blend --python models/cars/lepre/build/002-export.py
 ```
 
-La Lepre is a parked car in the game, which looks for its file as `parked/lepre.glb`, with `lepre` on its root, as the build names both. The finished file has not been tried in the game under this name yet.
+The shape was trimmed for the parked budget (1,450 triangles of body, glass, wheels and the door mirror, a node of its own, `mirror_l`), accepted on 25 December 2026.
+
+```sh
+blender -b --python-exit-code 1 target/models/lepre/lepre.blend --python models/cars/lepre/build/003-parked-export.py -- OUT.glb
+```
+
+La Lepre is a parked car in the game, which reads its outside only: `003` writes that file, and `models/build.sh lepre` puts it in `assets/models/parked/lepre.glb`. The step goes when the game finds this car's whole file.

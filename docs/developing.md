@@ -55,7 +55,9 @@ Packages:
   The iOS code can be type-checked from Linux with `cargo check --target
   aarch64-apple-ios -p m7-app` once a C compiler and stand-in headers are given for the
   two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
-- All four scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
+- All four scripts put the world's scene bricks into the package: `assets/world/v11/`, filled
+  by `scripts/fetch-bricks.sh` from the pack listed in `packaging/bricks.txt`, or by hand
+  while none is listed.
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
@@ -72,7 +74,7 @@ Packages:
   job builds the game with warnings as errors, runs its tests and the self-test (its
   last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
   the scene crate and the MCP server, with warnings as errors too, and checks that the
-  web build compiles. Both fetch the scene pack first (`scripts/fetch-scenes.sh`),
+  web build compiles. Both fetch the scene files first (`scripts/fetch-scenes.sh`),
   so the tests that drive on the baked road run there; without the scene they pass
   without doing anything. A newer push cancels the run in progress; it never runs on a
   schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,
@@ -144,14 +146,21 @@ Workspace:
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
   drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
-  one region again after every save of its map files; with `7m --watch-scene` the game
-  shows each pass (the edit loop: [real-roads.md](real-roads.md#the-edit-loop)).
+  one region again after every save of its map files (the edit loop:
+  [real-roads.md](real-roads.md#the-edit-loop)).
+  `m7-bake` stops when the data folder's window, photo list or map differ from the
+  checkout's `data/NAME`; `--own-inputs` goes on with them. `m7-bake --scene NAME DATA_DIR
+  --count-buildings BRICKS_DIR [--but WAY,WAY]` counts the map's buildings against those of a
+  folder of scene bricks, brick by brick, and fails when one is missing without a reason or its brick is not there. The test
+  `cargo test --release -p m7-scene --test buildings` (with `M7_WORLD`) holds a set to the
+  number of buildings of every brick, houses found in the lidar too: the new counts of a
+  changed set go in `crates/m7-scene/tests/buildings.txt`.
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).
 
-The world scene (a beta, offered only when a run asks for it with `--scene world`,
-`--globe` or `--baked-url`: `scene::ask_for_world`; design in
+The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::PLAYED`: a road
+baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`; design in
 `docs/superpowers/specs/2026-12-19-world-scene-design.md`, plan in
 `docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
 (`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
@@ -189,7 +198,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
-- Scene bricks, format v11 (on trial beside `v10`; design note
+- Scene bricks, format v11 (what the game reads; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --scene NAME` bakes
   the scene pack's file and, beside it, its ground as measured (`NAME.heights`); the two
   are what the bricks are cut from, so the pack and the bricks are one bake. To bake a few
@@ -234,7 +243,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   read back, each level-15 picture built from the bricks equal to the stored one, with
   the build times. `M7_WORLD=OUT_DIR/v11` drives one;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
-  `M7_WORLD=http://localhost:8000/v11`), downloaded into the cache as the bucket's `v10/`.
+  `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
   `cargo test --release -p m7-app -- --ignored why_pictures_differ` (with `M7_SCENES`
   holding the area, `M7_DIAG_V10` its reference bake, and `M7_DIAG_V11`
   its bricks) names, for each level-15 picture built from a brick that differs from the
@@ -281,10 +290,10 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   `M7_WORLD=DIR cargo test --release -p m7-app chunk_read_cost -- --ignored --nocapture`
   prints what reading and drawing every chunk costs on the machine it runs on.
 - `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
-  folder or an address, read in its `v10/`), else `assets/world/v10/` (git ignores it),
-  else the bucket with its cache in `scenes/world/v10/` of the user data folder
-  (`world_store`, `world_view`). One area at a time is open, on its own frame (the Busa
-  first, when the folder holds it); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
+  folder or an address, read in its `v11/`), else `assets/world/v11/` (git ignores it);
+  or, once online is chosen on the globe, the bucket's `v11/` with its cache in `scenes/world/v11/` of the user data folder
+  (`world_store`, `world_view`). One area at a time is open, on its own frame (the
+  index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in. `cargo test --release -p m7-app world_store` (with
   `M7_WORLD` and `M7_SCENES` set) drives the store through 6 km of the Busa and checks the
   ground felt against the whole area's, bit for bit.
@@ -297,12 +306,13 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
 
 ### The world scene's globe
 
-A preview of the globe the world scene will open
+The globe over the game
 (`docs/superpowers/specs/2026-12-19-world-globe-design.md`): the earth as a sphere, the
 grid of the world's objects (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
 colour where they are in the cloud and in another where they are on this machine's disk.
 
-- `7m --globe` opens it over the game, which holds still under it; `7m --globe
+- Its key (`globe`, `Mod+KeyG`) and the touch menu open it, not during a timed run
+  (`globe::Ask`); `7m --globe` opens it at the start. The game holds still under it. `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
   kilometres (1.5 to 25,000); with `,jump` after the height the car is driven to that
   place at once. Drag turns the earth, the wheel zooms, the arrow keys and
@@ -321,12 +331,23 @@ colour where they are in the cloud and in another where they are on this machine
   (`<level>/<token>.<sum>.top.m7p`, listed for each directory in `5/<token>.top.m7l`).
   `7m --bake-world` makes them; `7m --bake-top DIR` adds them to a folder baked before
   (the Busa: 46 MB, 5 s); `7m --check-world` checks them; `scripts/publish-world.sh`
-  uploads them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
+  uploads them. Of scene bricks they lie in `osm/`, drawn from the bricks by `7m --bake-top
+  DIR`, and `--check-bricks` checks them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
   top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
-- What exists is read in the background from the source the game drives the world scene
+- What exists is read in the background from one of two sources, every area of it. The
+  globe starts on the one the game drives the world scene
   from (`world_fetch`: `--baked-url` or `M7_WORLD`, a folder or an http(s) address; else a
-  baked world in `assets/world`; else the bucket of `packaging/world.txt`, with its cache
-  in `scenes/world/v10` of the user data folder), every area of the folder. A tile is on this disk when it is in that folder
+  baked world in `assets/world`; with none it says so). No host is asked for anything before
+  the switch is set to online or an address is given: a reader of an address is made by
+  that choice alone (or by `M7_GLOBE_SOURCE=online`, a developer's, below) (`world_fetch::side`), and every request goes out in one place
+  (`Fetcher::call`), which the tests refuse and count. Its switch (Space, or a click) goes to the other
+  side (`world_fetch::Side`, `side`): this machine's is the folder or zip given, else
+  `assets/world`; the online one the address given, else the bucket of
+  `packaging/world.txt`, with its cache in `scenes/world/v11` of the user data folder. `M7_GLOBE_SOURCE=local`
+  or `online` starts it on that side, for a picture. A side is read once in a run (again
+  when it could not be read whole): bricks baked while the game runs show at the next start. An open world reads from the folder it
+  was opened at for as long as it is held (`world_store::open_at`, `world_fetch::fetched_at`),
+  so the two sources can hold areas of the same name. A tile is on this disk when it is in that folder
   or cache; one that is not is fetched when it is driven to. With the folder `7m --bake-world` writes, the
   globe follows its directories down to the tiles (reading a few kilobytes: no geometry),
   shows every tile listed, in the disk's colour where its file is there and the cloud's
@@ -339,19 +360,23 @@ colour where they are in the cloud and in another where they are on this machine
   `tools/fetch-data.sh globe` fetches the two files into `data/natural-earth/`, and
   `cargo run --release -p m7-scene --example globe_pack` writes the file again and prints
   what it read and made. The same inputs give the same bytes.
-- Without `--globe` nothing of it is made.
+- Nothing of it is made, and nothing read, before it is first opened; the browser's build
+  leaves it out.
   They must be equal (`s2frame::tests::same_numbers_everywhere` holds the native one).
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
-- Fetching and publishing ([world-publishing.md](world-publishing.md)): `world_fetch::get`
-  gives an object by its name under the folder of the map format (`v10/`), from
-  `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), else from the bucket
-  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v10/`
+- Fetching and publishing ([world-publishing.md](world-publishing.md)): `Fetcher::get`
+  gives an object by its name under the scene bricks' folder (`v11/`), from
+  `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), or, chosen on the globe, from the bucket
+  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v11/`
   in the user data folder. `cargo test
   --release -p m7-app world_fetch` runs it against a local server;
   `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
   -- --ignored --nocapture` fetches every object of a baked folder through it.
-  `scripts/publish-world.sh [--dry-run] OUT_DIR` publishes one area's bake into the
+  `7m --check-bricks DIR` checks that a folder of scene bricks is whole.
+  `scripts/publish-world.sh [--dry-run [--public]] DIR` publishes it into the bucket's
+  `v11/` (DIR is the whole set to be online; `--dry-run --public` says what would go up
+  without any credentials). Given a bake of the older objects it publishes that area into the
   bucket's `v10/` beside the areas there (Cloudflare R2, `rattonero-gt`; its public access
   and CORS are set in Cloudflare's dashboard): the bucket's directories fetched and merged
   with the area's (`7m --merge-world ... --directories-only`), the objects it lacks
@@ -367,8 +392,7 @@ colour where they are in the cloud and in another where they are on this machine
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`,
 `peperina.rs`, `paciosa.rs`, `bus.rs`), with its part of the self-test in its own folder
-(`cars/<name>/selftest.rs`; a new car's cabin goes there too, `cars/<name>/cabin.rs`, as
-la Paciosa's and the bus's), and listed in the table in `cars/mod.rs`. It holds what the
+(`cars/<name>/selftest.rs`), and listed in the table in `cars/mod.rs`. It holds what the
 game needs to know about the car: its name, parameters and engines, contact outline,
 cameras, dials, engine voice, steering-wheel turn, setups folder, body and cabin, tyre
 sets and their pressure law, its own tunables and ranges and the common ones it hides, and
@@ -430,14 +454,13 @@ macOS may add when Finder opens the app, is ignored.
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
-| `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
-| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
-| `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
+| `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v11`) |
+| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
-| `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
+| `--at lampare` | in the world scene, where its bricks hold the coast run: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
 | `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the records pane does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
@@ -445,17 +468,19 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
-| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)); an empty folder makes a pack of its own, a world folder takes it as one more region (area `lot`), or as one more brick of the region that already holds bricks in its level-5 cell, in that region's frame (the coast-and-Busa pack: the Busa's; see [world-publishing.md](world-publishing.md#5-the-game-and-the-bucket)). Bake it last: a scene whose far field reaches the lot's level-5 cell is refused in a folder where the lot is already a region of its own. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
+| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)); an empty folder makes a pack of its own, a world folder takes it as one more region (area `lot`), or as one more brick of the region that already holds bricks in its level-5 cell, in that region's frame (the coast-and-Busa pack: the Busa's; see [world-publishing.md](world-publishing.md#5-the-game-and-the-bucket)). Bake it last of the bricks, and the globe's pictures after it (`--bake-top`): a scene whose far field reaches the lot's level-5 cell is refused in a folder where the lot is already a region of its own. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
+| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, and the licences as this version writes them |
 | `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
-| `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
-| `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
+| `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
+| `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes the older format's itself; a folder of scene bricks gets them from this option, run last) |
+| `--top-picture HOW` | with `--bake-top` on scene bricks: `lossless` or `jpeg:QUALITY`, then `,SIDE` for a smaller side; default `jpeg:75,512` (see [world-publishing.md](world-publishing.md), 2.7) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
-| `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); no window |
-| `--models DIR\|builtin` | draw the parked vehicles and the driven cars from GLB files, `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` (which also gives the same car parked), where there are some (see [Car models as GLB files](#car-models-as-glb-files)), a folder on the desktop only; `builtin`: from the files that are in the game (see [The model files in the game](#the-model-files-in-the-game)) |
+| `--export-car NAME OUT.glb` | write a car's own file as the game has it, byte for byte, cabin and driver's view included (a car's option flag, such as `--paint`, is refused); no window |
+| `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
@@ -945,6 +970,24 @@ Record only from code whose shaping is unchanged (a new car or case is added to 
 record before the code is rearranged); a change of the shaping's laws is recorded anew with
 that change, and said in it; a figure tuned in the game's files does not touch it. A rearrangement of the code never is.
 
+### What each car draws
+
+`what_each_car_draws` (`crates/m7-app/src/car_view/drawn_tests.rs`) holds, for each car as a game
+run draws it, a digest of its body and one of the physics shown (the links, the strain frame, the
+contact shadow): just put down, seen through, and moved to a place set by hand. Four more rows hold a
+car with its body hidden, la Piera's cloth roof half-way, la Peperina's other engine with its shift
+lamps lit, and a second paint. It folds what is drawn (places, meshes, colours, materials, what is
+hidden, what casts a shadow), so it tells whether a change of the
+code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
+with a deliberate change to what it is drawn from: that car's file, its physics at rest (where the
+wheels, the links and the body on them stand), or the lot's start point, where it is put down. Then
+put zeros in it, run the test, and copy the table it prints. It is compared on a macOS build on
+Apple silicon, where it is recorded; on any other the test says `NOT COMPARED` and checks nothing.
+
+```sh
+cargo test --release -p m7-app -- what_each_car_draws --nocapture
+```
+
 ### The earth's hash
 
 `the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth
@@ -1035,16 +1078,16 @@ More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy
 
 `7m --export-models DIR` writes every car model as a GLB file (glTF 2.0 binary), the format
 Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
-`--export-car` write one. The files hold what the game draws, so they are written again
-after a model changes; the same build writes the same bytes. Each file gets one printed
-line: nodes, materials, triangles, bytes, bounds, and what was left out. The code is
-`crates/m7-app/src/model_export.rs` (what is written) and `glb.rs` (the file format).
+`--export-car` write one. The code is `crates/m7-app/src/model_export.rs` (what is written) and
+`glb.rs` (the file format).
 
 - **Parked vehicles** (`parked/KIND.glb`) are the seven kinds of `vehicles.rs`, in one palette
-  colour. The colour decides the variant too (la Piera's sunroof, guard and slots, la
-  Paciosa's roof covering, the hatchbacks' lamps, la Peperina's livery).
-- **Driven cars** (`cars/NAME.glb`) are the cars of the car table as they stand when put down,
-  in the paint and with the options of a tool run (`--screenshot`).
+  colour, written from their builders: again after a builder changes, and the same build writes
+  the same bytes. The colour decides the variant too (la Piera's sunroof, guard and slots, la
+  Paciosa's roof covering, the hatchbacks' lamps, la Peperina's livery). Each file gets one
+  printed line: nodes, materials, triangles, bytes and bounds.
+- **Driven cars** (`cars/NAME.glb`) are the cars of the car table, each the game's own file as it
+  is (`model_files`), the driver's markers with it; its line says so.
 
 Conventions:
 
@@ -1072,11 +1115,11 @@ Conventions:
 | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | all | the wheels, origin at the wheel's centre, axle along the node's X |
 | `axle_rear` | driven, rigid rear axle | origin midway between the rear wheels' centres |
 | `wing_fl`, `wing_fr` | la Scheggia | the front wings that turn with the wheels, origin at the wheel's centre |
-| `cabin`, `cabin_trim` | il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
-| `steering_wheel` | driven, not la Scheggia; read on every car | origin at the hub, the column along the node's Z |
-| `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver |
-| `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` (needed on il Camoscio and la Scheggia, whose cars built in code have no moving lever) |
-| `shift_lamp_1` ... `shift_lamp_5` | la Peperina | the lit shift lamps |
+| `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
+| `steering_wheel` | driven; read on every car, needed on all but la Scheggia | origin at the hub, the column along the node's Z |
+| `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver; its scale in `m7_dial_values` and `m7_dial_deg` |
+| `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` |
+| `shift_lamp_1` ... `shift_lamp_5` | la Peperina | the lit shift lamps, first to last; each says how far under the limiter it lights (`m7_lit_below_limiter`) |
 | `roof_fabric`, `roof_lining` | la Piera | the closed cloth roof, and its underside as seen half way |
 | `cabin_closed`, `cabin_open`, each with `_trim` | la Piera | the cabin under a closed roof and under an open one (the two are needed, their `_trim` is not) |
 | `mirror_l`, `mirror_r`, ... | all, where the model has it | an attachment: a door mirror and its stalk |
@@ -1084,13 +1127,36 @@ Conventions:
 | `aerial` | the same (no model has one now) | an attachment: the radio's aerial |
 | `tailpipe` | the same | an attachment: the exhaust's end outside the body, or a pipe along its side |
 | `rack_bar`, ... (`rack_` and a word) | the same (no model has one now) | an attachment: a roof rack and what it stands on |
-| `hoop` | la Scheggia | an attachment: the roll-over hoop and its stays |
+| `hoop` | the same (no model has one now) | an attachment: a roll-over hoop and its stays |
 | `trim_fogs`, ... (`trim_` and a word) | all, where the model has it (no built-in model has one now) | an attachment: what a trim adds on the body (added lamps, a stripe, a strip along the side) |
-| `camera_forward` | driven | the driver's view ahead: the cockpit camera's eye, direction and field of view (75 degrees vertical, at 16:9) |
+| `camera_forward` | driven | the driver's view ahead. Its place is the driver's eye, where the cockpit camera stands; the direction and the field of view (75 degrees vertical, at 16:9) are for the work in Blender |
 | `camera_back` | driven | the driver's view over the shoulder, where the cockpit camera ends its turn when reversing (`camera::cockpit_seat`, from the car's `CarCamera::look_back`) |
-| `part_1`, ... | none now | a drawn part the exporter has no name for |
+| `seat_driver`, `seat_passenger`, ... (`seat_` and a word) | driven; `seat_driver` in every car's file, the others where the file has them | a marker: where a [figure](#figures) sits, its hip point, turned as its trunk leans |
+| `foot_l`, `foot_r`; for another seat `foot_l_passenger`, ... | the same | a marker: where that figure's soles rest |
+| `hand_l`, `hand_r`; for another seat `hand_l_passenger`, ... | the same | a marker: where its hands hold, with the wheel straight. The driver's hang on `steering_wheel` |
+| `rod_shaft`, ... (`rod_` and a word) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
 
-A name that comes again takes `_2`, `_3` (`cabin_trim_2`: la Paciosa's instruments).
+A name that comes again takes `_2`, `_3` (`cabin_2`: the second glossy part of the bus's cabin).
+
+**Markers** say where figures go in a car. Each is a node without faces, and left and right are
+the figure's own. The file of a driven car must have `seat_driver` with `foot_l` and `foot_r`,
+or it is refused; `hand_l` and `hand_r` belong with them, and a test asks for them in the
+game's own files.
+
+- They hang on the root. A hand's may hang on `steering_wheel`, and the driver's must; one that
+  stands on the root and has `m7_parent` = `steering_wheel` counts as hanging there from its
+  place in the file.
+- `seat_*` is the hip point, and its turn is the trunk's: unturned, the figure sits upright and
+  faces the car's nose; turned about the car's left-right axis it leans back. A seat with its
+  left to the car's right, or its up downwards, is refused. The turn of a foot's or a hand's
+  marker is not used, only its place.
+- A seat needs both its feet; hands without a marker lie idle.
+
+The names after the side, which limbs there are and what the driver holds come from the
+figures' table (`figure_contract::mark`). In the driver's seat the game draws a figure
+([below](#figures)); the other seats are read, checked and left empty for now, and a parked car
+has none. How the game's own files are held to their seats is
+[below](#figures) too.
 
 **Attachments** are what is fixed on the body and gives way before the body touches anything,
 and what a trim adds on its surface (`trim_`: added lamps, a stripe).
@@ -1115,19 +1181,19 @@ each must find. What the models have:
 
 | Model | Attachments |
 |---|---|
-| la Piera | `mirror_l`, two wipers |
-| la Paciosa | two mirrors; driven, two wipers and a `tailpipe` too |
+| la Piera parked, built in code | `mirror_l`, two wipers (her file has no such nodes: her mirror is in the `body`) |
+| la Paciosa parked | two mirrors (driven, from her file, she has none: her mirror is in the `body`) |
 | la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` |
-| la Peperina | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` |
-| bus | two mirrors, two wipers, `tailpipe` (la Berta parked, built in code, has none) |
-| la Scheggia | `hoop` (its exhaust along the side is in the `body`) |
+| la Peperina parked | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` (driven, from her file, she has them in the `body`) |
+| bus | none (its mirrors are in the `body`; la Berta parked, built in code, has none either) |
+| la Scheggia | none (its hoop and its exhaust along the side are in the `body`) |
 | la Lepre | none |
 
 | Material | What it is |
 |---|---|
-| `paint` | the body colour (la Scheggia's green) |
+| `paint` | the body colour. A car with a colour of the palette is painted with that; la Scheggia, which has none, is painted in the colour this material has in its file, and needs it |
 | `paint_070`, ... | a shade of it: the paint times a share, in sRGB. The digits are the share's, with the point after the first: `070` is 0.70, `110` is 1.10, `0925` is 0.925; as many as the share needs, three at least. A share over 1 can pass the range of glTF's colours: the colour written ends at 1 in each channel, and the name keeps the share |
-| `glass` | the glass, with the tint and the opacity of the game's own material: see-through on driven cars, solid on parked ones |
+| `glass` | the glass, in its colour and as clear as a driven car shows it; parked, it is drawn solid. `m7_see_through` on it is its opacity in the see-through body modes |
 | `tyre`, `dark`, `chrome`, `lamp`, `amber`, `red`, `plate`, `white` | the shared colours of `vehicles.rs` (`ROLE_COLOURS`) |
 | `c_RRGGBB` | any other colour, in sRGB (`c_RRGGBBAA` when not opaque: no model has one; a parked vehicle is drawn opaque with it, a driven car refuses it) |
 | `vertex_colours` | triangles whose corners differ in colour, kept as a colour attribute (no model has any now) |
@@ -1141,27 +1207,35 @@ nodes, has the plain name, and each further roughness adds its value in hundredt
 
 Paint is told from other colours by building the model in a second palette colour (and more,
 where the second leaves a face open) and seeing what changes with it as the same share of
-the paint. La Scheggia has one paint, and there it is told by the colour alone (a multiple
-of the green).
+the paint.
 
-La Piera's cabin under the open roof is written in the colours its faces have, without
-the daylight the game brightens them with (`piera_cabin::sky_lit`): the game adds the
-daylight when it draws the file. (Files written before had it in their colours, with a
-`paint_1388889`: the red paint brightened until its red is full. Write them again.)
+La Piera's cabin under the open roof is in her file in the colours its faces have. The daylight
+that falls through the roof is the game's, put on as it draws the file (`cloth_roof::daylight`): a
+file with the daylight in its colours would have it twice.
 
 | Extra | On | What it is |
 |---|---|---|
-| `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m] |
-| `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the unlit shift lamps) |
-| `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. Without it the lever leans by the car's gate in code, where it has one |
+| `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m]. Where la Scheggia sits on her chassis comes from the one in the game's own file, whichever file is drawn |
+| `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the lit shift lamps) |
+| `m7_lit_below_limiter` | a `shift_lamp_` node | how far below the engine's limiter the lamp lights [rpm], 0 to 2800: with 400 it lights at 6800 rpm on an engine limited to 7200, at 7100 on one limited to 7500 |
+| `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. |
+| `m7_dial_values` | a needle | the values at the two ends of its scale, the first 0, in km/h or rpm: `[0, 160]` |
+| `m7_dial_deg` | a needle | where the needle points there, in degrees clockwise from straight up as the driver sees it: `[-135, 135]` |
+| `m7_unshadowed` | a cabin (`cabin...`) | true: the cabin, with all that moves or sits in it, is lit as if the roof cast no shadow into it. One cabin node says it for all |
+| `m7_see_through` | the material `glass` | the glass' opacity in the see-through body modes. Without it, 0.15/0.62 of its own (`model_extras::FAINTER`) |
+| `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_rear` |
+| `m7_tied_at` | a `rod_` node | the rod's end in that node's own frame, in the file's axes [m] |
+| `m7_radius` | a `rod_` node | the rod's radius [m] |
+| `m7_springs_hidden` | the root of a driven car | the wheels whose springs the game draws no rod for, a space between them: `wheel_fl wheel_fr` (la Paciosa's front struts, inside the wings) |
+| `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
+| `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |
 
-Left out, as the game draws them from the physics each frame: the suspension links, the
-rods tied to a rigid axle, la Scheggia's de Dion tube, the strain-coloured frame and the
-contact shadow. La Piera's cloth between closed and open is built as it moves. Of the
-game's materials the files carry colour, opacity, roughness and double sides, and not: that
-the shift lamps are drawn at full brightness whatever the light (`unlit`), the reflectance
-(0.7 on the glass of the driven cars but la Scheggia, the engine's 0.5 elsewhere), and `metallic` (0 on
-every part written, and written as 0).
+Left out, as the game draws them from the physics each frame: the suspension links, la Scheggia's de
+Dion tube, the strain-coloured frame and the contact shadow. La Piera's cloth is built as it moves
+(`cloth_roof`). Of the game's materials the files carry colour, opacity, roughness and double sides,
+and not: that the shift lamps are drawn at full brightness whatever the light (`unlit`), the
+reflectance (0.7 on the glass of the driven cars but la Scheggia, the engine's 0.5 elsewhere), and
+`metallic` (0 on every part written, and written as 0).
 
 To work on a model in an open Blender window together with a coding session, run
 `tools/blender-bridge.py` once in that window (Scripting tab, or
@@ -1201,25 +1275,30 @@ have no direction of their own: their normals are left out, and their number is 
 
 ### Drawing the parked vehicles from files
 
-`7m --models DIR` (or `M7_MODELS=DIR` in the environment; the option wins) draws a parked
-kind from `DIR/parked/KIND.glb` when that file is there, else from the full file of the car
-it is, `DIR/cars/CAR.glb` ([below](#one-file-for-the-driven-car-and-the-parked-one)),
-everywhere the kind is parked: the lot and the roadsides, the merged mesh of `low`,
-`--show-vehicle`. A kind with neither is built in code, and so is every kind without the
-option. `--export-models DIR` writes such a
-folder to start from:
+Every run draws the parked kinds and the cars from the model files in the game
+([below](#the-model-files-in-the-game)). `7m --models DIR` (or `M7_MODELS=DIR` in the
+environment; the option wins) is for trying a file of one's own: a parked kind is then drawn
+from `DIR/parked/KIND.glb` when that file is there, else from the full file of the car it is,
+`DIR/cars/CAR.glb` ([below](#one-file-for-the-driven-car-and-the-parked-one)), everywhere
+the kind is parked: the lot and the roadsides, the merged mesh of `low`, `--show-vehicle`.
+What the folder does not have is the game's own. A folder that is not there, or has no model
+in it, stops the run, as a file that breaks the rules does: no run builds a model in code in
+a file's place:
 
 ```sh
-7m --export-models my-models       # then edit my-models/parked/paciosa.glb in Blender
+mkdir -p my-models/parked && cp assets/models/parked/lepre.glb my-models/parked/   # then edit it in Blender
 7m --models my-models --show-vehicle paciosa,mustard --orbit 30,15,8
 ```
 
-The export options write the models built in code (`--models` with one of them is refused;
-`M7_MODELS` is not read there). `--selftest`, `--replay`, `--where`, `--check-world`,
-`--merge-world`, the `--bake-*` tools, `--ffb-test` and `--ffb-trace` draw nothing and do
-not read the folder either. The colliders and the wheels' places come from the kind's
-figures (`vehicles::spec`), not from the file. The code is `crates/m7-app/src/models.rs`;
-the names are `model_contract.rs`'s, which the export uses too.
+The export options write the parked kinds as built in code and the cars' files as the game has them
+(`--models` with one of them is refused; `M7_MODELS` is not read there). `--replay`, `--where`,
+`--check-world`, `--merge-world`, `--ffb-test` and `--ffb-trace` draw nothing and do not read the
+models. `--selftest` draws nothing either, and before its verdict reads the game's own model files
+as a start does (its `models:` line), so a package whose files are refused fails it. `--bake-world`
+and `--check-bricks` build pictures with parked cars in them and read the models as a run does. The
+colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.
+The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s, which the export
+uses too.
 
 The files are read once at the start, a line each with the triangles and the time taken. A
 `.glb` in `DIR/parked` that is not a kind's name (`salon.glb`, `Paciosa.glb`) or in
@@ -1279,7 +1358,7 @@ when it is parked. Which kind is which car is one table, `VehicleKind::car` in `
 | `peperina` | `peperina` | `cars/peperina.glb` |
 | `camoscio` | `camoscio` | `cars/camoscio.glb` |
 | `paciosa` | `paciosa` | `cars/paciosa.glb` |
-| `berta` | `bus` | `cars/bus.glb` (one model: the driven bus is built from la Berta's figures) |
+| `berta` | `bus` | `cars/bus.glb` (one model: la Berta is the bus parked) |
 | `lepre`, `codamozza` | none yet | only `parked/KIND.glb` |
 
 `DIR/parked/KIND.glb` wins over the car's file. It may itself be a full file: it is read as
@@ -1298,9 +1377,10 @@ built in code are, though the file's nodes carry the driven car's camber and toe
 as is its limit of 5 degrees (`models::UPRIGHT`; the cars have 3 at most), past which a node
 counts as turned on purpose and stays as it is.
 
-The colour of `glass` in a file is the tint of the driven car's see-through glass. Driven,
-the glass is drawn see-through with it, as clear as `GlassTint` says; parked, glass is drawn
-solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`), the
+The colour and the opacity of `glass` in a file are the driven car's see-through glass, as it is
+drawn with the body solid. In the see-through body modes it is fainter, by a share the game has or
+as `m7_see_through` on the material says. All the glass of a file is of one kind. Parked, glass is
+drawn solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`), the
 same for a kind from code or from a file.
 
 Driven, glass is drawn from the front of its faces only (la Scheggia's from both), so the
@@ -1313,14 +1393,13 @@ Two separate sheets back to back are not a closed pane: both are drawn. The rule
 closed piece in `glass` for a window, which is why nothing else may be in it. Parked, all the
 faces are drawn: solid glass hides its own inner ones.
 
-A sheet of glass that stands off the body over its opening (la Piera's, 4 to 10 mm) lets
-the sun through the step when the car is parked: lines of light in its shadow. So a parked
-car taken from a full file gets a rim on such a sheet, 20 mm inwards from each edge that the
-glass does not share with the body (`models::rim`; the depth is an assumption, twice the
-largest step). It is 92 triangles on la Piera, 12 on la Peperina and none on the
-others built in code. Closed panes need none, and of two sheets back to back the one that
-faces out gets it. With it the lines are closed; one faint speck of a few pixels remains in
-la Piera's shadow, its cause not found.
+A sheet of glass that stands off the body over its opening (il Camoscio's, 8 to 20 mm) lets the sun
+through the step when the car is parked: lines of light in its shadow. So a parked car taken from a
+full file gets a rim on such a sheet, 20 mm inwards from each edge that the glass does not share
+with the body (`models::rim`; the depth is an assumption, twice the largest step of the models built
+in code). It is 48 triangles on il Camoscio and none on the others. Closed panes need none, and of
+two sheets back to back the one that faces out gets it. With it the lines are closed; one faint
+speck of a few pixels remains in la Piera's shadow, its cause not found.
 
 Refused, and the run stops: what is said above of names, structure, figures that are no
 numbers, scales and turns; a part without triangles; faces of glass or see-through faces in
@@ -1366,22 +1445,23 @@ counts in the width. Height and length are then the whole car's, mirrors and all
 
 `DIR/cars/CAR.glb` of the same folder, named as `--car` names it (`paciosa.glb`,
 `piera.glb`), is what that car is drawn from when it is driven: from the start, after a
-change of car, and after a change of its paint or tyres. A car without a file is built in
-code. All six cars can come from a file. The code is `crates/m7-app/src/model_car.rs`.
+change of car, and after a change of its paint or tyres. A car without a file there is
+drawn from the game's own. All six cars can come from a file. The code is `crates/m7-app/src/model_car.rs`.
 
 To try an edit made in Blender:
 
-1. `7m --export-models my-models` (or `--export-car paciosa my-models/cars/paciosa.glb`).
+1. `mkdir -p my-models/cars && cp assets/models/cars/paciosa.glb my-models/cars/` (the
+   game's own file; or the whole car as built, `target/models/paciosa/paciosa.glb` after
+   `models/build.sh paciosa`). What is to stay goes into the car's script in `models/`.
 2. Open `my-models/cars/paciosa.glb` in Blender (File, Import, glTF 2.0) and edit it. Keep the
    names of the nodes and the materials, and a part's origin where it should turn.
 3. File, Export, glTF 2.0: format glTF Binary, **Include: Cameras** and **Custom
-   Properties** on (the game keeps its own cameras; the properties carry a lever's gate,
-   `m7_gate_deg`), +Y Up on and, if you used modifiers,
+   Properties** on (the driver's eye is a camera's place, and the properties carry the
+   dials' scales, the lever's gate and more), +Y Up on and, if you used modifiers,
    Apply Modifiers on, to the same file. Files not edited can be deleted from the folder.
-   What is then drawn: a car without its file in `cars/` comes from code; a parked kind
-   without its file in `parked/` comes from its car's file in `cars/`, and from code only when
-   that is not there either. `--export-models` writes `parked/` too, and those files win: an
-   edited `cars/paciosa.glb` is seen parked only once `parked/paciosa.glb` is removed.
+   What is then drawn: a car without its file in `cars/` is the game's own; a parked kind
+   without its file in `parked/` comes from its car's file in `cars/`, the folder's before
+   the game's. A file in `parked/` wins over the car's for that kind.
 4. `7m --models my-models --car paciosa`. The file is read at the start: start again to see the
    next edit.
 
@@ -1391,25 +1471,23 @@ How the game knows what is what:
 |---|---|
 | which part is the steering wheel, a wheel, the lever, a needle | the node's name |
 | what it turns about | the node: its origin is the pivot (the hub, the lever's foot, the dial's middle), and its turn gives the axis. The column is the steering wheel node's own Z, a needle turns about its own Z. Moving or turning the node in Blender moves the pivot or tilts the axis |
-| how it moves | code. A needle: clockwise over 270 degrees from zero at the lower left to the car's own full scale (`CarDef::speedo`; the engine's limiter for the rev counter), and the steering wheel by the car's own steering gear, on every car whose file has the node. The lever leans by its gate: the node's own `m7_gate_deg`, else the car's gate in code. For each car (`model_car::works`): a dial with another law, the gate of a lever that gives none, at what engine speed a shift lamp lights. The steering angle, the speeds and the gear are the physics' |
-| a part the car built in code does not have | needles and a steering wheel may be added to any car. A lever where its node gives `m7_gate_deg` or the car has a gate in code: else it is refused, and belongs in the `cabin`. A node of any other name needs code first |
-| where the car sits on the chassis | as the car built in code does, whatever the file holds: the file is in that model's frame (`model_car::frame`) |
+| how it moves | code turns it, by what its node says. A needle goes along its scale (`m7_dial_values`, `m7_dial_deg`; `car_view::DialScale`), and the HUD's dials go to the same top. The lever leans by its gate (`m7_gate_deg`). The steering wheel turns by the car's own steering gear (`CarDef::wheel_turn`), on every car whose file has the node, and each shift lamp lights as far below the engine's limiter as it says (`m7_lit_below_limiter`), whichever engine is fitted. The steering angle, the speeds and the gear are the physics' |
+| a part the car does not have in the game's file | needles, a steering wheel, a lever and rods may be added to any car (rods to one with an `axle_rear`). A node of any other name needs code first |
+| where the car sits on the chassis | the middle of the kind's four wheels (`VehicleSpec`) comes on the middle of the physics' four, whatever the file holds (`model_car::frame`); la Scheggia, which is no parked kind, sits where the game's own file of her says the chassis' origin is (`m7_chassis_origin`, `model_car::own_files_frame`) |
 | whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a model moved as a whole, or four wheels moved alike, is found. (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
-| where the cameras are | code (`CarDef`'s cameras); nothing in a file moves them. `camera_forward` and `camera_back` are where the driver's eye is, ahead and looking back, for the work in Blender; the line printed at the start says how far each is from the game's |
+| where the cameras are | the cockpit camera stands at `camera_forward`, carried with the model as it stands on the chassis (`car_view::DriversEye`): moving the node moves the eye. Looking back it goes over the shoulder by the car's own figures (`CarCamera::look_back`), and the line printed at the start says how far `camera_back` is from there. The cameras outside are code (`CarDef`'s) |
 
-From the file: every mesh with its colours and roughness, the glass' colour, and the places
-and turns of the steering wheel, needles, lever and shift lamps, and the lever's gate where
-its node gives one. Still from code: the
-suspension links, the rods tied to a rigid axle, the strain-coloured frame, the contact
-shadow, la Piera's cloth roof (built as it moves; the file's `roof_fabric` and
-`roof_lining` are read and checked, and drawn only parked: the closed cloth, not the
-lining), what is shown when (the roof's cabins, the
-lamps), and how clear the glass is in each body mode (`GlassTint`: the opacity in the file
-is for the look in Blender and changes nothing in the game). The start prints that in one
-line, and one line for each file: nodes, triangles, the eyes' distances, what it is parked as,
-and the time taken, nearly all of it building the car's physics to check the wheels against:
-0.1 to 0.2 s a car,
-and 0.2 s for all six, which are read side by side (on an Apple laptop).
+From the file: every mesh with its colours and roughness, the glass' colour and how clear it is, the
+driver's eye, the places and turns of the steering wheel, needles, lever and shift lamps, the dials'
+scales and the lever's gate, the rods tied to the axle, which springs do not show, and whether the
+cabin is lit without the roof's shadow. Still from code: the suspension links, the strain-coloured
+frame, the contact shadow, la Piera's cloth roof and the daylight through it (`cloth_roof`, built as
+it moves; the file's `roof_fabric` and `roof_lining` are read and checked, and drawn only parked:
+the closed cloth, not the lining), and what is shown when (the roof's cabins, the lamps, the body
+modes). The start prints that in one line, and one line for each file: nodes, triangles, the
+driver's eye, the seats that have a marker (`seats: driver, passenger`), what it is parked as, and
+the time taken, nearly all of it building the car's physics to check the wheels against: 0.1 to 0.2
+s a car, and 0.2 s for all six, which are read side by side (on an Apple laptop).
 
 The common checks of the table above hold (names, faces, scales, turns, textures,
 materials), with the car's own parts in place of the kind's six; a `cabin` and a
@@ -1417,9 +1495,11 @@ materials), with the car's own parts in place of the kind's six; a `cabin` and a
 (`body`, `glass`, the cabins) may come in pieces, `body_2`, `body_3`, each with a roughness
 of its own (but for the glass). The driven car may be of any size; as a parked kind the same
 file's size is compared with the kind's figures and said (above). A file of more than 1,000,000
-corners is refused (`models::CORNERS`, parked kinds too), and one with more than twice the
-triangles of the car built in code gets a `WARNING` in its line and is drawn: twice is an
-assumption (`model_car::MANY`), not a measured cost. Besides:
+corners is refused (`models::CORNERS`, parked kinds too). A driven car's budget is 3,000 triangles,
+the driver apart (`models::DRIVEN_BUDGET`; an assumption, not a measured cost). A file of the
+folder over it is drawn, and its line says `WARNING: 8516 triangles, a driven car's budget is 3000`;
+la Piera's says so as she is, her cabin being in her file twice. A test holds the game's own files
+to the same figure, and hers to 9,000 (`model_files`). Besides:
 
 | What is checked | Message |
 |---|---|
@@ -1427,15 +1507,26 @@ assumption (`model_car::MANY`), not a measured cost. Besides:
 | one roughness on a node, within 0.001: the game draws a node with one material | `node "body" has materials of 2 roughnesses (0.50, 0.90): the game draws a node with one` |
 | one roughness for all of the glass | `the glass nodes have roughnesses from 0.12 to 0.77: the game draws all the glass with one` |
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
-| no faces on `camera_forward` or `camera_back` | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
-| a lever with a gate: its own `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1; or the car's gate in code | `node "gear_lever" has no `m7_gate_deg`, and the game has no gate of its own for this car: ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
+| no faces on `camera_forward`, `camera_back` or a rod's node | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
+| a lever with a gate: `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1 | `node "gear_lever" has no `m7_gate_deg`: give the node ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
+| a needle with a scale: two values, the first 0 (the HUD's dials start there) and the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there`; `... starts at 20: a dial is to start at 0, as the HUD's dial of the same car does` |
+| a shift lamp with its place under the limiter, 0 to 2800 rpm (an assumption, to find a lamp that says the engine speed itself) | `node "shift_lamp_2": `m7_lit_below_limiter` is to be the lamp's distance below the limiter in rpm; it is not there`; `... is to be from 0 to 2800 rpm; it is 6050` |
+| a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_rear); it is "axle"` |
+| glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
+| the wheels of `m7_springs_hidden` | `the root's `m7_springs_hidden` is to name wheels, a space between them (wheel_fl, wheel_fr, wheel_rl, wheel_rr); it is "front"` |
+| a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |
+| a figure and an outfit that are there | `node "seat_driver": there is no figure "tall" (the figures: figure)`, `node "seat_driver": the figure "figure" has no outfit "smart" (its outfits: racer, suit)` |
+| no faces on a figure's marker | `node "seat_driver" has faces: a figure's marker is a place only, and nothing on it is drawn` |
+| a marker on the root, a hand's on the root or the steering wheel, the driver's on the wheel | `node "hand_r" hangs on "body": a figure's marker like it hangs on the root or "steering_wheel"`; `node "hand_r" does not hang on "steering_wheel", which the driver holds` |
+| both feet for each seat | `no node "foot_l", for "seat_driver"` |
 | `glass` on the `glass` node and nowhere else | `node "body" has faces of glass: they belong in the node "glass"` |
 
-The extras are not needed, but for a lever's gate (Blender drops them when Custom Properties
-is off: a lever then leans by the car's gate in code, and is refused on a car that has none).
-Where the others are there and disagree with what the game finds, the file's line says so and
-the run goes on:
-`m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
+The extras matter, and Blender drops all of them when Custom Properties is off: a needle without its
+scale, a lever without its gate and a rod without its end are refused. Without `m7_figure` the
+figure every car shares sits there, without `m7_outfit` in its first outfit, and a driver's hand
+marker that stands on the root is refused without its `m7_parent`. Where `m7_chassis_origin` or
+`m7_hidden` is there and disagrees with what the game finds, the file's line says so and the run
+goes on: `m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
 "cabin_open" is not what the game does`.
 
 A moving part the file leaves out is said in its line too, so that a still part is known at
@@ -1449,57 +1540,184 @@ Peperina's wheels are written on its slicks and scaled to the road tyres when it
 
 Paint is put on by the materials' names, as on the parked kinds, and what else a car varies
 with its colour's number stays as written: la Paciosa's vinyl roof, la Peperina's
-livery. In anthracite a cabin built in code has its painted metal dull, as it sorts the
-black trim out by its colour; from a file it keeps the gloss it was written with.
-`--export-car` writes the colour of a tool run.
+livery. The gloss of each material is the file's in every paint. `--export-car` writes the file's
+own colour.
 
 ### The cars made in Blender
 
 `models/` holds the sources of the cars modelled in Blender: the build scripts, the files they
-start from and the style rules. `models/README.md` says how to build one; the results go to
-`target/models/`, as `KEY/KEY.glb` with the car's key on the root node, the name the game looks
-for. Of these the game reads four with `--models DIR`, from `DIR/cars/`: il Camoscio, la
-Peperina, la Paciosa and the bus. La Lepre's goes into `DIR/parked/` and has not been tried
-there under this name yet; those of la Scheggia, la Piera and la Codamozza have parts the reader
-does not know, and la Zeppa and la Scatoletta are not in the game. The game does not read
-`models/`, and the cars it draws by default are still the ones built in code. A test
-(`cargo test -p m7-app --test model_sources`) holds `models/` and `assets/models/` free of
-`.blend` files and of paths of the machine a file was made on.
+start from and the style rules. `models/build.sh` builds them (below) and each car's README
+lists its steps; the results go to `target/models/`, as `KEY/KEY.glb` with the car's
+key on the root node. The game reads the whole file of la Scheggia, and of il Camoscio, la
+Peperina, la Paciosa and the bus with the driver's markers their `people` script adds
+(`models/shared/people.py`). For la Piera, la Codamozza and la Lepre a last script of the
+car's writes the file as the game reads it today (la Piera's roof states joined, the two
+parked cars their outside only); these go when the reader takes the whole files. La Zeppa and
+la Scatoletta are not in the game. A test (`cargo test -p m7-app --test model_sources`) holds
+`models/` and `assets/models/` free of `.blend` files and of paths of the machine a file was
+made on.
 
 ### The model files in the game
 
-`assets/models/` holds the file of every car (`cars/CAR.glb`) and every parked kind
-(`parked/KIND.glb`), in git. They are compiled into the game, natively and on the web
-(`crates/m7-app/src/model_files.rs`), and are what `--export-models` writes: the models built
-in code, the parked ones in palette colour 0.
+`assets/models/` holds the cars as modelled, built from their sources in `models/`: one file
+for each car the game drives (`cars/CAR.glb`), from which its kind is parked too, and a parked
+file for each kind that is no car of the game's (`parked/codamozza.glb`, `parked/lepre.glb`,
+`parked/berta.glb`). They are in git and compiled into the game, natively and on the web
+(`crates/m7-app/src/model_files.rs`). The van's file is still the model built in code, as
+`--export-models` writes it, and a test holds it to a fresh export.
 
-`7m --models builtin` (or `M7_MODELS=builtin`; in the browser `?models=builtin`) draws every
-vehicle from them, read and checked by the same code as a folder's; without the option the
-models are built in code. A folder of one's own is still `--models DIR`; one that is
-called `builtin` is given as `./builtin`. A parked vehicle from a file has the variant the file
-was written with, in every paint (above), so the lot looks a little different from the one
-built in code: every parked Piera has the same roof, every Peperina the same livery.
+Every run draws every vehicle from them, on the desktop and in the browser, read and
+checked at the start by the same code as a folder's (`--models DIR`, above); the lines of a
+run that begin `builtin/` are theirs. A parked vehicle from a
+file has the variant the file was written with, in every paint (above): every parked Piera
+has the same roof, every Peperina the same livery. The run's first lines say what each file
+gave and where a parked car is not the size of its kind's figures or over its budget.
 
-Their numbers are the shortest text that reads back to the same value, and a test reads all
-of them back to the bit, so no corner moves by being written.
-
-A test holds each file to a fresh export, byte for byte on the system they are made on (macOS
-on ARM) and elsewhere part by part (places, triangles, materials, cameras and data, lengths
-within 0.01 mm), as another system's maths library may round a sine another way. So after a
-change of a builder, of the export or of a car's rest position:
+`models/build.sh` builds them with Blender 5.3.1:
 
 ```sh
-7m --export-models assets/models
-(cd assets/models && shasum -a 256 cars/*.glb parked/*.glb)   # its lines into packaging/models.txt
+models/build.sh                 # every car; the game's files into assets/models/, each with its built.txt
+models/build.sh piera lepre     # these cars only
+models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
+models/build.sh --open paciosa  # build one and open its .blend
 ```
 
-and build again, as the files are compiled in. `packaging/models.txt` lists the checksums, and
-a test holds it to the files. A new car or kind needs its file here: `model_files.rs` does not
-compile without it.
+`models/cars/<car>/built.txt` is written by a build: the Blender that ran, every file the
+build depends on (`models/build.sh`, the car's scripts, all the shared steps, its starting
+file, and for la Codamozza il Camoscio's sources) and the file the game reads, each with its SHA-256. A test
+(`cargo test -p m7-app built_txt`) holds its lines to the files, so a script changed without a
+new build fails, and so does a file changed by hand. `packaging/models.txt` lists the
+checksums of all the files compiled in, and a test holds it to them:
 
-They add 2.33 MB to every build. On the web, where the reader came in with them, the
-release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB (after `wasm-bindgen`, 73.52 to
-76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December 2026 without `wasm-opt`.
+```sh
+(cd assets/models && shasum -a 256 cars/*.glb parked/*.glb people/*.glb)   # its lines into packaging/models.txt
+```
+
+Build the game again after either, as the files are compiled in. A new car or kind needs its
+file here: `model_files.rs` does not compile without it. After a change of the van's builder
+or of the export, `7m --export-models` into a scratch folder gives its new `parked/berta.glb`.
+The figures' files (`people/*.glb`, [below](#figures)) are made in Blender and not exported.
+
+They add 1.34 MB to every build (ten files, the figure's among them, 25 December 2026). The web build's size has
+not been measured with these files; with the thirteen written from the builders before
+them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB
+(after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
+2026 without `wasm-opt`.
+
+### Figures
+
+A figure is the driver or a passenger of a driven car: one file, `people/NAME.glb`, for every
+car. Every driven car has a driver, whose place is in the car's file (the plan is
+`docs/superpowers/specs/2026-12-23-car-figures-design.md`). The code is
+`crates/m7-app/src/figure.rs`, and what a figure must have and may measure is one table,
+`figure_contract::CONTRACT`.
+
+The game's figures are in `assets/models/people/` and compiled in with the cars' files
+(`model_files::PEOPLE`): a new one is a file put there, its line in that list and its line in
+`packaging/models.txt`. With `--models DIR`, `DIR/people/NAME.glb` takes the place of the
+game's figure of that name, or is one more beside them; the rest are the game's. A figure's
+file that breaks the contract stops the run, as a car's does.
+
+There is one figure now, `figure`, with two outfits: `racer` (racing overalls, an open helmet
+with a comb) and `suit` (a dark suit and tie, a hat and glasses).
+
+**Who sits there** is what the seat's marker says (`m7_figure`, `m7_outfit`); where it says
+nothing, the figure every car shares, which is the one named `figure`
+(`figure_contract::SHARED`), in its first outfit in name order. One more file in the folder
+changes no car: it sits where a marker names it. A name that is not there is
+refused. Only the driver's seat is taken for now (`model_car::OCCUPIED`). The run prints who
+sits where: `scheggia: "seat_driver": NAME (OUTFIT), N triangles`.
+
+**How it sits** (`Figure::posed`), the same for every figure and car:
+
+- The trunk's pivot is on the seat's marker, turned as the marker. The head is at the trunk's
+  top, level in the car.
+- A leg goes from its hip joint to `foot_*`, then an arm from its shoulder to `hand_*`, or to
+  the figure's `rest_*` on the thigh where the car has no such marker. Both parts keep their
+  length: the knee goes up and the elbow down, square to the limb, turned outwards by the
+  figure's degrees. A part's side axis is the car's right made square to its length.
+- A limb that is too short for its marker is drawn straight towards it, and the run says by how
+  much; so it does for one too long to fold to it.
+- Each hand goes round with the steering wheel, on the place its marker has on the rim, for the
+  figure's first degrees each way (`m7_hands_fixed_deg`: 35), and holds there beyond while the
+  rim slides through it. The arm follows it every frame (`car_view::update_arms`), by the
+  wheel's own angle.
+
+The figure is part of the body in every body mode. The driver's head, with what it wears, is
+not drawn in the view from the driver's own eyes (`car_view::hide_heads`, by render layers, so
+that another player's view and the minimap still have it); its shadow in the scene's sun stays.
+A ghost keeps its head.
+
+**Where the game's own cars seat it** is held by a test
+(`model_car::tests::every_car_seats_its_driver`), in every car's own file:
+
+- Each hand's place is at most 2 cm from the steering wheel's rim, on its own side of the
+  wheel. The rim is every triangle of `steering_wheel` whose corners all lie beyond 0.75 of
+  the mesh's largest radius about the node's axis (an assumption that parts rim from spokes
+  in the six files).
+- Straight under the hip point the first face of the body or the cabin that looks up is 3 to
+  12 cm down: the cushion. (An assumption: the six files have 3.4 to 9.8 cm, 25 December 2026,
+  and the floor at the feet is 21 cm down and more.)
+- The hip point is at most 2 cm to a side of the steering wheel's centre. (An assumption.)
+- The lowest point of each shoe, on the posed figure, is between 0.2 cm in and 2 cm over the
+  first face under it that looks up: the floor or a pedal. (An assumption; the six files have
+  0.35 to 0.5 cm.)
+- Legs and arms are long enough for their places, the wheel straight and turned as far as the
+  hands go with it, each way.
+- No thigh and no shin is in the steering wheel, the wheel straight. Each is taken as a round bar
+  about the line from joint to joint, as thick as its mesh is wide, and the wheel as a full
+  plate of its largest radius, as thick as its rim. (An assumption, on the strict side: a
+  knee between two spokes counts as in the wheel.)
+- The middle line of a thigh or a shin, from joint to joint, goes through no face of the body or
+  the cabin. This is the line alone: up to half the limb's width can be in the body unseen.
+
+It does not check the head against the roof, the arms against the doors, the trunk and the legs,
+or the legs in their full thickness: `models/check-seating.py` measures those (`models/README.md`,
+"The driver's place").
+
+The figure stands in its file, arms down, facing the nose of the car (glTF's +Z), its origin at
+the hip point. The nodes, with `_l` and `_r` for the figure's own left and right:
+
+| Node | What it is |
+|---|---|
+| `figure` | the one root |
+| `torso` | the trunk, its pivot at the hip point; it ends at the head's pivot |
+| `head` | the bare head, its pivot at the neck's top |
+| `upper_arm_*`, `forearm_*` | an arm, pivots at the shoulder and the elbow; the glove is the forearm's |
+| `thigh_*`, `shin_*` | a leg, pivots at the hip joint and the knee; the shoe is the shin's |
+| `grip_*`, `sole_*` | places without faces, under `forearm_*` and `shin_*`: where the arm ends in the hand and the leg on the floor |
+| `rest_*` | a place without faces under `thigh_*`: where an idle hand lies |
+| `eye` | a place without faces under `head`; not needed and not used |
+| any other | a part of an outfit, with `m7_follows` |
+
+The pieces hang on the root, or each on the one before it. Material names are the figure's
+own: an outfit colours them by name.
+
+| Extra | On | What it is |
+|---|---|---|
+| `m7_follows` | a part of an outfit | what it moves with: `torso` or `head` |
+| `m7_outfits` | the root | the outfits, a table (as text, or as it is): `{NAME: {"nodes": [parts it puts on], "hide": [pieces it covers], "colours": {MATERIAL: "RRGGBB"}}}`. Where nobody says which, the first in name order. Without it the figure is its body alone |
+| `m7_elbow_out_deg`, `m7_knee_out_deg` | the root | how far elbows and knees are turned outwards |
+| `m7_hands_fixed_deg` | the root | how far the hands go round with the steering wheel, each way: 10 to 90 (an assumption) |
+
+(`m7_hands_reach_deg` and `m7_hand_lift` on the root of the game's figure are for the hands'
+shuffle, the plan's step 5; the game does not read them.)
+
+What is measured: a piece's length from pivot to pivot, or to the place it ends in (the
+head's is its own height); its width and depth, the whole extent of its mesh across that line,
+with what an outfit puts on it, in the outfit where that is most; the distance between the
+shoulders and between the hip joints, and their height over the hip point; the seated height,
+from the hip point to the top of what is on the head with the trunk upright. Each has a least
+and a most in the table. **They are first ranges, an assumption**: the one figure there is with
+15 % either way, until they are measured in the cars. A file outside them is refused with
+everything that is wrong with it. So is one whose mesh lies away from its joint (it starts at
+its pivot, stops at its end and lies about the line between them, within a few centimetres:
+`figure_contract::OVER`, `ASIDE`), or has see-through faces. More than 512 triangles in an outfit
+get a `WARNING`:
+
+```
+people/tall.glb: thigh_l is 0.520 m long, the contract allows 0.366 to 0.494
+```
 
 ## Challenges
 
@@ -1525,8 +1743,13 @@ marks that stand at its start before it is accepted: the start box (`start`: its
 and the run's way) and the flag (`flag`: its pole and the way its cloth flies). On the
 earth a point is a latitude and longitude and a way a compass bearing (`heading_deg`); on
 the lot a point is the lot's metres and a way a car's yaw (`yaw_deg`). Nothing of a
-challenge is baked into a scene: every entry on a scene stands its box and flag, and the
-parked cars keep clear of them when the scene loads (`parking::clear_of_starts`). The
+challenge is baked into a scene: an entry's box and flag stand only where its course is
+built on the ground (`course_run::built`, the courses the run reads; an entry with no
+course file has none), drawn by one path on every ground (`world::spawn_start`): on the
+lot and its deck at sea the loop's and the yard's box stands where the list's `start`
+puts it, of the size its course gives (`Course::start_box`, until `circuit.json` and
+`yard.json` carry it), and the coast run's where its file's `box` does; and the parked cars keep clear of the coast run's when its road
+scene loads (`parking::clear_of_starts`). The
 coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the
 log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is
@@ -1535,13 +1758,14 @@ line and field, and the game's own list is used. With `7m --watch-challenges` th
 reads the copies of the list and of `coast.json` again a second after they are saved
 (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
 is checked against the coast road's scene when that is the one driven, and the scene is
-rebuilt round the car (`Sim::reload_scene`, as `--watch-scene` does), so the painted
-boxes, the flags and the course's marks move to where the files now put them. What is
+rebuilt round the car (`Sim::reload_scene`), so the painted
+boxes, the flags and the course's marks move to where the files now put them. The boxes of the Scrub Loop and the Test Yard, on the lot and on its deck in the
+bricks, keep the place they were drawn at until the next launch. What is
 built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next
 save. A coast run under way is not changed: the change waits until it is over. The list
-is also read by the globe (a ring at every challenge on the earth) and the records
+is also read by the globe (a ring at every challenge whose run the side shown holds) and the records
 pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does). The lot's two challenges still draw
 their starts from their courses in code; a test checks their entries against them. The list was written once
 from the game as it stood (the coast run's flag where the game used to search for a clear
@@ -1568,7 +1792,7 @@ by its path), the line and the field, and the scene has no timed run.
 
 A copy in the user's folder, `challenges/coast.json` in the data folder (`M7_HOME` when
 set), is read before the built-in one: edit a copy there and start the game again to try
-a change, or run `7m --scene tusa-cefalu --watch-challenges` and see it a second after
+a change, or run `7m --scene world --watch-challenges` and see it a second after
 each save. A split moved, added or taken away shows in the split list and on the road;
 the finish line moved changes the length (its gate's `posts` and the `board` are points
 of their own: move them with it). The file's rules are read too (`off_route_m`, the
@@ -1737,13 +1961,13 @@ force feedback) is built by hand with a script, not in CI:
     web/build.sh
     python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
 
-`web/dist/` holds the page, the JS and wasm, and `assets/scenes/tusa-cefalu.m7scene` (69 MB, copied from
-`$M7_SCENES` or `assets/scenes/`; `SCENES="" web/build.sh` leaves it out). wasm-opt is used when it is installed
+`web/dist/` holds the page, the JS and wasm. It drives the parking lot: the world scene's
+bricks are not read in the browser yet, and `?scene=world` stops with the words `--scene world`
+has on a machine without bricks. wasm-opt is used when it is installed
 (`WASM_OPT=0` skips it). Serve the folder from any static web server.
 
-Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?quality=low|medium|high`
-(default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`,
-`?models=builtin` ([the model files in the game](#the-model-files-in-the-game)).
+Options go in the address: `?quality=low|medium|high`
+(default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.
 
@@ -1754,8 +1978,8 @@ thread only when something the browser does not have asks for it (the world's re
 when a world is first shown, `world_view::Readers`), and take the time from
 `bevy::platform::time::Instant`. The test `browser_tests` reads the source as the web build
 has it and fails at every such line that is not listed there with the reason it is never
-reached. The world scene is not in the web build: `?scene=world` starts in the parking lot,
-the loading line saying why.
+reached. No condition on the web build decides what the game does: work beside the frame goes
+through `aside`, a request through `world_fetch::net`, and the rest is the same code.
 
 ## iPad build
 
