@@ -9,24 +9,28 @@
 #
 # Run it from anywhere; it works in the repository's root. What is built goes to
 # target/models/<car>/. built.txt, beside a car's scripts, lists the Blender that built it, every
-# file its build read (`in`) and the file the game reads (`out`), each with its SHA-256; a test
-# holds the lines to the files (`cargo test -p m7-app built_txt`). A build stops at its first
-# failing step and then writes nothing into assets/models/.
+# file its build depends on (`in`: this script, the car's scripts, the shared steps, the files
+# it starts from) and the file the game reads (`out`), each with its SHA-256; a test holds the
+# lines to the files (`cargo test -p m7-app built_txt`). All the named cars are built first: if
+# any step fails, nothing is written into assets/models/ or models/cars/.
 set -eu
 cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
 ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
 BLENDER=${BLENDER:-blender}
+BUILT=""    # the cars built in this run
 
 sum() {
+    [ -f "$1" ] || { echo "build.sh: no file $1" >&2; exit 1; }
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
     else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-# Blender with nothing of the caller's environment but what it needs to start.
+# Blender with nothing of the caller's environment but what it needs to start, and with its
+# factory settings, so no preference or add-on of the user's has a part in a build.
 b() {
-    env -i PATH="$PATH" HOME="$HOME" "$BLENDER" -b --python-exit-code 1 "$@" >>"$LOG" 2>&1 ||
+    env -i PATH="$PATH" HOME="$HOME" "$BLENDER" -b --factory-startup --python-exit-code 1 "$@" >>"$LOG" 2>&1 ||
         { echo "build.sh: $CAR: a step failed, see $LOG" >&2; exit 1; }
 }
 
@@ -50,11 +54,25 @@ reads() {
 
 # Every source of a car, sorted: its scripts, the shared steps, and what `reads` names.
 sources() {
-    { ls models/cars/"$1"/build/*.py models/shared/*.py; reads "$1" | tr ' ' '\n'; } | sort -u
+    { echo models/build.sh; ls models/cars/"$1"/build/*.py models/shared/*.py; reads "$1" | tr ' ' '\n'; } |
+        LC_ALL=C sort -u
+}
+
+# Is $1 one of the cars?
+known() {
+    for k in $ALL; do [ "$k" = "$1" ] && return 0; done
+    echo "build.sh: no car '$1' (the cars: $ALL)" >&2; exit 2
+}
+
+# Il Camoscio's finished file, for the cars that read it: built in this run, never an older one.
+camoscio_first() {
+    case " $BUILT " in *" camoscio "*) ;; *) build camoscio ;; esac
 }
 
 # Build one car into target/models/<car>/; the game's file, if it has one, is $T/game.glb.
 build() {
+    known "$1"
+    case $1 in codamozza | scatoletta) camoscio_first ;; esac
     CAR=$1; K=models/cars/$CAR; T=target/models/$CAR; LOG=$T/build.log
     rm -rf "$T"; mkdir -p "$T"; : >"$LOG"
     case $CAR in
@@ -81,7 +99,6 @@ build() {
             b --python $K/build/001-build.py -- $K/start.glb $T/bus.blend
             cp $T/bus.glb $T/game.glb ;;
         codamozza)
-            [ -f target/models/camoscio/camoscio.glb ] || (build camoscio)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/codamozza.blend --python $K/build/002-parked-export.py -- $T/game.glb ;;
         lepre)
@@ -92,22 +109,24 @@ build() {
             b --python $K/build/001-build.py -- models/cars/paciosa/start.glb $T -
             b $T/zeppa.blend --python $K/build/002-export.py ;;
         scatoletta)
-            [ -f target/models/camoscio/camoscio.glb ] || (build camoscio)
             b --python $K/build/001-build.py -- models/cars/codamozza/start.glb $T - ;;
-        *) echo "build.sh: no car '$CAR' (the cars: $ALL)" >&2; exit 2 ;;
     esac
+    BUILT="$BUILT $CAR"
     echo "built $CAR in $T"
 }
 
-# The car's file into assets/models/ and its built.txt, after a build that passed.
+# The car's file into assets/models/ and its built.txt, after every build passed: both are
+# made whole beside their places and then moved there.
 keep() {
     CAR=$1; OUT=$(out_of "$CAR"); [ -n "$OUT" ] || return 0
-    cp "target/models/$CAR/game.glb" "assets/models/$OUT"
-    {
-        echo "blender $HAVE"
-        for f in $(sources "$CAR"); do echo "in   $(sum "$f")  $f"; done
-        echo "out  $(sum "assets/models/$OUT")  assets/models/$OUT"
-    } >"models/cars/$CAR/built.txt"
+    NEW=target/models/$CAR/built.txt
+    echo "blender $HAVE" >"$NEW"
+    for f in $(sources "$CAR"); do h=$(sum "$f"); echo "in   $h  $f" >>"$NEW"; done
+    h=$(sum "target/models/$CAR/game.glb"); echo "out  $h  assets/models/$OUT" >>"$NEW"
+    cp "target/models/$CAR/game.glb" "assets/models/$OUT.new"
+    mv "assets/models/$OUT.new" "assets/models/$OUT"
+    cp "$NEW" "models/cars/$CAR/built.txt.new"
+    mv "models/cars/$CAR/built.txt.new" "models/cars/$CAR/built.txt"
     echo "kept assets/models/$OUT and models/cars/$CAR/built.txt"
 }
 
@@ -127,7 +146,10 @@ case ${1:-} in
     --open)
         [ $# -eq 2 ] || { echo "build.sh --open CAR" >&2; exit 2; }
         build "$2"; exec "$BLENDER" "target/models/$2/$2.blend" ;;
+    -*) echo "build.sh: no option '$1' (--check, --open CAR)" >&2; exit 2 ;;
     *)
         [ $# -gt 0 ] || set -- $ALL
-        for c in "$@"; do build "$c"; keep "$c"; done ;;
+        for c in "$@"; do known "$c"; done
+        for c in "$@"; do build "$c"; done
+        for c in "$@"; do keep "$c"; done ;;
 esac

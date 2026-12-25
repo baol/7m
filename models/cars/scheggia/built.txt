@@ -1,4 +1,5 @@
 blender 5.3.1
+in   65926b299d85f133c45958f7914ec5d6f2875eb81b79b2f1ab921a5cec58e5ec  models/build.sh
 in   338ec23c7db60783357b6ebab770e08904549b08121de2ce1db92519ff19ca58  models/cars/scheggia/build/001-build.py
 in   f789ad62fa84b76f4ec47b72875155b33bdf445c02f2836eaf5bb441f1bb07e6  models/cars/scheggia/build/002-game-export.py
 in   26a3e4371b113bc4d2b8bbbb590dc738a78c86c4a338fb21f90388ef28e6c8da  models/cars/scheggia/start.glb

@@ -622,17 +622,15 @@ fn run(args: Vec<String>) {
         std::process::exit(if ok { 0 } else { 1 });
     }
 
-    // This run's own car models, before anything draws one (`models`): a wrong file stops the
-    // run.
-    if let Some(source) = models::source(&args) {
-        if let Err(e) = models::install(&source) {
-            #[cfg(target_arch = "wasm32")]
-            return web::failed(&e);
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                eprintln!("7m: {e}");
-                std::process::exit(1);
-            }
+    // The car models, before anything draws one (`models`): the game's files, and a folder's
+    // over them. A wrong file stops the run; nothing is built in code in its place.
+    if let Err(e) = models::install(models::source(&args).as_deref()) {
+        #[cfg(target_arch = "wasm32")]
+        return web::failed(&e);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
         }
     }
 

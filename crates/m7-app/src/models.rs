@@ -3,12 +3,14 @@
 //! parked kind made of it (`Parked`) that takes any paint. A parked kind comes from a file of
 //! its own or from the full file of the car it is (`VehicleKind::car`).
 //!
-//! In this stage the models are built in code (`vehicles`) and files can stand in for them,
-//! kind by kind: a folder's, or those compiled into the game (`model_files`), chosen with
-//! `--models DIR`, `--models builtin` or `M7_MODELS` (`install`, once at the start).
-//! The driven cars' files are read here too and drawn by `model_car`.
+//! A run of the game draws every car and every parked kind from its file: the files compiled
+//! into the game (`model_files`), read once at the start (`install`), and over them those of
+//! a folder given with `--models DIR` or `M7_MODELS`, the modeller's way to try a file before
+//! a build. The driven cars' files are read here too and drawn by `model_car`.
 //! `vehicles::build` and `build_body` ask here first, so whoever uses them draws the file.
-//! A file with something wrong stops the run and says everything that is wrong with it.
+//! A file with something wrong stops the run and says everything that is wrong with it; no
+//! run falls back to a model built in code. (The builders in `vehicles` are still what the
+//! tests and the export tools use, which read no files.)
 //!
 //! Read on the CPU, at once: the parked cars on `low` are merged into the buildings' mesh,
 //! and the checks need the triangles.
@@ -1140,11 +1142,11 @@ pub fn in_use() -> Option<&'static Registry> {
     FROM_FILES.get()
 }
 
-/// What `--models` takes for the files compiled into the game (`model_files`). (A folder of
-/// that name is `./builtin`.)
+/// How the files compiled into the game (`model_files`) are called in the run's lines.
 pub const BUILT_IN: &str = "builtin";
 
-/// The models for this run, a folder or `BUILT_IN`: `--models DIR`, else `M7_MODELS`.
+/// A folder of models to try in this run over the game's own: `--models DIR`, else
+/// `M7_MODELS`.
 pub fn source(args: &[String]) -> Option<String> {
     crate::cli::value(args, "--models")
         .or_else(|| std::env::var("M7_MODELS").ok())
@@ -1325,8 +1327,8 @@ pub fn load(dir: &Path) -> Result<Registry, String> {
     registry(parked, cars, wrong)
 }
 
-/// The models compiled into the game, every kind and every car.
-pub fn built_in() -> Result<Registry, String> {
+/// The files compiled into the game: the parked kinds' own, and the cars'.
+fn game_files() -> (Vec<Found>, Vec<Found>) {
     let here = |index: usize, name: String, bytes: &'static [u8]| Found {
         index,
         name: format!("{BUILT_IN}/{name}"),
@@ -1334,20 +1336,66 @@ pub fn built_in() -> Result<Registry, String> {
     };
     let kinds = VehicleKind::ALL.into_iter().enumerate();
     let cars = CarKind::ALL.into_iter().enumerate();
-    registry(
-        kinds
-            .filter_map(|(i, k)| {
-                Some(here(
-                    i,
-                    format!("parked/{}.glb", k.name()),
-                    model_files::parked(k)?,
-                ))
-            })
-            .collect(),
-        cars.map(|(i, k)| here(i, format!("cars/{}.glb", k.key()), model_files::car(k)))
-            .collect(),
-        Vec::new(),
-    )
+    let parked = kinds.filter_map(|(i, k)| {
+        Some(here(
+            i,
+            format!("parked/{}.glb", k.name()),
+            model_files::parked(k)?,
+        ))
+    });
+    let cars = cars.map(|(i, k)| here(i, format!("cars/{}.glb", k.key()), model_files::car(k)));
+    (parked.collect(), cars.collect())
+}
+
+/// The models compiled into the game, every kind and every car.
+pub fn built_in() -> Result<Registry, String> {
+    let (parked, cars) = game_files();
+    registry(parked, cars, Vec::new())
+}
+
+/// The game's models with those of the folder `dir` in their place: `DIR/cars/CAR.glb` for a
+/// car's, `DIR/parked/KIND.glb` for a parked kind's (which wins over the car's file for that
+/// kind, the game's car file too). Every other model is the game's. A folder that is not
+/// there or holds no model, and any `.glb` in it that is no model's name, stop the run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_over(dir: &Path) -> Result<Registry, String> {
+    if !dir.is_dir() {
+        return Err(format!("{}: no such folder of models", dir.display()));
+    }
+    let (parked, cars) = (dir.join("parked"), dir.join("cars"));
+    let folders = format!("{} and {}", parked.display(), cars.display());
+    let mut wrong: Vec<String> = glb_names(dir)?
+        .iter()
+        .map(|n| format!("{}: models are read from {folders}", dir.join(n).display()))
+        .collect();
+    let kinds = VehicleKind::ALL.map(|k| k.name());
+    let keys = CarKind::ALL.map(|k| k.key());
+    let mut parked = found_in(&parked, &kinds, &mut wrong);
+    let mut cars = found_in(&cars, &keys, &mut wrong);
+    if wrong.is_empty() && parked.is_empty() && cars.is_empty() {
+        return Err(format!(
+            "no model in {folders} (parked: {}; cars: {})",
+            kinds.join(", "),
+            keys.join(", ")
+        ));
+    }
+    let (game_parked, game_cars) = game_files();
+    // (A kind whose car's file is the folder's is parked from that file, as in the game.)
+    let tried = |k: usize| {
+        let car = VehicleKind::ALL[k].car();
+        cars.iter().any(|f| Some(CarKind::ALL[f.index]) == car)
+    };
+    let more: Vec<Found> = game_parked
+        .into_iter()
+        .filter(|g| !parked.iter().any(|f| f.index == g.index) && !tried(g.index))
+        .collect();
+    parked.extend(more);
+    let more: Vec<Found> = game_cars
+        .into_iter()
+        .filter(|g| !cars.iter().any(|f| f.index == g.index))
+        .collect();
+    cars.extend(more);
+    registry(parked, cars, wrong)
 }
 
 /// The models of these files; `wrong`: what was wrong with where they are.
@@ -1394,16 +1442,27 @@ fn registry(
     Ok(out)
 }
 
-/// Take the models of `source` (`source()`) for the rest of the run.
-pub fn install(source: &str) -> Result<(), String> {
-    let models = match source {
-        BUILT_IN => built_in()?,
+/// Read the models for the rest of the run: the game's, and over them those of the folder
+/// `over` (`source()`). Every kind and every car has its model then, or the run stops.
+pub fn install(over: Option<&str>) -> Result<(), String> {
+    let models = match over {
+        None => built_in()?,
         #[cfg(not(target_arch = "wasm32"))]
-        dir => load(Path::new(dir))?,
-        // (`web::args_from_query` lets no other name through.)
+        Some(dir) => load_over(Path::new(dir))?,
+        // (`web::args_from_query` passes no folder on.)
         #[cfg(target_arch = "wasm32")]
-        _ => return Err("a browser has no folder of models".into()),
+        Some(_) => return Err("a browser has no folder of models".into()),
     };
+    for k in VehicleKind::ALL {
+        if !models.parked.iter().any(|(p, _)| *p == k) {
+            return Err(format!("no model of the parked {}", k.name()));
+        }
+    }
+    for k in CarKind::ALL {
+        if models.car(k).is_none() {
+            return Err(format!("no model of the car {}", k.key()));
+        }
+    }
     FROM_FILES
         .set(models)
         .map_err(|_| "the models are already read".to_string())
@@ -2459,7 +2518,8 @@ pub(crate) mod tests {
             as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).1
         };
         // (A file with everything in the body, as they were before the mirrors had nodes.)
-        let says = |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene_whole(CarKind::Paciosa), edit);
+        let says =
+            |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene_whole(CarKind::Paciosa), edit);
         let plain = says(&|_| ());
         assert!(!plain.contains("figures"), "{plain}");
         let mirror = |s: &mut glb::Scene, side: f32| {
@@ -2660,10 +2720,7 @@ pub(crate) mod tests {
     /// height that leaves out the mirrors of a body that has them too.
     #[test]
     fn with_mirror_nodes_all_the_body_is_the_width() {
-        for (kind, y) in [
-            (VehicleKind::Camoscio, 1.0),
-            (VehicleKind::Peperina, 0.95),
-        ] {
+        for (kind, y) in [(VehicleKind::Camoscio, 1.0), (VehicleKind::Peperina, 0.95)] {
             let mut s = parked_scene(kind, 0);
             let made = |s: &glb::Scene| {
                 read("test.glb", &glb::write(s), &contract::parked(kind))
@@ -2775,7 +2832,11 @@ pub(crate) mod tests {
         std::fs::write(cars.join("paciosa.glb"), &good).unwrap();
         let got = load(&dir).unwrap();
         for kind in CarKind::ALL {
-            assert_eq!(got.car(kind).is_some(), kind == CarKind::Paciosa, "{kind:?}");
+            assert_eq!(
+                got.car(kind).is_some(),
+                kind == CarKind::Paciosa,
+                "{kind:?}"
+            );
         }
         let parked: Vec<_> = got.parked.iter().map(|(k, _)| *k).collect();
         assert_eq!(parked, [VehicleKind::Paciosa], "the same car parked");

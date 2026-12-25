@@ -1,6 +1,6 @@
 //! The car models that are in the game: the files of `assets/models`, compiled in, on every
 //! platform and in the web build. `models` reads them as it reads a folder's
-//! (`--models builtin`).
+//! (what every run draws: `models::install`).
 //!
 //! They are the cars as modelled, built from their sources in `models/` (`models/README.md`):
 //! one file for each car, from which its kind is parked too, and a parked file for each kind
@@ -36,7 +36,10 @@ pub fn parked(kind: VehicleKind) -> Option<&'static [u8]> {
         VehicleKind::Berta => Some(file!("parked/berta.glb")),
         VehicleKind::Codamozza => Some(file!("parked/codamozza.glb")),
         VehicleKind::Lepre => Some(file!("parked/lepre.glb")),
-        VehicleKind::Piera | VehicleKind::Paciosa | VehicleKind::Camoscio | VehicleKind::Peperina => None,
+        VehicleKind::Piera
+        | VehicleKind::Paciosa
+        | VehicleKind::Camoscio
+        | VehicleKind::Peperina => None,
     }
 }
 
@@ -55,7 +58,8 @@ mod tests {
     /// and its scene.
     fn all() -> Vec<(String, glb::Scene)> {
         let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), driven_scene(k)));
-        let kinds = VehicleKind::ALL.map(|k| (format!("parked/{}.glb", k.name()), parked_scene(k, 0)));
+        let kinds =
+            VehicleKind::ALL.map(|k| (format!("parked/{}.glb", k.name()), parked_scene(k, 0)));
         cars.into_iter().chain(kinds).collect()
     }
 
@@ -256,10 +260,10 @@ mod tests {
         assert!(!alike(name, &here, &data), "the root's data");
     }
 
-    /// Every number of the 13 files, read as the game reads it, has the bits of the f32 it was
-    /// written from: the places, turns, colours, cameras and properties, which are text in the
-    /// file (`glb`'s shortest), and the corners, which are not. So nothing moves by being
-    /// written. (`the_files_are_the_export` holds the files to these bytes.)
+    /// Every number of the 13 models built in code, written and read as the game reads it,
+    /// has the bits of the f32 it was written from: the places, turns, colours, cameras and
+    /// properties, which are text in the file (`glb`'s shortest), and the corners, which are
+    /// not. So nothing moves by being written.
     #[test]
     fn every_number_comes_back_to_the_bit() {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
@@ -364,6 +368,23 @@ mod tests {
             .filter(|l| !l.is_empty() && !l.starts_with('#'));
         let listed: Vec<&str> = lines.collect();
         assert_eq!(listed, want, "the lines should be:\n{}", want.join("\n"));
+        // And the folder holds these files and no other (`.DS_Store` apart, which git ignores).
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+        let mut there = Vec::new();
+        for folder in ["cars", "parked"] {
+            for entry in std::fs::read_dir(root.join(folder)).unwrap() {
+                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+                if name != ".DS_Store" {
+                    there.push(format!("{folder}/{name}"));
+                }
+            }
+        }
+        there.sort();
+        let names: Vec<&str> = want.iter().map(|l| &l[66..]).collect();
+        assert_eq!(
+            there, names,
+            "assets/models holds other files than the game's"
+        );
     }
 
     /// Read as a run reads them, they are every kind and every car; a kind still built in
@@ -377,33 +398,50 @@ mod tests {
         for k in CarKind::ALL {
             assert!(files.car(k).is_some(), "{k:?}");
         }
+        let mut over = Vec::new();
         for k in VehicleKind::ALL {
             let a = files.vehicle(k, 0, true).unwrap_or_else(|| panic!("{k:?}"));
             if FROM_CODE.contains(&k) {
                 let b = vehicles::assemble_with(None, k, 0, true);
                 assert_eq!(a.triangles(), b.triangles(), "{k:?} {}", PALETTE[0].0);
             }
+            if a.triangles() > vehicles::budget(k) {
+                over.push((k, a.triangles()));
+            }
+        }
+        // A parked car within its kind's budget, but la Piera: her whole file gives 3,486
+        // triangles parked against 3,000, which the run says at its start. A known miss,
+        // held here so that it does not grow and no other joins it.
+        let kinds: Vec<VehicleKind> = over.iter().map(|o| o.0).collect();
+        assert_eq!(kinds, [VehicleKind::Piera], "over their budget: {over:?}");
+        for (_, tris) in over {
+            assert!(tris <= 3486, "{tris}");
         }
     }
 
     /// `models/cars/<car>/built.txt`, written by `models/build.sh`, is what the car's file
     /// here was built from: every `in` and `out` line's checksum is its file's now, so a
     /// source changed without a new build, or a file here changed by hand, fails; every file
-    /// here but those of `FROM_CODE` is the `out` of its car; and no build read a file that
-    /// its list leaves out (its own scripts and the shared ones).
+    /// here but those of `FROM_CODE` is the `out` of its car; and the list names the build
+    /// script, the car's own scripts and the shared ones. (The starting files and another
+    /// car's sources a build reads are `build.sh`'s to list: its `reads`.)
     #[test]
     fn built_txt_holds_the_files() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let read = |path: &str| {
-            std::fs::read(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
-        };
+        let read = |path: &str| std::fs::read(root.join(path)).unwrap_or_default();
         let scripts = |dir: &str| -> Vec<String> {
-            let entries = std::fs::read_dir(root.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
+            let entries =
+                std::fs::read_dir(root.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
             let names = entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
-            names.filter(|n| n.ends_with(".py")).map(|n| format!("{dir}/{n}")).collect()
+            names
+                .filter(|n| n.ends_with(".py"))
+                .map(|n| format!("{dir}/{n}"))
+                .collect()
         };
         let cars = CarKind::ALL.map(|k| (k.key().to_string(), format!("cars/{}.glb", k.key())));
-        let kinds = VehicleKind::ALL.into_iter().filter(|k| !FROM_CODE.contains(k));
+        let kinds = VehicleKind::ALL
+            .into_iter()
+            .filter(|k| !FROM_CODE.contains(k));
         let kinds = kinds.filter(|k| parked(*k).is_some());
         let kinds = kinds.map(|k| (k.name().to_string(), format!("parked/{}.glb", k.name())));
         let mut wrong = Vec::new();
@@ -433,6 +471,7 @@ mod tests {
             assert_eq!(out, [format!("assets/models/{file}")], "{list}");
             let mut need = scripts(&format!("models/cars/{car}/build"));
             need.extend(scripts("models/shared"));
+            need.push("models/build.sh".to_string());
             for path in need.iter().filter(|p| !ins.contains(p)) {
                 wrong.push(format!("{list}: no line for {path}"));
             }

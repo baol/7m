@@ -712,16 +712,14 @@ pub static OPTIONS: &[Opt] = &[
     Opt {
         name: "--models",
         short: None,
-        takes: Takes::Value("DIR|builtin"),
+        takes: Takes::Value("DIR"),
         group: Group::Window,
-        about: "Draw the parked vehicles and the driven cars from GLB files: DIR/parked/KIND.glb\n\
-                or DIR/cars/CAR.glb, where there is one, stands in for that kind's or car's own\n\
-                model, in every paint (--export-models writes such a folder). A car's file also\n\
-                gives the same car parked, where DIR/parked has none (la Berta is il Bus's). A\n\
-                file that breaks the rules stops the run and says why. The environment\n\
-                variable M7_MODELS=DIR does the same. builtin: the files that are in the game,\n\
-                every kind and every car (a folder of that name is ./builtin). A folder is for\n\
-                the desktop only; builtin is in the web build too (?models=builtin).",
+        about: "Try car models of one's own: DIR/cars/CAR.glb or DIR/parked/KIND.glb, where\n\
+                there is one, takes the place of the game's own file of that car or parked\n\
+                kind, in every paint; the rest are the game's. A car's file also gives the same\n\
+                car parked, where DIR/parked has none. A file that breaks the rules stops the\n\
+                run and says why, as does a folder with no model in it. The environment\n\
+                variable M7_MODELS=DIR does the same. Desktop only.",
         values: || {
             let cars = crate::cars::CarKind::ALL.map(|k| k.key()).join(", ");
             format!("KIND: {}; CAR: {cars}", vehicle_names().join(", "))
@@ -729,7 +727,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--models builtin --show-vehicle paciosa,mustard --orbit 30,15,8",
+        example: "--models target/models/game --show-vehicle paciosa,mustard --orbit 30,15,8",
     },
     // --- controllers, wheel, tuning
     Opt {

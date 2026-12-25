@@ -2,11 +2,14 @@
 
 ## Unreleased
 
-- For developers: the car models in `assets/models/` are now the cars as modelled, built
-  from their sources by `models/build.sh`; `7m --models builtin` draws them, with the wheel,
-  seats, dials and lever of each cabin. A parked car of a kind the game drives comes from
-  its car's file. Each car's `built.txt` ties its file to its scripts, held by a test. A
-  plain start draws the models built in code as before.
+- The cars and the parked cars are drawn from their models: every cabin has its modelled
+  steering wheel, seats, dials and lever, and the bodies their modelled shapes. The models
+  are files in the game, built from their sources in the repository (`models/build.sh`;
+  each car's `built.txt` ties its file to its scripts). A run no longer builds a car in
+  code: a model file that is refused stops the start and says which. For developers:
+  `--models DIR` now tries a folder's files over the game's own, `--models builtin` and
+  `?models=builtin` are gone, and a parked car of a kind the game drives comes from its
+  car's file.
 - In the world scene (bricks from a folder, a zip or a download) the challenges' start
   boxes and flags stand where they stand on the scene files, and the records pane opens on
   the challenge whose box is nearest the car. Bricks baked from now on carry no painted
@@ -169,8 +172,8 @@
   driver's views ahead and over the shoulder as cameras. `tools/blender-roundtrip.py` takes a
   file through Blender and back and says what changed (see docs/developing.md).
 - For developers: the sources of the cars modelled in Blender are in `models/`: the scripts
-  that build them, the files they start from and the style rules. The game does not read them
-  yet; `models/README.md` says how to build a car.
+  that build them, the files they start from and the style rules. `models/README.md` says how
+  to build a car.
 - For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
   is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
   for each kind that has one and paints it in every colour. A file that breaks the rules

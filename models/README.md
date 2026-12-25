@@ -44,7 +44,7 @@ not there.
 
 A folder's name is the car's key, and so are the name of the finished file and of its root node:
 the game looks for a car it drives as `cars/<key>.glb` and for a parked kind that is no car of
-its own as `parked/<key>.glb`, and asks for the key on the root. `7m --models builtin` draws
+its own as `parked/<key>.glb`, and asks for the key on the root. The game draws
 the cars from `assets/models/` ("Car models as GLB files" in
 [docs/developing.md](../docs/developing.md)). The game reads the whole file of il Camoscio, la
 Peperina, la Paciosa and the bus; for la Scheggia, la Piera, la Codamozza and la Lepre the

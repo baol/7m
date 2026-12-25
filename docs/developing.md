@@ -454,7 +454,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); no window |
-| `--models DIR\|builtin` | draw the parked vehicles and the driven cars from GLB files, `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` (which also gives the same car parked), where there are some (see [Car models as GLB files](#car-models-as-glb-files)), a folder on the desktop only; `builtin`: from the files that are in the game (see [The model files in the game](#the-model-files-in-the-game)) |
+| `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)); the rest are the game's; desktop only |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | la Peperina's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
@@ -1190,13 +1190,15 @@ have no direction of their own: their normals are left out, and their number is 
 
 ### Drawing the parked vehicles from files
 
-`7m --models DIR` (or `M7_MODELS=DIR` in the environment; the option wins) draws a parked
-kind from `DIR/parked/KIND.glb` when that file is there, else from the full file of the car
-it is, `DIR/cars/CAR.glb` ([below](#one-file-for-the-driven-car-and-the-parked-one)),
-everywhere the kind is parked: the lot and the roadsides, the merged mesh of `low`,
-`--show-vehicle`. A kind with neither is built in code, and so is every kind without the
-option. `--export-models DIR` writes such a
-folder to start from:
+Every run draws the parked kinds and the cars from the model files in the game
+([below](#the-model-files-in-the-game)). `7m --models DIR` (or `M7_MODELS=DIR` in the
+environment; the option wins) is for trying a file of one's own: a parked kind is then drawn
+from `DIR/parked/KIND.glb` when that file is there, else from the full file of the car it is,
+`DIR/cars/CAR.glb` ([below](#one-file-for-the-driven-car-and-the-parked-one)), everywhere
+the kind is parked: the lot and the roadsides, the merged mesh of `low`, `--show-vehicle`.
+What the folder does not have is the game's own. A folder that is not there, or has no model
+in it, stops the run, as a file that breaks the rules does: no run builds a model in code in
+a file's place. `--export-models DIR` writes the models built in code as such a folder:
 
 ```sh
 7m --export-models my-models       # then edit my-models/parked/paciosa.glb in Blender
@@ -1445,14 +1447,13 @@ black trim out by its colour; from a file it keeps the gloss it was written with
 ### The cars made in Blender
 
 `models/` holds the sources of the cars modelled in Blender: the build scripts, the files they
-start from and the style rules. `models/build.sh` builds them (below) and `models/README.md`
-says what each step does; the results go to `target/models/`, as `KEY/KEY.glb` with the car's
+start from and the style rules. `models/build.sh` builds them (below) and each car's README
+lists its steps; the results go to `target/models/`, as `KEY/KEY.glb` with the car's
 key on the root node. The game reads the whole file of il Camoscio, la Peperina, la Paciosa
 and the bus. For la Scheggia, la Piera, la Codamozza and la Lepre a last script of the car's
 writes the file as the game reads it today (la Scheggia without the figure's markers, la
 Piera's roof states joined, the two parked cars their outside only); these go when the reader
-takes the whole files. La Zeppa and la Scatoletta are not in the game. The cars a plain start
-draws are still the ones built in code. A test
+takes the whole files. La Zeppa and la Scatoletta are not in the game. A test
 (`cargo test -p m7-app --test model_sources`) holds `models/` and `assets/models/` free of
 `.blend` files and of paths of the machine a file was made on.
 
@@ -1465,10 +1466,9 @@ file for each kind that is no car of the game's (`parked/codamozza.glb`, `parked
 (`crates/m7-app/src/model_files.rs`). The van's file is still the model built in code, as
 `--export-models` writes it, and a test holds it to a fresh export.
 
-`7m --models builtin` (or `M7_MODELS=builtin`; in the browser `?models=builtin`) draws every
-vehicle from them, read and checked by the same code as a folder's; without the option the
-models are built in code, which is what a plain start shows. A folder of one's own is still
-`--models DIR`; one that is called `builtin` is given as `./builtin`. A parked vehicle from a
+Every run draws every vehicle from them, on the desktop and in the browser, read and
+checked at the start by the same code as a folder's (`--models DIR`, above); the lines of a
+run that begin `builtin/` are theirs. A parked vehicle from a
 file has the variant the file was written with, in every paint (above): every parked Piera
 has the same roof, every Peperina the same livery. The run's first lines say what each file
 gave and where a parked car is not the size of its kind's figures or over its budget.
@@ -1483,8 +1483,8 @@ models/build.sh --open paciosa  # build one and open its .blend
 ```
 
 `models/cars/<car>/built.txt` is written by a build: the Blender that ran, every file the
-build read (the car's scripts, the shared steps, its starting file, and for la Codamozza il
-Camoscio's sources) and the file the game reads, each with its SHA-256. A test
+build depends on (`models/build.sh`, the car's scripts, all the shared steps, its starting
+file, and for la Codamozza il Camoscio's sources) and the file the game reads, each with its SHA-256. A test
 (`cargo test -p m7-app built_txt`) holds its lines to the files, so a script changed without a
 new build fails, and so does a file changed by hand. `packaging/models.txt` lists the
 checksums of all the files compiled in, and a test holds it to them:
@@ -1497,9 +1497,11 @@ Build the game again after either, as the files are compiled in. A new car or ki
 file here: `model_files.rs` does not compile without it. After a change of the van's builder
 or of the export, `7m --export-models` into a scratch folder gives its new `parked/berta.glb`.
 
-They add 2.33 MB to every build. On the web, where the reader came in with them, the
-release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB (after `wasm-bindgen`, 73.52 to
-76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December 2026 without `wasm-opt`.
+They add 1.31 MB to every build (nine files, 25 December 2026). The web build's size has
+not been measured with these files; with the thirteen written from the builders before
+them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB
+(after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
+2026 without `wasm-opt`.
 
 ## Challenges
 
@@ -1742,8 +1744,7 @@ force feedback) is built by hand with a script, not in CI:
 (`WASM_OPT=0` skips it). Serve the folder from any static web server.
 
 Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?quality=low|medium|high`
-(default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`,
-`?models=builtin` ([the model files in the game](#the-model-files-in-the-game)).
+(default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.
 
