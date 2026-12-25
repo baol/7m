@@ -1,5 +1,5 @@
 # Checks for pull requests, as two Linux jobs side by side so that the answer comes in
-# under 20 minutes:
+# about half an hour:
 #   game    the game built without warnings, its tests (with the baked scene fetched, so
 #           the tests that drive on it really run) and the self-test;
 #   crates  the tests of the physics, the scene crate and the MCP server, which need
@@ -7,28 +7,32 @@
 #
 # Runs for pull requests into main and when started by hand; never on a schedule. A newer
 # push to the same pull request cancels the run in progress. It also runs on main, but only
-# for a push that changes Cargo.lock or this file: a cache saved by a pull request can be
-# read by that pull request alone, so every new pull request would start cold unless main
-# holds one. Main's cache is missing after a new stable Rust, after a week in which nothing
-# read it, or when the run on main failed: start the workflow by hand on main then.
+# for a push that changes Cargo.lock or this file: that run saves the build cache every pull
+# request reads. Main's cache is missing after a new stable Rust, after a week in which
+# nothing read it, or when the run on main failed: start the workflow by hand on main then
+# (Actions, ci, Run workflow). Without it the game's build takes about 12.5 min, not 7.
+#
+# Only main saves a cache. One saved by a pull request is read by that pull request alone,
+# and theirs took half of the 10 GB GitHub keeps for the repository. One set of main's (both
+# jobs) is up to 1.6 GB; past 10 GB GitHub removes the ones read longest ago, so the set the
+# pull requests read goes last.
 #
 # Actions minutes are paid: these are Linux ARM runners (cheaper than x86-64, $0.005 a
-# minute at list price), and two jobs are billed as the sum of their minutes. Measured
-# with a cold cache: game 20.4 min, crates 14.5 min, billed as 36 min ($0.18), plus one
-# minute for the job that reports both under the name main's rule asks for. As one job
-# the same work took 24 to 26 min ($0.13) and left the scene tests out. macOS, Windows,
+# minute at list price), and the jobs are billed as the sum of their minutes, with one
+# minute for the job that reports both under the name main's rule asks for. macOS, Windows,
 # iOS and the packages stay in release.yml.
 #
-# By 18 Dec 2026 the game job had grown to 28.5 to 30 min on pull requests (its tests
-# alone about 20.5 min), so its time limit is 40 min: a limit only stops a run that hangs,
-# and a normal run costs the same ($0.15 for the game job). A run that hangs now costs at
-# most $0.20 for that job instead of $0.15.
+# On 24 Dec 2026 the game job took 50 min without main's cache (build 12, the tests' build
+# and run 36) and a run was billed as 67 min ($0.34). With the four longest tests left to the
+# Mac (below), two spots in the tests put right and main's cache in place, it is estimated at
+# 29 min, a run at 45 min ($0.23); runners differ by a quarter. The limit of 60 min only
+# stops a run that hangs ($0.30 for that job).
 #
-# By 23 Dec 2026 the game job no longer fits 40 min: with the cars read from model files
-# its tests alone run past 27 min (the model tests about 6 of them), after 14 min of
-# set-up and build, and the run of that day was stopped at the limit with no test
-# failing. The limit is 60 min: a normal run is now about 45 min ($0.23 for the game
-# job, up from $0.19 the day before), and a run that hangs costs at most $0.30.
+# The game's four longest tests are skipped here, by name in the Tests step: each many drives
+# over the lot's courses or the coast road, 45% of the tests' working time. They run in the
+# Mac's full round before every push (AGENTS.md, "Running and checking"); the list and
+# the reasons are in docs/developing.md. A test renamed there runs here again until its new
+# name is in the list.
 #
 # The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
 # its hashes are of a macOS build, and Linux's maths library differs in the last digits
@@ -53,6 +57,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CACHED: |
+    ~/.cargo/registry/index
+    ~/.cargo/registry/cache
+    ~/.cargo/git/db
+    target
   CARGO_INCREMENTAL: "0"
   RUSTFLAGS: -D warnings
 
@@ -84,13 +93,10 @@ jobs:
           rustup default stable
           echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - name: Cargo cache
-        uses: actions/cache@v4
+        id: cache
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
+          path: ${{ env.CACHED }}
           # A target folder built by another compiler is rebuilt whole, so the compiler's
           # version is part of the key and of the fallback.
           key: ci-game-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
@@ -101,9 +107,20 @@ jobs:
       - name: Build (no warnings)
         run: cargo build --release -p m7-app
       - name: Tests
-        run: cargo test --release -p m7-app --no-fail-fast
+        run: >
+          cargo test --release -p m7-app --no-fail-fast --
+          --skip course_tests::cutting_across_the_land
+          --skip loop_tests::the_trial_beside_the_carousel
+          --skip loop_tests::the_bowls_berm_gives_a_car_back
+          --skip road_eval::road_setup_beats_default_on_the_road
       - name: Self-test
         run: target/release/7m --selftest | tee "$RUNNER_TEMP/selftest.txt" && tail -n 1 "$RUNNER_TEMP/selftest.txt" | grep -qx "SELFTEST PASSED"
+      - name: Save main's cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CACHED }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   crates:
     name: crates (physics, scene, MCP server tests, web check)
@@ -125,13 +142,10 @@ jobs:
           rustup default stable
           echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - name: Cargo cache
-        uses: actions/cache@v4
+        id: cache
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
+          path: ${{ env.CACHED }}
           key: ci-crates-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ci-crates-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-
       - name: Baked scene
@@ -145,6 +159,12 @@ jobs:
       # (a check, not a build: no system packages are needed for it)
       - name: Web build compiles
         run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
+      - name: Save main's cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CACHED }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The one check main's rule asks for, under the name the single job had before it was
   # split. It runs whatever happened to the two jobs and passes only when both passed: a

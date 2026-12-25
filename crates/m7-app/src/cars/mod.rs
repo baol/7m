@@ -488,7 +488,7 @@ pub fn toggle_sunroof(kind: CarKind) -> bool {
 /// first (the state is the run's, not a test's); so do those that compare or move a cabin's
 /// frame (`peperina_cabin::model_offset`), which every build of the car writes.
 #[cfg(test)]
-pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub static SUNROOF_TEST_LOCK: test_views::RunLock = test_views::RunLock::new();
 
 /// Whether a car of `kind` has a roof that opens (`options::Role::Roof`: the city car's
 /// fabric roof): the car's own control works it (`has_own_control`).

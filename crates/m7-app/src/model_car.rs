@@ -1033,7 +1033,16 @@ mod tests {
     use bevy::mesh::VertexAttributeValues;
     use std::collections::BTreeMap;
 
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
+    /// For a test that only puts cars down as they come: beside the others that do.
+    fn lock() -> std::sync::RwLockReadGuard<'static, ()> {
+        crate::cars::SUNROOF_TEST_LOCK
+            .share()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// For a test that changes the run's state (`cars::SUNROOF_TEST_LOCK`): opens the roof,
+    /// fits other tyres, or puts another car in the car's place.
+    fn alone() -> std::sync::RwLockWriteGuard<'static, ()> {
         crate::cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1288,7 +1297,7 @@ mod tests {
     /// frame.
     #[test]
     fn a_car_from_a_file_moves_as_the_one_built_in_code() {
-        let _lock = lock();
+        let _lock = alone();
         for kind in CarKind::ALL {
             let n = kind.key();
             let mut apps = [
@@ -1374,7 +1383,7 @@ mod tests {
     /// The cup hatchback's wheels follow the tyre set, and the car is drawn anew for it.
     #[test]
     fn wheels_are_drawn_at_the_tyres_size() {
-        let _lock = lock();
+        let _lock = alone();
         let kind = CarKind::Peperina;
         let mut file = from_file(kind, &driven_scene(kind), None);
         let mut code = windowless_as(kind, DrawnAs::default());
@@ -1976,7 +1985,7 @@ mod tests {
     /// from a file to another: each time the new car's entities, and no others.
     #[test]
     fn changing_cars_between_code_and_file() {
-        let _lock = lock();
+        let _lock = alone();
         let paciosa = made(CarKind::Paciosa, &driven_scene(CarKind::Paciosa));
         let files = Registry::of(paciosa.unwrap_or_else(|e| panic!("{e}")).0);
         let files = Some(&*Box::leak(Box::new(files)));
