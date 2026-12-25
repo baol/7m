@@ -1238,7 +1238,8 @@ build reads (`v11`).
 The globe for choosing where to drive: `7m --globe` opens it over the game. Drag (or the
 arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
-it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
+it shows a map of the bricks, pictures of the ground from straight above (where the pack or
+the download has them; its bricks are plain squares otherwise); click a place on it and press Enter, and the view dives onto
 the place and comes down behind the car on the nearest road. Every challenge on the earth
 has a gold ring at its start box, named beside it close in; click inside the ring and
 press Enter, and the car lands in the box itself, facing the way the run goes. (The world

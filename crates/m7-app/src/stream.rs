@@ -1275,21 +1275,24 @@ pub(crate) fn far_casts(real_sky: bool) -> bool {
 // ---------------------------------------------------------------------------------------
 // The far field
 
-/// Base colour of far ground outside the scene's land cover, by height (the palette of
-/// `road_view::cover_rgb`: beach, grass, scrub, wood, bare high ground).
-pub(crate) fn far_base(y: f32) -> [f32; 4] {
+/// Base colour of far ground outside the scene's land cover: the class the baker gives land
+/// nothing maps (`Cover::unmapped`), its mean over a footprint of half-width `r`.
+pub(crate) fn far_base(x: f64, z: f64, y: f32, slope: f32, r: f64) -> [f32; 4] {
     use m7_scene::Cover;
-    road_view::cover_rgb(if y < 4.0 {
-        Cover::Sand
-    } else if y < 300.0 {
-        Cover::Grass
-    } else if y < 900.0 {
-        Cover::Scrub
-    } else if y < 1500.0 {
-        Cover::Trees
-    } else {
-        Cover::Rock
-    })
+    let here = Cover::unmapped(y as f64, slope as f64, x, z);
+    if matches!(here, Cover::Rock | Cover::Sand) {
+        return road_view::cover_rgb(here); // (of the height and slope alone)
+    }
+    let mut acc = [0f32; 4];
+    for dk in [-1.0, 0.0, 1.0] {
+        for di in [-1.0, 0.0, 1.0] {
+            let c = road_view::cover_rgb(Cover::unmapped(y as f64, slope as f64, x + di * r, z + dk * r));
+            for j in 0..4 {
+                acc[j] += c[j] / 9.0;
+            }
+        }
+    }
+    acc
 }
 
 /// Push one upward-facing triangle with per-vertex colours.
@@ -1439,7 +1442,7 @@ pub(crate) fn far_builder(
                 acc
             }
         } else {
-            far_base(y)
+            far_base(x, z, y, slope, r)
         };
         let jit = 0.5
             + 0.5 * (road_view::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);

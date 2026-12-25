@@ -12,10 +12,12 @@
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
 # Scene bricks (v11, what the game reads): DIR is the bricks' folder, or holds it as v11/, and
-# is the whole set to be online. What its lists name goes up, objects first, then each set's
-# licence (osm/, open/), the places, the lists and the index. A brick the bucket's lists hold
-# and DIR's do not stops the run: bake or copy it into DIR first. The rest below is said of
-# the older v10 objects; the reading back, the sizes and the order hold for both.
+# is the whole set to be online. What its lists name goes up, objects first (the globe's
+# pictures among them, where `7m --bake-top DIR` has made them), then each set's licence
+# (osm/, open/), the places, the pictures' lists, the lists and the
+# index. A brick the bucket's lists hold and DIR's do not stops the run: bake or copy it into
+# DIR first; so do pictures of a cell the bucket has and DIR does not. The rest below is said
+# of the older v10 objects; the reading back, the sizes and the order hold for both.
 #
 # One folder per version of the world's objects: DIR/vN/ goes to vN/ in the bucket, N the
 # game's m7_scene::world::WORLD_VERSION (10 now). Every area of a version is in that one
@@ -261,6 +263,21 @@ whole() {
   n=$(od -An -tu1 -j12 -N4 "$1" | awk 'NF { print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
   [ "$(size "$1")" = $((16 + $3 * n)) ]
 }
+# The pictures a list of them names, as "LEVEL CHECKSUM" lines (m7_scene::topview::TopList:
+# 26 bytes, their count the last four; rows of 17: the level, the cell's place, the checksum;
+# then, from version 2, 13 bytes of how they were made and from which bricks; the list's own checksum, 8). Fails
+# when the file is no whole list.
+pictures() {
+  local n more
+  [ "$(head -c 6 "$1")" = M7TOPS ] || return 1
+  n=$(od -An -tu1 -j22 -N4 "$1" | awk 'NF { print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
+  more=$([ "$(od -An -tu1 -j8 -N1 "$1" | tr -d ' ')" = 1 ] && echo 0 || echo 13)
+  [ "$(size "$1")" = $((26 + 17 * n + more + 8)) ] || return 1
+  od -An -v -tx1 -j26 -N$((17 * n)) "$1" | tr -d ' \n' | fold -w 34 | awk '
+    function swap(h,  k, o) { o = ""; for (k = 15; k >= 1; k -= 2) o = o substr(h, k, 2); return o }
+    BEGIN { level["0d"] = 13; level["0b"] = 11; level["09"] = 9 }
+    length($0) == 34 { print level[substr($0, 1, 2)], swap(substr($0, 19, 16)) }'
+}
 # The cells an index names, by their tokens.
 cells() {
   local id
@@ -287,10 +304,28 @@ if [ "$bricks" = 1 ]; then
     [ -n "$found" ] || die "$cell.$sum.$kind.m7z is listed and not in $root"
     printf '%s\t%s\n' "$VF/$found" "$root/$found"
   done < "$work/rows" > "$work/named"
+  # (the pictures there, once: a list names them by level and checksum)
+  for level in 13 11 9; do
+    for f in "$root/osm/$level"/*.top.m7p; do
+      [ -f "$f" ] || continue
+      f=${f##*/} sum=${f%.top.m7p}
+      printf '%s %s %s\n' "$level" "${sum##*.}" "$f"
+    done
+  done > "$work/there"
+  for f in "$root"/osm/5/*.top.m7l; do
+    [ -f "$f" ] || continue
+    pictures "$f" > "$work/pictures" || die "$f is not a whole list of pictures"
+    awk 'FILENAME == ARGV[1] { name[$1 " " $2] = $3; next }
+      { print $1, $2, (($1 " " $2) in name ? name[$1 " " $2] : "-") }' "$work/there" "$work/pictures" > "$work/found"
+    while read -r level sum name; do
+      [ "$name" != - ] || die "$f lists a picture of level $level, $sum, that is not in $root"
+      printf '%s\t%s\n' "$VF/osm/$level/$name" "$root/osm/$level/$name"
+    done < "$work/found"
+  done >> "$work/named"
   [ -s "$work/named" ] || die "$root lists no brick"
   { # the fixed names, in the order they go up
     for set in osm open; do printf '%s\n' "$set/LICENCE.txt"; done
-    for f in "$root"/osm/5/*.places "$root"/osm/5/*.list; do [ ! -f "$f" ] || printf 'osm/5/%s\n' "${f##*/}"; done
+    for f in "$root"/osm/5/*.places "$root"/osm/5/*.top.m7l "$root"/osm/5/*.list; do [ ! -f "$f" ] || printf 'osm/5/%s\n' "${f##*/}"; done
     echo index.m7i
   } | while read -r rel; do
     [ -f "$root/$rel" ] || die "$root has no $rel"
@@ -379,6 +414,17 @@ if [ "$bricks" = 1 ] && awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !
   cut -d' ' -f1,2 "$work/rows" | sort | comm -23 "$work/online" - > "$work/dropped"
   [ ! -s "$work/dropped" ] ||
     die "the bucket has $(wc -l < "$work/dropped" | tr -d ' ') objects of cells this folder does not hold ($(head -n 3 "$work/dropped" | tr '\n' ';') ...): the folder has to be the whole set"
+  # (the bucket's pictures stay when DIR has none: old ones over the new bricks)
+  while read -r cell; do
+    [ ! -f "$root/osm/5/$cell.top.m7l" ] || continue
+    key=$VF/osm/5/$cell.top.m7l
+    if [ "$public" = 1 ]; then
+      line=$(public_line "$key") || die "the public address does not answer for $key"
+    else
+      line=$(awk -v k="$key" '$1 == k { print; exit }' "$held")
+    fi
+    [ -z "$line" ] || die "the bucket has pictures of cell $cell and $root has none: draw them first (7m --bake-top $root)"
+  done < "$work/index-cells"
 fi
 
 # The held line of a key, if any.

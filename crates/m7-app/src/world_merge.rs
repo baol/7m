@@ -289,10 +289,10 @@ mod tests {
         let mut ds = directory_scene(d, kids(d, 4, &[(far, fs)]), Vec::new());
         ds.world.tile.as_mut().unwrap().area = name.into();
         write(&root, &crate::world_fetch::directory_name(d), &AreaParts::one(name, m7_scene::world::object_bytes(&ds.to_bytes())).to_bytes());
-        let pic = TopPicture { cell: tile, size: 2, rgba: vec![tag as u8; 16] }.to_bytes();
+        let pic = TopPicture { cell: tile, size: 2, rgba: vec![tag as u8; 16] }.to_bytes(m7_scene::topview::Form::Lossless);
         let psum = TopPicture::checksum(&pic);
         write(&root, &TopPicture::path(tile, psum), &pic);
-        write(&root, &TopList::path(d), &AreaParts::one(name, TopList { cell: d, pictures: vec![(tile, psum)] }.to_bytes()).to_bytes());
+        write(&root, &TopList::path(d), &AreaParts::one(name, TopList { cell: d, pictures: vec![(tile, psum)], made: None }.to_bytes()).to_bytes());
     }
 
     /// Two areas sharing a directory's cell, put into one folder in turn: both are in the

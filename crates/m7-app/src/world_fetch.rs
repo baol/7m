@@ -36,6 +36,7 @@ use m7_scene::s2cell::Cell;
 use std::path::PathBuf;
 
 use m7_scene::bricks::{FOLDER, INDEX};
+use m7_scene::topview::{TopList, TopPicture};
 use m7_scene::world::is_version_folder;
 
 /// `packaging/world.txt`: the bucket's base, when there is one.
@@ -51,6 +52,12 @@ pub const DOWNLOADS: usize = 4;
 /// The largest object accepted [bytes]. The largest of the Busa is 2.7 MB (a chunk at full
 /// geometry); this only stops a wrong answer from filling memory.
 const MAX_OBJECT: u64 = 64 << 20;
+
+/// A picture from above of a folder of scene bricks by its name there
+/// (`osm/<level>/<token>.<sum>.top.m7p`): its cell and checksum.
+fn picture_of(rel: &str) -> Option<(Cell, u64)> {
+    TopPicture::parse_path(rel.strip_prefix(m7_scene::bricks::OSM)?.strip_prefix('/')?)
+}
 
 /// An object's bytes by its name under the version folder (`13/<token>.<sum>.m7t`, ...),
 /// checked; from the source of this run.
@@ -427,7 +434,7 @@ pub fn verify(name: &Name, bytes: &[u8]) -> Result<(), String> {
                         .ok()
                         .and_then(|f| sealed_sum(&f))
                         .is_some(),
-                    _ => m7_scene::topview::TopList::from_bytes(part).is_ok(),
+                    _ => TopList::from_bytes(part).is_ok(),
                 };
                 if !whole {
                     return Err(format!("damaged or truncated (the part of {area})"));
@@ -611,14 +618,17 @@ mod native {
         /// A scene brick's object, list or index (`v11/`, `world_bricks`) by its name, from
         /// the address: an object (its checksum in its name) from the cache when it is there,
         /// else downloaded and checked; the lists and the index (fixed names) asked once a
-        /// run, the cache's copy used when the address does not answer.
+        /// run, the cache's copy used when the address does not answer. The globe's pictures
+        /// (`topview`) are objects like the others and their lists asked as the places are:
+        /// a folder may have none.
         fn get_brick(&self, rel: &str) -> Result<Vec<u8>, String> {
             use m7_scene::bricks;
             let named = bricks::parse_path(rel);
             let of_five = |end: &str| rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(end)).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
-            let places = of_five(".places");
-            let fixed = rel == bricks::INDEX || places || of_five(".list");
-            if named.is_none() && !fixed {
+            let (places, tops) = (of_five(".places"), of_five(".top.m7l"));
+            let picture = picture_of(rel);
+            let fixed = rel == bricks::INDEX || places || tops || of_five(".list");
+            if named.is_none() && picture.is_none() && !fixed {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
             let base = match &self.source {
@@ -637,12 +647,14 @@ mod native {
                 Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
                 None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
                 None if places => m7_scene::places::List::from_bytes(b).is_ok(),
+                None if tops => TopList::from_bytes(b).is_ok(),
+                None if picture.is_some() => picture.is_some_and(|(c, sum)| b.len() > 8 && TopPicture::checksum(b) == sum && TopPicture::from_bytes(b).is_ok_and(|p| p.cell == c)),
                 None => bricks::List::from_bytes(b).is_ok(),
             };
             if !fixed || asked {
                 if let Ok(b) = std::fs::read(&file) {
                     // (an object kept damaged is deleted and fetched again)
-                    if named.is_none() || good(&b) {
+                    if fixed || good(&b) {
                         self.used(rel, &file);
                         return Ok(b);
                     }
@@ -651,8 +663,10 @@ mod native {
             }
             let url = format!("{base}/{rel}");
             let mut last = String::new();
-            // (places are asked for once: without them the headers' are there)
-            let waits = if places { &[][..] } else { &self.waits[..] };
+            // (places are asked for once: without them the headers' are there; and so are the
+            // pictures' lists: without them the bricks are shown plain)
+            let spare = places || tops;
+            let waits = if spare { &[][..] } else { &self.waits[..] };
             for k in 0..=waits.len() {
                 if k > 0 {
                     std::thread::sleep(waits[k - 1]);
@@ -679,14 +693,14 @@ mod native {
                 }
             }
             // (a list or the index the address does not give: the cache's, if any; an address
-            // that says it has no places has none, whatever another left in the cache)
-            if places && last == "HTTP 404" {
+            // that says it has no places or pictures has none, whatever another left in the cache)
+            if spare && last == "HTTP 404" {
                 let _ = std::fs::remove_file(&file);
             } else if fixed {
                 if let Some(b) = std::fs::read(&file).ok().filter(|b| good(b)) {
                     bevy::log::warn!("world: {rel}: {last}; using the cached copy: the world may be out of date");
-                    // (places are tried once: one miss does not say the address is gone)
-                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !places;
+                    // (tried once: one miss does not say the address is gone)
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !spare;
                     return Ok(b);
                 }
             }
@@ -1120,7 +1134,7 @@ mod native {
                         }
                         continue;
                     }
-                    if rel.ends_with(".etag") || under.is_empty() || (bricks && m7_scene::bricks::parse_path(&rel).is_none()) {
+                    if rel.ends_with(".etag") || under.is_empty() || (bricks && m7_scene::bricks::parse_path(&rel).is_none() && picture_of(&rel).is_none()) {
                         continue;
                     }
                     out.push((rel, p, m.len(), t));
@@ -1478,7 +1492,7 @@ mod tests {
 
     /// Scene bricks (`v11/`) from an address: an object downloaded, checked and kept; the
     /// index and a list asked once a run, the cache's copy used when the address is gone;
-    /// a damaged object and a name of no brick refused.
+    /// a picture from above as an object, its list as the places are; a damaged object and a name of no brick refused.
     #[test]
     fn scene_bricks_come_from_an_address() {
         use m7_scene::bricks::{self, Kind, List, Object, Row};
@@ -1493,7 +1507,13 @@ mod tests {
         let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: Object::checksum(&ob) }]);
         use m7_scene::places::{List as Places, Place};
         let places = Places::default().rebaked(five, &[c], &[Place { brick: c, ..Place::new("Cefalù", "town", [38.03, 14.02], None) }], &[]);
-        for (r, b) in [(rel.clone(), ob.clone()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five])), (Places::path(five), places.to_bytes())] {
+        // (a picture from above, as its file, and the list that names it)
+        let top = TopPicture { cell: c, size: 8, rgba: [90, 120, 60, 255].repeat(64) };
+        let pb = top.to_bytes(m7_scene::topview::Form::Jpeg(75));
+        let picture = format!("osm/{}", TopPicture::path(c, TopPicture::checksum(&pb)));
+        let tops = TopList { cell: five, pictures: vec![(c, TopPicture::checksum(&pb))], made: Some((Default::default(), 0)) };
+        let tops_at = |c: Cell| format!("osm/{}", TopList::path(c));
+        for (r, b) in [(picture.clone(), pb.clone()), (tops_at(five), tops.to_bytes()), (rel.clone(), ob.clone()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five])), (Places::path(five), places.to_bytes())] {
             let f = v11.join(&r);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, b).unwrap();
@@ -1515,7 +1535,13 @@ mod tests {
         std::fs::create_dir_all(left.parent().unwrap()).unwrap();
         std::fs::write(&left, places.to_bytes()).unwrap();
         assert!(f.get(&other).unwrap_err().ends_with("HTTP 404") && !left.is_file());
-        assert!(f.get("osm/11/../../etc.m7z").is_err());
+        assert_eq!(f.get(&picture).unwrap(), pb);
+        assert_eq!(TopList::from_bytes(&f.get(&tops_at(five)).unwrap()).unwrap(), tops);
+        let e = f.get(&tops_at(Cell::from_token("4784").unwrap())).unwrap_err();
+        assert!(e.ends_with("HTTP 404"), "a cell without pictures: {e}");
+        for no in ["osm/11/../../etc.m7z", "osm/11/../../etc.top.m7p", "osm/11/1317274.top.m7l", &picture.replace("osm/", "open/")] {
+            assert!(f.get(no).is_err(), "{no}");
+        }
         // (a damaged object is refused)
         let mut bad = ob.clone();
         let n = bad.len();
@@ -1531,15 +1557,20 @@ mod tests {
         std::fs::write(&kept, &bad).unwrap();
         assert_eq!(f.get(&rel).unwrap(), ob);
         assert_eq!(std::fs::read(&kept).unwrap(), ob, "the damaged copy is still there");
+        let kept_picture = cache.join(bricks::FOLDER).join(&picture);
+        std::fs::write(&kept_picture, &pb[1..]).unwrap();
+        assert_eq!(f.get(&picture).unwrap(), pb, "a picture damaged in the cache");
         // (the address gone: the object and the index from the cache)
         server.stop();
         assert_eq!(f.get(&rel).unwrap(), ob);
         assert!(f.get(bricks::INDEX).is_ok());
+        assert_eq!((f.get(&picture).unwrap(), f.get(&tops_at(five)).unwrap()), (pb.clone(), tops.to_bytes()));
         // (the cache's size counts the objects three deep; trimming deletes them, not the
         // index or the lists)
-        assert_eq!(f.count(), ob.len() as u64);
+        assert_eq!(f.count(), (ob.len() + pb.len()) as u64);
         assert_eq!(f.trim(&std::collections::HashSet::new(), 0), 0);
-        assert!(!kept.is_file(), "trimming left the object");
+        assert!(!kept.is_file() && !kept_picture.is_file(), "trimming left the objects");
+        assert!(cache.join(bricks::FOLDER).join(tops_at(five)).is_file());
         assert!(cache.join(bricks::FOLDER).join(bricks::INDEX).is_file() && cache.join(bricks::FOLDER).join(List::path(five)).is_file());
         let _ = (std::fs::remove_dir_all(&base), std::fs::remove_dir_all(&cache));
     }
@@ -1707,17 +1738,18 @@ mod tests {
     /// A picture from above and a directory's list of them, as `m7_scene::topview` writes
     /// them, with their names.
     fn top(tile: Cell) -> ((String, Vec<u8>), (String, Vec<u8>)) {
-        use m7_scene::topview::{TopList, TopPicture};
+        use m7_scene::topview::Form;
         let picture = TopPicture {
             cell: tile,
             size: 2,
             rgba: vec![9; 16],
         }
-        .to_bytes();
+        .to_bytes(Form::Lossless);
         let sum = TopPicture::checksum(&picture);
         let list = TopList {
             cell: tile.parent(5),
             pictures: vec![(tile, sum)],
+            made: None,
         };
         (
             (TopPicture::path(tile, sum), picture),

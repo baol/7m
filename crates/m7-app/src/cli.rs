@@ -1288,12 +1288,28 @@ pub static OPTIONS: &[Opt] = &[
         about: "Bake the globe's map of a baked world folder: a picture from straight above of\n\
                 every tile in it, and of the cells above them, written beside them, with a list\n\
                 of them beside each directory (a part per area). DIR: a version folder (holding\n\
-                5/) or a folder holding one (v10/). No window.",
+                5/) or a folder holding one (v10/), or a finished folder of scene bricks or\n\
+                one holding it (v11/, taken first): run it again after any brick is baked anew.\n\
+                No window.",
         values: none,
         default: "",
         needs: None,
         check: any,
         example: "--bake-top tiles",
+    },
+    Opt {
+        name: "--top-picture",
+        short: None,
+        takes: Takes::Value("HOW"),
+        group: Group::Tools,
+        about: "How the pictures of scene bricks are written: lossless, or jpeg:QUALITY (1 to\n\
+                100); then ,SIDE for a smaller side (256, 128 or 64 pixels). The list keeps it;\n\
+                the game needs no setting.",
+        values: none,
+        default: "jpeg:75,512",
+        needs: Some("--bake-top"),
+        check: |v| crate::globe_top::made_of(v).map(|_| ()),
+        example: "--bake-top world --top-picture jpeg:75,256",
     },
     Opt {
         name: "--check-world",
