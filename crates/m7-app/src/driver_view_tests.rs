@@ -75,14 +75,14 @@ impl Seat {
         corners.fold(Vec3::ZERO, |a, p| if p.y > a.y { p } else { a })
     }
 
-    /// The lever's lean in reverse and in the four gears, as the file has it: (forwards, to the
-    /// right) [degrees].
-    fn gate(&self) -> [(f64, f64); 5] {
+    /// The lever's lean in reverse and in each of the car's `N` - 1 gears, as the file has it:
+    /// (forwards, to the right) [degrees].
+    fn gate<const N: usize>(&self) -> [(f64, f64); N] {
         let says = self.node("gear_lever").extras.as_ref().unwrap();
         let gate = says[crate::model_extras::GATE].as_array().unwrap();
-        assert_eq!(gate.len(), 10);
+        assert_eq!(gate.len(), 2 * N);
         let at = |i: usize| gate[i].as_f64().unwrap();
-        [0, 1, 2, 3, 4].map(|g| (at(2 * g), at(2 * g + 1)))
+        std::array::from_fn(|g| (at(2 * g), at(2 * g + 1)))
     }
 
     fn faces(&self, names: &[&str]) -> Vec<Face> {
@@ -552,4 +552,79 @@ fn la_paciosas_lever_leans_into_its_gears() {
     assert!(first.0 > 0.0 && second.0 < 0.0 && third.0 > 0.0 && fourth.0 < 0.0);
     assert!(first.1 < 0.0 && second.1 < 0.0 && third.1 > 0.0 && fourth.1 > 0.0);
     assert!(reverse.1 > fourth.1);
+}
+
+/// La Peperina's road is in view over the dashboard, the wheel and the short nose: from the
+/// driver's eyes, straight ahead, a level road shows from 6.8 m ahead of the eyes on (4.7 m
+/// ahead of the front bumper), over the bonnet; the dashboard and the dials alone would show it
+/// from 5.8 m, the low steering wheel from 4.9 m. The test prints the figures.
+#[test]
+fn la_peperinas_road_shows_over_the_dashboard() {
+    let seat = Seat::of(CarKind::Peperina);
+    let body = seat.faces(&["body"]);
+    let cabin = seat.faces(&[
+        "cabin",
+        "cabin_trim",
+        "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+    ]);
+    let (d, p) = seat.road_first_seen(&[&body[..], &cabin[..]].concat());
+    let nose = (body.iter().flat_map(|(_, t)| t)).fold(f32::MIN, |a, q| a.max(q.x));
+    println!(
+        "la Peperina: road first seen {d:.2} m ahead of the eyes ({:.2} m ahead of the front bumper), over {p:?}",
+        d - (nose - seat.eye.x)
+    );
+    assert!((6.0..7.5).contains(&d), "{d}");
+    assert!(p.x > 1.2, "{p:?}");
+    let (d_cabin, q) = seat.road_first_seen(&cabin);
+    let (d_wheel, r) = seat.road_first_seen(&seat.faces(&["steering_wheel"]));
+    println!("la Peperina: the cabin alone {d_cabin:.2} m, over {q:?}; its wheel {d_wheel:.2} m, over {r:?}");
+    assert!(d_cabin < d - 0.5, "{d_cabin} against {d}, at {q:?}");
+    assert!(d_wheel < d_cabin - 0.5, "{d_wheel} against {d_cabin}");
+}
+
+/// La Peperina's driver has room: the eyes on the left, under the roof with a helmet's height to
+/// spare (some 0.14 m over the eyes); the wheel within reach, its rim's top under the eyes; the
+/// tall lever's knob within reach, right of the wheel and close under its rim's top; both dials
+/// facing the eyes.
+#[test]
+fn la_peperinas_driver_fits() {
+    let seat = Seat::of(CarKind::Peperina);
+    let eye = seat.eye;
+    assert!(eye.z < 0.0, "left-hand drive");
+    for part in ["body", "cabin"] {
+        let roof = nearest(eye, Vec3::Y, &seat.faces(&[part]), false);
+        println!("la Peperina: {part} {roof:.3} m over the eyes");
+        assert!((0.17..0.30).contains(&roof), "{part}: {roof}");
+    }
+    let wheel = seat.pivot("steering_wheel");
+    let radius = seat.radius("steering_wheel");
+    assert!((wheel.at.z - eye.z).abs() < 1e-6 && wheel.axis.x < 0.0 && wheel.axis.y > 0.0);
+    let reach = wheel.at.distance(eye);
+    assert!((0.45..0.65).contains(&reach), "{reach}");
+    let top = wheel.at.y + radius * wheel.up.y;
+    assert!(top < eye.y - 0.08, "{top}");
+    let knob = seat.knob();
+    assert!(
+        knob.z > wheel.at.z + radius && knob.y < top && knob.distance(eye) < 0.70,
+        "{knob}"
+    );
+    for needle in ["needle_speed", "needle_revs"] {
+        let dial = seat.pivot(needle);
+        let faces = dial.axis.dot((eye - dial.at).normalize());
+        assert!(faces > 0.98, "{needle}: {faces}");
+    }
+}
+
+/// La Peperina's lever leans the right way in each of the five gears and in reverse: first and
+/// second on the driver's side, third and fourth in the middle, fifth on the right, the odd gears
+/// forwards; reverse behind fifth.
+#[test]
+fn la_peperinas_lever_leans_into_its_gears() {
+    let [reverse, first, second, third, fourth, fifth] = Seat::of(CarKind::Peperina).gate();
+    assert!(first.0 > 0.0 && second.0 < 0.0 && third.0 > 0.0 && fourth.0 < 0.0 && fifth.0 > 0.0);
+    assert!(first.1 < 0.0 && second.1 < 0.0 && fifth.1 > 0.0);
+    assert!(third.1 == 0.0 && fourth.1 == 0.0);
+    assert!(reverse.0 < 0.0 && reverse.1 == fifth.1);
 }

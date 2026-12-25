@@ -4,9 +4,10 @@
 //!
 //! From the file: every mesh, its colours and roughness, where the moving parts pivot, where
 //! the driver's eye is, and what its nodes say beside their shapes (`model_extras`: the dials'
-//! scales, the lever's gate, how clear the glass is, whether the roof's shadow falls into the
-//! cabin, the rods tied to the axle, the springs that do not show). From code: what turns what,
-//! the body modes, and what `STAYS_CODE` says.
+//! scales, the lever's gate, how far under the limiter the shift lamps light, how clear the
+//! glass is, whether the roof's shadow falls into the cabin, the rods tied to the axle, the
+//! springs that do not show). From code: what turns what, the body modes, and what `STAYS_CODE`
+//! says.
 //!
 //! The file is in the frame of the model built in code (`frame`): the game puts both on the
 //! chassis in the same way, and nothing of that comes from the file. Its wheels must stand
@@ -18,9 +19,9 @@
 //! the steering wheel (`car_view::ArmVis`).
 
 use crate::car_view::{
-    self, iso_to_transform, p3, shift_lamp_rpm, ArmVis, BodyPart, CarRoot, CarVisual,
-    CycleWing, DialNeedle, DialScale, DialSource, DrawnBody, DriversEye, DriversHead, FrameVis,
-    Gate, GearLeverVis, Look, RoofPart, ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
+    self, iso_to_transform, p3, ArmVis, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle,
+    DialScale, DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look,
+    RoofPart, ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
 };
 use crate::cars::{CarCamera, CarKind};
 use crate::figure::{Figure, Posed};
@@ -166,6 +167,8 @@ pub struct DrivenCar {
     dials: Vec<(DialSource, DialScale)>,
     /// Its lever's gate, where the file has a lever.
     gate: Option<Gate>,
+    /// Its shift lamps (`Is::Lamp`), and how far below the limiter each lights [rpm].
+    lamps: Vec<(usize, f32)>,
     glass: Glass,
     /// Its paint (sRGB), for a car that has no colour of the palette (`CarKind::palette_paint`):
     /// its material `paint`'s.
@@ -513,6 +516,7 @@ impl DrivenCar {
         let mut triangles = 0;
         let mut inner = 0;
         let mut gate = None;
+        let mut lamps = Vec::new();
         let (mut dials, mut rods) = (Vec::new(), Vec::new());
         // (`contract::driven` asks for the node.)
         let ahead = f.node("camera_forward");
@@ -577,6 +581,10 @@ impl DrivenCar {
                 },
                 Is::Needle(source) => match extras::dial(n) {
                     Ok(scale) => dials.push((source, scale)),
+                    Err(e) => bad.push(e),
+                },
+                Is::Lamp(k) => match extras::lamp(n) {
+                    Ok(below) => lamps.push((k, below)),
                     Err(e) => bad.push(e),
                 },
                 _ => {}
@@ -723,6 +731,7 @@ impl DrivenCar {
             eye,
             dials,
             gate,
+            lamps,
             glass,
             paint,
             unshadowed,
@@ -1087,7 +1096,11 @@ impl DrivenCar {
                     });
                 }
                 Is::Lamp(k) => {
-                    let rpm = shift_lamp_rpm(k, limiter);
+                    // (`new` refuses a lamp that does not say it.)
+                    let Some(&(_, below)) = self.lamps.iter().find(|(of, _)| *of == k) else {
+                        continue;
+                    };
+                    let rpm = limiter - below;
                     e.insert((ShiftLamp { rpm }, Visibility::Hidden));
                 }
                 _ => {}
@@ -1723,40 +1736,40 @@ mod tests {
         }
     }
 
-    /// The cup hatchback's wheels follow the tyre set, and the car is drawn anew for it.
+    /// The cup hatchback's wheels follow the tyre set, and the car is drawn anew for it, its
+    /// driver's eyes where they are in the body.
     #[test]
     fn wheels_are_drawn_at_the_tyres_size() {
         let _lock = alone();
         let kind = CarKind::Peperina;
-        let mut file = from_file(kind, &driven_scene(kind), None);
-        let mut code = windowless_as(kind, DrawnAs::default());
-        let size = |app: &mut App| {
+        let s = driven_scene(kind);
+        let own = made(kind, &s).unwrap().0.eye;
+        let mut app = from_file(kind, &s, None);
+        // How large a wheel is drawn, the physics' tyre, and how far the eyes are from their
+        // place in the body.
+        let seen = |app: &mut App| {
             let all = drawn(app, true);
             let (_, w) = all.iter().find(|(k, _)| k.contains("wheel 0")).unwrap();
             let pos = &w[0].mesh.as_ref().unwrap().pos;
-            pos.iter().map(|p| p[1]).fold(0.0, f32::max)
+            let drawn = pos.iter().map(|p| p[0].hypot(p[1])).fold(0.0, f32::max);
+            let offset = car_view::assets_of(app.world()).offset;
+            let w = app.world_mut();
+            let car = &w.resource::<SimRes>().0.cars[0].car;
+            let tyre = car.params().tyre_front.radius as f32;
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            (drawn, tyre, eye.distance(own + offset))
         };
-        let before = size(&mut file);
-        for app in [&mut code, &mut file] {
-            crate::loop_tests::on_road_tyres(&mut app.world_mut().resource_mut::<SimRes>().0);
-            app.update();
-            app.update();
-        }
-        let after = size(&mut file);
-        println!(
-            "wheel radius {before} -> {after}, the code's {}",
-            size(&mut code)
-        );
-        assert!((before - after).abs() > 1e-3);
-        // (Scaled from one size to the other, not from the drawing: the last bits differ.)
-        let (a, b) = (drawn(&mut code, true), drawn(&mut file, true));
-        assert!(a.keys().eq(b.keys()));
-        for (k, v) in a.iter().filter(|(k, _)| k.contains("wheel ")) {
-            let (Some(m), Some(n)) = (&v[0].mesh, &b[k][0].mesh) else {
-                continue;
-            };
-            assert_eq!(corners_apart(m, n, 1e-4), 0, "{k}");
-        }
+        let before = seen(&mut app);
+        crate::loop_tests::on_road_tyres(&mut app.world_mut().resource_mut::<SimRes>().0);
+        app.update();
+        app.update();
+        let after = seen(&mut app);
+        println!("wheel, tyre, eye: {before:?} -> {after:?}");
+        assert!((before.0 - after.0).abs() > 1e-3);
+        let grown = after.0 / before.0 - after.1 / before.1;
+        assert!(grown.abs() < 1e-3, "{grown}");
+        assert!(before.2 < 1e-5 && after.2 < 1e-5);
     }
 
     fn node<'a>(s: &'a mut glb::Scene, name: &str) -> &'a mut glb::Node {
@@ -2231,7 +2244,6 @@ mod tests {
             });
             says(&|s| move_wheels(s, -0.1));
 
-            // (Built first: a cabin in code keeps its frame, which `camera` reads.)
             let code = (!kind.def().body.is_a_file())
                 .then(|| windowless_as(kind, DrawnAs::default()));
             let eye = Vec3::from_array(kind.camera().eye);

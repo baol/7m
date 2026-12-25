@@ -13,4 +13,9 @@ place_driver(seat=(.360, .330, .540), feet=((.440, -.440, .303), (.280, -.440, .
 say_dial("needle_revs", 8000); say_dial("needle_speed", 240)
 say_gate([-8, 6, 8, -6, -8, -6, 8, 0, -8, 0, 8, 6])
 say_unshadowed("cabin", "cabin_trim")
+# The shift lamps light one after another, first to last, over the last 1000 rpm before the shift point, each this far below the
+# engine's limiter [rpm]. The last comes on 400 rpm below it, where the self-test's driver changes up (6800 of the cup engine's
+# 7200). The 1000 rpm they are spread over is an assumption.
+for k, below in enumerate((1400, 1150, 900, 650, 400), 1):
+    bpy.data.objects["shift_lamp_%d" % k]["m7_lit_below_limiter"] = float(below)
 write(sys.argv[sys.argv.index("--") + 1:])

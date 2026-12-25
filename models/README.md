@@ -82,6 +82,8 @@ driver's places):
 | `say_see_through(.12)` | `m7_see_through` on the material `glass`: its opacity where the game draws the body see-through | where the game's own share (0.15 of 0.62) does not suit |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
 
+- A shift lamp (`shift_lamp_1`, ...) has the custom property `m7_lit_below_limiter`: how far below
+  the engine's limiter it lights, in rpm. La Peperina's `people` script writes it on her five.
 - `camera_forward` is the driver's eye: the cockpit camera stands there.
 - How clear the glass is, is the opacity of the material `glass`, the same on all of it.
 - A dial's scale is the one drawn on its face. The HUD's dials go to the same top. A rev
@@ -90,7 +92,8 @@ driver's places):
 - A car without a colour of the game's palette (la Scheggia) is painted in the colour of its
   material `paint`, and `m7_chassis_origin` on its root says where it sits on the physics' chassis.
 - Export with Custom Properties on (`export_extras=True`), or all of this is lost. The game
-  refuses a needle without a scale, a lever without a gate, and a rod tied to nothing.
+  refuses a needle without a scale, a lever without a gate, a shift lamp that does not say where
+  it lights, and a rod tied to nothing.
 
 The names are read in `crates/m7-app/src/model_extras.rs`; "Car models as GLB files" in
 [docs/developing.md](../docs/developing.md) has every check. A test compares the game's files

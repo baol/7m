@@ -32,6 +32,12 @@ pub const DIAL_VALUES: &str = "m7_dial_values";
 /// it.
 pub const DIAL_DEG: &str = "m7_dial_deg";
 
+/// On a shift lamp: how far below the engine's limiter it lights [rpm].
+pub const LAMP_BELOW: &str = "m7_lit_below_limiter";
+/// The most that may be [rpm]. An assumption: twice the first lamp's of the cars (1400, the cup
+/// hatchback's), to find a lamp that says the engine speed itself.
+const LAMP_MOST: f32 = 2800.0;
+
 /// On a cabin, true: it is lit as if the roof cast no shadow into it, with all that moves or
 /// sits in it. (A shell with one-sided faces lets the sun leave the room black.)
 pub const UNSHADOWED: &str = "m7_unshadowed";
@@ -123,6 +129,19 @@ pub(crate) fn dial(n: &Node) -> Result<DialScale, String> {
         ));
     }
     Ok(DialScale { values, deg })
+}
+
+/// How far below the engine's limiter a shift lamp lights [rpm].
+pub fn lamp(n: &Node) -> Result<f32, String> {
+    let what = "the lamp's distance below the limiter in rpm";
+    let [below] = just::<1>(n, LAMP_BELOW, what)?;
+    if !(0.0..=LAMP_MOST).contains(&below) {
+        return Err(format!(
+            "node \"{}\": `{LAMP_BELOW}` is to be from 0 to {LAMP_MOST} rpm; it is {below}",
+            n.name
+        ));
+    }
+    Ok(below)
 }
 
 /// A lever's gate: its lean forwards and to the right [rad] in reverse and in each gear.
@@ -317,6 +336,19 @@ mod tests {
         }
         let e = dial(&node("needle_revs", json!({}))).unwrap_err();
         assert!(e.contains(DIAL_VALUES) && e.contains("not there"), "{e}");
+    }
+
+    #[test]
+    fn a_shift_lamp_says_where_it_lights() {
+        let said = |v: Value| lamp(&node("shift_lamp_2", json!({ LAMP_BELOW: v })));
+        assert_eq!(said(json!(1150)), Ok(1150.0));
+        assert_eq!(said(json!(0.0)), Ok(0.0));
+        for wrong in [json!(6050), json!(-400), json!("400"), json!([1, 2])] {
+            let e = said(wrong).unwrap_err();
+            assert!(e.contains(LAMP_BELOW) && e.contains("shift_lamp_2"), "{e}");
+        }
+        let e = lamp(&node("shift_lamp_2", json!({}))).unwrap_err();
+        assert!(e.contains("not there"), "{e}");
     }
 
     #[test]

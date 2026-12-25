@@ -488,8 +488,7 @@ pub fn toggle_sunroof(kind: CarKind) -> bool {
 }
 
 /// Tests that change the run's option store (open and close the roof, repaint) take this
-/// first (the state is the run's, not a test's); so do those that compare or move a cabin's
-/// frame (`peperina_cabin::model_offset`), which every build of the car writes.
+/// first (the state is the run's, not a test's); so do those that need it to stay as it is.
 #[cfg(test)]
 pub static SUNROOF_TEST_LOCK: test_views::RunLock = test_views::RunLock::new();
 

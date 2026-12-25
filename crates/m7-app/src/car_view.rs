@@ -4,7 +4,8 @@
 //! others' unibody as its equivalent beam frame).
 //!
 //! The roadster, the hatchback 4x4, the saloon and the bus are drawn from their model files
-//! alone (`Body::File`, `model_car`); the other cars have a body and a cabin in code too (`Body::Vehicle`).
+//! alone (`Body::File`, `model_car`), and so is the cup hatchback; the other car, the city car,
+//! has a body and a cabin in code too (`Body::Vehicle`).
 
 use crate::camera::{CamState, MainCamera};
 use crate::figure::LimbRule;
@@ -376,7 +377,7 @@ pub(crate) struct GearLeverVis {
 /// a negative one reverse.
 #[derive(Clone)]
 pub(crate) enum Gate {
-    /// A car's own law in code (`piera_cabin::lever_lean`, `peperina_cabin::lever_lean`, ...).
+    /// A car's own law in code (`piera_cabin::lever_lean`).
     Law(fn(i32) -> (f32, f32)),
     /// From the car's file (`model_extras::GATE` on its `gear_lever`): reverse first, then each
     /// gear. Neutral is upright, and so is a gear the table does not have.
@@ -396,18 +397,11 @@ impl Gate {
     }
 }
 
-/// A shift light, lit from `rpm` (`shift_lamp_rpm`).
+/// A shift light, lit from `rpm`: as far below the engine's limiter as its node in the car's
+/// file says (`model_extras::LAMP_BELOW`).
 #[derive(Component)]
 pub(crate) struct ShiftLamp {
     pub(crate) rpm: f32,
-}
-
-/// The speed from which shift lamp `k` (0..5, left to right) is lit: the last 1000 rpm
-/// before the shift point (400 rpm under the limiter, where the self-test's driver and
-/// most drivers change up), all five at the shift point.
-pub(crate) fn shift_lamp_rpm(k: usize, limiter: f32) -> f32 {
-    let shift = limiter - 400.0;
-    shift - 1000.0 + 250.0 * k as f32
 }
 
 /// Where a driver's eyes are, on the root of a car drawn from its file: its `camera_forward`,
@@ -863,8 +857,7 @@ fn spawn_prop_car(
         / 4.0;
     let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
     let offset = place.unwrap_or(Vec3::new(phys.x - model.x, phys.y - model.y, 0.0));
-    // (The cabin's own parts come with the body: the city car's fabric roof, which opens;
-    // the cup hatchback's bare cabin, drawn without the roof's shadow.)
+    // (The cabin's own parts come with the body: the city car's fabric roof, which opens.)
     let (vm, extra) = (cabin.build)(kind, look.paint, offset);
     let glass_tint = vm.tint;
     let paint = vehicles::PALETTE[look.paint % vehicles::PALETTE.len()].1;
@@ -892,7 +885,7 @@ fn spawn_prop_car(
         ..default()
     });
     let wheel = (cabin.wheel_place)();
-    // A cabin with materials of its own (the city car's, the cup hatchback's): a little
+    // A cabin with materials of its own (the city car's): a little
     // glossy for the painted metal and the ivory and bright parts, dull for the black trim
     // (carpet, vinyl, rubber), and lit as if the roof cast no shadow into it (the shell is
     // one-sided and the sun would leave it black), so the body-colour dashboard reads as
@@ -937,7 +930,6 @@ fn spawn_prop_car(
                 CabinParts {
                     car: sim_car,
                     meshes: &mut *meshes,
-                    materials: &mut *materials,
                     body_mat: &body_mat,
                     cabin_mats: &cabin_mats,
                     offset,
@@ -1117,7 +1109,6 @@ pub struct Cabin {
 pub struct CabinParts<'a> {
     pub car: &'a SimCar,
     pub meshes: &'a mut Assets<Mesh>,
-    pub materials: &'a mut Assets<StandardMaterial>,
     pub body_mat: &'a Handle<StandardMaterial>,
     pub cabin_mats: &'a [Handle<StandardMaterial>],
     pub offset: Vec3,
@@ -1508,8 +1499,8 @@ mod tests {
     /// meets nothing drawn at all, the outside shows through the metal. (A housing of the
     /// body's that stands a little into the cabin in front of a lining is crossed from
     /// behind too, and is no hole.) Every ray of a 1600 x 900 picture's 10 pixel grid, for
-    /// every car drawn from a vehicle model, and il Camoscio and la Paciosa from their files
-    /// (the roadster is its frame and panels; the bus's cabin has its own test in every
+    /// every car drawn from a vehicle model, and il Camoscio, la Peperina and la Paciosa from
+    /// their files (the roadster is its frame and panels; the bus's cabin has its own test in every
     /// direction, the turned eye among its eyes).
     #[test]
     fn looking_back_no_cabin_is_see_through() {
@@ -1565,19 +1556,14 @@ mod tests {
         };
         // (the car, its body, its metal, its glass and its cabin, the eyes in the model's frame)
         let (piera, _) = vehicles::build_driven_piera(0);
-        let (peperina, peperina_cab) = vehicles::build_driven_peperina(0);
         let cars = [
             filed(CarKind::Camoscio),
+            filed(CarKind::Peperina),
             filed(CarKind::Paciosa),
             (
                 CarKind::Piera,
                 built(&piera, &crate::piera_cabin::cabin(paint)),
                 crate::piera_cabin::EYE,
-            ),
-            (
-                CarKind::Peperina,
-                built(&peperina, &peperina_cab),
-                crate::peperina_cabin::EYE_MODEL,
             ),
         ];
         // A lining may lie a little beyond the skin it lines (the 4x4's trims lean out
@@ -1636,21 +1622,16 @@ mod tests {
             }
         }
         // What is left, as ceilings (rays of 14,400; measured in December 2026, each with a
-        // little room). The 4x4 and the saloon, from their files, are closed all the way
-        // round. The cup keeps 11 rays: thin seams where its rear pillars' linings meet and
-        // along the glass's foot. The city car keeps 129, along the edges of its windows, most
-        // at the wide rear one: its panes stand off the shell (10 mm at the back) and the eye
-        // sees past a pane's edge between it and the shell. Half-way through the turn the eye
-        // passes the front cabins' own seams (pillar feet, door tops), which the forward view
-        // never shows: 234 rays in the city car and 29 in the cup, in passing. A lining that
-        // comes apart shows as hundreds more (the cup's tail alone was 495, the city car's
-        // shelf 1240).
+        // little room). The cars from their files are closed all the way round. The city car
+        // keeps 129, along the edges of its windows, most at the wide rear one: its panes stand
+        // off the shell (10 mm at the back) and the eye sees past a pane's edge between it and
+        // the shell. Half-way through the turn the eye passes the front cabin's own seams
+        // (pillar feet, door tops), which the forward view never shows: 234 rays, in passing. A
+        // lining that comes apart shows as hundreds more (the city car's shelf alone was 1240).
         let ceiling = |kind: CarKind, e: f32| match (kind, e == 1.0) {
-            (CarKind::Camoscio | CarKind::Paciosa, _) => 2,
-            (CarKind::Peperina, true) => 16,
             (CarKind::Piera, true) => 138,
-            (CarKind::Peperina, false) => 36,
-            _ => 245,
+            (CarKind::Piera, false) => 245,
+            _ => 2,
         };
         for (kind, e, n) in worst {
             assert!(n <= ceiling(kind, e), "{kind:?} turned {e}: {n} rays see through");
@@ -2138,19 +2119,24 @@ mod tests {
         assert_eq!(count(&mut app), (4, 1, 1, 1, 1));
     }
 
-    /// The cup hatchback driven off screen (pull away up through the gears, a hard turn
-    /// at speed, brake): no physics faults; every frame its four wheels are drawn at the
+    /// The cup hatchback, drawn from its file, driven off screen (pull away up through the
+    /// gears, a hard turn at speed, brake): no physics faults; every frame its four wheels are drawn at the
     /// physics' poses, the inside rear one too as it goes light in the turn (drawn where
     /// the physics has it: off the road if the physics lifts it, which at this car's roll
     /// stiffness is a few millimetres at most, not put back on the road); its body on the
-    /// chassis, the cabin's eye where `peperina_cabin::eye` says (in the body, where the body
-    /// is); the deep-dish wheel turns with the steering (lock to lock what the rack gives), the rev counter's needle shows the
-    /// engine speed and the shift lights come on from the bottom near the limiter.
+    /// chassis, the cockpit camera's eye where the file has it (in the body, where the body
+    /// is); the deep-dish wheel turns with the steering (lock to lock what the rack gives), the
+    /// rev counter's needle shows the engine speed, the speedometer's the road speed, and the
+    /// shift lights come on from the first near the limiter.
     #[test]
     fn peperina_drawn_where_physics_says() {
-        use crate::peperina_cabin as cc;
         let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = app(CarKind::Peperina);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Peperina));
+        let place = |name: &str| {
+            let n = file.nodes.iter().find(|n| n.name == name).unwrap();
+            Vec3::from(crate::glb::axes::vector_back(n.translation))
+        };
         let count = |app: &mut App| {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -2164,23 +2150,28 @@ mod tests {
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             (wheels, steering, needles, lamps, q.iter(w).count())
         };
-        assert_eq!(count(&mut app), (4, 1, 1, 5, 1));
+        assert_eq!(count(&mut app), (4, 1, 2, 5, 1));
         {
             let w = app.world_mut();
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
-            let off = sw.centre - cc::wheel_place().0;
+            let off = sw.centre - place("steering_wheel");
             // (The model's frame on the physics' wheel centres, as the sim has them.)
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Peperina).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = cc::model_offset();
-            assert!((off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0, "{off:?} {o:?}");
-            assert!((o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004, "{o:?} {want:?}");
-            let eye = Vec3::from_array(cc::eye()) - Vec3::new(o[0], o[1], 0.0);
-            assert!((eye - cc::EYE_MODEL).length() < 1e-6);
+            let o = assets_of(w).offset;
+            assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
+            assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
+            // (The car table's eye, which stands in where no car is drawn, is the file's, on
+            // the slicks at rest.)
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
+            let table = Vec3::from_array(CarKind::Peperina.camera().eye);
+            assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut lifted, mut lift_max, mut turned, mut max_rpm, mut lamps_lit) = (0, 0.0f64, 0.0f32, 0.0f32, 0);
         let mut gears = Vec::new();
@@ -2247,9 +2238,19 @@ mod tests {
                 assert!(ang.1.abs() < 1e-4, "frame {frame}: wheel turned {} with the steering straight", ang.1);
             }
             let mut q = w.query::<(&DialNeedle, &Transform)>();
-            let (n, t) = q.single(w).unwrap();
-            let want_n = dial_transform(n, tl.rpm as f32);
-            assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: rev needle {t:?} at {} rpm", tl.rpm);
+            for (n, t) in q.iter(w) {
+                let shown = match n.source {
+                    DialSource::Revs => tl.rpm as f32,
+                    DialSource::Speed => (tl.speed * 3.6).abs() as f32,
+                };
+                let want_n = dial_transform(n, shown);
+                assert!(
+                    t.translation == want_n.translation
+                        && t.rotation.abs_diff_eq(want_n.rotation, 1e-6),
+                    "frame {frame}: {:?} needle {t:?} at {shown}",
+                    n.source
+                );
+            }
             max_rpm = max_rpm.max(tl.rpm as f32);
             let mut q = w.query::<(&ShiftLamp, &Visibility)>();
             for (l, v) in q.iter(w) {
@@ -2268,6 +2269,35 @@ mod tests {
         assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");
         // (Not required: the physics may keep the inside rear on the road.)
         println!("inside rear drawn off the ground in {lifted} frames, up to {:.1} mm", lift_max * 1000.0);
+    }
+
+    /// The cup hatchback's five shift lamps light from the first to the last over the last
+    /// 1000 rpm before the shift point, 400 rpm under the limiter of the engine fitted, with
+    /// either engine.
+    #[test]
+    fn shift_lamps_follow_the_limiter() {
+        use crate::cars::options::{choose, find, Role};
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let kind = CarKind::Peperina;
+        let mut app = app(kind);
+        for (engine, limiter) in [(0, 7200.0f32), (1, 7500.0)] {
+            {
+                let car = &mut app.world_mut().resource_mut::<SimRes>().0.cars[0];
+                choose(car, find(kind, Role::Engine).unwrap(), engine).unwrap();
+                assert_eq!(car.car.params().engine.limiter_rpm as f32, limiter);
+                // (Drawn anew, as when it is put down.)
+                car.car_gen += 1;
+            }
+            app.update();
+            app.update();
+            let w = app.world_mut();
+            let mut lit: Vec<f32> = w.query::<&ShiftLamp>().iter(w).map(|l| l.rpm).collect();
+            lit.sort_by(f32::total_cmp);
+            let want = [1400.0, 1150.0, 900.0, 650.0, 400.0].map(|below| limiter - below);
+            assert_eq!(lit, want);
+        }
     }
 
     /// The bus as drawn from its file: on the physics' four wheels (no axle

@@ -266,7 +266,7 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
         .limiter_rpm as f32;
     let mut q = w.query_filtered::<(Entity, &mut Shown), With<CarRoot>>();
     let (root, mut shown) = q.single_mut(w).unwrap();
-    // (Between the shift lamps' speeds, `shift_lamp_rpm`: some are lit.)
+    // (Between the shift lamps' speeds, `ShiftLamp`: some are lit.)
     shown.view = moved(&shown.view, limiter - 900.0);
     shown.live = false;
     w.entity_mut(root).remove::<SimCarOf>();

@@ -26,7 +26,6 @@ mod circuit;
 mod circuit_view;
 mod piera_cabin;
 mod cli;
-mod peperina_cabin;
 mod cones;
 mod contact;
 mod course_run;

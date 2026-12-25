@@ -36,11 +36,12 @@
   holds the wheel (`seat_driver`, `foot_l`, `hand_l`, ...), and one that does not is refused.
   `DIR/people/` of `--models DIR` tries a figure of one's own.
 - For car modellers: a car's file says how its parts work. A needle's node carries its dial's
-  scale (`m7_dial_values`, `m7_dial_deg`), the lever's its gate, and one without is refused; the
+  scale (`m7_dial_values`, `m7_dial_deg`), the lever's its gate, a shift lamp's
+  how far below the limiter it lights (`m7_lit_below_limiter`), and one without is refused; the
   cockpit camera stands at the file's `camera_forward`; the glass is as clear as its material
   says; the springs and shafts tied to a rigid axle are nodes (`rod_...`). `models/README.md`
   lists them, and `models/shared/game.py` writes them from a car's script. A file exported
-  before needs its needles' scales, and a lever its gate.
+  before needs its needles' scales, a lever its gate, and shift lamps their place.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
   open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and

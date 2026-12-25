@@ -377,8 +377,8 @@ pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
 }
 
 /// Where the cup hatchback prop's fixed steering wheel sits (its hub, model frame) and the
-/// radius it fills: the driven car takes it out (`build_driven_peperina`) and turns a wheel of
-/// its own (`peperina_cabin`). A copy of the prop's figures.
+/// radius it fills: `build_driven_peperina` takes it out. A copy of the prop's figures.
+#[cfg(test)]
 pub const PEPERINA_WHEEL_HUB: (Vec3, f32) = (Vec3::new(0.34, 0.88, -0.36), 0.18);
 
 /// The cup hatchback's tailgate along the car (model frame x) [m]: the roof's end at its
@@ -389,6 +389,7 @@ const PEPERINA_TAILGATE: (f32, f32) = (-1.63, -1.85);
 /// a box about `centre` (`half` its half sizes, on the side `centre.z` is), facing the
 /// cabin. It has no outer face and no underside: the cabin's parts are drawn from every
 /// camera, and those would stand in front of the wheel seen from outside.
+#[cfg(test)]
 pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
     let s = centre.z.signum();
     // (x: -1 rear, 1 front; y: -1 foot, 1 top; z: 1 the inner wall, -1 the outer edge)
@@ -403,7 +404,12 @@ pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
     }
 }
 
-/// The driven cup hatchback: `build_driven`'s body less its fixed steering wheel, and its
+/// The driven cup hatchback as built in code, for the tests alone: the game draws her
+/// (`cars::peperina`) from her model file, and the physics' skin points were measured on this
+/// body. It goes with the other builders and their hashes (stage 4 of the cars from files), and
+/// with it `wheel_house`, `PEPERINA_WHEEL_HUB` and `PEPERINA_LINING`, which only this asks for.
+///
+/// `build_driven`'s body less its fixed steering wheel, and its
 /// bare cabin (the floor, the inner panels, the headlining, the cage) as a part of its own
 /// (so it can be drawn without the roof's shadow), the bare metal painted in the livery's
 /// main colour. The prop's cabin closes the tailgate with one panel under its window (all
@@ -412,6 +418,7 @@ pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
 /// side from the window sill up to the glass's edge; a strip joins the tail's panel to
 /// the glass's foot, and the pillar's leaning front edge is set in with the panel behind
 /// it. The parked ones are untouched.
+#[cfg(test)]
 pub fn build_driven_peperina(colour: usize) -> (VehicleMesh, MeshBuilder) {
     let mut vm = build_driven(VehicleKind::Peperina, colour);
     let (_, main, _) = peperina_livery(colour);
@@ -5822,6 +5829,7 @@ fn lepre(vm: &mut VehicleMesh, paint: [f32; 4]) {
 /// The cup hatchback's bare cabin (floor, inner panels) and its roll cage.
 const PEPERINA_CABIN: [f32; 4] = [0.30, 0.31, 0.33, 1.0];
 /// The driven cup hatchback's headlining: the roof's inside left in pale grey primer.
+#[cfg(test)]
 const PEPERINA_LINING: [f32; 4] = [0.78, 0.78, 0.76, 1.0];
 const PEPERINA_CAGE: [f32; 4] = [0.86, 0.87, 0.86, 1.0];
 /// The white of its liveries, number panels and wheels.

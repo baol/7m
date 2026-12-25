@@ -262,7 +262,7 @@ dashboard's top is no higher than the foot of the windscreen, and the binnacle's
 the wheel's rim stay under your line of sight over the bonnet, so what hides the road
 close to the car is the bonnet alone: on a level road you see the surface from about 8 m
 ahead of your eyes (not quite 6 m ahead of the front bumper). For comparison, la
-Peperina, with its short nose, shows the road from about 6 m ahead of its driver's eyes.
+Peperina, with its short nose, shows the road from about 7 m ahead of its driver's eyes.
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
@@ -300,8 +300,8 @@ caster, the gears and the final drive (3.44) are as on the other cars. There is 
 camber or toe row: the rear wheels are on a rigid axle. The car has only its default
 setup; the ones you save live in a `paciosa` folder inside the setups folder.
 
-The underbody: the sills and the crossmember under the engine, the lowest parts of the
-body, are 0.14 m off the road (144 mm, as drawn and as the car touches down), and the
+The underbody: the sills and the crossmember under the engine touch down with the road
+0.14 m below them (144 mm; the drawn sills are higher, 0.20 m off the road), and the
 differential housing in the middle of the rear axle about 0.17 m. Over the lot's speed
 bump at 30 km/h, and with the front wheels driven up its square 120 mm kerb at walking
 pace (the self-test stops there: the rear wheels stay down), the self-test records no

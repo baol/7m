@@ -2462,7 +2462,6 @@ pub(crate) mod tests {
                     let (n, more) = (want[1].pos.len(), got.glass.pos.len());
                     let rim = match kind {
                         VehicleKind::Piera => 92,
-                        VehicleKind::Peperina => 12,
                         // (Six panes of four edges, each 8 to 20 mm off the modelled body.)
                         VehicleKind::Camoscio => 48,
                         _ => 0,

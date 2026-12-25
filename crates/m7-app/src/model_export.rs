@@ -687,9 +687,6 @@ fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
     } else if let Some(v) = w.get::<GearLeverVis>(e) {
         at = rest(v.pivot, v.base);
         "gear_lever".into()
-    } else if w.get::<ShiftLamp>(e).is_some() {
-        // (numbered from 1 in the order they are spawned, `number_lamps`)
-        "shift_lamp".into()
     } else if let Some(v) = w.get::<RoofPart>(e) {
         let name = match v {
             RoofPart::Fabric => "roof_fabric",
@@ -735,12 +732,10 @@ fn says(w: &World, e: Entity, name: &str, gears: i32) -> serde_json::Map<String,
     out
 }
 
-/// Names that count from 1: the shift lamps, and parts nothing else names.
+/// Names that count from 1: the parts nothing else names.
 fn number_repeats(parts: &mut [Part]) {
-    for role in ["shift_lamp", "part"] {
-        for (n, p) in parts.iter_mut().filter(|p| p.name == role).enumerate() {
-            p.name = format!("{role}_{}", n + 1);
-        }
+    for (n, p) in parts.iter_mut().filter(|p| p.name == "part").enumerate() {
+        p.name = format!("part_{}", n + 1);
     }
 }
 
@@ -1480,13 +1475,7 @@ mod tests {
             }
             whole(&parked(kind, 0), &parked_whole(kind, 0), kind.name());
         }
-        for (kind, want) in [
-            (CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
-            (
-                CarKind::Peperina,
-                "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
-            ),
-        ] {
+        for (kind, want) in [(CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2")] {
             let m = driven(kind, None).unwrap();
             assert_eq!(found(&m), want, "{}", kind.key());
             whole(&m, &driven_whole(kind, None).unwrap(), kind.key());
@@ -1533,8 +1522,6 @@ mod tests {
         )>();
         let mut all: Vec<Entity> = q.iter(w).collect();
         all.sort_by_key(|e| e.index_u32());
-        let mut lamps: Vec<f32> = w.query::<&ShiftLamp>().iter(w).map(|l| l.rpm).collect();
-        lamps.sort_by(f32::total_cmp);
         let assets = assets_of(w);
         let mut used: Vec<String> = Vec::new();
         let mut out = Vec::new();
@@ -1553,9 +1540,6 @@ mod tests {
                 rest(v.centre, v.base);
                 let speed = v.source == DialSource::Speed;
                 if speed { "needle_speed" } else { "needle_revs" }.into()
-            } else if let Some(v) = w.get::<ShiftLamp>(e) {
-                let k = lamps.iter().position(|r| *r == v.rpm).unwrap();
-                format!("shift_lamp_{}", k + 1)
             } else if w.get::<AxleVis>(e).is_some() {
                 "axle_rear".into()
             } else if w.get::<SteeringWheelVis>(e).is_some() {
@@ -1614,10 +1598,7 @@ mod tests {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        for (kind, paint, engine, tyres) in [
-            (CarKind::Piera, Some("red"), "", None),
-            (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
-        ] {
+        for (kind, paint) in [(CarKind::Piera, "red")] {
             let n = kind.key();
             let app = car_view::windowless(kind);
             let car = &app.world().resource::<crate::SimRes>().0.cars[0];
@@ -1643,20 +1624,8 @@ mod tests {
                 crate::tuning::tyres_of(kind, p).map(|s| s.key()),
                 options::roof_open(kind)
             );
-            if let Some(paint) = paint {
-                let want = PALETTE.iter().find(|(name, _)| *name == paint).unwrap().1;
-                assert_eq!(model.paint, want, "{n}");
-            }
-            if !engine.is_empty() {
-                assert_eq!(crate::control::engine_code(&p.engine), engine, "{n}");
-            }
-            if tyres.is_some() {
-                assert_eq!(
-                    crate::tuning::tyres_of(kind, p).map(|s| s.key()),
-                    tyres,
-                    "{n}"
-                );
-            }
+            let want = PALETTE.iter().find(|(name, _)| *name == paint).unwrap().1;
+            assert_eq!(model.paint, want, "{n}");
             assert_ne!(options::roof_open(kind), Some(true), "{n}");
         }
     }
@@ -1807,9 +1776,7 @@ mod tests {
             assert!(at.x < ahead.x && at.z.abs() < ahead.z.abs(), "{n}: {at}");
 
             for node in &nodes {
-                let hide = node.name.starts_with("shift_lamp")
-                    || node.name.starts_with("cabin_open")
-                    || node.name == "roof_lining";
+                let hide = node.name.starts_with("cabin_open") || node.name == "roof_lining";
                 let says = node.extras.as_ref().and_then(|e| e.get("m7_hidden"));
                 let said = says == Some(&json!(true));
                 assert_eq!(said, hide, "{n} {}", node.name);
@@ -1834,8 +1801,6 @@ mod tests {
             let car_view::Body::Vehicle(model, cabin) = &kind.def().body else {
                 continue;
             };
-            // (Its real place: some cabins keep it for the rest of the run, `eye` among its
-            // readers.)
             let offset = model_frame(car_view::windowless(kind).world_mut(), kind);
             let colour = kind.paint();
             for part in ["body", "cabin"] {
