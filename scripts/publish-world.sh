@@ -63,6 +63,8 @@
 #
 # Needs: bash, curl 7.75 or later (--aws-sigv4), xargs, shasum or sha256sum, md5 or md5sum.
 set -euo pipefail
+# (`sort` and `comm` in one order, whatever the machine's language)
+export LC_ALL=C
 
 cd "$(dirname "$0")/.."
 ROOT=$PWD

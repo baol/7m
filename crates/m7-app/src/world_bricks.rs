@@ -3525,7 +3525,7 @@ pub(crate) mod tests {
         // (`--check-bricks`: whole; a byte changed in an object, or its file gone, is named)
         let folder = base.to_string_lossy().to_string();
         check_whole(&folder).unwrap();
-        let brick = Bricks::open_uncached(&root).unwrap().brick_cells()[0];
+        let brick = held[0].id();
         let five = Cell::from_id(brick).unwrap().parent(bricks::LIST_LEVEL);
         let row = List::from_bytes(&std::fs::read(root.join(List::path(five))).unwrap()).unwrap().rows.into_iter().find(|r| r.id == brick).unwrap();
         let whole = std::fs::read(root.join(row.path())).unwrap();
