@@ -815,7 +815,8 @@ fn placed_in(areas: &[crate::world_store::AreaFrame], open: &str) -> Result<(Res
 
 /// The coast run's course in a world of bricks' metres, from its file (its roads are not
 /// asked: their ground may not be in memory).
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
     placed_in(&w.areas, &w.area).map(|r| r.0)
 }
 

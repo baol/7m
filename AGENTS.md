@@ -280,8 +280,9 @@ entry and its course; none of them is edited for a new challenge.
      index.
    - The lot's triangle budget at `low` (`world::tests::lot_scene_triangles`,
      `bench::BUDGET_TRIS_TARGET`, 400,000): on 19 December 2026, with the parked cars'
-     real bodies on `low`, the lot drew 376,825; on 25 December 2026 it draws 376,783, so **23,217
-     triangles of headroom** (the start flags of 21 December, 68 triangles each, took the
+     real bodies on `low`, the lot drew 376,825; on 25 December 2026 it draws 381,425, so **18,575
+     triangles of headroom** (376,783 with the parked cars built in code, as the test counts
+     them, and 4,642 more with their model files, which the game says at its start; the start flags of 21 December, 68 triangles each, took the
      place of the light columns, 96, and the minimap's dot meshes, 32, over the two boxes;
      the boxes' sides draped on the ground, one drawing path for every start, added 78). A new challenge's own start flag, board and dot are
      shared meshes; its ground and what stands on it need room found first (a coarser
