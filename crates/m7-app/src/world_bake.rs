@@ -935,7 +935,8 @@ mod tests {
         }
         road_view::LOW_HERE.with(|c| c.set(false));
         eprintln!("drawn finer across the borders: {changed:?} triangles by layer, {looked} points looked at, {open} on open ground left out, {} wrong, {} twice", wrong.len(), twice.len());
-        assert!(!changed.is_empty() && changed.keys().all(|l| surfaces.contains(l)), "{changed:?}");
+        // (each of the three is drawn finer somewhere, and nothing else changes)
+        assert!(changed.len() == surfaces.len() && changed.keys().all(|l| surfaces.contains(l)), "{changed:?}");
         assert!(twice.is_empty(), "drawn twice: {:?}", &twice[..twice.len().min(10)]);
         assert!(wrong.is_empty(), "(chunk, point, surfaces: coarse, finer, full): {:?}", &wrong[..wrong.len().min(20)]);
     }
