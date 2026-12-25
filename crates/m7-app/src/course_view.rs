@@ -331,9 +331,10 @@ fn surface_y(t: &SceneTerrain, road: usize, s: f64, d: f64, p: [f64; 2]) -> f64 
     }
 }
 
-/// A start box and flag of a world scene (`world_starts`), of the challenge at its place.
+/// A start box and flag of a world scene (`world_starts`), of the challenge at its place
+/// (read by the tests that count what each ground draws).
 #[derive(Component)]
-pub struct WorldStart(pub crate::challenges::Place);
+pub struct WorldStart(#[cfg_attr(not(test), allow(dead_code))] pub crate::challenges::Place);
 
 /// How far round a box's middle the ground must be in memory before it is drawn [m]: the
 /// box's half diagonal and a little (`BOX_SIDE` 6 m: 4.2 m).
