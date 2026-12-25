@@ -683,8 +683,8 @@ pub struct Parked {
     wheels: [Painted; 4],
     glass: Painted,
     /// What stands on the body (`contract::ATTACHMENTS`): drawn with it. What gives way (a
-    /// mirror, an aerial) is no part of the vehicle's size; what a trim adds is measured
-    /// with the body.
+    /// mirror, an aerial) is no part of the vehicle's size; what lies on its surface (a plate, a
+    /// trim's strip) is measured with the body.
     attached: Painted,
 }
 
@@ -778,9 +778,9 @@ impl Parked {
         if tris > budget {
             bad.push(format!("{tris} triangles, the kind's budget is {budget}"));
         }
-        // (What a trim adds does not give way: it is measured with the body, as in `unlike`.)
+        // (What lies on its surface does not give way: measured with the body, as in `unlike`.)
         let mut measured = made.bare(0, true);
-        joined(f, contract::trim).append_to(&mut measured.body, PALETTE[0].1);
+        joined(f, contract::measured).append_to(&mut measured.body, PALETTE[0].1);
         bad.extend(vehicles::size_faults(kind, &measured, !has_mirrors(f)));
         if bad.is_empty() {
             Ok(made)
@@ -1051,7 +1051,7 @@ impl Parked {
 
     /// Where the car is not the size of the kind's figures, or does not stand as they do: all
     /// of the figures, the kind's beside them. What gives way on the body and has a node of its
-    /// own (a mirror, an aerial) is no part of its size, and what a trim adds is; a mirror
+    /// own (a mirror, an aerial) is no part of its size, and what lies on it is; a mirror
     /// inside the body is looked for by its size (`MIRROR`) only in a file without mirror
     /// nodes.
     fn unlike(&self, kind: VehicleKind, f: &ModelFile) -> Option<String> {
@@ -1061,19 +1061,19 @@ impl Parked {
                 (lo.min(p), hi.max(p))
             })
         };
-        // (What a trim adds does not give way: it is measured with the body.)
-        let trim = f.nodes.iter().filter(|n| contract::trim(&n.name));
-        let trim: Vec<Vec3> = (trim
+        // (What lies on its surface does not give way: it is measured with the body.)
+        let lies_on = f.nodes.iter().filter(|n| contract::measured(&n.name));
+        let lies_on: Vec<Vec3> = (lies_on
             .flat_map(|n| n.mesh.pos.iter().map(|p| n.at.transform_point((*p).into()))))
         .collect();
         let every = self.wheels.iter().chain([&self.body, &self.glass]);
         let every = every.flat_map(|p| &p.pos).map(|p| Vec3::from(*p));
-        let (low, high) = bounds(&mut every.chain(trim.iter().copied()));
+        let (low, high) = bounds(&mut every.chain(lies_on.iter().copied()));
         let rest = self.wheels.iter().chain([&self.glass]);
         let rest = rest
             .flat_map(|p| &p.pos)
             .map(|p| Vec3::from(*p))
-            .chain(trim.iter().copied());
+            .chain(lies_on.iter().copied());
         let body = match has_mirrors(f) {
             true => self.body.pos.iter().map(|p| Vec3::from(*p)).collect(),
             false => without_mirrors(&self.body.pos, high.y - low.y),
@@ -2752,8 +2752,10 @@ pub(crate) mod tests {
             edit(&mut s);
             as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).1
         };
-        // (Her file has its mirror in the body.)
-        let says = |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene(CarKind::Paciosa), edit);
+        // (A file without mirror nodes: hers without its own.)
+        let mut bare = driven_scene(CarKind::Paciosa);
+        glb::take_out(&mut bare, &|n| n.starts_with("mirror_"));
+        let says = |edit: &dyn Fn(&mut glb::Scene)| said(bare.clone(), edit);
         let plain = says(&|_| ());
         assert!(!plain.contains("figures"), "{plain}");
         let mirror = |s: &mut glb::Scene, side: f32| {
@@ -2788,21 +2790,9 @@ pub(crate) mod tests {
         assert!(said.contains("width without door mirrors 1.75"), "{said}");
 
         // With a node for them the mirrors are what it says: as far out as it likes, and a
-        // small piece high on the body is the body's. (Her own mirror, the one thing wider than
-        // the bumpers, taken out of the body.)
+        // small piece high on the body is the body's.
         let own = |edit: &dyn Fn(&mut glb::Scene)| {
             says(&|s| {
-                let mesh = node(s, "body").mesh.unwrap();
-                for p in &mut s.meshes[mesh].primitives {
-                    let faces = p.pos.chunks(3).zip(p.nor.chunks(3));
-                    let kept = faces.filter(|(t, _)| t.iter().all(|v| v[0].abs() < 0.851));
-                    let kept: Vec<_> = kept.collect();
-                    let (pos, nor) = (
-                        kept.iter().flat_map(|(t, _)| t.to_vec()).collect(),
-                        kept.iter().flat_map(|(_, n)| n.to_vec()).collect(),
-                    );
-                    (p.pos, p.nor) = (pos, nor);
-                }
                 add_part(s, "mirror_l", [-0.98, 0.93, 0.5], [-0.75, 1.05, 0.6]);
                 edit(s);
             })

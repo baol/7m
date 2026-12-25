@@ -83,6 +83,8 @@ fn what_is(name: &str) -> Option<Is> {
         "axle_rear" => Some(Is::Axle),
         "wing_fl" => Some(Is::Wing(0)),
         "wing_fr" => Some(Is::Wing(1)),
+        // (The rear wings are fixed: they stand still on the body.)
+        "wing_rl" | "wing_rr" => Some(Is::Body),
         "roof_fabric" | "roof_lining" => Some(Is::Cloth),
         "camera_forward" | "camera_back" => Some(Is::View),
         _ => None,
@@ -610,7 +612,8 @@ impl DrivenCar {
                     list.join(", ")
                 ));
             }
-            if contract::attachment(name) {
+            // (All of the body but `body` itself, and its `_2`: joined to it below.)
+            if is == Is::Body && contract::without_count(name) != "body" {
                 attached.push((n, rough[0]));
                 continue;
             }
@@ -1612,7 +1615,8 @@ mod tests {
             let still = |n: &str| {
                 let starts = |with: &str| n == with || n.starts_with(&format!("{with}_"));
                 let parts = ["body", "glass", "cabin", "shift_lamp"];
-                !open(n) && (parts.into_iter().any(starts) || contract::attachment(n))
+                let on_body = what_is(n) == Some(Is::Body);
+                !open(n) && (parts.into_iter().any(starts) || on_body)
             };
             // The colour of a material as drawn: the paint's share of the paint.
             let colour_of = |m: &glb::Material| match contract::material(&m.name) {

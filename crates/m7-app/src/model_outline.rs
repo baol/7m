@@ -813,6 +813,16 @@ mod tests {
                         assert!(within(0, *p, *p), "{on}: {} at {p:?}", n.name);
                     }
                 }
+                // A car whose wings are nodes of their own has every wheel beside its body: each
+                // wing says that it is its wheel's, and each corner reaches up to its tyre's top.
+                let wings: Vec<&Node> = (f.nodes.iter())
+                    .filter(|n| n.name.starts_with("wing_"))
+                    .collect();
+                for n in &wings {
+                    let said = n.extras.as_ref().and_then(|e| e.get(CONTACT));
+                    assert_eq!(said, Some(&json!("corner")), "{on}: {}", n.name);
+                }
+                assert!([0, 4].contains(&wings.len()), "{on}: {}", wings.len());
                 // Each corner's box holds its tyre: as fitted where the car is drawn so by sets,
                 // else as drawn.
                 let fitted = sets.and(k.def().drawn_tyre).map(|t| t(&p));
@@ -835,6 +845,11 @@ mod tests {
                         }
                     };
                     assert!(within(i + 1, b.lo, b.hi), "{on}: {name} {b:?}");
+                    let top = s.piece_y[i + 1].1;
+                    assert!(
+                        wings.is_empty() || top + off >= b.hi[1],
+                        "{on}: {name} to {top}"
+                    );
                 }
             }
         }

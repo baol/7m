@@ -2368,7 +2368,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   lap, so the way out runs inside the way in (entered and left on tangents); a lemniscate on
   the eight's two cones (its loops reach twice the cones' half spacing out); the stops placed
   for the nose: the longest nose of any car (the largest forward reach of the cars' own
-  contact outlines, as the timing finds the nose: the bus's, 2.20 m ahead of the reference
+  contact outlines, as the timing finds the nose: the bus's, 2.19 m ahead of the reference
   point) at the stop box's middle and a third of the allowed 1.5 m short of the hill start's
   line (the shortest nose, la Piera's 1.42 m, is then about 1.3 m short, inside); then past
   the parking gap on a lane 9 m out from the bay's middle (clear of the "PARK" paint) to 7 m

@@ -1087,6 +1087,7 @@ Conventions:
 | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | all | the wheels, origin at the wheel's centre, axle along the node's X |
 | `axle_rear` | driven, rigid rear axle | origin midway between the rear wheels' centres |
 | `wing_fl`, `wing_fr` | la Scheggia | the front wings that turn with the wheels, origin at the wheel's centre |
+| `wing_rl`, `wing_rr` | la Scheggia | the rear wings, which stand still on the body, in the body's frame |
 | `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
 | `steering_wheel` | driven; read on every car, needed on all but la Scheggia | origin at the hub, the column along the node's Z |
 | `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver; its scale in `m7_dial_values` and `m7_dial_deg` |
@@ -1101,6 +1102,8 @@ Conventions:
 | `rack_bar`, ... (`rack_` and a word) | the same (no model has one now) | an attachment: a roof rack and what it stands on |
 | `hoop` | the same (no model has one now) | an attachment: a roll-over hoop and its stays |
 | `trim_fogs`, ... (`trim_` and a word) | all, where the model has it (no built-in model has one now) | an attachment: what a trim adds on the body (added lamps, a stripe, a strip along the side) |
+| `plate_front`, `plate_rear`, ... (`plate_` and a word) | the same | an attachment: a number plate |
+| `mudflap_fl`, ... (`mudflap_` and a word) | the same | an attachment: a mudflap behind a wheel |
 | `camera_forward` | driven | the driver's view ahead. Its place is the driver's eye, where the cockpit camera stands; the direction and the field of view (75 degrees vertical, at 16:9) are for the work in Blender |
 | `camera_back` | driven | the driver's view over the shoulder, where the cockpit camera ends its turn when reversing (`camera::cockpit_seat`, from the car's `CarCamera::look_back`) |
 | `seat_driver`, `seat_passenger`, ... (`seat_` and a word) | driven; `seat_driver` in every car's file, the others where the file has them | a marker: where a [figure](#figures) sits, its hip point, turned as its trunk leans |
@@ -1142,8 +1145,9 @@ it without them:
 - They are drawn with the body, driven and parked, in its paint where the material says so.
   With the body's roughness they are joined to its mesh when the file is read and cost no
   draw of their own; with another they are drawn apart.
-- They are no part of the vehicle's length, height and width, except what a trim adds, which
-  does not give way and is measured with the body. Their triangles count.
+- They are no part of the vehicle's length, height and width, except what lies on its surface (what
+  a trim adds, a number plate), which does not give way and is measured with the body. Their
+  triangles count.
 - A file that has them inside `body` is read as before.
 
 The builders make them in one mesh with the body, so the export takes them out by a rule:
@@ -1153,11 +1157,11 @@ each must find. What the models have:
 
 | Model | Attachments |
 |---|---|
-| la Piera parked, built in code | `mirror_l`, two wipers (her file has no such nodes: her mirror is in the `body`) |
-| la Paciosa parked | two mirrors (driven, from her file, she has none: her mirror is in the `body`) |
-| la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` |
-| la Peperina parked | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` (driven, from her file, she has them in the `body`) |
-| bus | none (its mirrors are in the `body`; la Berta parked, built in code, has none either) |
+| la Piera parked, built in code | `mirror_l`, two wipers (from her file: `mirror_l`, `plate_rear`) |
+| la Paciosa parked | two mirrors (from her file, which has the one she has: `mirror_l`, `plate_front`, `plate_rear`) |
+| la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` (il Camoscio's file: two mirrors, two plates, four mudflaps) |
+| la Peperina parked | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` (from her file: the two mirrors) |
+| bus | two mirrors, two plates (la Berta parked, built in code, has none) |
 | la Scheggia | none (its hoop and its exhaust along the side are in the `body`) |
 | la Lepre | none |
 
@@ -1405,14 +1409,15 @@ older ones, and what parked cars may cost is not decided yet. (The colliders and
 places keep to `VehicleSpec` whatever the file holds.) The 2 cm is the band of the table
 above.
 
-The attachments that give way (mirrors, wipers, an aerial, a rack, a hoop, a tailpipe) are left
-out of every figure; what a trim adds (`trim_...`) is measured with the body. In a file with a mirror node (`mirror_l`) all of
-the `body` counts. In one without, the width leaves out what looks like a door mirror: a piece
-of the body, triangles joined by their corners, that is less than 0.30 m in each direction and stands wholly in the upper
-half of the car (`models::MIRROR`). An assumption, from the seven cars modelled in December
-2026: six have mirrors, 10 to 24 cm long, from 64 % of the height up, and the pieces that
-make a car wide (sides, arches, bumpers) are longer or lower. A mirror welded to its door
-counts in the width. Height and length are then the whole car's, mirrors and all.
+The attachments that give way (mirrors, wipers, an aerial, a rack, a hoop, a tailpipe, mudflaps) are
+left out of every figure; what lies on the surface (`trim_...`, `plate_...`) is measured with the
+body. In a file with a mirror node (`mirror_l`) all of the `body` counts. In one without, the width
+leaves out what looks like a door mirror: a piece of the body, triangles joined by their corners,
+that is less than 0.30 m in each direction and stands wholly in the upper half of the car
+(`models::MIRROR`). An assumption, from the seven cars modelled in December 2026: six have mirrors,
+10 to 24 cm long, from 64 % of the height up, and the pieces that make a car wide (sides, arches,
+bumpers) are longer or lower. A mirror welded to its door counts in the width. Height and length are
+then the whole car's, mirrors and all.
 
 ### Drawing the driven cars from files
 
@@ -1534,6 +1539,9 @@ do not, in the custom property `m7_contact` on a node:
 | `"none"` | does not count | a mirror, a number plate, a mudflap, a trim part |
 
 A node without a mark counts only when it is `body` (or `body_2`, `body_3`, ...).
+
+La Scheggia's four wings are `"corner"`, and her roll hoop is in the `body`. The mirrors, the number
+plates and il Camoscio's mudflaps are `"none"`.
 
 - **The body's box** is the bounding box of the contact body. What hangs lowest is the
   underside of the whole box: a mudflap or an exhaust that gives way is better a node of its

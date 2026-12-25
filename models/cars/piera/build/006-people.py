@@ -14,4 +14,8 @@ say_dial("needle_speed", 120)
 say_gate([-9, -14, 9, -7, -9, -7, 9, 7, -9, 7])
 say_unshadowed("cabin", "cabin_trim")
 say_see_through(.12)
+# What gives way, or only lies on the body, is a node of its own and does not count where the car touches things.
+# (The mirror is its head and its stalk. The bright blade under the nose is the front bumper: it stays in the body.)
+apart("mirror_l", "none", (.655, -.500, .925), (.615, -.500, .887))
+apart("plate_rear", "none", (0, 1.403, .519))
 write(sys.argv[sys.argv.index("--") + 1:])

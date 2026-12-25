@@ -29,7 +29,8 @@
   its model: the bumpers, the sides and the nose's lower edge are where they are drawn, on
   every car. For car modellers: a mark on a node (`m7_contact`) says whether a part counts as
   the body, belongs to a wheel's corner or gives way, and a car's file must say where the
-  chassis' origin is (`m7_chassis_origin`).
+  chassis' origin is (`m7_chassis_origin`). Mirrors, number plates and mudflaps are nodes of their
+  own and touch nothing; la Scheggia's rear wings are nodes too and belong to their wheels.
 - Every car has a driver: someone in racing overalls and a helmet in la Scheggia and la
   Peperina, someone in a suit in the others, seated on the car's own seat, hands on the
   steering wheel: they go with it for the first 35 degrees each way and hold there beyond.
