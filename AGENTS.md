@@ -93,7 +93,7 @@ on their screen:
 
 ```sh
 export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
-export M7_SCENES=$PWD/assets/scenes        # the baked road scene
+export M7_SCENES=$PWD/assets/scenes        # the scene files the tests read
 cargo build --release --workspace          # no warnings allowed
 cargo test --release --workspace --no-fail-fast
 cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
@@ -328,8 +328,7 @@ entry and its course; none of them is edited for a new challenge.
 - The parking lot is built in code. Real-road scenes are baked from map and elevation
   data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
   credits, the baking steps and how to edit the map or rebake one village. Edit a place
-  with the edit loop there (`m7-bake --region ... --watch`), and
-  read `docs/scene-data-sites.md` before fetching any data.
+  with the edit loop there (bake the bricks it touches, start the game again), and read `docs/scene-data-sites.md` before fetching any data.
   `docs/building-a-town.md` says how a place is made drivable and how a branch with a map
   in progress is brought up to date with these tools.
 - `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
@@ -341,15 +340,20 @@ entry and its course; none of them is edited for a new challenge.
   `data/` only links there. The small inputs tracked in git (`window.json`, `osm*.json`,
   `ortho.json`) are the reference: the copies in the folder must match the branch being
   baked, and the baker stops when they do not (`--own-inputs` for a trial).
-- Every scene in the scene list is baked for a release: the scene pack and every release
-  package carry all of them, baked from the same commit.
-- Baked scene files are not in the repository. They are assets of a `scenes-N` GitHub
-  release, listed with their checksums in `packaging/scenes.txt`, and
-  `scripts/fetch-scenes.sh` downloads them into `assets/scenes/`. After a rebake: upload
-  the new files to a new `scenes-N` release (with the owner's word), update
-  `packaging/scenes.txt`, and check `SCENE-LICENCE.md` still credits every source.
-- A new scene needs its entry in the scene list (`--scene`, the G cycle), start points,
-  the manual and `docs/real-roads.md`.
+- A player drives in two scenes: the parking lot, and the world, read from scene bricks
+  (format v11) alone. The game asks no host for anything before the player chooses the online
+  bricks or gives an address; every request goes out in one place
+  (`world_fetch::Fetcher::call`).
+- Every place is baked into the one set of bricks for a release, from the same commit: the
+  pack in every release package and the online set. The pack is a zip on a GitHub release,
+  listed with its checksum in `packaging/bricks.txt`; `scripts/fetch-bricks.sh` unpacks it
+  into `assets/world/v11/`. After a rebake: upload the new pack and the online set (with the
+  owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
+  `SCENE-LICENCE.md` still credit every source.
+- The scene files (`.m7scene`) are what the bricks are cut from, and what the tests hold them
+  to: `packaging/scenes.txt`, `scripts/fetch-scenes.sh`, `assets/scenes/`.
+- A new place needs its region in the bricks, its places for G and `--at`, the manual and
+  `docs/real-roads.md`.
 
 ## Plans on GitHub
 

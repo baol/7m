@@ -11,7 +11,7 @@
 # `rustup target add x86_64-pc-windows-gnu`). That build cannot be run here; the release
 # package is the one the workflow makes and self-tests on Windows.
 #
-# The world's scene bricks come from assets/world/v11.
+# The world's scene bricks come from scripts/fetch-bricks.sh (packaging/bricks.txt).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,7 +45,7 @@ cargo build --release --locked --target "$TRIPLE" -p m7-app -p m7-mcp
 BIN="$CARGO_TARGET_DIR/$TRIPLE/release"
 
 echo "== scenes"
-[ -f assets/world/v11/index.m7i ] || { echo "assets/world/v11: no scene bricks to pack (docs/world-publishing.md)" >&2; exit 1; }
+scripts/fetch-bricks.sh
 
 echo "== stage"
 rm -rf "$OUT" "$ZIP"

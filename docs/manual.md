@@ -1156,8 +1156,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 ## Where you start
 
 The game starts at the scene's own start: the west end of the parking lot, the timed
-run's start box at Lampare on the coast road, or on another road scene where its file
-says. `--at` picks another place for one run: a position
+world scene's first place. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
 and a heading in degrees; on the road scenes the metres changed with scene pack 6, and
 [developing.md](developing.md) says how to convert a place noted before), and on a road scene a distance along the route in metres or a

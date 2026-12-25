@@ -1,4 +1,5 @@
-# The baked scene pack that goes into the release packages.
+# The baked scene files the tests hold the scene bricks to (the release packages carry the
+# bricks: packaging/bricks.txt).
 #
 # The files are assets of a GitHub release (not in the repository: 100 MB and 95 MB).
 # scripts/fetch-scenes.sh downloads them into assets/scenes/ and checks the sums.

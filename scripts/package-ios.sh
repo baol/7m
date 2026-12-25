@@ -70,7 +70,7 @@ icon 152 AppIcon76x76@2x~ipad.png
 icon 167 AppIcon83.5x83.5@2x~ipad.png
 
 # The world's scene bricks (assets/world/v11): the game finds `assets/world/` next to its binary.
-[ -f assets/world/v11/index.m7i ] || { echo "assets/world/v11: no scene bricks to pack (docs/world-publishing.md)" >&2; exit 1; }
+scripts/fetch-bricks.sh
 mkdir -p "$APP/assets/world"
 cp -R assets/world/v11 "$APP/assets/world/"
 

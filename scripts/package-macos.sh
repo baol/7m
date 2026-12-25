@@ -42,7 +42,7 @@ cp "$BIN/m7-mcp" "$APP/Contents/MacOS/m7-mcp"
 cp assets/7m.icns "$APP/Contents/Resources/7m.icns"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$APP/Contents/Resources/"
 # The world's scene bricks (assets/world/v11), read by the game from Resources/world/.
-[ -f assets/world/v11/index.m7i ] || { echo "assets/world/v11: no scene bricks to pack (docs/world-publishing.md)" >&2; exit 1; }
+scripts/fetch-bricks.sh
 mkdir -p "$APP/Contents/Resources/world"
 cp -R assets/world/v11 "$APP/Contents/Resources/world/"
 cat > "$APP/Contents/Info.plist" <<EOF

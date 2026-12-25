@@ -88,7 +88,7 @@ cp assets/icon-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/7m.png"
 ln -sf 7m.png "$APPDIR/.DirIcon"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md packaging/linux/70-7m-wheel.rules "$APPDIR/usr/share/doc/7m/"
 # The world's scene bricks (assets/world/v11), read by the game from usr/share/7m/world/.
-[ -f assets/world/v11/index.m7i ] || { echo "assets/world/v11: no scene bricks to pack (docs/world-publishing.md)" >&2; exit 1; }
+scripts/fetch-bricks.sh
 mkdir -p "$APPDIR/usr/share/7m/world"
 cp -R assets/world/v11 "$APPDIR/usr/share/7m/world/"
 rm -f "$OUT/7m" "$OUT/m7-mcp"

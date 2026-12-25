@@ -55,7 +55,9 @@ Packages:
   The iOS code can be type-checked from Linux with `cargo check --target
   aarch64-apple-ios -p m7-app` once a C compiler and stand-in headers are given for the
   two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
-- All four scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
+- All four scripts put the world's scene bricks into the package: `assets/world/v11/`, filled
+  by `scripts/fetch-bricks.sh` from the pack listed in `packaging/bricks.txt`, or by hand
+  while none is listed.
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
@@ -72,7 +74,7 @@ Packages:
   job builds the game with warnings as errors, runs its tests and the self-test (its
   last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
   the scene crate and the MCP server, with warnings as errors too, and checks that the
-  web build compiles. Both fetch the scene pack first (`scripts/fetch-scenes.sh`),
+  web build compiles. Both fetch the scene files first (`scripts/fetch-scenes.sh`),
   so the tests that drive on the baked road run there; without the scene they pass
   without doing anything. A newer push cancels the run in progress; it never runs on a
   schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,

@@ -9,7 +9,7 @@ of Sicily:
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
-A second scene, still in the making, is in the scene pack and the packages too: `busa`,
+A second scene, still in the making, is in the world too: `busa`,
 the plain at the head of Lake Garda between Riva del Garda and Arco (see
 [The Busa](#the-busa-in-the-making)).
 
@@ -335,22 +335,21 @@ and the tyres feel paint only where it is drawn; the grass gore between divergin
 edged by the asphalt.
 
 The baked scenes and the raw data are kept out of the repository (`/data/` and
-`/assets/scenes/` are git-ignored). The baked scenes (`tusa-cefalu` and `busa`, both
-baked from the same commit) are published as a "scene pack" on the project's GitHub
-releases page and are inside every release package;
-`packaging/scenes.txt` names the pack and its SHA-256 sums, and `scripts/fetch-scenes.sh`
+`/assets/scenes/` are git-ignored). The release packages carry the scene bricks
+(`packaging/bricks.txt`, `scripts/fetch-bricks.sh`). The scene files they are cut from
+(`tusa-cefalu` and `busa`, both baked from the same commit), which the tests read, are
+published on the project's GitHub releases page;
+`packaging/scenes.txt` names them and its SHA-256 sums, and `scripts/fetch-scenes.sh`
 downloads them into `assets/scenes/` (it never overwrites a scene you baked yourself).
 Each scene file also has an `fnv1a` line there, its own checksum (the file's last 8
-bytes): the game reads it to show the pack's number beside the scene, top right, and
-calls a file with another checksum an own bake. A new pack adds these lines with its
+bytes). A new pack adds these lines with its
 SHA-256 sums (`packaging/scenes.txt` says how; a test checks every file has one). The
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
 A scene's bricks (`7m --bake-world ... --world-format v11`) can also be one file, a zip
 that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-out FILE`
-(`docs/developing.md`). The packs are to become such zips; the published ones are still
-the scene files above. The bake writes each set's credits into the
+(`docs/developing.md`). The release pack is such a zip. The bake writes each set's credits into the
 folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
 
 ## The Busa (in the making)
