@@ -913,7 +913,10 @@ mod tracked_tests {
     fn a_folder_with_another_window_is_refused() {
         let at = std::env::temp_dir().join(format!("m7-tracked-{}", std::process::id()));
         let (kept, other) = (at.join("kept"), at.join("other"));
-        let window = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/busa/window.json")).unwrap();
+        let mut window: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/busa/window.json")).unwrap()).unwrap();
+        // (a checksum of one map file alone)
+        window["osm_content"] = serde_json::json!({ "osm.json": "0" });
+        let window = window.to_string();
         for d in [&kept, &other] {
             std::fs::create_dir_all(d).unwrap();
             std::fs::write(d.join("window.json"), &window).unwrap();
