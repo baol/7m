@@ -418,12 +418,15 @@ pub fn land(
 mod tests {
     use super::*;
 
-    /// The baked world of the tests (`M7_WORLD`), if set. Without it the world's source
-    /// would fall back to the bucket of `packaging/world.txt`: a test never reads the
-    /// network.
+    /// The region that holds Riva, of the baked world of the tests (`M7_WORLD`), if set:
+    /// found by the place, as a jump finds it (a folder may hold several). Without
+    /// `M7_WORLD` the world's source would fall back to the bucket of
+    /// `packaging/world.txt`: a test never reads the network.
     fn world() -> Option<std::sync::Arc<crate::world_store::World>> {
         std::env::var_os("M7_WORLD")?;
-        crate::world_store::world(None).ok()
+        let areas = crate::world_store::areas().ok()?;
+        let (area, _) = area_for(&areas, [45.885, 10.842]).expect("$M7_WORLD holds no Riva: this test's place is there");
+        crate::world_store::world(Some(&area)).ok()
     }
 
     /// A place goes to the area whose frame's point is nearest, within the reach of one
@@ -458,7 +461,7 @@ mod tests {
 
     use m7_scene::roads::END_CLEAR;
 
-    /// With a baked world (`M7_WORLD`, the Busa's bricks: any other is an error): a jump to a
+    /// With a baked world (`M7_WORLD`, one that holds Riva: any other is an error): a jump to a
     /// place near its start puts the car on a road, in a lane, on the road's level, and that
     /// is the run's start.
     #[test]
