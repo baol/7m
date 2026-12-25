@@ -161,13 +161,8 @@ fn bake_bricks(root: &Path, all: &Listing) -> Result<Baked, String> {
         for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(todo.len()) {
             s.spawn(|| loop {
                 let Some(&(k, c)) = todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) else { break };
-                let p = regions[k].seen_from_above(c).map(|objects| {
-                    let mut canvas = Canvas::new(c, regions[k].frame, SIZE);
-                    for o in &objects {
-                        canvas.draw(o, drawn_group);
-                    }
-                    canvas.finish()
-                });
+                let mut canvas = Canvas::new(c, regions[k].frame, SIZE);
+                let p = regions[k].draw_from_above(c, &mut canvas, drawn_group).map(|()| canvas.finish());
                 done.lock().unwrap().push(p);
             });
         }

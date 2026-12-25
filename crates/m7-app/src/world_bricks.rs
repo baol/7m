@@ -1356,20 +1356,24 @@ impl Bricks {
         out
     }
 
-    /// What tile `c` looks like from straight above: its brick's pieces at full geometry and
-    /// its water, as objects to draw. From the brick and its margin alone, so the same
-    /// whatever else the folder holds.
-    pub fn seen_from_above(&self, c: Cell) -> Result<Vec<MeshObject>, String> {
-        let mut out: Vec<MeshObject> = self.build_chunks(c, false)?.into_values().collect();
-        for o in &mut out {
+    /// Tile `c` seen from straight above, drawn on `canvas` (the draw groups `keep` says):
+    /// its brick's pieces at full geometry, the coarse ground where they leave a gap, the
+    /// water over both. From the brick and its margin alone, so the same whatever else the
+    /// folder holds.
+    pub fn draw_from_above(&self, c: Cell, canvas: &mut m7_scene::topview::Canvas, keep: impl Fn(u8) -> bool) -> Result<(), String> {
+        for mut o in self.build_chunks(c, false)?.into_values() {
             let origin = world_bake::build_origin(&self.frame, o.cell);
-            let unknown = world_bake::expand(o, origin);
+            let unknown = world_bake::expand(&mut o, origin);
             if unknown > 0 {
                 return Err(format!("tile {}: {unknown} records this build cannot draw", c.token()));
             }
+            canvas.draw(&o, &keep);
         }
-        out.push(world_bake::waters_of(&self.drawn(c.parent(BRICK_LEVEL))?.road, &self.frame, c));
-        Ok(out)
+        let d = self.drawn(c.parent(BRICK_LEVEL))?;
+        let coarse = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * MID_CELL))?;
+        canvas.fill(&world_bake::coarse_ground_of(&coarse, &self.frame, c));
+        canvas.draw(&world_bake::waters_of(&d.road, &self.frame, c), |_| true);
+        Ok(())
     }
 
     /// The picture of level-15 cell `c` (an empty object where nothing is drawn).

@@ -311,6 +311,19 @@ impl Canvas {
         }
     }
 
+    /// Draw an object only where nothing is drawn yet, whatever the heights (a coarse
+    /// ground may stand above the fine one it surrounds).
+    pub fn fill(&mut self, o: &MeshObject) {
+        let mut under = Canvas::new(self.cell, self.frame, self.size);
+        under.draw(o, |_| true);
+        for (k, y) in under.top.into_iter().enumerate() {
+            if self.top[k] == f32::NEG_INFINITY {
+                (self.top[k], self.colour[k]) = (y, under.colour[k]);
+            }
+        }
+        self.drawn += under.drawn;
+    }
+
     fn draw_part(&mut self, reference: [f64; 3], p: &Part, reach: &[f64; 4]) {
         let n = self.n as f32;
         for (t, tri) in p.pos.chunks_exact(3).enumerate() {

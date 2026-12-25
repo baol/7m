@@ -781,6 +781,13 @@ pub(crate) fn waters_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
     })
 }
 
+/// The coarse ground of `road` over cell `c`, as the middle view draws it (`Land`): what is
+/// seen where a brick has no fine ground.
+pub(crate) fn coarse_ground_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
+    let land = Land { road, cell: MID_CELL, gaps: true };
+    distant_object(&land, f, c, Kind::Mid, c.level, None, Vec::new())
+}
+
 fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
     let r = reference_of(f, c);
     let mut ground = Part { group: 0, ..Default::default() };
