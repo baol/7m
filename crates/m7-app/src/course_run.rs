@@ -900,36 +900,60 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     if runs.last_tick.take().is_some() {
         runs.hud.push(HudEvent::Clear);
     }
-    match &sim.road {
-        // (the world scene: the lot's courses on its deck, its cones where its props start)
-        None if !sim.in_lot() => {
-            let lp = sim.layout.lot_props;
-            let deck = sim
-                .world
-                .as_ref()
-                .zip(lp)
-                .and_then(|(w, lp)| w.lot_piece(&lp));
-            if let (Some(lp), Some((_, ground))) = (lp, deck) {
-                runs.courses = courses::courses(lp.courses_from());
-                runs.deck = Some(OnDeck { at: lp.at, ground });
-                info!("timed runs: the lot's on its deck at {:?}", lp.at.offset);
-            }
+    if let Some((lot, deck)) = lot_courses(sim) {
+        if let Some(d) = &deck {
+            info!("timed runs: the lot's on its deck at {:?}", d.at.offset);
         }
-        None => runs.courses = courses::courses(sim.layout.lot_cones),
-        // (Reported once, by `road_course::for_scene`, when it does not fit.)
-        Some(road) => {
-            if let Some(r) = road_course::for_scene(road) {
-                runs.courses = vec![road_course::course(&r, &road.terrain)];
-                runs.hint_spots = r.hints.clone();
-                info!(
-                    "timed run: {} cones across the side roads while a run is going",
-                    runs.hint_spots.len()
-                );
-                runs.coast = Some(r);
-                note_coast_bests(runs, sim);
-            }
-        }
+        runs.courses = lot;
+        runs.deck = deck;
     }
+    // (Reported once, by `road_course::for_scene`, when it does not fit.)
+    if let Some((course, r)) = earth_courses(sim) {
+        runs.courses.push(course);
+        runs.hint_spots = r.hints.clone();
+        info!(
+            "timed run: {} cones across the side roads while a run is going",
+            runs.hint_spots.len()
+        );
+        runs.coast = Some(r);
+        note_coast_bests(runs, sim);
+    }
+}
+
+/// The lot's courses on the ground open now: the lot scene's, or the lot's on its deck at
+/// sea in a world scene once its brick is read (with the deck's placement, `OnDeck`, its
+/// cones where its props start); none on a road scene or in a world with no lot.
+fn lot_courses(sim: &crate::sim::Sim) -> Option<(Vec<Course>, Option<OnDeck>)> {
+    if sim.road.is_some() {
+        return None;
+    }
+    if sim.in_lot() {
+        return Some((courses::courses(sim.layout.lot_cones), None));
+    }
+    let lp = sim.layout.lot_props?;
+    let (_, ground) = sim.world.as_ref()?.lot_piece(&lp)?;
+    Some((
+        courses::courses(lp.courses_from()),
+        Some(OnDeck { at: lp.at, ground }),
+    ))
+}
+
+/// The runs on the earth's own ground open now: the coast run on the road scene it is
+/// drawn for, its course and the run as found in the scene (`road_course::for_scene`);
+/// none elsewhere.
+fn earth_courses(sim: &crate::sim::Sim) -> Option<(Course, std::sync::Arc<Resolved>)> {
+    let road = sim.road.as_ref()?;
+    let r = road_course::for_scene(road)?;
+    Some((road_course::course(&r, &road.terrain), r))
+}
+
+/// The coast run and the ground it is judged on (the road scene's terrain), when the
+/// courses built hold it: the readout, R and the restart reach the run through this.
+fn coast_on<'a>(
+    runs: &'a Runs,
+    sim: &'a crate::sim::Sim,
+) -> Option<(&'a Resolved, &'a m7_scene::SceneTerrain)> {
+    Some((runs.coast.as_deref()?, sim.road.as_ref()?.terrain.as_ref()))
 }
 
 /// One update after the physics (or a restart), with what the frame brings (the reset
@@ -1082,15 +1106,18 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     // (The whole scene is the coast run's place: off the route it goes on.)
     runs.along = None;
     runs.off_route = None;
-    if let (Some(c), Some(road)) = (&runs.coast, &sim.road) {
-        // (On the start's streets, the route or a way in to the finish, whichever is
-        // nearer.)
-        if let Some((m, d)) = c.locate(&road.terrain, o.pos) {
-            runs.along = Some(m);
-            // (In a town any of its streets will do, `road_course::Town`.)
-            runs.off_route =
-                (d > c.off_route && c.town_at(&road.terrain, o.pos).is_none()).then_some(d);
-        }
+    // (On the start's streets, the route or a way in to the finish, whichever is
+    // nearer; in a town any of its streets will do, `road_course::Town`.)
+    let at = coast_on(runs, sim).and_then(|(c, t)| {
+        let (m, d) = c.locate(t, o.pos)?;
+        Some((
+            m,
+            (d > c.off_route && c.town_at(t, o.pos).is_none()).then_some(d),
+        ))
+    });
+    if let Some((m, off)) = at {
+        runs.along = Some(m);
+        runs.off_route = off;
     }
     if restart {
         runs.now = o.t;
@@ -1103,8 +1130,8 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
             // The cards showing go; the visit's laps are summed up once.
             runs.hud.push(HudEvent::Clear);
             end_visit(runs);
-            if let (Some(c), Some(road)) = (&runs.coast, sim.road.clone()) {
-                let (p, yaw, level) = road_course::home(&road.terrain, c);
+            if let Some((p, yaw, level)) = coast_on(runs, sim).map(|(c, t)| road_course::home(t, c))
+            {
                 sim.teleport_level(0, p, yaw, level);
             } else {
                 let (p, yaw) = runs.courses[k].home;
@@ -1190,10 +1217,8 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
         return;
     }
     if running && !moved {
-        if let (Some(c), Some(road)) = (&runs.coast, &sim.road) {
-            if let Some(on) = c.on_course(&road.terrain, o.pos) {
-                runs.last_on = Some(on);
-            }
+        if let Some(on) = coast_on(runs, sim).and_then(|(c, t)| c.on_course(t, o.pos)) {
+            runs.last_on = Some(on);
         }
     }
     let in_place = reset
@@ -1558,10 +1583,8 @@ fn back_on_course(
     let (p, yaw, level) = road.lane(&on, spot.dir > 0.0);
     sim.teleport_level(0, p, yaw, level);
     let o = observe(sim);
-    runs.along = runs
-        .coast
-        .as_ref()
-        .and_then(|c| c.locate(&road.terrain, o.pos))
+    runs.along = coast_on(runs, sim)
+        .and_then(|(c, t)| c.locate(t, o.pos))
         .map(|(m, _)| m);
     runs.off_route = None;
     if let Some((_, run)) = runs.run.as_mut() {
@@ -1587,18 +1610,16 @@ fn back_on_course(
 
 /// Along the coast course at `p` without a jump (`road_course::Resolved::steady_along`).
 fn steady_at(runs: &Runs, sim: &crate::sim::Sim, p: Option<[f64; 2]>) -> Option<f64> {
-    let (Some(c), Some(road), Some(p)) = (&runs.coast, &sim.road, p) else {
-        return None;
-    };
-    c.steady_along(&road.terrain, p)
+    let ((c, t), p) = (coast_on(runs, sim)?, p?);
+    c.steady_along(t, p)
 }
 
 /// Along the coast course at `p` [m] (0 off it).
 fn along_at(runs: &Runs, sim: &crate::sim::Sim, p: Option<[f64; 2]>) -> f64 {
-    let (Some(c), Some(road), Some(p)) = (&runs.coast, &sim.road, p) else {
+    let (Some((c, t)), Some(p)) = (coast_on(runs, sim), p) else {
         return 0.0;
     };
-    c.locate(&road.terrain, p).map_or(0.0, |(m, _)| m)
+    c.locate(t, p).map_or(0.0, |(m, _)| m)
 }
 
 /// The coast course's best for the car as it is now (its class) and the course's record
