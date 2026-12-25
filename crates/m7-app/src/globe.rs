@@ -3492,6 +3492,55 @@ mod tests {
         assert!(w.resource::<Globe>().open && *w.resource::<Ask>() == Ask(false));
     }
 
+    /// A click belongs to the globe or to a card, never to both: the globe open, the cards and
+    /// the drawer are not drawn and hear no pointer, touch or key, so a click where one was is
+    /// the globe's; notes taken on it have the click; the globe closed, the cards are back.
+    #[test]
+    fn a_click_is_the_globe_s_or_a_card_s() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy_egui::{EguiContextSettings, PrimaryEguiContext};
+        let mut w = globe_world_of(Side::Local);
+        w.insert_resource(crate::UiFlags { help: true, paused: false, autodrive: false, frozen: false, waiting: false });
+        w.init_resource::<crate::notes::NoteMode>();
+        w.init_resource::<crate::globe_jump::Jump>();
+        w.init_resource::<ButtonInput<MouseButton>>();
+        w.init_resource::<AccumulatedMouseMotion>();
+        w.init_resource::<Touches>();
+        let at = Vec2::new(800.0, 450.0);
+        let mut window = Window::default();
+        window.set_cursor_position(Some(at));
+        w.spawn((window, bevy::window::PrimaryWindow));
+        let cards = w.spawn((Camera::default(), EguiContextSettings::default(), PrimaryEguiContext)).id();
+        // (whether the cards are drawn, whether they hear the pointer, touches and keys, and
+        // what a click does on the globe; `taps` is one system, for what it keeps of a press)
+        let taps = w.register_system(taps);
+        let click = |w: &mut World| {
+            w.run_system_once(apply_open).unwrap();
+            for down in [true, false] {
+                let mut b = w.resource_mut::<ButtonInput<MouseButton>>();
+                b.clear();
+                if down { b.press(MouseButton::Left) } else { b.release(MouseButton::Left) }
+                w.run_system(taps).unwrap();
+            }
+            let i = &w.get::<EguiContextSettings>(cards).unwrap().input_system_settings;
+            let hears = [
+                i.run_write_window_pointer_moved_messages,
+                i.run_write_pointer_button_messages,
+                i.run_write_window_touch_messages_system,
+                i.run_write_keyboard_input_messages_system,
+            ];
+            assert!(hears.iter().all(|h| *h == hears[0]), "{hears:?}");
+            (w.get::<Camera>(cards).unwrap().is_active, hears[0], w.resource::<Globe>().tap)
+        };
+        assert_eq!(click(&mut w), (false, false, Some(Tap::At(at))));
+        w.resource_mut::<crate::notes::NoteMode>().phase = crate::notes::Phase::Active;
+        assert_eq!(click(&mut w), (true, true, None), "the notes'");
+        w.resource_mut::<crate::notes::NoteMode>().phase = Default::default();
+        assert_eq!(click(&mut w), (false, false, Some(Tap::At(at))));
+        w.resource_mut::<Globe>().close();
+        assert_eq!(click(&mut w), (true, true, None), "the card's");
+    }
+
     /// One finger drags the ground, two zoom as they close or spread, and one lifted where it
     /// came down is a tap.
     #[test]
