@@ -44,7 +44,7 @@ fn bricks() -> Option<Ground> {
 
 /// A simulation in the world of bricks `root`, opened anew for it (a world reads round one
 /// car: tests side by side do not share one).
-fn in_world(root: &std::path::Path, area: Option<&str>) -> Sim {
+pub(crate) fn in_world(root: &std::path::Path, area: Option<&str>) -> Sim {
     let w = Arc::new(crate::world_store::World::open(root, area).expect("the bricks"));
     let mut sim = Sim::new();
     sim.layout = w.layout();
