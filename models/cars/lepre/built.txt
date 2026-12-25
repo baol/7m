@@ -7,6 +7,6 @@ in   8dd23173a54bc3dc634a70de48724a5da9bec7d1582514ef20697e0b91a7254a  models/ca
 in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   e7d46342e072db918e52b7badaea42d281973f6c1f558487c1acd2b2403d5983  models/shared/people.py
+in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 out  0f2f8cb16450e00ccc19cb417b092fd62db57e99d0be92deacef730edafb5a86  assets/models/parked/lepre.glb

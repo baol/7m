@@ -1,11 +1,11 @@
 blender 5.3.1
 in   f4cbd75e2a6eea910179934454f0c643043446c5ed92bc5d841611f42bf9bd66  models/build.sh
 in   7e6abf062376f4fea6a49522fb41a7b32ed2e95fe8f949bc28a0e61e6c743e2a  models/cars/paciosa/build/001-build.py
-in   4934983834e98f69955ab10d31117fc125d0bfcf8bcdf924df5b6180e5c80b5d  models/cars/paciosa/build/002-people.py
+in   b2b1708064782b329356bf17ad974e2e218e296613e7c1dfbdab38083d663465  models/cars/paciosa/build/002-people.py
 in   8dd23173a54bc3dc634a70de48724a5da9bec7d1582514ef20697e0b91a7254a  models/cars/paciosa/start.glb
 in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   e7d46342e072db918e52b7badaea42d281973f6c1f558487c1acd2b2403d5983  models/shared/people.py
+in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 out  653d16fee3fc67e0cbeb3f09146b0b209248a48a4336b4659a29244989763545  assets/models/cars/paciosa.glb
