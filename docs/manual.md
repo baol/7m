@@ -42,6 +42,11 @@ Six cars can be driven:
   lock. Left-hand drive, the driver over the front wheels. It tops out at about 113 km/h,
   corners at about 0.55 g and rolls about 8 degrees per g (see [The bus](#the-bus)).
 
+Every car has its driver, who holds the wheel and turns it with you: in overalls and a helmet
+in la Scheggia and la Peperina, in a suit in the others. In the cockpit view you see the arms
+and legs, not the head. The hands stay where they hold the rim, so with much lock the arms
+cross. Parked cars are empty.
+
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car scheggia`, `7m --car camoscio`, `7m --car piera`,

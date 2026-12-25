@@ -65,6 +65,37 @@ No file here names a folder of the machine it was made on, and no `.blend` is ke
 writes such names into it; a test holds both
 (`crates/m7-app/tests/model_sources.rs`).
 
+## The driver's place
+
+Every car the game drives has a driver, and the car's file says where: empties (nodes without
+faces), which the car's build script makes. A file without `seat_driver` is refused. The
+figure itself is `assets/models/people/figure.glb`, the same for every car.
+
+| Node | Parent | Where |
+|---|---|---|
+| `seat_driver` | the root | the hip point, 5 to 10 cm above the cushion |
+| `foot_l`, `foot_r` | the root | where the soles rest, at the pedals |
+| `hand_l`, `hand_r` | `steering_wheel` | on the rim, the wheel straight ahead; at most 2 cm from it |
+
+- Left and right are the driver's own, which are the car's: in Blender, where the car's nose
+  points to -Y and up is +Z, left is the larger X. That holds for the hands too, although
+  `steering_wheel` is turned and its own X may point the other way: look at the place in the
+  scene, not on the node.
+- `seat_driver` unturned is a driver sitting upright, facing the nose. To lean back by `a`
+  degrees, turn it by `-a` about Blender's X. The turn of the others is not used.
+- Scale 1 on every one of them. Set `matrix_world` after the parent, so that the place is the
+  one in the scene.
+- `seat_driver` has the custom property `m7_outfit`, a text: `racer` (overalls and helmet) or
+  `suit` (suit and hat). `m7_figure` may name another figure's file (`figure`); without it the
+  first one there is.
+- Export with Custom Properties on (`export_extras=True`), and keep the empties in the export.
+- A passenger's place has the same names with the seat's at the end: `seat_passenger`,
+  `foot_l_passenger`, `hand_l_passenger`. The game reads and checks them, and leaves the seat
+  empty for now.
+
+A test holds the game's own files to this (`cargo test -p m7-app every_car_seats_its_driver`);
+"Figures" in [docs/developing.md](../docs/developing.md) has the rest.
+
 ## Licence
 
 MIT or Apache 2.0, at your option, as the rest of the repository: see [LICENCE.md](LICENCE.md).

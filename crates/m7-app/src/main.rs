@@ -56,6 +56,8 @@ mod egui_copy;
 mod effects;
 mod feel;
 mod field;
+mod figure;
+mod figure_contract;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the web build writes no models)
 mod glb;
 

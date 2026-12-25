@@ -6,7 +6,8 @@
 //! one file for each car, from which its kind is parked too, and a parked file for each kind
 //! that is no car of the game's. The van's is still the model built in code, written by
 //! `7m --export-models`, and a test holds it to that. `packaging/models.txt` lists the
-//! checksums. A car or a kind added to the game needs its file here.
+//! checksums. A car or a kind added to the game needs its file here. The figures in the cars'
+//! seats (`PEOPLE`) are here too, as made in Blender.
 
 use crate::cars::CarKind;
 use crate::vehicles::VehicleKind;
@@ -42,6 +43,9 @@ pub fn parked(kind: VehicleKind) -> Option<&'static [u8]> {
         | VehicleKind::Peperina => None,
     }
 }
+
+/// The figures' files, `people/<name>`, in name order: each file's name and its bytes.
+pub const PEOPLE: [(&str, &[u8]); 1] = [("figure.glb", file!("people/figure.glb"))];
 
 #[cfg(test)]
 mod tests {
@@ -358,7 +362,8 @@ mod tests {
         let kinds = VehicleKind::ALL
             .into_iter()
             .filter_map(|k| Some((format!("parked/{}.glb", k.name()), parked(k)?)));
-        let mut want: Vec<String> = (cars.into_iter().chain(kinds))
+        let people = PEOPLE.map(|(name, bytes)| (format!("people/{name}"), bytes));
+        let mut want: Vec<String> = (cars.into_iter().chain(kinds).chain(people))
             .map(|(name, bytes)| format!("{}  {name}", sha256(bytes)))
             .collect();
         want.sort_by(|a, b| a[66..].cmp(&b[66..]));
@@ -371,7 +376,7 @@ mod tests {
         // And the folder holds these files and no other (`.DS_Store` apart, which git ignores).
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
         let mut there = Vec::new();
-        for folder in ["cars", "parked"] {
+        for folder in ["cars", "parked", "people"] {
             for entry in std::fs::read_dir(root.join(folder)).unwrap() {
                 let name = entry.unwrap().file_name().to_string_lossy().into_owned();
                 if name != ".DS_Store" {

@@ -2265,6 +2265,7 @@ fn near_area(p: Vec3) -> bool {
 fn spawn_sun(mut commands: Commands) {
     let real_sky = crate::sky::enabled();
     commands.spawn((
+        crate::views::SceneSun,
         DirectionalLight {
             // The real sky (`sky.rs`): sunlight above the air (Bevy's `RAW_SUNLIGHT`, the
             // solar constant's 130 000 lux), dimmed and coloured by the atmosphere on its

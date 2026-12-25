@@ -3,6 +3,7 @@
 //! whoever edits the files; a name outside it is refused when a file is read.
 
 use crate::cars::CarKind;
+use crate::figure_contract::is_mark;
 use crate::vehicles::{VehicleKind, ROLE_COLOURS};
 
 /// The wheels, in the physics' order.
@@ -26,13 +27,18 @@ pub struct Contract {
     pub may: Vec<&'static str>,
     /// The parts that may come again as `NAME_2`, `NAME_3`, ... (those that do not move).
     pub repeats: Vec<&'static str>,
+    /// Other names it may have, told by how they are made.
+    pub also: fn(&str) -> bool,
+    /// What a material is, by its name; the error says what is wrong with it.
+    pub materials: fn(&str) -> Result<MaterialIs, String>,
 }
 
 impl Contract {
     /// Whether a node (not the root) may have this name.
     pub fn knows(&self, name: &str) -> bool {
         let has = |n: &str| self.parts.contains(&n) || self.may.contains(&n);
-        has(name) || self.repeats.contains(&without_count(name)) || attachment(name)
+        let repeat = self.repeats.contains(&without_count(name));
+        has(name) || repeat || attachment(name) || (self.also)(name)
     }
 }
 
@@ -57,12 +63,15 @@ pub const ATTACHMENTS: [(&str, &str); 7] = [
     ),
 ];
 
+/// Whether this is a word that ends a name and says which: small letters, digits and `_`, a
+/// letter first.
+pub fn word(w: &str) -> bool {
+    let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
+    w.starts_with(|c: char| c.is_ascii_lowercase()) && w.bytes().all(plain)
+}
+
 /// Whether a node is an attachment (`ATTACHMENTS`), by its name.
 pub fn attachment(name: &str) -> bool {
-    let word = |w: &str| {
-        let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
-        w.starts_with(|c: char| c.is_ascii_lowercase()) && w.bytes().all(plain)
-    };
     (ATTACHMENTS.iter()).any(|(n, _)| match n.ends_with('_') {
         true => name.strip_prefix(n).is_some_and(word),
         false => without_count(name) == *n,
@@ -129,6 +138,8 @@ pub fn parked(kind: VehicleKind) -> Contract {
         parts: parked_parts(),
         may: Vec::new(),
         repeats: Vec::new(),
+        also: |_| false,
+        materials: material,
     }
 }
 
@@ -145,6 +156,7 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     };
     let mut all = Contract {
         may: Vec::new(),
+        also: is_mark,
         ..parked(kind)
     };
     for car in cars {
@@ -166,7 +178,9 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
 ///
 /// It needs what every car has and what code moves or shows and hides in this one. A cabin
 /// that only stands there (`cabin`, and the dull `cabin_trim` of any cabin) may be there or
-/// not, on every car.
+/// not, on every car, and so may the markers of the figures in its seats
+/// (`figure_contract::mark`), which have no faces: that a car's own file has the driver's seat
+/// is asked when it is read (`models::driven_from`), as the same car parked needs none.
 pub fn driven(kind: CarKind) -> Contract {
     let mut parts = parked_parts();
     parts.extend(match kind {
@@ -222,6 +236,8 @@ pub fn driven(kind: CarKind) -> Contract {
         repeats: all.filter(|n| stands_still(n)).collect(),
         parts,
         may,
+        also: is_mark,
+        materials: material,
     }
 }
 
@@ -468,6 +484,12 @@ mod tests {
         ] {
             assert!(!attachment(name), "{name}");
         }
+        // The figures' markers: known on every driven car, and on no parked kind.
+        for name in ["seat_driver", "hand_l", "foot_r", "foot_l_passenger"] {
+            assert!(paciosa.knows(name) && !parked.knows(name), "{name}");
+            assert!(!attachment(name) && parked_part(name).is_none(), "{name}");
+        }
+        assert!(!paciosa.knows("seat") && !paciosa.knows("elbow_l") && !paciosa.knows("hand_x"));
         // A cabin that only stands there: on every car, needed on none.
         for kind in CarKind::ALL {
             let c = driven(kind);
@@ -530,6 +552,11 @@ mod tests {
         assert!(of(berta, &["berta", "mirror_l"]).is_none(), "on any model");
         let piera = of(VehicleKind::Piera, &["piera", "roof_fabric"]);
         assert!(piera.unwrap().knows("roof_fabric"), "a driven car's part");
+        let c = of(berta, &["berta", "seat_driver"]).unwrap();
+        assert!(
+            c.root == "berta" && c.knows("foot_l"),
+            "a driven car's marker"
+        );
         let c = of(berta, &["bus", "cabin"]).unwrap();
         assert!(c.knows("camera_back") && c.knows("gear_lever") && !c.knows("wing_fl"));
         assert_eq!(c.parts, parked_parts());

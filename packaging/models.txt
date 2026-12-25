@@ -2,9 +2,10 @@
 #
 # The cars' files are built from their sources by `models/build.sh` (each car's built.txt says
 # from what); parked/berta.glb is the model built in code, as `7m --export-models` writes it.
+# people/ holds the figures in the cars' seats, made in Blender, whose files are their source.
 # A test holds this list to the files. After a build or a new export:
 #
-#   (cd assets/models && shasum -a 256 cars/*.glb parked/*.glb)
+#   (cd assets/models && shasum -a 256 cars/*.glb parked/*.glb people/*.glb)
 #
 7de2f3af2ae5c8cded96f37078cfbf123f6f921ebf6d806fe82e459177ee5cce  cars/bus.glb
 65b70bfcaf326c60074e737f9fee8f03d2745fb7e9817e9f3e8fde3189e1d23c  cars/camoscio.glb
@@ -15,3 +16,4 @@ d2341f96895566e4706859c101187d0e9b3855a0f3ab110c5c22cd1067e81f56  cars/paciosa.g
 89fbcb2c974f1146fb9c1f7b372132c8e61413f7730e357aa83b510c51b8e484  parked/berta.glb
 a9e61fcd91ded80479b9bcbf42e08d729abb9c3c8c48944a6d66e1fcb7a700f2  parked/codamozza.glb
 0f2f8cb16450e00ccc19cb417b092fd62db57e99d0be92deacef730edafb5a86  parked/lepre.glb
+289695c706953ff561e7408057aab53c570b5543908274f83264f6b44c4bcfd7  people/figure.glb

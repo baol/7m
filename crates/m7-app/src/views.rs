@@ -39,9 +39,7 @@ impl Plugin for ViewsPlugin {
         }
         // Every mesh spawned without layers of its own is on the world's layer and the flat
         // light's (`FLAT_LAYER`), from its spawn.
-        app.register_required_components_with::<Mesh3d, RenderLayers>(|| {
-            RenderLayers::from_layers(&[0, FLAT_LAYER])
-        });
+        app.register_required_components_with::<Mesh3d, RenderLayers>(world_layers);
         app.add_systems(Update, draw_pictures.in_set(crate::Stage::Camera))
             .add_systems(
                 PostUpdate,
@@ -87,8 +85,34 @@ pub struct SceneLit;
 
 /// The render layer of the world in flat light: every mesh without layers of its own is on
 /// it and on the world's (0). Bevy lights a view with the suns on its layers, and draws
-/// shadow maps for it only from those: the scene's sun is on 0 alone.
+/// shadow maps for it only from those: the scene's sun is not on this one (`SceneSun`).
 pub(crate) const FLAT_LAYER: usize = 2;
+
+/// The render layer of what the scene's sun throws a shadow of and no view draws by it: a
+/// driver's head in the view from its own eyes. (After the players' own, `eye_layer`.)
+pub(crate) const SHADOW_LAYER: usize = 6 + MAX;
+
+/// The scene's sun. (Bevy takes a light's shadow casters by the layers it shares with them.)
+#[derive(Component)]
+#[require(RenderLayers = RenderLayers::from_layers(&[0, SHADOW_LAYER]))]
+pub(crate) struct SceneSun;
+
+/// The layers of a mesh that every view draws.
+pub(crate) fn world_layers() -> RenderLayers {
+    RenderLayers::from_layers(&[0, FLAT_LAYER])
+}
+
+/// The layers of a mesh that of the views in the window only `players`' draw, and every view in
+/// flat light. Its shadow in the scene's sun is in all of them.
+pub(crate) fn layers_of(players: impl Iterator<Item = ViewId>) -> RenderLayers {
+    let eyes = players.map(eye_layer);
+    RenderLayers::from_layers(
+        &[FLAT_LAYER, SHADOW_LAYER]
+            .into_iter()
+            .chain(eyes)
+            .collect::<Vec<_>>(),
+    )
+}
 
 /// Where a view is drawn.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -311,8 +335,8 @@ pub(crate) struct FlatSun;
 #[allow(clippy::type_complexity)]
 fn light_flat(
     mut commands: Commands,
-    suns: Query<(&DirectionalLight, &Transform), Without<RenderLayers>>,
-    mut flat: Query<(&mut DirectionalLight, &mut Transform), (With<FlatSun>, With<RenderLayers>)>,
+    suns: Query<(&DirectionalLight, &Transform), With<SceneSun>>,
+    mut flat: Query<(&mut DirectionalLight, &mut Transform), (With<FlatSun>, Without<SceneSun>)>,
 ) {
     let Some((sun, at)) = suns.iter().next() else {
         return;
@@ -588,7 +612,7 @@ mod tests {
     #[test]
     fn every_view_has_layers_of_its_own() {
         assert_eq!(crate::globe::LAYER, FLAT_LAYER);
-        let mut all = vec![0, FLAT_LAYER];
+        let mut all = vec![0, FLAT_LAYER, SHADOW_LAYER];
         for v in (0..MAX).map(ViewId) {
             all.extend([eye_layer(v), picture_layer(v)]);
         }
@@ -875,7 +899,7 @@ mod tests {
             ..default()
         };
         let at = Transform::default().looking_to(Vec3::new(1.0, -1.0, 0.0), Vec3::Y);
-        w.spawn((sun, at));
+        w.spawn((SceneSun, sun, at));
         w.run_system_once(light_flat).unwrap();
         for mut sun in w.query::<&mut DirectionalLight>().iter_mut(&mut w) {
             sun.shadow_maps_enabled = true;
