@@ -1922,6 +1922,9 @@ fn apply_body_mode(
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod drawn_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

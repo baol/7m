@@ -945,6 +945,20 @@ Record only from code whose shaping is unchanged (a new car or case is added to 
 record before the code is rearranged); a change of the shaping's laws is recorded anew with
 that change, and said in it; a figure tuned in the game's files does not touch it. A rearrangement of the code never is.
 
+### What each car draws
+
+`what_each_car_draws` (`crates/m7-app/src/car_view/drawn_tests.rs`) holds, for each car as a game
+run draws it, a digest of its body and one of the physics shown (the links, the strain frame, the
+contact shadow): just put down, seen through, and moved to a place set by hand. It folds what is
+drawn (places, meshes, colours, materials, what is hidden), so it tells whether a change of the
+code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
+only with a deliberate change to that car's file: put zeros in it, run the test, and copy the
+table it prints. It is compared on a macOS build on Apple silicon, where it is recorded.
+
+```sh
+cargo test --release -p m7-app -- what_each_car_draws --nocapture
+```
+
 ### The earth's hash
 
 `the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth
