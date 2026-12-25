@@ -619,6 +619,10 @@
   crosshair in the middle, A drives to the place under it, B closes the globe. A steering
   wheel works it with its paddles and buttons, bound in the Controller tab beside the
   driving's. The crosshair is shown while a controller is the device in use.
+- A place chosen on the globe has its ground read at once, and Enter dives when it is ready,
+  so the view comes down on finished ground. While it waits, the globe says so, with the
+  bricks still to fetch online. A place whose ground cannot be read leaves the globe open,
+  with the reason, and the car where it was.
 
 ## 0.3.0
 

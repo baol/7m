@@ -275,8 +275,6 @@ pub const GLOBE: Section = Section {
             &[Fixed(Function::GlobeSource)],
             "bricks: this machine / online",
         ),
-        row(&[Word("gamepad")], "stick, RT / LT; A: drive there, B: close"),
-        row(&[Word("wheel")], "d-pad, paddles zoom; bind them in F2"),
     ],
 };
 
@@ -324,6 +322,7 @@ pub const GAMEPAD: Section = Section {
         row(&[Word("d-pad left")], "car's own control"),
         map(&[Word("d-pad right")], "minimap: near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
+        row(&[Word("globe")], "stick, RT / LT; A drives there, B closes"),
         row(&[Cap("Start")], "this help"),
     ],
 };
@@ -347,6 +346,7 @@ pub const IOS_PAD: Section = Section {
         row(&[Word("d-pad left")], "car's own control"),
         map(&[Word("d-pad right")], "minimap: near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
+        row(&[Word("globe")], "stick, RT / LT; A drives there, B closes"),
         row(
             &[Cap("Menu")],
             "touch menu (help is in it); d-pad and A in it, B closes",
@@ -357,10 +357,13 @@ pub const IOS_PAD: Section = Section {
 pub const WHEEL: Section = Section {
     title: "WHEEL & PEDALS",
     note: None,
-    rows: &[row(
-        &[Fixed(Function::ControllerTab)],
-        "bind them; 1:1 steering, no aids",
-    )],
+    rows: &[
+        row(
+            &[Fixed(Function::ControllerTab)],
+            "bind them; 1:1 steering, no aids",
+        ),
+        row(&[Word("globe")], "paddles zoom; bind the rest"),
+    ],
 };
 
 /// The card's three columns, top to bottom.

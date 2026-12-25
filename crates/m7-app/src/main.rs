@@ -111,6 +111,7 @@ mod alloc_count {
 mod ffb;
 mod ghost;
 mod globe;
+mod globe_ahead;
 mod globe_jump;
 mod globe_shot;
 mod globe_top;

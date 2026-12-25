@@ -323,6 +323,9 @@ colour where they are in the cloud and in another where they are on this machine
   folder of scene bricks (`v11`) is listed from its bricks (`globe_world::list_bricks`):
   every brick's tiles, its places and its starts; the bricks of an address show as in the
   cloud. The
+  place's ground is read as soon as it is chosen (`globe_ahead`), and Enter waits for it; the
+  log says how long the reading took, how long Enter waited, and how many frames of the dive
+  had ground still to be drawn (none, when all is well). The
   globe then dives onto the place and the game's camera comes down behind the car, in one
   move (`globe_shot`); `M7_GLOBE_HOLD=S` stops that S seconds into the descent, for a
   picture of the moment. The line at the bottom says what is under the pointer. With `--screenshot` it is rendered offscreen like any other view.

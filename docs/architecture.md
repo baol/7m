@@ -551,7 +551,12 @@ Points that hold the design together:
   The globe shows one of two sources, this machine's bricks or the online ones
   (`world_fetch::Side`), each read by a `Fetcher` of its own; a jump opens its world at that
   source's folder (`globe_jump::start` → `Sim::set_world_at` → `world_store::open_at`, kept by
-  folder and area), and every read of an open world goes by its own folder
+  folder and area). From the moment a place is chosen `globe_ahead::Ahead` reads what the jump
+  will need, beside the car's world: the area opened on a thread of its own
+  (`World::open_for`) or, in the area open already, the place kept beside the car's
+  (`World::keep_round`), then the pictures round the landing point (`world_view::ReadAhead`,
+  which leaves them in the bricks' own caches). Enter hands that world over
+  (`world_store::take_in`) and the dive starts once `world_view` has drawn it. Every read of an open world goes by its own folder
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
   (`globe_world::list_area` → `world_bricks::of` → `list_bricks`, its map's pictures from the lists `globe_top::bake` wrote): every brick's tiles,

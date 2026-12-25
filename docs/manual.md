@@ -1265,7 +1265,14 @@ the download has them; its bricks are plain squares otherwise); click a place on
 the place and comes down behind the car on the nearest road. Every challenge on the earth
 whose run is in the world has a gold ring at its start box, named beside it close in;
 click inside the ring and press Enter, and the car lands in the box itself, facing the
-way the run goes. The help
+way the run goes.
+
+The ground of a place is read from the moment you choose it, from the side of the switch the
+globe is on, while your car stays where it is; choosing another place drops the one before.
+Enter starts the dive once that ground is ready. If it is not yet, the globe says so ("reading
+the ground there...", or "fetching the ground there: 2 bricks left" online) and goes by itself
+when it is; choosing another place or Esc calls it off. If the ground cannot be read, the globe
+says why and stays open, your car where it was; Enter tries again. The help
 card (H) lists these keys under GLOBE (BETA).
 
 The plate at the top left, **this machine | online**, says which bricks the globe shows;

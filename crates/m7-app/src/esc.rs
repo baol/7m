@@ -387,6 +387,33 @@ mod tests {
         assert!(w.resource::<UiFlags>().help && !w.resource::<QuitCard>().open);
     }
 
+    /// On the globe a controller closes it with its own button for that; a B that is not it
+    /// leaves the globe, and what is under it, open.
+    #[test]
+    fn a_controller_closes_the_globe_with_its_own_button() {
+        use bevy::ecs::system::RunSystemOnce;
+        for back in [false, true] {
+            let mut w = World::new();
+            w.init_resource::<ButtonInput<KeyCode>>();
+            w.insert_resource(UiFlags { help: true, paused: false, autodrive: false, frozen: true, waiting: false });
+            w.init_resource::<QuitCard>();
+            w.init_resource::<crate::name_prompt::NamePrompt>();
+            w.init_resource::<Typing>();
+            w.init_resource::<crate::notes::NoteMode>();
+            w.init_resource::<crate::drawer::DrawerModel>();
+            w.init_resource::<crate::records_pane::RecordsPane>();
+            w.init_resource::<crate::touch_menu::TouchMenu>();
+            w.insert_resource(crate::globe::Globe::for_tests());
+            w.insert_resource(crate::globe::Hands::closing(back));
+            let mut pad = Gamepad::default();
+            pad.digital_mut().press(GamepadButton::East);
+            w.spawn(pad);
+            w.run_system_once(esc_rule).unwrap();
+            assert_eq!(w.resource::<crate::globe::Globe>().open, !back);
+            assert!(w.resource::<UiFlags>().help);
+        }
+    }
+
     /// A layer whose Esc is its own word is left to it, and hides what is under it.
     #[test]
     fn layers_with_their_own_esc_keep_it() {

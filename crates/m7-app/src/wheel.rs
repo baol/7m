@@ -1295,7 +1295,7 @@ mod tests {
     /// names in `controls.json`, unbound in a new profile; every function once.
     #[test]
     fn start_and_own_control_are_wheel_functions() {
-        assert_eq!(Func::ALL.len(), 12);
+        assert_eq!(Func::ALL.len(), 20);
         for (f, key, title) in [
             (Func::StartRun, "start_run", "Start run"),
             (Func::CarControl, "car_control", "Car's own control"),

@@ -1055,9 +1055,6 @@ pub(crate) mod tests {
     /// `seabed_and_back` beside the deck placed at `at`.
     fn seabed_and_back_at(sim: &mut crate::sim::Sim, at: Placement, want: [f64; 2], what: &str) {
         let off = at.to_frame([deck()[1] + 30.0, 40.0]);
-        // (its ground read first: a car that waits for its ground is not put under the sea)
-        let w = sim.world.clone().unwrap();
-        assert!(w.read_round(off, &mut sim.layout), "{what}: the seabed not read");
         sim.teleport(0, off, 0.0);
         settle(sim);
         let raw = crate::controls::shaping::RawInput::default();

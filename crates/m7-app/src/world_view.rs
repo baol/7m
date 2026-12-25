@@ -35,7 +35,7 @@ use bevy::prelude::*;
 use m7_scene::meshfile::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -217,6 +217,108 @@ fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], town: bo
     (c, gen, at, parts)
 }
 
+/// Chunk `c` of the folder `root`, of the checksum listed: from a folder of scene bricks, its
+/// picture built from its brick (`world_bricks`, which keeps the last few).
+fn chunk(root: &std::path::Path, c: Cell, kind: Kind, sum: u64) -> Result<MeshObject, String> {
+    if let Some(b) = crate::world_bricks::of(root, c) {
+        return b?.chunk(c, kind);
+    }
+    let rel = format!("{}/{}.{sum:016x}.{}.m7m", c.level, c.token(), kind.name());
+    let b = crate::world_store::read_object(root, &rel)?;
+    let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+    if o.cell != c || o.kind != kind || MeshObject::checksum(&b) != sum {
+        return Err(format!("{rel}: not the object listed"));
+    }
+    Ok(o)
+}
+
+/// The geometry a level's chunks are shown at: the mid one where its near detail has a reach
+/// (as in `stream`).
+fn kind_of(preset: crate::quality::Preset) -> Kind {
+    if preset.level().near.is_some() { Kind::ChunkLow } else { Kind::ChunkFull }
+}
+
+/// The chunks within `load` of `p` that the tiles in memory list, nearest first.
+fn wanted(w: &crate::world_store::World, kind: Kind, p: [f64; 2], load: f64) -> Vec<(Cell, u64)> {
+    let far = |c: Cell| crate::world_store::dist_to(&w.frame, c, p);
+    let tiles = w.terrain.cells_near(p[0], p[1], load + 200.0).into_iter().filter_map(|c| w.tile(c));
+    let mut v: Vec<(Cell, u64)> = tiles.flat_map(|t| w.chunks_of(&t, kind)).filter(|(c, _)| far(*c) <= load).collect();
+    v.sort_by(|a, b| far(a.0).total_cmp(&far(b.0)));
+    v
+}
+
+/// The chunks round a place read before the car is there: what the readers will ask for is
+/// then kept by the bricks. Let go, the reading stops.
+pub struct ReadAhead(Arc<Reading>);
+
+struct Reading {
+    root: std::path::PathBuf,
+    kind: Kind,
+    /// The bricks and the chunks to be cut (`Ask::Cut`), after the whole ones.
+    cut: Option<Arc<crate::world_bricks::Bricks>>,
+    jobs: Vec<(Cell, u64, bool)>,
+    next: AtomicUsize,
+    done: AtomicUsize,
+    stop: AtomicBool,
+    failed: Mutex<Option<String>>,
+}
+
+impl Reading {
+    fn work(&self) {
+        while let Some(&(c, sum, cut)) = self.jobs.get(self.next.fetch_add(1, Ordering::Relaxed)) {
+            if self.stop.load(Ordering::Relaxed) {
+                return;
+            }
+            match &self.cut {
+                // (one that cannot be cut is shown whole)
+                Some(b) if cut => _ = b.cut(c),
+                _ => {
+                    if let Err(e) = chunk(&self.root, c, self.kind, sum) {
+                        self.failed.lock().unwrap().get_or_insert(e);
+                    }
+                }
+            }
+            self.done.fetch_add(1, Ordering::Release);
+        }
+    }
+}
+
+impl ReadAhead {
+    /// What `show` will want with the car at `p`, its tiles in memory.
+    pub fn start(w: &crate::world_store::World, p: [f64; 2]) -> ReadAhead {
+        let preset = crate::quality::current();
+        let kind = kind_of(preset);
+        let whole = wanted(w, kind, p, preset.radii().0);
+        let near = preset.level().near;
+        let cut = near.and_then(|_| crate::world_bricks::area(&w.root, &w.area));
+        let reach = near.map_or(0.0, |n| n as f64 + crate::stream::CUT_AHEAD);
+        let cuts = whole.iter().filter(|(c, _)| cut.is_some() && crate::world_store::dist_to(&w.frame, *c, p) <= reach);
+        let jobs = whole.iter().map(|&(c, s)| (c, s, false)).chain(cuts.map(|&(c, s)| (c, s, true))).collect();
+        let r = Arc::new(Reading { root: w.root.clone(), kind, cut, jobs, next: AtomicUsize::new(0), done: AtomicUsize::new(0), stop: AtomicBool::new(false), failed: Mutex::new(None) });
+        // (the game holds still under the globe: half the machine reads)
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        for _ in 0..(cores / 2).max(WORKERS) {
+            let r = r.clone();
+            std::thread::spawn(move || r.work());
+        }
+        ReadAhead(r)
+    }
+
+    /// Whether all is read, or why a chunk could not be.
+    pub fn done(&self) -> Result<bool, String> {
+        match self.0.failed.lock().unwrap().clone() {
+            Some(e) => Err(e),
+            None => Ok(self.0.done.load(Ordering::Acquire) == self.0.jobs.len()),
+        }
+    }
+}
+
+impl Drop for ReadAhead {
+    fn drop(&mut self) {
+        self.0.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The threads that read chunks: started when a world is first shown, so a run without one
 /// (the lot, a road scene, every run in the browser) starts none.
 struct Readers {
@@ -280,22 +382,13 @@ impl Readers {
                     }
                     Err(_) => return,
                 };
-                let rel = format!("{}/{}.{sum:016x}.{}.m7m", c.level, c.token(), kind.name());
-                // (a folder of scene bricks: the picture built from its brick, `world_bricks`)
-                let r = if let Some(b) = crate::world_bricks::of(&root, c) { b.and_then(|b| b.chunk(c, kind)) } else { crate::world_store::read_object(&root, &rel).and_then(|b| {
-                    let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
-                    if o.cell != c || o.kind != kind || MeshObject::checksum(&b) != sum {
-                        return Err(format!("{rel}: not the object listed"));
-                    }
-                    Ok(o)
-                }) };
-                let d = match r {
+                let d = match chunk(&root, c, kind, sum) {
                     Ok(mut o) => {
                         // (its records drawn by the game's own functions: the grid ground,
                         // trees, shrubs, masonry)
                         let unknown = crate::world_bake::expand(&mut o, origin);
                         if unknown > 0 {
-                            warn!("world: {rel}: {unknown} drawing calls of a kind this build does not know, left out");
+                            warn!("world: {}: {unknown} drawing calls of a kind this build does not know, left out", c.token());
                         }
                         centre(&mut o);
                         (c, round, o.reference, Ok((0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, b)| (o.parts[k].group, m, n, b))).collect()))
@@ -383,9 +476,8 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         return;
     };
     let preset = crate::quality::current();
-    // (as in `stream`: a level whose near detail has a reach has its chunks in the mid one)
     let near = preset.level().near;
-    let kind = if near.is_some() { Kind::ChunkLow } else { Kind::ChunkFull };
+    let kind = kind_of(preset);
     let gen = (sim.0.scene_gen, kind == Kind::ChunkLow);
     if wv.gen != Some(gen) {
         if wv.gen.is_some_and(|g| g.0 == gen.0) {
@@ -437,20 +529,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         }
     }
     // The chunks wanted: in reach, listed by their tile (in memory).
-    let wanted: Vec<(Cell, u64)> = {
-        let mut v = Vec::new();
-        let tiles = w.terrain.cells_near(p[0], p[1], load + 200.0);
-        for tc in tiles {
-            let Some(t) = w.tile(tc) else { continue };
-            for (c, sum) in w.chunks_of(&t, kind) {
-                if crate::world_store::dist_to(&w.frame, c, p) <= load {
-                    v.push((c, sum));
-                }
-            }
-        }
-        v.sort_by(|a, b| crate::world_store::dist_to(&w.frame, a.0, p).total_cmp(&crate::world_store::dist_to(&w.frame, b.0, p)));
-        v
-    };
+    let wanted = wanted(&w, kind, p, load);
     // (A few at a time, as in `stream`: a car that jumps is not kept waiting for the ground
     // it has left.)
     for &(c, sum) in &wanted {
