@@ -258,7 +258,7 @@ rows() {
 whole() {
   local n
   [ "$(head -c 7 "$1")" = "$2" ] || return 1
-  n=$(od -An -tu1 -j12 -N4 "$1" | awk '{ print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
+  n=$(od -An -tu1 -j12 -N4 "$1" | awk 'NF { print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
   [ "$(size "$1")" = $((16 + $3 * n)) ]
 }
 # The cells an index names, by their tokens.
