@@ -37,7 +37,7 @@
 //! such, a changed figure as a changed number. Meant for `--release`.
 
 use crate::layout::{place_bounds, Layout, ObstacleKind, Shape};
-use crate::near::{differs, Kept, Near, EXACT_HERE};
+use crate::near::{differs, measure, Kept, Near, EXACT_HERE};
 use crate::training::{self, Area, LotTerrain};
 use m7_physics::terrain::{Ground, Terrain};
 
@@ -71,9 +71,7 @@ impl Hash {
     }
     fn f(&mut self, v: f64) {
         self.mix(v.to_bits());
-        // (The soils' stiffnesses, millions of Pa, are counted in MPa: beside them the
-        // averages would lose the metres' last digits.)
-        self.2.f(if v.abs() > 1e4 { v * 1e-6 } else { v });
+        self.2.f(measure(v));
         if let Some(t) = &mut self.1 {
             t.push_str(&format!("{v:?}\n"));
         }
@@ -341,15 +339,54 @@ pub(crate) const GOLDEN: [(&str, u64); 9] = [
 
 /// The same parts as averages, for every system (`near.rs`), of the build whose hashes hold.
 const NEAR: [(&str, Kept); 9] = [
-    ("obstacles", (0, [0.0, 0.0])),
-    ("cones", (0, [0.0, 0.0])),
-    ("parked", (0, [0.0, 0.0])),
-    ("starts", (0, [0.0, 0.0])),
-    ("drawn", (0, [0.0, 0.0])),
-    ("features", (0, [0.0, 0.0])),
-    ("places", (0, [0.0, 0.0])),
-    ("courses", (0, [0.0, 0.0])),
-    ("ground", (0, [0.0, 0.0])),
+    (
+        "obstacles",
+        (5808005511742765086, [76.89911376537502, 38.693859972286255]),
+    ),
+    ("cones", (17912353229609985437, [71.125, 35.58865585223293])),
+    (
+        "parked",
+        (8470239771463043378, [4.927034507985456, 2.283065875701007]),
+    ),
+    (
+        "starts",
+        (
+            14475337616434930783,
+            [7.1637310343870775, 2.086448241339443],
+        ),
+    ),
+    (
+        "drawn",
+        (
+            3721240815484329246,
+            [-0.13693777378760838, 0.15874251020002633],
+        ),
+    ),
+    (
+        "features",
+        (
+            4918610851356907212,
+            [0.8535294386236462, 0.7024242694729348],
+        ),
+    ),
+    (
+        "places",
+        (
+            12193595326671833895,
+            [3.4458213761089387, 1.7707807170036332],
+        ),
+    ),
+    (
+        "courses",
+        (
+            13295489061485022132,
+            [42.153319150552775, 21.11282601237981],
+        ),
+    ),
+    (
+        "ground",
+        (3507790922470576801, [338.4341019533941, 169.2079828569616]),
+    ),
 ];
 /// How far the averages may be [m, mostly]: the last digit of a place 500 m out is 1.1e-13 m,
 /// and this is about ten of them (assumed margin; with a portable maths library in place of

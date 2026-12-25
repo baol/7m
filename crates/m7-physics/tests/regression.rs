@@ -278,16 +278,18 @@ fn state_line(car: &Car) -> String {
     format!("state {}/{} {}", car.gear(), format!("{:?}", car.fault()).replace(' ', "_"), v.join(" "))
 }
 
-/// The first way in which `now` is not `was`, within the tolerances, if there is one.
-fn beyond_tolerance(now: &[String], was: &[&str]) -> Option<String> {
+/// How far `now` is from `was`: the largest difference as a share of its tolerance (over 1 is
+/// beyond it), and where. Another gear, fault or count is infinitely far.
+fn distance(now: &[String], was: &[&str]) -> (f64, String) {
     if now.len() != was.len() {
-        return Some(format!("{} lines, recorded {}", now.len(), was.len()));
+        return (f64::INFINITY, format!("{} lines, recorded {}", now.len(), was.len()));
     }
+    let mut most = (0.0, "no difference".to_string());
     let numbers = |l: &str| l.split(' ').skip(2).map(|v| v.parse::<f64>().expect("a number")).collect::<Vec<_>>();
     for (k, (n, w)) in now.iter().zip(was).enumerate() {
         let head = |l: &str| l.split(' ').take(2).map(str::to_string).collect::<Vec<_>>();
         if head(n) != head(w) {
-            return Some(format!("line {k}: {:?}, recorded {:?}", head(n), head(w)));
+            return (f64::INFINITY, format!("line {k}: {:?}, recorded {:?}", head(n), head(w)));
         }
         let (a, b) = (numbers(n), numbers(w));
         let parts: Vec<(&str, f64)> = match ENDS.iter().find(|e| e.0 == head(w)[0]) {
@@ -297,12 +299,13 @@ fn beyond_tolerance(now: &[String], was: &[&str]) -> Option<String> {
         assert!(a.len() == parts.len() && b.len() == parts.len(), "line {k}: {} and {} numbers, {} parts", a.len(), b.len(), parts.len());
         for ((x, y), (name, tol)) in a.iter().zip(&b).zip(parts) {
             let off = (x - y).abs();
-            if off.is_nan() || off > tol {
-                return Some(format!("line {k} (one a second): {name} {x:?}, recorded {y:?}: {off:.2e} apart, {tol:.0e} allowed"));
+            let share = if off.is_nan() { f64::INFINITY } else { off / tol };
+            if share > most.0 {
+                most = (share, format!("line {k} (one a second): {name} {x:?}, recorded {y:?}: {off:.2e} apart, {tol:.1e} allowed"));
             }
         }
     }
-    None
+    most
 }
 
 const VALUES: &str = include_str!("data/scheggia-values.txt");
@@ -562,7 +565,11 @@ fn roadster_trace_is_bit_identical_to_reference() {
         );
         values.extend(out.values.iter().map(|l| format!("{name}: {l}\n")));
         if !write {
-            failures.extend(beyond_tolerance(&out.values, &recorded(name)).map(|e| format!("{name}: beyond the tolerance: {e}")));
+            let (share, what) = distance(&out.values, &recorded(name));
+            println!("{name}: at most {share:.2} of the tolerance: {what}");
+            if share > 1.0 {
+                failures.push(format!("{name}: {share:.2} times the tolerance: {what}"));
+            }
         }
         let Some(&(_, hash, seconds, finals)) = REFERENCE.iter().find(|r| r.0 == name) else {
             failures.push(format!("{name}: no reference"));
@@ -595,7 +602,7 @@ fn a_small_change_is_outside_the_tolerance() {
     const MORE: f64 = 1.0 + 1e-8;
     type Change = (&'static str, fn(&mut CarParams));
     let changes: [Change; 5] = [
-        ("the front tyres' grip", |p| p.tyre_front.mux *= MORE),
+        ("the front tyres' lengthwise grip", |p| p.tyre_front.mux *= MORE),
         ("the front anti-roll bar", |p| p.front_arb *= MORE),
         ("the front camber", |p| p.front.static_camber_deg *= MORE),
         ("the differential's preload", |p| p.driveline.lsd_preload *= MORE),
@@ -606,9 +613,9 @@ fn a_small_change_is_outside_the_tolerance() {
         let mut p = params(Config::Base);
         change(&mut p);
         let out = slalom(Car::new(p));
-        let e = beyond_tolerance(&out.values, &recorded("slalom"));
-        println!("{what}: {}", e.as_deref().unwrap_or("NOT SEEN"));
-        seen.push((what, e.is_some()));
+        let (share, e) = distance(&out.values, &recorded("slalom"));
+        println!("{what}: {share:.1} times the tolerance: {e}");
+        seen.push((what, share > 1.0));
     }
     assert!(seen.iter().all(|s| s.1), "changes the tolerance lets through: {seen:?}");
 }

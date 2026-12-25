@@ -50,7 +50,7 @@ const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_parity.jso
 const VALUES: &str = include_str!("controls_values.txt");
 const VALUES_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_values.txt");
 /// How far those averages may be, of values between -1 and 1. A portable maths library in
-/// place of macOS's moved 113 of the 518 traces, no value by more than 3.3e-16 (measured on
+/// place of macOS's moved 113 of the 518 hashes, no value by more than 3.3e-16 (measured on
 /// 25 December 2026); this is thirty times that (assumed margin). One tick of a case off by
 /// 0.0000000002 of full steer is seen.
 const TOLERANCE: f64 = 1e-14;

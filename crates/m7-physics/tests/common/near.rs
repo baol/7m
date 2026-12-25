@@ -59,7 +59,7 @@ impl Near {
     pub fn text(&mut self, s: &str) {
         for part in parts(s) {
             match part {
-                Part::Number(v, _) => self.f(v),
+                Part::Number(v, _) => self.f(measure(v)),
                 Part::Text(t) => t.bytes().for_each(|b| self.word(b as u64)),
             }
         }
@@ -70,6 +70,12 @@ impl Near {
         all.word(self.n);
         (all.words, [0, 1].map(|k| (self.sums[k] + self.lost[k]) / self.n.max(1) as f64))
     }
+}
+
+/// A figure of a ground as it is averaged: the soils' stiffnesses, millions of Pa, in MPa, or
+/// beside them the average would lose the metres' last digits.
+pub fn measure(v: f64) -> f64 {
+    if v.abs() > 1e4 { v * 1e-6 } else { v }
 }
 
 /// What differs between a record and what is found now, if anything beyond `tolerance` does.
