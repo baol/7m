@@ -146,6 +146,10 @@ Workspace:
   drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
   one region again after every save of its map files; with `7m --watch-scene` the game
   shows each pass (the edit loop: [real-roads.md](real-roads.md#the-edit-loop)).
+  `m7-bake` stops when the data folder's window, photo list or map differ from the
+  checkout's `data/NAME`; `--own-inputs` goes on with them. `m7-bake --scene NAME DATA_DIR
+  --count-buildings BRICKS_DIR [--but WAY,WAY]` counts the map's buildings against those of a
+  folder of scene bricks, brick by brick, and fails when one is missing without a reason.
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).

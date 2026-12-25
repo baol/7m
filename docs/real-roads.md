@@ -295,7 +295,8 @@ Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
 that share an OSM node share one pinned height; junction surfaces have no step over 11 mm.
 No street ribbon enters a building footprint (the carriageway moves away from a facade,
-then narrows, never under 2.2 m); the SS113 through the village is narrowed to the
+then narrows, never under 2.2 m; a footprint that still reaches onto a road is cut at the
+road's edge, in every part of a scene); the SS113 through the village is narrowed to the
 facades where it ran into them. Houses are seated: the ground under a footprint, the
 strip to the street and gaps under 6 m between two houses are cut to the street's level.
 The ground beside a street meets its edge (no bank over it, no shard where it passes the
@@ -804,6 +805,8 @@ cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-c
 # 2: drive it; the scene is read again whenever the baker replaces it
 M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --watch-scene
 ```
+
+Map files edited in another folder than the checkout's `data/` need `--own-inputs`.
 
 The baker reads the lidar and the map extracts once and keeps them, so a pass after an
 edit skips that part. Each pass writes the scene to a temporary file and renames it into
