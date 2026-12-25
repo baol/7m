@@ -2620,9 +2620,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 - The glass of the driven car is the driven cars' one-sided blended glass (`car_view`):
   clear from inside, each pane seen only from outside, so no pane is sorted against
   another. It is tinted the way la Piera's clear glass is when driven: the panes are
-  plain white in the model and the model carries the tint of its glass material
+  plain white in the model built in code, which carries the tint of its glass material
   (`vehicles::GlassTint`: a light green, a quarter opaque, fainter in the see-through
-  body modes), so the cabin and the far side show through; each pane has a thin dark
+  body modes), and the car's file has the same colour and opacity in its material `glass`, so the cabin and the far side show through; each pane has a thin dark
   rubber surround.
 - The model's frame is put on the physics' wheel centres at spawn, as for la
   Peperina. The physics' loaded wheel centres sit 21 mm lower than the model's 0.295 m
@@ -2672,8 +2672,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (a smooth six: no half order, no pulse, less edge than the fours). They are assumed:
   no recording was used, and nobody has listened to it yet.
 - The two dials' needles are `car_view::DialNeedle`, one mechanism for a speed or an
-  engine-speed dial on any scale (270 degrees from zero to full scale). La Piera's
-  speedometer and la Peperina's rev counter keep their own older needles.
+  engine-speed dial on every car. Its scale (`car_view::DialScale`: the values at the two
+  ends and the angles there) is the car's file's: 270 degrees from zero to full scale on
+  every dial so far.
 
 ### The sky of the real day (`solar.rs`, `sky_clock.rs`, `sky.rs`)
 

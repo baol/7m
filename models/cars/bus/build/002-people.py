@@ -8,5 +8,11 @@
 # column's line. With the housing narrowed or chamfered the left foot goes left of the column.
 import bpy, sys, os
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "people.py")).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "game.py")).read())
 place_driver(seat=(.400, -.998, .945), feet=((.282, -1.630, .663), (.165, -1.791, .665)), outfit="suit", lean=3, hands=-38)
+# What the car says to the game (models/shared/game.py). The speedometer's 120 km/h is the drawn dial's own figure; the gate
+# is an H of four with reverse back on the far left, its angles by eye.
+say_dial("needle_speed", 120)
+say_gate([-7, -10.8, 7, -4.5, -7, -4.5, 7, 4.5, -7, 4.5])
+say_unshadowed("cabin", "cabin_trim")
 write(sys.argv[sys.argv.index("--") + 1:])

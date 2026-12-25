@@ -52,7 +52,8 @@ la Codamozza and la Lepre the car's last script writes the file as the reader ta
 and la Scatoletta yet.
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
-`start.py` opens the starting file, `clean.py` finishes the meshes of the bus, la Peperina,
+`start.py` opens the starting file, `people.py` seats the driver and `game.py` writes what the
+car says to the game (both below), `clean.py` finishes the meshes of the bus, la Peperina,
 la Paciosa and la Codamozza, and `check.py` ends a build by looking at the car from outside, where every
 pane must meet its frame and no face may be seen from behind. La Scheggia, la Lepre,
 la Zeppa and la Scatoletta do not run it in their build yet; on a finished file it runs as
@@ -64,6 +65,35 @@ blender -b target/models/zeppa/zeppa.blend --python models/shared/check.py -- ch
 No file here names a folder of the machine it was made on, and no `.blend` is kept, as Blender
 writes such names into it; a test holds both
 (`crates/m7-app/tests/model_sources.rs`).
+
+## What a car says to the game
+
+The game moves a driven car's needles, lever and rods and stands its cockpit camera by what the
+car's file says: custom properties of its nodes and of its glass. A car's last script writes
+them with `shared/game.py` (la Scheggia's only one, the others' `people` script, beside the
+driver's places):
+
+| Call | What it writes | Needed |
+|---|---|---|
+| `say_dial("needle_speed", 160)` | the needle's scale: `m7_dial_values`, the values at its two ends (km/h or rpm), and `m7_dial_deg`, the angles it has there, clockwise from straight up as the driver sees it (-135 and 135 where nothing else is said) | for every needle |
+| `say_gate([-9, -14, 9, -7, ...])` | `m7_gate_deg` on `gear_lever`: its lean towards the nose and to the car's right, in degrees, in reverse and then in each gear | for a lever |
+| `say_rod("shaft", body, end, radius)` | an empty `rod_shaft` where a round rod meets the body, with `m7_tied_to` (`axle_rear`), `m7_tied_at` (the rod's end in that node's frame) and `m7_radius`: a leaf spring, a propeller shaft. The game draws it from one to the other as the axle moves | where the car has one |
+| `say_unshadowed("cabin", "cabin_trim")` | `m7_unshadowed`: the cabin is lit as if the roof cast no shadow into it. A shell whose faces look outwards only would leave it black | under a closed roof |
+| `say_see_through(.12)` | `m7_see_through` on the material `glass`: its opacity where the game draws the body see-through | where the game's own share (0.15 of 0.62) does not suit |
+| `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
+
+- `camera_forward` is the driver's eye: the cockpit camera stands there.
+- How clear the glass is, is the opacity of the material `glass`, the same on all of it.
+- A dial's scale is the one drawn on its face. The HUD's dials go to the same top. A rev
+  counter goes to the engine's limiter plus 400 rpm, rounded up to a thousand; a speedometer's
+  top is the drawn dial's own.
+- Export with Custom Properties on (`export_extras=True`), or all of this is lost. The game
+  refuses a needle without a scale, a lever without a gate, and a rod tied to nothing.
+
+The names are read in `crates/m7-app/src/model_extras.rs`; "Car models as GLB files" in
+[docs/developing.md](../docs/developing.md) has every check. A test compares the game's files
+with the HUD, the engines' limiters and the cars still built in code
+(`cargo test -p m7-app the_games_files_say`).
 
 ## The driver's place
 

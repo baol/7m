@@ -90,6 +90,10 @@ pub struct Material {
     /// Linear.
     pub colour: [f32; 4],
     pub roughness: f32,
+    /// Seen from behind too.
+    pub double_sided: bool,
+    /// As `ModelFile::extras`.
+    pub extras: Option<serde_json::Value>,
 }
 
 impl ModelFile {
@@ -135,6 +139,9 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
                 is,
                 colour: m.pbr_metallic_roughness().base_color_factor(),
                 roughness: m.pbr_metallic_roughness().roughness_factor(),
+                double_sided: m.double_sided(),
+                extras: (m.extras().as_ref())
+                    .and_then(|text| serde_json::from_str(text.get()).ok()),
             }
         })
         .collect();

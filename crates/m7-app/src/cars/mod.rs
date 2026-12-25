@@ -23,6 +23,7 @@ pub(crate) mod paciosa;
 #[cfg(test)]
 mod test_views;
 
+use crate::car_view::DialSource;
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::engine::EngineParams;
@@ -377,15 +378,18 @@ impl CarKind {
 
     /// The dials, from the car's default engine and gearbox: the rev counter's full scale
     /// is the limiter plus 400 rpm rounded up to a thousand, its red line 300 rpm under the
-    /// limiter (the roadster: 8000 and 7300 as on its dash, for either engine).
+    /// limiter (the roadster: 8000 and 7300 as on its dash, for either engine). Where the
+    /// car's file has the dial, its scale is the one its needle turns by.
     pub fn dials(self) -> Dials {
         let p = self.params();
         let lim = p.engine.limiter_rpm as f32;
         let (speedo_max, speedo_major) = self.def().speedo;
+        let drawn = crate::models::in_use().and_then(|m| m.car(self));
+        let full = |of: DialSource| Some(drawn?.dial(of)?.values[1]);
         Dials {
-            tacho_max: ((lim + 400.0) / 1000.0).ceil() * 1000.0,
+            tacho_max: full(DialSource::Revs).unwrap_or(((lim + 400.0) / 1000.0).ceil() * 1000.0),
             redline: lim - 300.0,
-            speedo_max,
+            speedo_max: full(DialSource::Speed).unwrap_or(speedo_max),
             speedo_major,
             gears: p.driveline.ratios.len() as i32,
         }

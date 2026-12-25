@@ -125,7 +125,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -321,8 +321,12 @@ Points that hold the design together:
   the car's own physics. `car_view::spawn_kind` is the one place that takes it
   (given by `DrawnAs`, for the cars of the run and for a ghost), and `model_car` then spawns the file's nodes with the marker components the
   code path gives its parts, so the systems that move, show and hide them are the same. The
-  node is the pivot and the axis; the law of the movement stays code (`model_car::works`), but for a
-  lever's gate, which its node may give (`m7_gate_deg`).
+  node is the pivot and the axis, and what a part does there is said by the file too, in its
+  custom properties: a needle's scale, the lever's gate, the rods tied to the axle, how clear
+  the glass is, whether the cabin takes the roof's shadow. `model_extras` is the one table of
+  them, for the reader and the export. The driver's eye is the file's `camera_forward`; the
+  spawn leaves it on the car's root (`car_view::DriversEye`), where `camera` finds it. The HUD's
+  dials take their tops from the same scales (`CarKind::dials`).
   The links, the frame and la Piera's cloth roof are built in code in both cases. The
   tests spawn each car both ways, drive both, and compare every entity on every frame.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is

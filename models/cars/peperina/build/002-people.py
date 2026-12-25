@@ -5,5 +5,12 @@
 # floor. Estimate, flagged: nothing but that geometry sets where along the floor the feet stand.
 import bpy, sys, os
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "people.py")).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "game.py")).read())
 place_driver(seat=(.360, .330, .540), feet=((.440, -.440, .303), (.280, -.440, .303)), outfit="racer", lean=5)
+# What the car says to the game (models/shared/game.py). The rev counter's 8000 is the limiter plus 400 rpm, rounded up to a
+# thousand; the speedometer's 240 km/h is the drawn dial's own figure. The gate is an H of five with reverse back on the
+# right, its angles by eye.
+say_dial("needle_revs", 8000); say_dial("needle_speed", 240)
+say_gate([-8, 6, 8, -6, -8, -6, 8, 0, -8, 0, 8, 6])
+say_unshadowed("cabin", "cabin_trim")
 write(sys.argv[sys.argv.index("--") + 1:])

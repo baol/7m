@@ -301,16 +301,6 @@ pub(crate) struct ArmVis {
     pub(crate) fixed_deg: f32,
 }
 
-/// The city car's speedometer needle: turns about the dial's normal (`axis`, through
-/// `centre`, chassis frame) with the road speed.
-#[derive(Component)]
-pub(crate) struct SpeedoNeedle {
-    pub(crate) centre: Vec3,
-    pub(crate) axis: Vec3,
-    /// The needle's frame pointing straight up the dial.
-    pub(crate) base: Quat,
-}
-
 /// What a dial shows (`DialNeedle`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DialSource {
@@ -320,29 +310,55 @@ pub(crate) enum DialSource {
     Revs,
 }
 
-/// A dial's needle, the mechanism for a new car's cabin (the saloon's two dials): it turns
-/// about `axis` through `centre` from 0 to `max` of its `source` over `DIAL_SWEEP_DEG`
-/// (`dial_angle`), in the replay too. (The city car's `SpeedoNeedle` and the cup
-/// hatchback's `RevNeedle` came first, each with its own law and tests, and stay as they
-/// are.)
+/// A dial's needle: it turns about `axis` (the dial's normal, towards the driver) through
+/// `centre`, both in the chassis frame, to where its `scale` has the value of its `source`, in
+/// the replay too (`update_dials`).
 #[derive(Component)]
 pub(crate) struct DialNeedle {
     pub(crate) centre: Vec3,
     pub(crate) axis: Vec3,
     /// The needle's frame pointing straight up the dial.
     pub(crate) base: Quat,
-    pub(crate) max: f32,
+    pub(crate) scale: DialScale,
     pub(crate) source: DialSource,
 }
 
-/// A `DialNeedle`'s sweep [deg]: 0 at the lower left, full scale at the lower right.
-pub(crate) const DIAL_SWEEP_DEG: f32 = 270.0;
+/// A dial's scale: the values at its two ends and where the needle points there [deg],
+/// clockwise from straight up as the driver sees it. A car's file gives it on the needle's node
+/// (`model_extras::dial`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct DialScale {
+    pub(crate) values: [f32; 2],
+    pub(crate) deg: [f32; 2],
+}
 
-/// Where a `DialNeedle` points at `value` on a scale to `max`: the angle clockwise from
-/// straight up [rad] as the driver sees it, held at the scale's ends.
+impl DialScale {
+    /// The scale of every dial built in code: from 0 at the lower left to `max` at the lower
+    /// right, over 270 degrees.
+    pub(crate) const fn to(max: f32) -> DialScale {
+        DialScale {
+            values: [0.0, max],
+            deg: [-135.0, 135.0],
+        }
+    }
+
+    /// Where the needle points at `value`: the angle clockwise from straight up [rad] as the
+    /// driver sees it, held at the scale's ends.
+    pub(crate) fn angle(&self, value: f32) -> f32 {
+        let ([low, high], [from, to]) = (self.values, self.deg);
+        let k = if value.is_finite() && high > low {
+            ((value - low) / (high - low)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (0.5 * (from + to) + (to - from) * (k - 0.5)).to_radians()
+    }
+}
+
+/// Where a needle points at `value` on a scale to `max` (`DialScale::to`): what the dials built
+/// in code put their marks by.
 pub(crate) fn dial_angle(value: f32, max: f32) -> f32 {
-    let k = if value.is_finite() && max > 0.0 { (value / max).clamp(0.0, 1.0) } else { 0.0 };
-    (DIAL_SWEEP_DEG * (k - 0.5)).to_radians()
+    DialScale::to(max).angle(value)
 }
 
 /// A gear lever: leans about its `pivot` (chassis frame) into the gear's
@@ -363,7 +379,7 @@ pub(crate) struct GearLeverVis {
 pub(crate) enum Gate {
     /// A car's own law in code (`piera_cabin::lever_lean`, `peperina_cabin::lever_lean`, ...).
     Law(fn(i32) -> (f32, f32)),
-    /// From the car's file (`model_car::GATE` on its `gear_lever`): reverse first, then each
+    /// From the car's file (`model_extras::GATE` on its `gear_lever`): reverse first, then each
     /// gear. Neutral is upright, and so is a gear the table does not have.
     Table(Vec<(f32, f32)>),
 }
@@ -381,21 +397,43 @@ impl Gate {
     }
 }
 
-/// The cup hatchback's rev counter needle: turns about the dial's normal (`axis`, through
-/// `centre`, chassis frame) with the engine speed, on a scale to `max` rpm.
-#[derive(Component)]
-pub(crate) struct RevNeedle {
-    pub(crate) centre: Vec3,
-    pub(crate) axis: Vec3,
-    /// The needle's frame pointing straight up the dial.
-    pub(crate) base: Quat,
-    pub(crate) max: f32,
-}
-
-/// One of the cup hatchback's shift lights, lit from `rpm` (`peperina_cabin::shift_lamp_rpm`).
+/// A shift light, lit from `rpm` (`shift_lamp_rpm`).
 #[derive(Component)]
 pub(crate) struct ShiftLamp {
     pub(crate) rpm: f32,
+}
+
+/// The speed from which shift lamp `k` (0..5, left to right) is lit: the last 1000 rpm
+/// before the shift point (400 rpm under the limiter, where the self-test's driver and
+/// most drivers change up), all five at the shift point.
+pub(crate) fn shift_lamp_rpm(k: usize, limiter: f32) -> f32 {
+    let shift = limiter - 400.0;
+    shift - 1000.0 + 250.0 * k as f32
+}
+
+/// Where a driver's eyes are, on the root of a car drawn from its file: its `camera_forward`,
+/// which goes with the model as it stands on the chassis. (The camera takes it from here,
+/// `camera::update_camera`.)
+#[derive(Component, Clone, Copy)]
+pub(crate) struct DriversEye {
+    /// The car it was drawn for: a car just changed keeps the old one's root for a frame.
+    pub(crate) car: crate::cars::CarKind,
+    /// In the chassis frame.
+    pub(crate) at: Vec3,
+}
+
+/// A mesh in two: the painted, ivory and bright parts, and the black trim (carpet, vinyl,
+/// rubber: every triangle that is dark at all three corners), which is drawn dull.
+pub(crate) fn split_trim(b: MeshBuilder) -> (MeshBuilder, MeshBuilder) {
+    let (mut painted, mut trim) = (MeshBuilder::new(), MeshBuilder::new());
+    let dark = |c: &[f32; 4]| c[0].max(c[1]).max(c[2]) < 0.12;
+    for t in (0..b.pos.len()).step_by(3) {
+        let to = if b.col[t..t + 3].iter().all(dark) { &mut trim } else { &mut painted };
+        to.pos.extend_from_slice(&b.pos[t..t + 3]);
+        to.nor.extend_from_slice(&b.nor[t..t + 3]);
+        to.col.extend_from_slice(&b.col[t..t + 3]);
+    }
+    (painted, trim)
 }
 
 /// The city car's fabric roof as drawn: how far open it is (0 closed, 1 folded right
@@ -480,7 +518,7 @@ pub(crate) struct CarAssets {
     scheggia: bool,
     /// How the glass material is tinted in each body mode (the model's own,
     /// `vehicles::GlassTint`; the roadster's screen has its own).
-    glass: crate::vehicles::GlassTint,
+    pub(crate) glass: crate::vehicles::GlassTint,
     /// The physics tick the frame mesh was last built at.
     frame_built: Option<u64>,
 }
@@ -1135,12 +1173,14 @@ pub fn spawn_scheggia(
         materials,
         body_mat,
         glass_mat,
+        SCHEGGIA_GLASS,
         Vec::new(),
     );
 }
 
 /// The roadster's suspension rods, and the drawn car's `CarAssets` with its body's and its
-/// glass' materials (`other_mats`: what else the body modes see through, from a file).
+/// glass' materials and the glass' tint (`other_mats`: what else the body modes see through,
+/// from a file).
 pub(crate) fn spawn_scheggia_links(
     commands: &mut Commands,
     root: Entity,
@@ -1149,6 +1189,7 @@ pub(crate) fn spawn_scheggia_links(
     materials: &mut Assets<StandardMaterial>,
     body_mat: Handle<StandardMaterial>,
     glass_mat: Handle<StandardMaterial>,
+    glass: crate::vehicles::GlassTint,
     other_mats: Vec<Handle<StandardMaterial>>,
 ) {
     // Suspension rods.
@@ -1208,7 +1249,7 @@ pub(crate) fn spawn_scheggia_links(
         applied_mode: None,
         car_gen: sim_car.car_gen,
         scheggia: true,
-        glass: SCHEGGIA_GLASS,
+        glass,
         frame_built: None,
     });
 }
@@ -1379,14 +1420,15 @@ fn spawn_prop_car(
     spawn_links(commands, root, sim_car, meshes, materials, body);
 }
 
-/// What the drawn car's links and its `CarAssets` take from its body (`spawn_prop_car`).
+/// What the drawn car's links and its `CarAssets` take from its body (`spawn_prop_car`,
+/// `model_car::DrivenCar::spawn`).
 pub(crate) struct DrawnBody<'a> {
     /// The model's frame in the chassis frame.
     pub(crate) offset: Vec3,
     pub(crate) glass_tint: crate::vehicles::GlassTint,
-    /// `vehicles::VehicleMesh`'s.
+    /// `vehicles::VehicleMesh`'s, or what its file says (`model_extras`).
     pub(crate) tied: &'a [(Vec3, Vec3, f32)],
-    pub(crate) hidden_links: &'static [usize],
+    pub(crate) hidden_links: &'a [usize],
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     pub(crate) cabin_mats: Vec<Handle<StandardMaterial>>,
@@ -2100,28 +2142,15 @@ fn update_frame(
     }
 }
 
-/// The city car's instruments and lever: the speedometer's needle on the road speed (the
-/// replay: the recorded one), the gear lever where the gearbox is.
-#[allow(clippy::type_complexity)]
+/// The gear lever where the gearbox is, and the shift lamps by the engine speed (the replay:
+/// the recorded ones).
 fn update_cabin(
     time: Res<Time>,
     cars: Query<&Shown>,
-    mut q_needle: Query<(&SpeedoNeedle, &ChildOf, &mut Transform), (Without<GearLeverVis>, Without<RevNeedle>)>,
-    mut q_lever: Query<(&mut GearLeverVis, &ChildOf, &mut Transform), (Without<SpeedoNeedle>, Without<RevNeedle>)>,
-    mut q_rev: Query<(&RevNeedle, &ChildOf, &mut Transform), (Without<SpeedoNeedle>, Without<GearLeverVis>)>,
+    mut q_lever: Query<(&mut GearLeverVis, &ChildOf, &mut Transform)>,
     mut q_lamps: Query<(&ShiftLamp, &ChildOf, &mut Visibility)>,
 ) {
     let of = |c: &ChildOf| cars.get(c.parent()).ok();
-    for (n, c, mut t) in &mut q_needle {
-        if let Some(car) = of(c) {
-            *t = needle_transform(n, car.view.ch[ch::SPEED]);
-        }
-    }
-    for (n, c, mut t) in &mut q_rev {
-        if let Some(car) = of(c) {
-            *t = rev_transform(n, car.view.ch[ch::RPM]);
-        }
-    }
     for (l, c, mut v) in &mut q_lamps {
         let lit = of(c).is_some_and(|car| car.view.ch[ch::RPM] >= l.rpm);
         v.set_if_neq(if lit { Visibility::Inherited } else { Visibility::Hidden });
@@ -2155,22 +2184,10 @@ fn update_dials(
     }
 }
 
-/// A dial's needle at `value`: clockwise as the driver sees it.
+/// A dial's needle at `value`: clockwise as the driver sees it (negative about the dial's
+/// normal, which points at the driver).
 fn dial_transform(n: &DialNeedle, value: f32) -> Transform {
-    let ang = dial_angle(value, n.max);
-    Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
-}
-
-/// The needle at `kmh`: clockwise as the driver sees it (negative about the dial's normal,
-/// which points at the driver).
-fn needle_transform(n: &SpeedoNeedle, kmh: f32) -> Transform {
-    let ang = crate::piera_cabin::speedo_angle(kmh);
-    Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
-}
-
-/// The rev counter's needle at `rpm`: clockwise as the driver sees it.
-fn rev_transform(n: &RevNeedle, rpm: f32) -> Transform {
-    let ang = crate::peperina_cabin::rev_angle(rpm, n.max);
+    let ang = n.scale.angle(value);
     Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
 }
 
@@ -2717,7 +2734,7 @@ mod tests {
             let axles = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<SteeringWheelVis>>();
             let steering = q.iter(w).count();
-            let mut q = w.query_filtered::<(), With<SpeedoNeedle>>();
+            let mut q = w.query_filtered::<(), With<DialNeedle>>();
             let needles = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             (wheels, axles, steering, needles, q.iter(w).count())
@@ -2812,9 +2829,9 @@ mod tests {
             if steer.abs() < 1e-9 {
                 assert!(ang.1.abs() < 1e-4, "frame {frame}: wheel turned {} with the steering straight", ang.1);
             }
-            let mut q = w.query::<(&SpeedoNeedle, &Transform)>();
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
             let (n, t) = q.single(w).unwrap();
-            let want_n = needle_transform(n, (tl.speed * 3.6) as f32);
+            let want_n = dial_transform(n, (tl.speed * 3.6) as f32);
             assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: needle {t:?}, wanted {want_n:?} at {} km/h", tl.speed * 3.6);
             let up = t.rotation * Vec3::Y;
             // Its angle from straight up the dial (60 km/h) is the scale's.
@@ -2890,7 +2907,7 @@ mod tests {
             let wheels = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<SteeringWheelVis>>();
             let steering = q.iter(w).count();
-            let mut q = w.query_filtered::<(), With<RevNeedle>>();
+            let mut q = w.query_filtered::<(), With<DialNeedle>>();
             let needles = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<ShiftLamp>>();
             let lamps = q.iter(w).count();
@@ -2979,9 +2996,9 @@ mod tests {
             if steer.abs() < 1e-9 {
                 assert!(ang.1.abs() < 1e-4, "frame {frame}: wheel turned {} with the steering straight", ang.1);
             }
-            let mut q = w.query::<(&RevNeedle, &Transform)>();
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
             let (n, t) = q.single(w).unwrap();
-            let want_n = rev_transform(n, tl.rpm as f32);
+            let want_n = dial_transform(n, tl.rpm as f32);
             assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: rev needle {t:?} at {} rpm", tl.rpm);
             max_rpm = max_rpm.max(tl.rpm as f32);
             let mut q = w.query::<(&ShiftLamp, &Visibility)>();
@@ -3022,10 +3039,8 @@ mod tests {
             let mut q = w.query_filtered::<(), Or<(With<AxleVis>, With<TiedRod>)>>();
             assert_eq!(q.iter(w).count(), 0);
             let mut q = w.query::<&DialNeedle>();
-            let dials: Vec<(DialSource, f32)> = q.iter(w).map(|d| (d.source, d.max)).collect();
-            assert_eq!(dials, [(DialSource::Speed, 120.0)]);
-            let mut q = w.query_filtered::<(), Or<(With<SpeedoNeedle>, With<RevNeedle>)>>();
-            assert_eq!(q.iter(w).count(), 0);
+            let dials: Vec<(DialSource, DialScale)> = q.iter(w).map(|d| (d.source, d.scale)).collect();
+            assert_eq!(dials, [(DialSource::Speed, DialScale::to(120.0))]);
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             assert_eq!(q.iter(w).count(), 1);
             let mut q = w.query::<&SteeringWheelVis>();
@@ -3199,11 +3214,9 @@ mod tests {
             let mut q = w.query_filtered::<(), With<TiedRod>>();
             assert_eq!(q.iter(w).count(), 1, "the propeller shaft");
             let mut q = w.query::<&DialNeedle>();
-            let mut dials: Vec<(DialSource, f32)> = q.iter(w).map(|d| (d.source, d.max)).collect();
-            dials.sort_by(|a, b| a.1.total_cmp(&b.1));
-            assert_eq!(dials, [(DialSource::Speed, 200.0), (DialSource::Revs, 7000.0)]);
-            let mut q = w.query_filtered::<(), Or<(With<SpeedoNeedle>, With<RevNeedle>)>>();
-            assert_eq!(q.iter(w).count(), 0, "no needle on la Piera's or la Peperina's scale");
+            let mut dials: Vec<(DialSource, DialScale)> = q.iter(w).map(|d| (d.source, d.scale)).collect();
+            dials.sort_by(|a, b| a.1.values[1].total_cmp(&b.1.values[1]));
+            assert_eq!(dials, [(DialSource::Speed, DialScale::to(200.0)), (DialSource::Revs, DialScale::to(7000.0))]);
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             assert_eq!(q.iter(w).count(), 1);
             let mut q = w.query::<&SteeringWheelVis>();

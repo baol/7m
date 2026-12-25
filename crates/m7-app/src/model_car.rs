@@ -3,9 +3,11 @@
 //! `spawn_scheggia` build in code, with the same marker components, so the systems that move
 //! them know no difference.
 //!
-//! From the file: every mesh, its colours and roughness, and where the moving parts pivot.
-//! From code: what the parts do (`works`; a lever's gate may be its node's, `GATE`), the glass'
-//! tint in each body mode, and what `STAYS_CODE` says.
+//! From the file: every mesh, its colours and roughness, where the moving parts pivot, where
+//! the driver's eye is, and what its nodes say beside their shapes (`model_extras`: the dials'
+//! scales, the lever's gate, how clear the glass is, whether the roof's shadow falls into the
+//! cabin, the rods tied to the axle, the springs that do not show). From code: what turns what,
+//! the body modes, and what `STAYS_CODE` says.
 //!
 //! The file is in the frame of the model built in code (`frame`): the game puts both on the
 //! chassis in the same way, and nothing of that comes from the file. Its wheels must stand
@@ -17,17 +19,18 @@
 //! the steering wheel (`car_view::ArmVis`).
 
 use crate::car_view::{
-    self, iso_to_transform, p3, ArmVis, Body, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle,
-    DialSource, DrawnBody, DriversHead, FrameVis, Gate, GearLeverVis, Look, RevNeedle, RoofPart,
-    ShiftLamp, SpeedoNeedle, SteeringWheelVis, Sunroof, WheelVis,
+    self, iso_to_transform, p3, shift_lamp_rpm, ArmVis, Body, BodyPart, CarRoot, CarVisual,
+    CycleWing, DialNeedle, DialScale, DialSource, DrawnBody, DriversEye, DriversHead, FrameVis,
+    Gate, GearLeverVis, Look, RoofPart, ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
 };
-use crate::cars::CarKind;
+use crate::cars::{CarCamera, CarKind};
 use crate::figure::{Figure, Posed};
 use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};
 use crate::glb::axes;
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, MaterialIs, WHEELS};
-use crate::models::{linear, srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
+use crate::model_extras::{self as extras, Glass};
+use crate::models::{ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
 use crate::sim_car::SimCar;
 use crate::vehicles::PALETTE;
 use bevy::light::NotShadowReceiver;
@@ -36,80 +39,7 @@ use m7_physics::nalgebra::Point3;
 
 /// Printed when a driven car comes from a file.
 pub const STAYS_CODE: &str = "driven cars from files: still built in code are the suspension \
-    links, the rods tied to a rigid axle, the strain-coloured frame, the contact shadow and the \
-    la Piera's cloth roof";
-
-// ---- What the parts do -----------------------------------------------------------------------
-
-/// A needle's law.
-#[derive(Clone, Copy)]
-enum Needle {
-    /// The city car's speedometer (`piera_cabin::speedo_angle`).
-    Piera,
-    /// The cup hatchback's rev counter (`peperina_cabin::rev_angle`), to the car's full scale.
-    Peperina,
-    /// `car_view::dial_angle`, to the car's full scale.
-    Dial,
-}
-
-/// What moves a car's parts, where it is not the same for every car. A needle in a file is
-/// turned on the car's own scale (`CarKind::dials`) and a steering wheel by its own steering
-/// gear (`CarDef::wheel_turn`), whether or not the cabin built in code has them: a car needs a
-/// row in `works` for a dial with another law, a lever whose file gives no gate, and lamps.
-struct Works {
-    speed: Needle,
-    revs: Needle,
-    /// Where the lever leans in a gear, for a file whose lever does not say (`GATE`). None:
-    /// the car built in code has no moving lever, and the file's lever must say.
-    gate: Option<fn(i32) -> (f32, f32)>,
-    /// The speed [rpm] from which shift lamp `k` is lit, from the limiter's.
-    lamp_rpm: fn(usize, f32) -> f32,
-    /// The triangles of the car built in code (`MANY`).
-    triangles: usize,
-}
-
-fn works(kind: CarKind) -> Works {
-    let plain = Works {
-        speed: Needle::Dial,
-        revs: Needle::Dial,
-        gate: None,
-        lamp_rpm: |_, limiter| limiter,
-        triangles: 0,
-    };
-    match kind {
-        CarKind::Scheggia => Works {
-            triangles: 2116,
-            ..plain
-        },
-        CarKind::Camoscio => Works {
-            triangles: 2134,
-            ..plain
-        },
-        CarKind::Piera => Works {
-            speed: Needle::Piera,
-            gate: Some(crate::piera_cabin::lever_lean),
-            triangles: 8341,
-            ..plain
-        },
-        CarKind::Peperina => Works {
-            revs: Needle::Peperina,
-            gate: Some(crate::peperina_cabin::lever_lean),
-            triangles: 2566,
-            lamp_rpm: crate::peperina_cabin::shift_lamp_rpm,
-            ..plain
-        },
-        CarKind::Paciosa => Works {
-            gate: Some(crate::cars::paciosa::cabin::lever_lean),
-            triangles: 4492,
-            ..plain
-        },
-        CarKind::Bus => Works {
-            gate: Some(crate::cars::bus::cabin::lever_lean),
-            triangles: 3598,
-            ..plain
-        },
-    }
-}
+    links, the strain-coloured frame, the contact shadow and la Piera's cloth roof";
 
 // ---- The parts of a file ---------------------------------------------------------------------
 
@@ -131,10 +61,13 @@ enum Is {
     Wheel(usize),
     Wing(usize),
     Axle,
-    /// A camera: compared with the game's own, not used.
+    /// A camera: the driver's eye ahead, and the one looking back, which is compared with the
+    /// game's own.
     View,
     /// A place for a figure (`Marker`): nothing is drawn of the node.
     Marker,
+    /// Where a rod tied to the axle meets the body (`extras::rod`): the same.
+    Rod,
 }
 
 fn what_is(name: &str) -> Option<Is> {
@@ -165,9 +98,11 @@ fn what_is(name: &str) -> Option<Is> {
         _ => None,
     };
     let marker = || figures::is_mark(name).then_some(Is::Marker);
+    let rod = || extras::is_rod(name).then_some(Is::Rod);
     (exact.or_else(lamp).or_else(wheel))
         .or_else(still)
         .or_else(marker)
+        .or_else(rod)
 }
 
 /// One node to draw.
@@ -177,54 +112,6 @@ struct Part {
     at: Transform,
     mesh: Painted,
     roughness: f32,
-}
-
-/// The custom property of a file's `gear_lever` that gives its gate: numbers in degrees, two
-/// for each place of the lever (its lean forwards, then to the right, about the node's
-/// origin), reverse first, then each gear of the car in turn. Neutral is the lever as
-/// modelled.
-pub const GATE: &str = "m7_gate_deg";
-/// The most a lever may lean in a gear [deg]. An assumption: three times the largest lean of
-/// the gates in code (14.4 degrees, the saloon's reverse), to find a gross mistake.
-const GATE_MOST: f32 = 45.0;
-/// The least the largest lean of a gate may be [deg]. An assumption: a lever that leans less
-/// is not seen to move, and a gate written in radians (0.1 to 0.25) is under it.
-const GATE_LEAST: f32 = 1.0;
-
-/// The gate of a file's lever: its own (`GATE`), else the car's law in code.
-fn gate_of(kind: CarKind, n: &crate::models::Node) -> Result<Gate, String> {
-    let name = &n.name;
-    let Some(v) = n.extras.as_ref().and_then(|e| e.get(GATE)) else {
-        return works(kind).gate.map(Gate::Law).ok_or_else(|| {
-            format!(
-                "node \"{name}\" has no `{GATE}`, and the game has no gate of its own for this \
-                 car: give the node the lever's lean in each gear (degrees forwards and to the \
-                 right, reverse first, then each gear; in Blender, export with Custom \
-                 Properties on), or make the lever part of the cabin"
-            )
-        });
-    };
-    let gears = kind.dials().gears as usize;
-    let numbers: Option<Vec<f32>> = v.as_array().and_then(|a| {
-        let one = |x: &serde_json::Value| x.as_f64().map(|x| x as f32);
-        a.iter().map(one).collect()
-    });
-    let largest = |d: &[f32]| d.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-    match numbers {
-        Some(d)
-            if d.len() == 2 * (gears + 1)
-                && (GATE_LEAST..=GATE_MOST).contains(&largest(&d)) =>
-        {
-            let lean = |p: &[f32]| (p[0].to_radians(), p[1].to_radians());
-            Ok(Gate::Table(d.chunks(2).map(lean).collect()))
-        }
-        _ => Err(format!(
-            "node \"{name}\": `{GATE}` is to be {} numbers of at most {GATE_MOST} degrees, the \
-             largest at least {GATE_LEAST}: the lever's lean forwards and to the right in \
-             reverse and in each of the car's {gears} gears; it is {v}",
-            2 * (gears + 1)
-        )),
-    }
 }
 
 /// The moving parts a file may leave out, and what then stands still if its cabin shows it
@@ -274,8 +161,20 @@ pub struct DrivenCar {
     /// Its file's name, for messages.
     file: String,
     parts: Vec<Part>,
+    /// The driver's eye looking ahead (`camera_forward`), in the model's frame.
+    eye: Vec3,
+    /// Its needles' scales.
+    dials: Vec<(DialSource, DialScale)>,
     /// Its lever's gate, where the file has a lever.
     gate: Option<Gate>,
+    glass: Glass,
+    /// Its cabin is lit as if the roof cast no shadow into it, and has materials of its own.
+    unshadowed: bool,
+    /// The rods tied to the rear axle, as `vehicles::VehicleMesh::tied`: from the body (the
+    /// model's frame) to the axle (its own), and the radius.
+    rods: Vec<(Vec3, Vec3, f32)>,
+    /// The wheels whose springs are not drawn.
+    springs_hidden: Vec<usize>,
     /// Where figures go in it, in the file's order.
     pub markers: Vec<Marker>,
     /// What is drawn of the figures in it (`seat`).
@@ -404,8 +303,8 @@ fn panes(n: &crate::models::Node, eye: Vec3) -> (Triangles, usize) {
     (kept, out)
 }
 
-/// A node's mesh in the frame `rest` that the physics moves.
-fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3) -> Painted {
+/// A node's own frame in the frame `rest` that the physics moves.
+fn own_frame(n: &crate::models::Node, rest: Transform, offset: Vec3) -> Transform {
     let back = rest.rotation.inverse();
     let mut own = Transform {
         translation: back * (n.at.translation + offset - rest.translation),
@@ -416,11 +315,16 @@ fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3
     if own.translation.length() < MOVED && 2.0 * own.rotation.xyz().length() < MOVED {
         own = Transform::IDENTITY;
     }
-    Painted::new(&n.mesh, &f.materials, own)
+    own
+}
+
+/// A node's mesh in the frame `rest` that the physics moves.
+fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3) -> Painted {
+    Painted::new(&n.mesh, &f.materials, own_frame(n, rest, offset))
 }
 
 /// What is wrong with a node's faces: only the glass is glass, and only it is see-through
-/// (an opacity of the glass is the game's; anything else is drawn opaque).
+/// (anything else is drawn opaque).
 pub(crate) fn faces_off(
     n: &crate::models::Node,
     materials: &[crate::models::Material],
@@ -579,10 +483,6 @@ fn markers(f: &ModelFile, bad: &mut Vec<String>, said: &mut Vec<String>) -> Vec<
 /// the game's own (an assumption; Blender keeps them to 1e-5).
 const ROUGHNESS: f32 = 1e-3;
 
-/// How many times the triangles of the car built in code a file may have before it is said.
-/// An assumption: no frame rate was measured for it, and the run goes on.
-const MANY: usize = 2;
-
 /// How far a file's extras may be from what the game finds before it is said [m]: as a wheel's
 /// centre.
 const EXTRAS_OFF: f32 = WHEEL_OFF;
@@ -602,7 +502,10 @@ impl DrivenCar {
         let mut triangles = 0;
         let mut inner = 0;
         let mut gate = None;
-        let eye = Vec3::from_array(kind.camera().eye) - offset;
+        let (mut dials, mut rods) = (Vec::new(), Vec::new());
+        // (`contract::driven` asks for the node.)
+        let ahead = f.node("camera_forward");
+        let eye = ahead.map_or(Vec3::ZERO, |n| n.at.translation);
         for n in &f.nodes {
             let name = &n.name;
             let Some(is) = what_is(name) else {
@@ -612,22 +515,42 @@ impl DrivenCar {
             if is == Is::Marker {
                 continue; // (`markers`)
             }
-            if is == Is::View {
-                let (turned, eyes) = match name.as_str() {
-                    "camera_back" => (1.0, "eye looking back"),
-                    _ => (0.0, "eye"),
+            if matches!(is, Is::View | Is::Rod) && !n.mesh.pos.is_empty() {
+                let what = match is {
+                    Is::View => "a camera",
+                    _ => "a rod's end",
                 };
-                let (eye, _) = crate::camera::cockpit_seat(&kind.camera(), turned);
-                let off = (n.at.translation + offset).distance(eye);
-                said.push(format!(
-                    "{name} {:.1} mm from the driver's {eyes}, which stays the game's",
-                    off * 1e3
+                bad.push(format!(
+                    "node \"{name}\" has faces: {what} is a place only, and nothing on it is drawn"
                 ));
-                if !n.mesh.pos.is_empty() {
-                    bad.push(format!(
-                        "node \"{name}\" has faces: a camera is a place only, and nothing on it \
-                         is drawn"
+            }
+            if is == Is::View {
+                if name == "camera_back" {
+                    let seat = CarCamera {
+                        eye: (eye + offset).to_array(),
+                        ..kind.camera()
+                    };
+                    let (back, _) = crate::camera::cockpit_seat(&seat, 1.0);
+                    let off = (n.at.translation + offset).distance(back);
+                    said.push(format!(
+                        "{name} {:.1} mm from the driver's eye looking back, which the game \
+                         works out",
+                        off * 1e3
                     ));
+                } else {
+                    said.push(format!("the driver's eye at {eye:.3}"));
+                }
+                continue;
+            }
+            if is == Is::Rod {
+                match (extras::rod(f, n), f.node(extras::TIES[0])) {
+                    (Ok(rod), Some(axle)) => {
+                        let axle = own_frame(axle, rest.axle, offset);
+                        rods.push((rod.body, axle.transform_point(rod.end), rod.r));
+                    }
+                    (Err(e), _) => bad.push(e),
+                    // (`extras::rod` has refused it.)
+                    (Ok(_), None) => {}
                 }
                 continue;
             }
@@ -636,16 +559,16 @@ impl DrivenCar {
                 continue;
             }
             bad.extend(faces_off(n, &f.materials));
-            if is == Is::Lever {
-                match gate_of(kind, n) {
-                    Ok(g) => {
-                        if matches!(g, Gate::Law(_)) {
-                            said.push("the lever leans by the car's gate in code".into());
-                        }
-                        gate = Some(g);
-                    }
+            match is {
+                Is::Lever => match extras::gate(kind, n) {
+                    Ok(leans) => gate = Some(Gate::Table(leans)),
                     Err(e) => bad.push(e),
-                }
+                },
+                Is::Needle(source) => match extras::dial(n) {
+                    Ok(scale) => dials.push((source, scale)),
+                    Err(e) => bad.push(e),
+                },
+                _ => {}
             }
             triangles += n.mesh.pos.len() / 3;
             let used = || n.mesh.material.iter().map(|&m| &f.materials[m]);
@@ -741,14 +664,6 @@ impl DrivenCar {
                 "{inner} triangles of closed panes that face the driver are not drawn"
             ));
         }
-        let code = works(kind).triangles;
-        if triangles > MANY * code {
-            said.push(format!(
-                "WARNING: {:.1} times the {code} triangles of the car built in code, which may \
-                 cost frame rate",
-                triangles as f32 / code as f32
-            ));
-        }
         said.extend(extras_said(f, offset));
         // (A part the car must have is refused above when it is missing.)
         let needed = contract::driven(kind).parts;
@@ -760,18 +675,39 @@ impl DrivenCar {
             }
         }
         let markers = markers(f, &mut bad, &mut said);
-        if !bad.is_empty() {
+        let mut note = |e: String| bad.push(e);
+        let unshadowed = extras::unshadowed(f).map_err(&mut note);
+        let springs_hidden = extras::springs_hidden(f).map_err(&mut note);
+        let glass = extras::glass(f).map_err(&mut note);
+        if let (Ok(true), Body::Own(_)) = (
+            springs_hidden.as_ref().map(|wheels| !wheels.is_empty()),
+            &kind.def().body,
+        ) {
+            note(format!(
+                "the root's `{}`: this car's springs are all drawn",
+                extras::SPRINGS_HIDDEN
+            ));
+        }
+        let (Ok(unshadowed), Ok(springs_hidden), Ok(glass), true) =
+            (unshadowed, springs_hidden, glass, bad.is_empty())
+        else {
             return Err(ModelError {
                 file: f.file.clone(),
                 problems: bad,
             });
-        }
+        };
         said.insert(0, format!("{} nodes, {triangles} triangles", f.nodes.len()));
         let made = DrivenCar {
             kind,
             file: f.file.clone(),
             parts,
+            eye,
+            dials,
             gate,
+            glass,
+            unshadowed,
+            rods,
+            springs_hidden,
             markers,
             sitting: Vec::new(),
             own_frame: offset,
@@ -779,6 +715,12 @@ impl DrivenCar {
             tyre: rest.tyre,
         };
         Ok((made, said.join("; ")))
+    }
+
+    /// The scale of the dial that shows `source`, where the car has one.
+    pub(crate) fn dial(&self, source: DialSource) -> Option<DialScale> {
+        let dial = self.dials.iter().find(|(of, _)| *of == source);
+        dial.map(|(_, scale)| *scale)
     }
 
     fn marker(&self, name: &str) -> Option<&Marker> {
@@ -987,24 +929,13 @@ impl DrivenCar {
         });
         let offset = place.or_else(|| frame(kind, centres)).unwrap_or(self.own_frame);
 
-        // What the code's own model says besides its meshes: the glass' tint, the rods to the
-        // axle, the links it has no rods for, and the city car's cloth. (Building it also
-        // tells a cabin where its frame is, `paciosa::cabin::set_model_offset`.)
-        let (own, own_cabin) = match &kind.def().body {
-            Body::Own(_) => (None, false),
-            Body::Vehicle(vehicle, cabin) => (
-                Some((cabin.build)(*vehicle, colour, offset)),
-                cabin.own_materials,
-            ),
+        let roadster = matches!(kind.def().body, Body::Own(_));
+        let paint = if roadster {
+            car_view::GREEN
+        } else {
+            PALETTE[colour % PALETTE.len()].1
         };
-        let paint = match own {
-            Some(_) => PALETTE[colour % PALETTE.len()].1,
-            None => car_view::GREEN,
-        };
-        let glass_tint = match &own {
-            Some((vm, _)) => vm.tint,
-            None => car_view::SCHEGGIA_GLASS,
-        };
+        let glass_tint = self.glass.tint;
         let build = |p: &Part| {
             let mut b = MeshBuilder::new();
             p.mesh.append_to(&mut b, paint);
@@ -1025,25 +956,26 @@ impl DrivenCar {
             perceptual_roughness: first(Is::Glass).map_or(0.1, |p| p.roughness),
             ..default()
         };
-        // (A vehicle model's windows are one-sided, clear from inside; the roadster's screen
-        // is a single sheet, seen from both.)
-        let glass_mat = materials.add(match own {
-            Some(_) => StandardMaterial {
-                reflectance: 0.7,
-                ..glass
-            },
-            None => StandardMaterial {
+        // (Windows are one-sided, clear from inside; an open car's screen is a single sheet, seen
+        // from both.)
+        let glass_mat = materials.add(if self.glass.two_sided {
+            StandardMaterial {
                 double_sided: true,
                 cull_mode: None,
                 ..glass
-            },
+            }
+        } else {
+            StandardMaterial {
+                reflectance: 0.7,
+                ..glass
+            }
         });
         // The other parts' materials, one for each roughness, the cabin's first and the glossy
         // ones before the dull; the body modes see through them all (`CarAssets::cabin_mat`).
         // What has the body's roughness shares the body's, but for a cabin drawn with
         // materials of its own.
         let inside = |p: &Part| {
-            own_cabin
+            self.unshadowed
                 && matches!(
                     p.is,
                     Is::Cabin | Is::Roof(_) | Is::SteeringWheel | Is::Needle(_) | Is::Lever
@@ -1069,14 +1001,16 @@ impl DrivenCar {
         };
         let frame_mat = materials.add(plain(0.6));
 
-        let works = works(kind);
-        let dials = kind.dials();
         let limiter = car.params().engine.limiter_rpm as f32;
         commands.entity(root).insert((
             CarRoot,
             CarVisual(root),
             iso_to_transform(&pose),
             Visibility::default(),
+            DriversEye {
+                car: kind,
+                at: self.eye + offset,
+            },
         ));
         for p in &self.parts {
             let at = Transform {
@@ -1087,7 +1021,7 @@ impl DrivenCar {
             let axis = base * Vec3::X;
             let mat = match p.is {
                 Is::Roof(_) | Is::Wheel(_) | Is::Wing(_) | Is::Axle => continue,
-                Is::Cloth | Is::View | Is::Marker => continue,
+                Is::Cloth | Is::View | Is::Marker | Is::Rod => continue,
                 Is::Glass => glass_mat.clone(),
                 // (Lit: glowing over the dark lamps in the cabin.)
                 Is::Lamp(_) => materials.add(StandardMaterial {
@@ -1098,15 +1032,9 @@ impl DrivenCar {
             };
             let mut b = build(p);
             if p.is == Is::Glass {
-                // (The file has the glass' colour as it is seen: the material's tint is in it.
-                // How clear it is comes from the material alone, body mode by body mode.)
-                let tint = glass.base_color.to_linear().to_f32_array();
+                // (How clear it is comes from the material alone, body mode by body mode.)
                 for c in &mut b.col {
-                    let seen = linear(*c);
-                    *c = srgb(std::array::from_fn(|k| match k {
-                        3 => 1.0,
-                        _ => seen[k] / tint[k].max(1e-6),
-                    }));
+                    c[3] = 1.0;
                 }
             }
             let mut e = commands.spawn((
@@ -1116,8 +1044,7 @@ impl DrivenCar {
                 at,
                 ChildOf(root),
             ));
-            // (A cabin with materials of its own is lit as if the roof cast no shadow in it.)
-            if own_cabin && !matches!(p.is, Is::Body | Is::Glass | Is::Lamp(_)) {
+            if self.unshadowed && !matches!(p.is, Is::Body | Is::Glass | Is::Lamp(_)) {
                 e.insert(NotShadowReceiver);
             }
             match p.is {
@@ -1125,26 +1052,17 @@ impl DrivenCar {
                     e.insert(SteeringWheelVis { centre, axis, base });
                 }
                 Is::Needle(source) => {
-                    let (law, max) = match source {
-                        DialSource::Speed => (works.speed, dials.speedo_max),
-                        DialSource::Revs => (works.revs, dials.tacho_max),
+                    // (`new` refuses a needle without a scale.)
+                    let Some(scale) = self.dial(source) else {
+                        continue;
                     };
-                    match law {
-                        Needle::Piera => e.insert(SpeedoNeedle { centre, axis, base }),
-                        Needle::Peperina => e.insert(RevNeedle {
-                            centre,
-                            axis,
-                            base,
-                            max,
-                        }),
-                        Needle::Dial => e.insert(DialNeedle {
-                            centre,
-                            axis,
-                            base,
-                            max,
-                            source,
-                        }),
-                    };
+                    e.insert(DialNeedle {
+                        centre,
+                        axis,
+                        base,
+                        scale,
+                        source,
+                    });
                 }
                 Is::Lever => {
                     // (`new` refuses a lever without a gate.)
@@ -1157,7 +1075,7 @@ impl DrivenCar {
                     });
                 }
                 Is::Lamp(k) => {
-                    let rpm = (works.lamp_rpm)(k, limiter);
+                    let rpm = shift_lamp_rpm(k, limiter);
                     e.insert((ShiftLamp { rpm }, Visibility::Hidden));
                 }
                 _ => {}
@@ -1187,7 +1105,7 @@ impl DrivenCar {
                 ChildOf(root),
             ));
             // (Lit as the cabin round it.)
-            if own_cabin {
+            if self.unshadowed {
                 e.insert(NotShadowReceiver);
             }
             if s.drivers_head {
@@ -1211,13 +1129,12 @@ impl DrivenCar {
         // What the city car's roof shows and hides: the cloth, still the code's, and the cabin
         // under it closed and open.
         let roof = |is: Is| matches!(is, Is::Roof(_));
-        let (vm, extra) = own.unzip();
         if self.parts.iter().any(|p| roof(p.is)) {
             let open = match crate::cars::options::roof_open(kind) {
                 Some(true) => 1.0,
                 _ => 0.0,
             };
-            let closed = meshes.add(extra.flatten().unwrap_or_default().build());
+            let closed = meshes.add(crate::vehicles::build_driven_piera(colour).1.build());
             let moving = meshes.add(crate::vehicles::piera_fabric(1.0).build());
             let lining = meshes.add(crate::piera_cabin::fabric_lining(0.5).build());
             let cloth = if open > 0.0 { &moving } else { &closed }.clone();
@@ -1316,25 +1233,26 @@ impl DrivenCar {
         let cabin_mats = others
             .chain(figure_mats.into_iter().map(|(_, h)| h))
             .collect();
-        match vm {
-            None => {
-                car_view::spawn_scheggia_links(
-                    commands, root, sim_car, meshes, materials, body_mat, glass_mat, cabin_mats,
-                );
-            }
-            Some(vm) => {
-                let body = DrawnBody {
-                    offset,
-                    glass_tint,
-                    tied: &vm.tied,
-                    hidden_links: vm.hidden_links,
-                    body_mat,
-                    glass_mat,
-                    cabin_mats,
-                };
-                car_view::spawn_links(commands, root, sim_car, meshes, materials, body);
-            }
+        if roadster {
+            car_view::spawn_scheggia_links(
+                commands, root, sim_car, meshes, materials, body_mat, glass_mat, glass_tint,
+                cabin_mats,
+            );
+            return;
         }
+        let hidden: Vec<usize> = (self.springs_hidden.iter())
+            .map(|&wheel| car.spring_link(wheel))
+            .collect();
+        let body = DrawnBody {
+            offset,
+            glass_tint,
+            tied: &self.rods,
+            hidden_links: &hidden,
+            body_mat,
+            glass_mat,
+            cabin_mats,
+        };
+        car_view::spawn_links(commands, root, sim_car, meshes, materials, body);
     }
 }
 
@@ -1351,7 +1269,9 @@ mod tests {
     use crate::figure_contract::End;
     use crate::glb;
     use crate::model_export::{driven_scene, driven_scene_in};
-    use crate::models::{read, tests::a_box, tests::same, tests::variant, Parked, Registry};
+    use crate::model_extras::{DIAL_DEG, DIAL_VALUES, GATE, SEE_THROUGH};
+    use crate::models::{linear, read, srgb};
+    use crate::models::{tests::a_box, tests::same, tests::variant, Parked, Registry};
     use crate::rewind::ch;
     use crate::sim::Sim;
     use crate::vehicles::VehicleKind;
@@ -1425,7 +1345,9 @@ mod tests {
     /// not a place, its parent, whether it is shown, its mesh's size and its material; and
     /// the types of all its components, so that one the code path gives a part and the file's
     /// does not is found without being named here. (What a new one *holds* is compared only
-    /// once it is read below.)
+    /// once it is read below.) The driver's eye is on a file's car alone. The glass is told as
+    /// it is seen: built in code its colour may be the material's, from a file it is the
+    /// faces', so the material's is put on the faces of both.
     fn drawn(app: &mut App, meshes: bool) -> BTreeMap<String, Vec<Drawn>> {
         let w = app.world_mut();
         let mut q = w.query_filtered::<Entity, Or<(
@@ -1435,6 +1357,7 @@ mod tests {
             With<FrameVis>,
         )>>();
         let all: Vec<Entity> = q.iter(w).collect();
+        let glass = car_view::assets_of(w).glass_mat.clone();
         let mut out = BTreeMap::<String, Vec<Drawn>>::new();
         for e in all {
             let e = w.entity(e);
@@ -1442,6 +1365,7 @@ mod tests {
             let mut fields = Vec::new();
             let mut types: Vec<_> = (e.archetype().components().iter())
                 .filter_map(|c| w.components().get_info(*c)?.type_id())
+                .filter(|t| *t != std::any::TypeId::of::<DriversEye>())
                 .collect();
             types.sort_unstable();
             macro_rules! has {
@@ -1477,16 +1401,8 @@ mod tests {
                 key.push("steering wheel".into());
                 put(&[x.centre, x.axis], x.base);
             }
-            if let Some(x) = e.get::<SpeedoNeedle>() {
-                key.push("speedometer".into());
-                put(&[x.centre, x.axis], x.base);
-            }
-            if let Some(x) = e.get::<RevNeedle>() {
-                key.push(format!("rev counter to {}", x.max));
-                put(&[x.centre, x.axis], x.base);
-            }
             if let Some(x) = e.get::<DialNeedle>() {
-                key.push(format!("dial {:?} to {}", x.source, x.max));
+                key.push(format!("dial {:?} {:?}", x.source, x.scale));
                 put(&[x.centre, x.axis], x.base);
             }
             if let Some(x) = e.get::<GearLeverVis>() {
@@ -1518,11 +1434,21 @@ mod tests {
             if mesh.is_some_and(|m| m.count_vertices() == 0) && !e.contains::<FrameVis>() {
                 continue;
             }
-            if let Some(m) = e.get::<MeshMaterial3d<StandardMaterial>>() {
-                let m = w.resource::<Assets<StandardMaterial>>().get(&m.0).unwrap();
+            let mut mesh = mesh.filter(|_| meshes).map(mesh_of);
+            if let Some(h) = e.get::<MeshMaterial3d<StandardMaterial>>() {
+                let m = w.resource::<Assets<StandardMaterial>>().get(&h.0).unwrap();
+                let colour = if h.0 == glass {
+                    let base = m.base_color.to_linear().to_f32_array();
+                    for c in mesh.iter_mut().flat_map(|b| &mut b.col) {
+                        let own = linear(*c);
+                        *c = srgb([own[0] * base[0], own[1] * base[1], own[2] * base[2], own[3]]);
+                    }
+                    format!("glass {:.4}", m.base_color.alpha())
+                } else {
+                    format!("{:?}", m.base_color)
+                };
                 key.push(format!(
-                    "{:?} {:?} rough {} reflect {} unlit {} sides {} {:?}",
-                    m.base_color,
+                    "{colour} {:?} rough {} reflect {} unlit {} sides {} {:?}",
                     m.alpha_mode,
                     m.perceptual_roughness,
                     m.reflectance,
@@ -1535,7 +1461,7 @@ mod tests {
             out.entry(key.join(", ")).or_default().push(Drawn {
                 at: *e.get::<Transform>().unwrap(),
                 fields,
-                mesh: mesh.filter(|_| meshes).map(mesh_of),
+                mesh,
             });
         }
         out
@@ -1753,8 +1679,9 @@ mod tests {
     }
 
     /// An edit of the file is an edit of the car: a steering wheel moved in it turns about its
-    /// new place, a wheel's node turned with its mesh the other way is the same wheel, and no
-    /// extras are needed.
+    /// new place, and a wheel's node turned with its mesh the other way is the same wheel. The
+    /// extras that say what the game finds itself are not needed; a needle's scale and the
+    /// lever's gate are.
     #[test]
     fn edits_and_missing_extras() {
         let _lock = lock();
@@ -1766,10 +1693,22 @@ mod tests {
         };
         let mut code = windowless_as(kind, DrawnAs::default());
         let mut s = driven_scene(kind);
-        for n in &mut s.nodes {
-            n.extras = None;
+        for says in s.nodes.iter_mut().filter_map(|n| n.extras.as_mut()) {
+            let says = says.as_object_mut().unwrap();
+            says.retain(|k, _| k != "m7_chassis_origin" && k != "m7_hidden");
         }
-        same_car(&mut code, &mut from_file(kind, &s, None), true, "no extras");
+        let mut file = from_file(kind, &s, None);
+        same_car(&mut code, &mut file, true, "fewer extras");
+        for (name, key) in [
+            ("needle_speed", DIAL_VALUES),
+            ("needle_revs", DIAL_VALUES),
+            ("gear_lever", GATE),
+        ] {
+            let mut s = s.clone();
+            node(&mut s, name).extras = None;
+            let said = made(kind, &s).err().expect("taken").to_string();
+            assert!(said.contains(name) && said.contains(key), "{said}");
+        }
 
         let up = axes::vector([0.0, 0.05, 0.0]);
         let at = &mut node(&mut s, "steering_wheel").translation;
@@ -1808,9 +1747,10 @@ mod tests {
     }
 
     /// A file may have needles and a steering wheel where the cabin built in code has none:
-    /// they turn on the car's own scales and steering gear, and the rest of the car is as
-    /// before. A lever leans by the gate its node gives (`GATE`); without one it is refused
-    /// where the car has no gate in code. What a file leaves out is said when it is read.
+    /// they turn on the scales their nodes give and by the car's steering gear, and the rest of
+    /// the car is as before. A lever leans by the gate its node gives (`GATE`); a needle without
+    /// its scale and a lever without its gate are refused. What a file leaves out is said when it
+    /// is read.
     #[test]
     fn moving_parts_the_code_built_cabin_lacks() {
         let _lock = lock();
@@ -1839,6 +1779,17 @@ mod tests {
             let needles = ["needle_speed", "needle_revs"];
             assert!(needles.iter().all(|n| !has(&s, n)));
             needles.iter().for_each(|n| add(&mut s, n));
+            let said = made(kind, &s).err().expect("taken").to_string();
+            assert!(needles.iter().all(|n| said.contains(n)), "{said}");
+            assert!(said.contains(DIAL_VALUES), "{said}");
+            let dials = kind.dials();
+            for (name, max) in needles.into_iter().zip([dials.speedo_max, dials.tacho_max]) {
+                let scale = serde_json::json!({
+                    DIAL_VALUES: [0.0, max],
+                    DIAL_DEG: [-135, 135],
+                });
+                node(&mut s, name).extras = Some(scale);
+            }
             let wheel = !has(&s, "steering_wheel");
             if wheel {
                 add(&mut s, "steering_wheel");
@@ -1855,7 +1806,6 @@ mod tests {
                 direct_pedals: true,
                 ..Default::default()
             };
-            let dials = kind.dials();
             let mut most = 0.0f32;
             for _ in 0..180 {
                 let sim = &mut file.world_mut().resource_mut::<SimRes>().0;
@@ -1875,7 +1825,7 @@ mod tests {
                         DialSource::Speed => (kmh, dials.speedo_max),
                         DialSource::Revs => (rpm, dials.tacho_max),
                     };
-                    assert_eq!(n.max, max, "{kind:?}");
+                    assert_eq!(n.scale, DialScale::to(max), "{kind:?}");
                     // Clockwise as the driver sees it, from the upright of the dial's face:
                     // up is the needle's own Y, and the dial's right is the car's.
                     let a = (270.0 * (v / max - 0.5)).to_radians();
@@ -1966,23 +1916,6 @@ mod tests {
         }
     }
 
-    /// A file's gate counts before the one in code, on a car that has both; without it the
-    /// lever leans by the code's, and the line says so.
-    #[test]
-    fn a_files_gate_before_the_codes() {
-        let _lock = lock();
-        let kind = CarKind::Paciosa;
-        let mut s = driven_scene(kind);
-        let law = "the lever leans by the car's gate in code";
-        assert!(made(kind, &s).unwrap().1.contains(law));
-        let gate = vec![3.0; 2 * (kind.dials().gears as usize + 1)];
-        node(&mut s, "gear_lever").extras = Some(serde_json::json!({ GATE: gate }));
-        let (car, said) = made(kind, &s).unwrap();
-        assert!(!said.contains(law), "{said}");
-        let three = 3f32.to_radians();
-        assert_eq!(car.gate.unwrap().at(1), (three, three));
-    }
-
     /// A cabin that only stands there is taken on every car, whole or in pieces, seen through
     /// with the body; and no car needs one, nor its dull part.
     #[test]
@@ -2010,7 +1943,7 @@ mod tests {
                 let own = glb::Material {
                     name: format!("{}_r{digits}_{}", m.name, s.nodes.len()),
                     roughness,
-                    ..*m
+                    ..m.clone()
                 };
                 let mut n = glb::Node::new(name, Some(0));
                 n.mesh = Some(s.meshes.len());
@@ -2161,37 +2094,13 @@ mod tests {
         }
     }
 
-    /// `works` counts the triangles of the cars built in code (to a tenth: they are for a
-    /// warning at twice as many).
-    #[test]
-    fn triangles_of_the_cars_built_in_code() {
-        let _lock = lock();
-        for kind in CarKind::ALL {
-            let s = driven_scene(kind);
-            let all = s.meshes.iter().flat_map(|m| &m.primitives);
-            let n: usize = all.map(|p| p.pos.len() / 3).sum();
-            let said = works(kind).triangles;
-            println!("{}: {n} triangles, {said} said", kind.key());
-            assert!(n.abs_diff(said) * 10 <= n, "{kind:?}: {n}, {said} said");
-        }
-        // Said of a file with many more, which is drawn all the same.
-        let kind = CarKind::Paciosa;
-        let mut s = driven_scene(kind);
-        assert!(!made(kind, &s).unwrap().1.contains("WARNING"));
-        let i = node(&mut s, "body").mesh.unwrap();
-        for p in &mut s.meshes[i].primitives {
-            (p.pos, p.nor) = (p.pos.repeat(6), p.nor.repeat(6));
-        }
-        let said = made(kind, &s).unwrap().1;
-        println!("{said}");
-        assert!(said.contains("WARNING"), "{said}");
-    }
-
     /// The whole model moved in the file, or the wheels alone, all four alike: refused, on
     /// every car. And a file, even with its wheels off by what is let through, leaves the
-    /// driver's eye, the rods to the axle and the cloth roof where they are.
+    /// rods to the axle and the cloth roof where they are. The driver's eye is where the file's
+    /// `camera_forward` is: that of the car built in code as exported, half a metre higher when
+    /// the node is.
     #[test]
-    fn a_moved_frame_is_refused_and_the_eye_is_the_games() {
+    fn a_moved_frame_is_refused_and_the_eye_is_the_files() {
         let _lock = lock();
         let move_wheels = |s: &mut glb::Scene, by: f32| {
             for w in WHEELS {
@@ -2216,13 +2125,20 @@ mod tests {
             says(&|s| move_wheels(s, -0.1));
 
             let mut code = windowless_as(kind, DrawnAs::default());
-            let eye = kind.camera().eye;
+            let eye = Vec3::from_array(kind.camera().eye);
             let mut s = driven_scene(kind);
             move_wheels(&mut s, 0.004);
-            let camera = node(&mut s, "camera_forward");
-            camera.translation[1] += 0.5;
+            for up in [0.0, 0.5] {
+                node(&mut s, "camera_forward").translation[1] += up;
+                let mut file = from_file(kind, &s, None);
+                let w = file.world_mut();
+                let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+                let seen = q.single(w).unwrap();
+                assert_eq!(seen.car, kind);
+                let off = seen.at.distance(eye + up * Vec3::Y);
+                assert!(off < 1e-5, "{kind:?}: the eye {off} m off");
+            }
             let mut file = from_file(kind, &s, None);
-            assert_eq!(kind.camera().eye, eye, "{kind:?}");
             same_car(&mut code, &mut file, true, "wheels 4 mm up");
         }
     }
@@ -2241,7 +2157,7 @@ mod tests {
             let more = glb::Material {
                 name: format!("{}_r77", m.name),
                 roughness: 0.77,
-                ..*m
+                ..m.clone()
             };
             let made = glb::Primitive {
                 material: s.materials.len(),
@@ -2290,18 +2206,34 @@ mod tests {
         assert!(said.contains("the glass nodes have roughnesses"), "{said}");
     }
 
-    /// How clear the glass is comes from the game: another opacity in the file changes
-    /// nothing. Anything else that is not opaque is refused.
+    /// The glass is as clear as the file's material says, and fainter where the body is seen
+    /// through: by the share the game has for it, or as the material says that too. Anything else
+    /// that is not opaque is refused.
     #[test]
-    fn opacity_is_the_games() {
+    fn the_glass_is_as_clear_as_the_file_says() {
         let _lock = lock();
         for kind in [CarKind::Paciosa, CarKind::Scheggia] {
-            let mut s = driven_scene(kind);
-            for m in s.materials.iter_mut().filter(|m| m.name == "glass") {
-                m.colour[3] = 0.9;
+            for (says, faint) in [(None, 0.9 * 0.15 / 0.62), (Some(0.3), 0.3)] {
+                let mut s = driven_scene(kind);
+                let glass = |m: &&mut glb::Material| m.name.starts_with("glass");
+                for m in s.materials.iter_mut().filter(glass) {
+                    m.colour[3] = 0.9;
+                    m.extras = says.map(|a: f32| serde_json::json!({ SEE_THROUGH: a }));
+                }
+                let mut app = from_file(kind, &s, None);
+                for (mode, want) in [
+                    (BodyMode::Solid, 0.9),
+                    (BodyMode::Translucent, faint),
+                    (BodyMode::FrameOnly, faint),
+                    (BodyMode::Solid, 0.9),
+                ] {
+                    see_through(&mut app, mode);
+                    let glass = &car_view::assets_of(app.world()).glass_mat;
+                    let look = app.world().resource::<Assets<StandardMaterial>>();
+                    let alpha = look.get(glass).unwrap().base_color.alpha();
+                    assert!((alpha - want).abs() < 1e-5, "{kind:?} {mode:?}: {alpha}");
+                }
             }
-            let mut code = windowless_as(kind, DrawnAs::default());
-            same_car(&mut code, &mut from_file(kind, &s, None), true, "glass");
         }
         let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
@@ -2371,7 +2303,7 @@ mod tests {
             let more = glb::Material {
                 name: format!("{}_r90", m.name),
                 roughness: 0.9,
-                ..*m
+                ..m.clone()
             };
             s.materials.push(more);
             s.meshes[i].primitives[0].material = s.materials.len() - 1;
@@ -3117,6 +3049,90 @@ mod tests {
         }
     }
 
+    /// The game's own files say what the cars built in code have, for every car that is still
+    /// built in code too: where the driver's eye is, how clear the glass is, whether the roof's
+    /// shadow falls into the cabin, the rods to the axle, the springs not drawn, the lever's gate.
+    /// And every needle's scale is the HUD's: a rev counter's by the limiter's rule
+    /// (`CarKind::dials`), a speedometer's the drawn dial's own (`CarDef::speedo`).
+    #[test]
+    fn the_games_files_say_what_the_code_has() {
+        let _lock = lock();
+        let mut wrong = Vec::new();
+        for kind in CarKind::ALL {
+            let n = kind.key();
+            let file = match from_the_game(kind) {
+                Ok((_, car)) => car,
+                Err(e) => {
+                    wrong.push(e.to_string());
+                    continue;
+                }
+            };
+            let dials = kind.dials();
+            for (source, scale) in &file.dials {
+                let max = match source {
+                    DialSource::Speed => dials.speedo_max,
+                    DialSource::Revs => dials.tacho_max,
+                };
+                if *scale != DialScale::to(max) {
+                    wrong.push(format!("{n}: {source:?} {scale:?}, the HUD's is to {max}"));
+                }
+            }
+            let (code, _) = made(kind, &driven_scene(kind)).unwrap_or_else(|e| panic!("{e}"));
+            let mut check = |same: bool, what: String| {
+                if !same {
+                    wrong.push(format!("{n}: {what}"));
+                }
+            };
+            for (source, scale) in &code.dials {
+                let got = file.dial(*source);
+                check(got == Some(*scale), format!("{source:?} {got:?}"));
+            }
+            let off = file.eye.distance(code.eye);
+            check(off < 4e-4, format!("the eye {off} m off"));
+            for mode in [BodyMode::Solid, BodyMode::Translucent] {
+                let [a, b] = [&file, &code].map(|c| c.glass.tint.colour(mode).alpha());
+                check((a - b).abs() < 1e-4, format!("glass {a}, {b} in {mode:?}"));
+            }
+            check(
+                file.glass.two_sided == code.glass.two_sided,
+                "the glass' sides".into(),
+            );
+            check(
+                file.unshadowed == code.unshadowed,
+                format!("unshadowed {}", file.unshadowed),
+            );
+            check(
+                file.springs_hidden == code.springs_hidden,
+                format!("springs {:?}", file.springs_hidden),
+            );
+            let rods = |c: &DrivenCar| {
+                let mut all: Vec<[f32; 7]> = (c.rods.iter())
+                    .map(|(a, b, r)| [a.x, a.y, a.z, b.x, b.y, b.z, *r])
+                    .collect();
+                // (By where they meet the body, to a centimetre.)
+                all.sort_by_key(|r| [0, 1, 2].map(|k| (r[k] * 100.0).round() as i32));
+                all
+            };
+            let (a, b) = (rods(&file), rods(&code));
+            let near =
+                |a: &[f32; 7], b: &[f32; 7]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+            check(
+                a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| near(a, b)),
+                format!("the rods {a:?}, {b:?}"),
+            );
+            // (La Scheggia's and il Camoscio's levers are their files' alone.)
+            if let Some(gate) = &code.gate {
+                for g in -1..=dials.gears {
+                    let got = file.gate.as_ref().map(|own| Vec2::from(own.at(g)));
+                    let want = Vec2::from(gate.at(g));
+                    let same = got.is_some_and(|got| got.distance(want) < 1e-6);
+                    check(same, format!("the lever in gear {g}: {got:?}, {want}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// The nearest point to `p` of a triangle.
     fn nearest([a, b, c]: [Vec3; 3], p: Vec3) -> Vec3 {
         let on_edge = |a: Vec3, b: Vec3| {
@@ -3602,9 +3618,9 @@ mod tests {
         let said = made(kind, &s).unwrap().1;
         println!("{said}");
         assert!(!said.contains("m7_"), "{said}");
-        assert!(said.contains("camera_forward 0.0 mm"), "{said}");
+        assert!(said.contains("the driver's eye at "), "{said}");
         assert!(said.contains("camera_back 0.0 mm"), "{said}");
-        // (A view moved is said, and nothing else: the game's own counts.)
+        // (The view looking back, moved, is said, and nothing else: the game works it out.)
         let mut moved = driven_scene(kind);
         node(&mut moved, "camera_back").translation[1] += 0.05;
         let far = made(kind, &moved).unwrap().1;

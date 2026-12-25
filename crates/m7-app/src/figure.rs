@@ -974,6 +974,7 @@ pub(crate) mod tests {
             roughness: 0.7,
             blend: false,
             double_sided: false,
+            extras: None,
         });
         let mut root = glb::Node::new(CONTRACT.root, None);
         let mut data = serde_json::Map::new();

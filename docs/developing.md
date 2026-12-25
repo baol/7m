@@ -1074,8 +1074,8 @@ Conventions:
 | `wing_fl`, `wing_fr` | la Scheggia | the front wings that turn with the wheels, origin at the wheel's centre |
 | `cabin`, `cabin_trim` | il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
 | `steering_wheel` | driven, not la Scheggia; read on every car | origin at the hub, the column along the node's Z |
-| `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver |
-| `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` (needed on il Camoscio and la Scheggia, whose cars built in code have no moving lever) |
+| `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver; its scale in `m7_dial_values` and `m7_dial_deg` |
+| `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` |
 | `shift_lamp_1` ... `shift_lamp_5` | la Peperina | the lit shift lamps |
 | `roof_fabric`, `roof_lining` | la Piera | the closed cloth roof, and its underside as seen half way |
 | `cabin_closed`, `cabin_open`, each with `_trim` | la Piera | the cabin under a closed roof and under an open one (the two are needed, their `_trim` is not) |
@@ -1086,11 +1086,12 @@ Conventions:
 | `rack_bar`, ... (`rack_` and a word) | the same (no model has one now) | an attachment: a roof rack and what it stands on |
 | `hoop` | la Scheggia | an attachment: the roll-over hoop and its stays |
 | `trim_fogs`, ... (`trim_` and a word) | all, where the model has it (no built-in model has one now) | an attachment: what a trim adds on the body (added lamps, a stripe, a strip along the side) |
-| `camera_forward` | driven | the driver's view ahead: the cockpit camera's eye, direction and field of view (75 degrees vertical, at 16:9) |
+| `camera_forward` | driven | the driver's view ahead. Its place is the driver's eye, where the cockpit camera stands; the direction and the field of view (75 degrees vertical, at 16:9) are for the work in Blender |
 | `camera_back` | driven | the driver's view over the shoulder, where the cockpit camera ends its turn when reversing (`camera::cockpit_seat`, from the car's `CarCamera::look_back`) |
 | `seat_driver`, `seat_passenger`, ... (`seat_` and a word) | driven; `seat_driver` in every car's file, the others where the file has them | a marker: where a [figure](#figures) sits, its hip point, turned as its trunk leans |
 | `foot_l`, `foot_r`; for another seat `foot_l_passenger`, ... | the same | a marker: where that figure's soles rest |
 | `hand_l`, `hand_r`; for another seat `hand_l_passenger`, ... | the same | a marker: where its hands hold, with the wheel straight. The driver's hang on `steering_wheel` |
+| `rod_shaft`, ... (`rod_` and a word; the export's are `rod_a`, `rod_b`, ...) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
 | `part_1`, ... | none now | a drawn part the exporter has no name for |
 
 A name that comes again takes `_2`, `_3` (`cabin_trim_2`: la Paciosa's instruments).
@@ -1152,7 +1153,7 @@ each must find. What the models have:
 |---|---|
 | `paint` | the body colour (la Scheggia's green) |
 | `paint_070`, ... | a shade of it: the paint times a share, in sRGB. The digits are the share's, with the point after the first: `070` is 0.70, `110` is 1.10, `0925` is 0.925; as many as the share needs, three at least. A share over 1 can pass the range of glTF's colours: the colour written ends at 1 in each channel, and the name keeps the share |
-| `glass` | the glass, with the tint and the opacity of the game's own material: see-through on driven cars, solid on parked ones |
+| `glass` | the glass, in its colour and as clear as a driven car shows it; parked, it is drawn solid. `m7_see_through` on it is its opacity in the see-through body modes |
 | `tyre`, `dark`, `chrome`, `lamp`, `amber`, `red`, `plate`, `white` | the shared colours of `vehicles.rs` (`ROLE_COLOURS`) |
 | `c_RRGGBB` | any other colour, in sRGB (`c_RRGGBBAA` when not opaque: no model has one; a parked vehicle is drawn opaque with it, a driven car refuses it) |
 | `vertex_colours` | triangles whose corners differ in colour, kept as a colour attribute (no model has any now) |
@@ -1178,12 +1179,20 @@ daylight when it draws the file. (Files written before had it in their colours, 
 |---|---|---|
 | `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m] |
 | `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the unlit shift lamps) |
-| `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. Without it the lever leans by the car's gate in code, where it has one |
+| `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. |
+| `m7_dial_values` | a needle | the values at the two ends of its scale, in km/h or rpm: `[0, 160]` |
+| `m7_dial_deg` | a needle | where the needle points there, in degrees clockwise from straight up as the driver sees it: `[-135, 135]` |
+| `m7_unshadowed` | a cabin (`cabin...`) | true: the cabin, with all that moves or sits in it, is lit as if the roof cast no shadow into it. One cabin node says it for all |
+| `m7_see_through` | the material `glass` | the glass' opacity in the see-through body modes. Without it, 0.15/0.62 of its own (`model_extras::FAINTER`) |
+| `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_rear` |
+| `m7_tied_at` | a `rod_` node | the rod's end in that node's own frame, in the file's axes [m] |
+| `m7_radius` | a `rod_` node | the rod's radius [m] |
+| `m7_springs_hidden` | the root of a driven car | the wheels whose springs the game draws no rod for, a space between them: `wheel_fl wheel_fr` (la Paciosa's front struts, inside the wings) |
 | `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
 | `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |
 
-Left out, as the game draws them from the physics each frame: the suspension links, the
-rods tied to a rigid axle, la Scheggia's de Dion tube, the strain-coloured frame and the
+Left out, as the game draws them from the physics each frame: the suspension links, la
+Scheggia's de Dion tube, the strain-coloured frame and the
 contact shadow. La Piera's cloth between closed and open is built as it moves. Of the
 game's materials the files carry colour, opacity, roughness and double sides, and not: that
 the shift lamps are drawn at full brightness whatever the light (`unlit`), the reflectance
@@ -1330,8 +1339,9 @@ built in code are, though the file's nodes carry the driven car's camber and toe
 as is its limit of 5 degrees (`models::UPRIGHT`; the cars have 3 at most), past which a node
 counts as turned on purpose and stays as it is.
 
-The colour of `glass` in a file is the tint of the driven car's see-through glass. Driven,
-the glass is drawn see-through with it, as clear as `GlassTint` says; parked, glass is drawn
+The colour and the opacity of `glass` in a file are the driven car's see-through glass, as it
+is drawn with the body solid. In the see-through body modes it is fainter, by a share the game
+has or as `m7_see_through` on the material says. All the glass of a file is of one kind. Parked, glass is drawn
 solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`), the
 same for a kind from code or from a file.
 
@@ -1409,8 +1419,8 @@ To try an edit made in Blender:
 2. Open `my-models/cars/paciosa.glb` in Blender (File, Import, glTF 2.0) and edit it. Keep the
    names of the nodes and the materials, and a part's origin where it should turn.
 3. File, Export, glTF 2.0: format glTF Binary, **Include: Cameras** and **Custom
-   Properties** on (the game keeps its own cameras; the properties carry a lever's gate,
-   `m7_gate_deg`), +Y Up on and, if you used modifiers,
+   Properties** on (the driver's eye is a camera's place, and the properties carry the
+   dials' scales, the lever's gate and more), +Y Up on and, if you used modifiers,
    Apply Modifiers on, to the same file. Files not edited can be deleted from the folder.
    What is then drawn: a car without its file in `cars/` is the game's own; a parked kind
    without its file in `parked/` comes from its car's file in `cars/`, the folder's before
@@ -1424,22 +1434,21 @@ How the game knows what is what:
 |---|---|
 | which part is the steering wheel, a wheel, the lever, a needle | the node's name |
 | what it turns about | the node: its origin is the pivot (the hub, the lever's foot, the dial's middle), and its turn gives the axis. The column is the steering wheel node's own Z, a needle turns about its own Z. Moving or turning the node in Blender moves the pivot or tilts the axis |
-| how it moves | code. A needle: clockwise over 270 degrees from zero at the lower left to the car's own full scale (`CarDef::speedo`; the engine's limiter for the rev counter), and the steering wheel by the car's own steering gear, on every car whose file has the node. The lever leans by its gate: the node's own `m7_gate_deg`, else the car's gate in code. For each car (`model_car::works`): a dial with another law, the gate of a lever that gives none, at what engine speed a shift lamp lights. The steering angle, the speeds and the gear are the physics' |
-| a part the car built in code does not have | needles and a steering wheel may be added to any car. A lever where its node gives `m7_gate_deg` or the car has a gate in code: else it is refused, and belongs in the `cabin`. A node of any other name needs code first |
+| how it moves | code turns it, by what its node says. A needle goes along its scale (`m7_dial_values`, `m7_dial_deg`; `car_view::DialScale`), and the HUD's dials go to the same top. The lever leans by its gate (`m7_gate_deg`). The steering wheel turns by the car's own steering gear (`CarDef::wheel_turn`), on every car whose file has the node, and the shift lamps light in the last 1000 rpm before the shift point (`car_view::shift_lamp_rpm`). The steering angle, the speeds and the gear are the physics' |
+| a part the car built in code does not have | needles, a steering wheel, a lever and rods may be added to any car (rods to one with an `axle_rear`). A node of any other name needs code first |
 | where the car sits on the chassis | as the car built in code does, whatever the file holds: the file is in that model's frame (`model_car::frame`) |
 | whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a model moved as a whole, or four wheels moved alike, is found. (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
-| where the cameras are | code (`CarDef`'s cameras); nothing in a file moves them. `camera_forward` and `camera_back` are where the driver's eye is, ahead and looking back, for the work in Blender; the line printed at the start says how far each is from the game's |
+| where the cameras are | the cockpit camera stands at `camera_forward`, carried with the model as it stands on the chassis (`car_view::DriversEye`): moving the node moves the eye. Looking back it goes over the shoulder by the car's own figures (`CarCamera::look_back`), and the line printed at the start says how far `camera_back` is from there. The cameras outside are code (`CarDef`'s) |
 
-From the file: every mesh with its colours and roughness, the glass' colour, and the places
-and turns of the steering wheel, needles, lever and shift lamps, and the lever's gate where
-its node gives one. Still from code: the
-suspension links, the rods tied to a rigid axle, the strain-coloured frame, the contact
-shadow, la Piera's cloth roof (built as it moves; the file's `roof_fabric` and
-`roof_lining` are read and checked, and drawn only parked: the closed cloth, not the
-lining), what is shown when (the roof's cabins, the
-lamps), and how clear the glass is in each body mode (`GlassTint`: the opacity in the file
-is for the look in Blender and changes nothing in the game). The start prints that in one
-line, and one line for each file: nodes, triangles, the eyes' distances, the seats that have a
+From the file: every mesh with its colours and roughness, the glass' colour and how clear it
+is, the driver's eye, the places and turns of the steering wheel, needles, lever and shift
+lamps, the dials' scales and the lever's gate, the rods tied to the axle, which springs do not
+show, and whether the cabin is lit without the roof's shadow. Still from code: the suspension
+links, the strain-coloured frame, the contact shadow, la Piera's cloth roof (built as it moves;
+the file's `roof_fabric` and `roof_lining` are read and checked, and drawn only parked: the
+closed cloth, not the lining), and what is shown when (the roof's cabins, the lamps, the body
+modes). The start prints that in one
+line, and one line for each file: nodes, triangles, the driver's eye, the seats that have a
 marker (`seats: driver, passenger`), what it is parked as,
 and the time taken, nearly all of it building the car's physics to check the wheels against:
 0.1 to 0.2 s a car,
@@ -1451,9 +1460,9 @@ materials), with the car's own parts in place of the kind's six; a `cabin` and a
 (`body`, `glass`, the cabins) may come in pieces, `body_2`, `body_3`, each with a roughness
 of its own (but for the glass). The driven car may be of any size; as a parked kind the same
 file's size is compared with the kind's figures and said (above). A file of more than 1,000,000
-corners is refused (`models::CORNERS`, parked kinds too), and one with more than twice the
-triangles of the car built in code gets a `WARNING` in its line and is drawn: twice is an
-assumption (`model_car::MANY`), not a measured cost. Besides:
+corners is refused (`models::CORNERS`, parked kinds too). The game's own files have a budget,
+which a test holds: 3,000 triangles a car and 9,000 for la Piera, whose cabin is in her file
+twice (`model_files`; an assumption, not a measured cost). Besides:
 
 | What is checked | Message |
 |---|---|
@@ -1461,8 +1470,12 @@ assumption (`model_car::MANY`), not a measured cost. Besides:
 | one roughness on a node, within 0.001: the game draws a node with one material | `node "body" has materials of 2 roughnesses (0.50, 0.90): the game draws a node with one` |
 | one roughness for all of the glass | `the glass nodes have roughnesses from 0.12 to 0.77: the game draws all the glass with one` |
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
-| no faces on `camera_forward` or `camera_back` | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
-| a lever with a gate: its own `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1; or the car's gate in code | `node "gear_lever" has no `m7_gate_deg`, and the game has no gate of its own for this car: ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
+| no faces on `camera_forward`, `camera_back` or a rod's node | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
+| a lever with a gate: `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1 | `node "gear_lever" has no `m7_gate_deg`: give the node ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
+| a needle with a scale: two values, the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there` |
+| a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_rear); it is "axle"` |
+| glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
+| the wheels of `m7_springs_hidden` | `the root's `m7_springs_hidden` is to name wheels, a space between them (wheel_fl, wheel_fr, wheel_rl, wheel_rr); it is "front"` |
 | a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |
 | a figure and an outfit that are there | `node "seat_driver": there is no figure "tall" (the figures: figure)`, `node "seat_driver": the figure "figure" has no outfit "smart" (its outfits: racer, suit)` |
 | no faces on a figure's marker | `node "seat_driver" has faces: a figure's marker is a place only, and nothing on it is drawn` |
@@ -1470,12 +1483,11 @@ assumption (`model_car::MANY`), not a measured cost. Besides:
 | both feet for each seat | `no node "foot_l", for "seat_driver"` |
 | `glass` on the `glass` node and nowhere else | `node "body" has faces of glass: they belong in the node "glass"` |
 
-Two kinds of extras matter, and Blender drops all of them when Custom Properties is off:
-`m7_gate_deg` (a lever then leans by the car's gate in code, and is refused on a car that has
-none), and those of the figures' markers. Without `m7_figure` the figure every
+The extras matter, and Blender drops all of them when Custom Properties is off: a needle
+without its scale, a lever without its gate and a rod without its end are refused. Without `m7_figure` the figure every
 car shares sits there, without `m7_outfit` in its first outfit, and a driver's hand
-marker that stands on the root is refused without its `m7_parent`. Where the others are there
-and disagree with what the game finds, the file's line says so and the run goes on:
+marker that stands on the root is refused without its `m7_parent`. Where
+`m7_chassis_origin` or `m7_hidden` is there and disagrees with what the game finds, the file's line says so and the run goes on:
 `m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
 "cabin_open" is not what the game does`.
 

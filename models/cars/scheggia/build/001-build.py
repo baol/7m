@@ -23,6 +23,7 @@ from mathutils import Vector as V, Matrix
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "start.py")).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "game.py")).read())
 
 # ---------------------------------------------------------------- materials
 ROLES = {"tyre": (.07, .07, .08), "dark": (.10, .10, .11), "chrome": (.88, .89, .92), "lamp": (1, .98, .85),
@@ -394,6 +395,10 @@ def main():
     gl = put("gear_lever", made(gear_lever())); gl.matrix_world = Matrix.Translation(LEVER); gl["m7_gate_deg"] = [float(g) for g in GATE]
     for name, (x, z) in DIALS.items():
         put(name, made(needle())).matrix_world = frame((x, DASH_Y + .008, z), (0, 1, 0), (0, 0, 1))
+    # What the car says to the game (models/shared/game.py): the rev counter's 8000 is the limiter plus 400 rpm, rounded up to
+    # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.12 opaque, by eye, where the body
+    # is seen through.
+    say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.12)
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
     for name, side in (("wing_fl", 1), ("wing_fr", -1)): put(name, made(wing(side)))

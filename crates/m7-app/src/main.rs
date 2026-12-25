@@ -139,6 +139,7 @@ mod model_car;
 mod model_contract;
 #[cfg(not(target_arch = "wasm32"))]
 mod model_export;
+mod model_extras;
 mod model_files;
 mod models;
 mod name_prompt;

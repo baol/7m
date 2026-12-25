@@ -50,14 +50,12 @@ const WHEEL_RIM: f32 = 0.0092;
 /// The speedometer's scale: 0 to 120 km/h over 270 degrees, clockwise, 0 at the lower
 /// left (20 km/h every 45 degrees, 60 straight up); its face's radius [m].
 pub const SPEEDO_MAX: f32 = 120.0;
-const SPEEDO_SWEEP_DEG: f32 = 270.0;
 const SPEEDO_R: f32 = 0.041;
 
 /// Where the needle points at `kmh`: the angle clockwise from straight up [rad] (as the
 /// driver sees it), held at the scale's ends.
 pub fn speedo_angle(kmh: f32) -> f32 {
-    let k = if kmh.is_finite() { (kmh.abs() / SPEEDO_MAX).clamp(0.0, 1.0) } else { 0.0 };
-    (SPEEDO_SWEEP_DEG * (k - 0.5)).to_radians()
+    crate::car_view::dial_angle(kmh.abs(), SPEEDO_MAX)
 }
 
 /// How the gear lever leans in `gear`: (forwards, to the right) [rad] from where it
@@ -236,20 +234,6 @@ fn seat(b: &mut MeshBuilder, z: f32) {
     piping(b, &[c[0][1][0], c[1][1][0], c[1][1][1], c[0][1][1]]);
     let c = corners(bc, bh - Vec3::splat(0.004), br);
     piping(b, &[c[1][0][0], c[1][1][0], c[1][1][1], c[1][0][1]]);
-}
-
-/// A cabin mesh in two: the painted, ivory and bright parts, and the black trim (carpet,
-/// vinyl, rubber: every triangle that is dark at all three corners), which is drawn dull.
-pub fn split_trim(b: MeshBuilder) -> (MeshBuilder, MeshBuilder) {
-    let (mut painted, mut trim) = (MeshBuilder::new(), MeshBuilder::new());
-    let dark = |c: &[f32; 4]| c[0].max(c[1]).max(c[2]) < 0.12;
-    for t in (0..b.pos.len()).step_by(3) {
-        let to = if b.col[t..t + 3].iter().all(dark) { &mut trim } else { &mut painted };
-        to.pos.extend_from_slice(&b.pos[t..t + 3]);
-        to.nor.extend_from_slice(&b.nor[t..t + 3]);
-        to.col.extend_from_slice(&b.col[t..t + 3]);
-    }
-    (painted, trim)
 }
 
 /// The cabin (see the module's notes) for a body painted `paint`, the fabric roof closed.
@@ -1025,7 +1009,8 @@ mod tests {
 // The cabin in the drawn car (`car_view::Body::Vehicle`).
 
 use crate::car_view::{
-    BodyPart, Cabin, CabinParts, GearLeverVis, RoofPart, SpeedoNeedle, SteeringWheelVis, Sunroof,
+    split_trim, BodyPart, Cabin, CabinParts, DialNeedle, DialScale, DialSource, GearLeverVis, RoofPart,
+    SteeringWheelVis, Sunroof,
 };
 
 /// The model's frame (ground, footprint centre) in its chassis frame: the
@@ -1126,10 +1111,12 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     p.spawn((
         BodyPart,
         NotShadowReceiver,
-        SpeedoNeedle {
+        DialNeedle {
             centre: centre + offset,
             axis,
             base,
+            scale: DialScale::to(SPEEDO_MAX),
+            source: DialSource::Speed,
         },
         Mesh3d(meshes.add(needle().build())),
         mat(),

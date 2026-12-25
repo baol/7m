@@ -145,7 +145,6 @@ pub fn steering_wheel() -> MeshBuilder {
 
 /// The rev counter's scale: 0 to `max` rpm over 270 degrees clockwise, 0 at the lower
 /// left; its face's centre and radius on the pod.
-const REV_SWEEP_DEG: f32 = 270.0;
 const REV_R: f32 = 0.058;
 
 /// The instrument pod's face: its centre plane faces the driver's eyes (leaning back).
@@ -160,8 +159,7 @@ fn pod_frame() -> (Vec3, Quat) {
 /// Where the needle points at `rpm` on a scale to `max`: the angle clockwise from
 /// straight up [rad] (as the driver sees it), held at the scale's ends.
 pub fn rev_angle(rpm: f32, max: f32) -> f32 {
-    let k = if rpm.is_finite() && max > 0.0 { (rpm / max).clamp(0.0, 1.0) } else { 0.0 };
-    (REV_SWEEP_DEG * (k - 0.5)).to_radians()
+    crate::car_view::dial_angle(rpm, max)
 }
 
 /// The rev counter's place: the centre of its face, the face's normal (towards the driver)
@@ -173,19 +171,11 @@ pub fn rev_place() -> (Vec3, Vec3, Quat) {
 }
 
 /// The shift lights: five small lamps in a row over the rev counter, each lit from its
-/// own speed (`shift_lamp_rpm`). Centre of each in the model's frame, the face's normal.
+/// own speed (`car_view::shift_lamp_rpm`). Centre of each in the model's frame, the face's normal.
 pub fn shift_lamps() -> [(Vec3, Vec3); 5] {
     let (c, f) = pod_frame();
     let (up, left, n) = (f * Vec3::Y, f * Vec3::Z, f * Vec3::X);
     std::array::from_fn(|k| (c + up * 0.068 + left * (0.032 * (2.0 - k as f32)) + n * 0.004, n))
-}
-
-/// The speed from which shift lamp `k` (0..5, left to right) is lit: the last 1000 rpm
-/// before the shift point (400 rpm under the limiter, where the self-test's driver and
-/// most drivers change up), all five at the shift point.
-pub fn shift_lamp_rpm(k: usize, limiter: f32) -> f32 {
-    let shift = limiter - 400.0;
-    shift - 1000.0 + 250.0 * k as f32
 }
 
 /// The lamps' colours lit: green, green, yellow, yellow, red.
@@ -318,7 +308,8 @@ pub fn gear_lever() -> MeshBuilder {
 // The cabin in the drawn car (`car_view::Body::Vehicle`).
 
 use crate::car_view::{
-    BodyPart, Cabin, CabinParts, GearLeverVis, RevNeedle, ShiftLamp, SteeringWheelVis,
+    shift_lamp_rpm, BodyPart, Cabin, CabinParts, DialNeedle, DialScale, DialSource, GearLeverVis, ShiftLamp,
+    SteeringWheelVis,
 };
 
 /// The cup hatchback's cabin as drawn (`cars::CarDef::body`): the bare race cabin, its rev counter with shift lights,
@@ -352,7 +343,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     use bevy::light::NotShadowReceiver;
     let mat = || MeshMaterial3d(cabin_mat.clone());
     let dull = || MeshMaterial3d(cabin_mats[1].clone());
-    let (painted, trim) = crate::piera_cabin::split_trim(cabin);
+    let (painted, trim) = crate::car_view::split_trim(cabin);
     p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat(), at));
     p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(trim.build())), dull(), at));
     let dials = car.kind.dials();
@@ -379,11 +370,12 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     p.spawn((
         BodyPart,
         NotShadowReceiver,
-        RevNeedle {
+        DialNeedle {
             centre: centre + offset,
             axis,
             base,
-            max: dials.tacho_max,
+            scale: DialScale::to(dials.tacho_max),
+            source: DialSource::Revs,
         },
         Mesh3d(meshes.add(rev_needle().build())),
         mat(),

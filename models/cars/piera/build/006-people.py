@@ -5,5 +5,13 @@
 # floor. Estimate, flagged: nothing but that geometry sets where along the floor the feet stand.
 import bpy, sys, os
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "people.py")).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "game.py")).read())
 place_driver(seat=(.290, .154, .526), feet=((.314, -.625, .274), (.209, -.625, .273)), outfit="suit", lean=3)
+# What the car says to the game (models/shared/game.py). The speedometer's 120 km/h is the drawn dial's own figure; the gate
+# is an H of four with reverse back on the far left, its angles by eye. The glass is a quarter opaque, and 0.12 where the
+# body is seen through, by eye.
+say_dial("needle_speed", 120)
+say_gate([-9, -14, 9, -7, -9, -7, 9, 7, -9, 7])
+say_unshadowed("cabin", "cabin_trim")
+say_see_through(.12)
 write(sys.argv[sys.argv.index("--") + 1:])

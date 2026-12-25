@@ -4,6 +4,7 @@
 
 use crate::cars::CarKind;
 use crate::figure_contract::is_mark;
+use crate::model_extras::is_rod;
 use crate::vehicles::{VehicleKind, ROLE_COLOURS};
 
 /// The wheels, in the physics' order.
@@ -76,6 +77,12 @@ pub fn attachment(name: &str) -> bool {
         true => name.strip_prefix(n).is_some_and(word),
         false => without_count(name) == *n,
     })
+}
+
+/// Whether a node is a place only, with nothing drawn of it, by its name: a figure's marker
+/// (`figure_contract::mark`) or the end of a rod (`model_extras::rod`).
+fn is_place(name: &str) -> bool {
+    is_mark(name) || is_rod(name)
 }
 
 /// Whether an attachment is a trim's part, by its name: measured with the body.
@@ -156,7 +163,7 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     };
     let mut all = Contract {
         may: Vec::new(),
-        also: is_mark,
+        also: is_place,
         ..parked(kind)
     };
     for car in cars {
@@ -180,9 +187,11 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
 /// that only stands there (`cabin`, and the dull `cabin_trim` of any cabin) may be there or
 /// not, on every car, and so may the markers of the figures in its seats
 /// (`figure_contract::mark`), which have no faces: that a car's own file has the driver's seat
-/// is asked when it is read (`models::driven_from`), as the same car parked needs none.
+/// is asked when it is read (`models::driven_from`), as the same car parked needs none. The
+/// driver's eye is needed, `camera_forward`: the cockpit camera stands there.
 pub fn driven(kind: CarKind) -> Contract {
     let mut parts = parked_parts();
+    parts.push("camera_forward");
     parts.extend(match kind {
         CarKind::Scheggia => &["wing_fl", "wing_fr"][..],
         CarKind::Camoscio => &["steering_wheel", "axle_rear"],
@@ -214,9 +223,9 @@ pub fn driven(kind: CarKind) -> Contract {
         ],
         CarKind::Bus => &["steering_wheel", "needle_speed", "gear_lever"],
     });
-    // The cabins; moving parts that a car's cabin built in code may lack (`model_car` turns
-    // them by the car's own figures, or says why it cannot); and the views: the game keeps
-    // its own.
+    // The cabins; moving parts that not every car has (`model_car` turns them by what their
+    // nodes say, `model_extras`); and the view looking back, where the game carries the
+    // driver's eye itself.
     let mut may = vec![
         "cabin",
         "cabin_trim",
@@ -224,7 +233,6 @@ pub fn driven(kind: CarKind) -> Contract {
         "needle_speed",
         "needle_revs",
         "gear_lever",
-        "camera_forward",
         "camera_back",
     ];
     if kind == CarKind::Piera {
@@ -236,7 +244,7 @@ pub fn driven(kind: CarKind) -> Contract {
         repeats: all.filter(|n| stands_still(n)).collect(),
         parts,
         may,
-        also: is_mark,
+        also: is_place,
         materials: material,
     }
 }
@@ -489,6 +497,9 @@ mod tests {
             assert!(paciosa.knows(name) && !parked.knows(name), "{name}");
             assert!(!attachment(name) && parked_part(name).is_none(), "{name}");
         }
+        // The rods' ends, the same.
+        assert!(paciosa.knows("rod_shaft") && !parked.knows("rod_shaft"));
+        assert!(!paciosa.knows("rod_") && parked_part("rod_shaft").is_none());
         assert!(!paciosa.knows("seat") && !paciosa.knows("elbow_l") && !paciosa.knows("hand_x"));
         // A cabin that only stands there: on every car, needed on none.
         for kind in CarKind::ALL {

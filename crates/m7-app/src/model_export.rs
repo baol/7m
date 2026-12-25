@@ -15,12 +15,13 @@ use crate::cars::{CarCamera, CarKind};
 use crate::glb::{self, axes};
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, WHEELS};
+use crate::model_extras as extras;
 use crate::models::Pieces;
 use crate::vehicles::{self, VehicleKind, PALETTE};
 use bevy::math::{DQuat, DVec3};
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -34,6 +35,8 @@ struct Surface {
     double_sided: bool,
     /// The car's glass.
     glass: bool,
+    /// The glass' opacity in the see-through body modes, on a driven car.
+    see_through: Option<f32>,
 }
 
 /// Triangles as the game's mesh has them, three corners each: game axes, linear colours.
@@ -53,6 +56,8 @@ struct Part {
     surface: Surface,
     /// Not shown when the car is put down.
     hidden: bool,
+    /// What its node says beside its shape (`model_extras`).
+    says: serde_json::Map<String, Value>,
     /// For each triangle, whether its colour changes with the paint (None: not known; the
     /// colour alone decides, `paint_shade`).
     repainted: Option<Vec<bool>>,
@@ -74,6 +79,11 @@ struct Model {
     views: Vec<View>,
     /// The physics' chassis origin in the model frame.
     chassis_origin: Option<Vec3>,
+    /// The rods tied to the axle: from the body (model frame) to the axle (its own frame),
+    /// and their radius.
+    rods: Vec<(Vec3, Vec3, f32)>,
+    /// The wheels whose springs are not drawn (`extras::SPRINGS_HIDDEN`).
+    springs_hidden: Vec<usize>,
     /// What the game draws and the file does not hold, and what else to say of it.
     notes: Vec<String>,
 }
@@ -195,6 +205,7 @@ impl Materials {
             roughness: s.roughness,
             blend: s.blend,
             double_sided: s.double_sided,
+            extras: s.see_through.map(|a| json!({ extras::SEE_THROUGH: a })),
         });
         self.list.len() - 1
     }
@@ -257,10 +268,13 @@ fn scene(model: &Model) -> (glb::Scene, Summary) {
     let mut out = glb::Scene::default();
     let mut names = Names::default();
     let mut root = glb::Node::new(&names.claim(&model.name), None);
-    root.extras = model
-        .chassis_origin
-        // (+ 0: no -0 in the file)
-        .map(|o| json!({ "m7_chassis_origin": axes::vector(o.into()).map(|x| x + 0.0) }));
+    // (+ 0: no -0 in the file)
+    let place = |p: Vec3| axes::vector(p.into()).map(|x| x + 0.0);
+    root.extras = (model.chassis_origin).map(|o| json!({ "m7_chassis_origin": place(o) }));
+    if let (Some(says), false) = (&mut root.extras, model.springs_hidden.is_empty()) {
+        let wheels: Vec<&str> = model.springs_hidden.iter().map(|&i| WHEELS[i]).collect();
+        says[extras::SPRINGS_HIDDEN] = json!(wheels.join(" "));
+    }
     out.nodes.push(root);
     let mut materials = Materials::default();
     let mut sum = Summary {
@@ -321,12 +335,27 @@ fn scene(model: &Model) -> (glb::Scene, Summary) {
         node.rotation = axes::rotation(part.at.rotation).to_array();
         node.scale = axes::scale(part.at.scale).to_array();
         node.mesh = Some(out.meshes.len());
-        node.extras = part.hidden.then(|| json!({ "m7_hidden": true }));
+        let mut says = part.says.clone();
+        if part.hidden {
+            says.insert("m7_hidden".into(), json!(true));
+        }
+        node.extras = (!says.is_empty()).then(|| Value::Object(says));
         out.nodes.push(node);
         out.meshes.push(glb::Mesh {
             name,
             primitives: prims,
         });
+    }
+    for ((body, end, r), which) in model.rods.iter().zip('a'..='z') {
+        let name = names.claim(&format!("{}{which}", extras::ROD));
+        let mut node = glb::Node::new(&name, Some(0));
+        node.translation = place(*body);
+        node.extras = Some(json!({
+            extras::TIED_TO: extras::TIES[0],
+            extras::TIED_AT: place(*end),
+            extras::RADIUS: r,
+        }));
+        out.nodes.push(node);
     }
     for v in &model.views {
         let mut node = glb::Node::new(&names.claim(v.name), Some(0));
@@ -415,6 +444,7 @@ fn parked_whole(kind: VehicleKind, colour: usize) -> Model {
         blend: false,
         double_sided: false,
         glass,
+        see_through: None,
     };
     let part = |name: &str, b: &MeshBuilder, glass, at, repainted| Part {
         name: name.into(),
@@ -422,6 +452,7 @@ fn parked_whole(kind: VehicleKind, colour: usize) -> Model {
         soup: soup(b),
         surface: surface(glass),
         hidden: false,
+        says: Default::default(),
         repainted,
     };
     let vm = vehicles::build_body(kind, colour);
@@ -451,6 +482,8 @@ fn parked_whole(kind: VehicleKind, colour: usize) -> Model {
         parts,
         views: Vec::new(),
         chassis_origin: None,
+        rods: Vec::new(),
+        springs_hidden: Vec::new(),
         notes,
     }
 }
@@ -552,6 +585,7 @@ impl Part {
             },
             surface: self.surface,
             hidden: self.hidden,
+            says: self.says.clone(),
             repainted: (self.repainted.as_ref()).map(|v| kept.iter().map(|&t| v[t]).collect()),
         }
     }
@@ -626,6 +660,9 @@ fn mesh_soup(mesh: &Mesh) -> Result<Soup, String> {
 enum Is {
     /// A part of the file, and where it rests if its marker says (chassis frame).
     Part(String, Option<Transform>),
+    /// A rod between the body (chassis frame) and the axle (its own frame), and its radius: in
+    /// the file as a place without faces.
+    Rod(Vec3, Vec3, f32),
     /// Drawn by the game from the physics each frame: not in the file.
     Physics(&'static str),
 }
@@ -639,8 +676,8 @@ fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
     if w.get::<LinkRod>(e).is_some() {
         return Is::Physics("suspension link");
     }
-    if w.get::<TiedRod>(e).is_some() {
-        return Is::Physics("rod tied to the axle");
+    if let Some(v) = w.get::<TiedRod>(e) {
+        return Is::Rod(v.body, v.axle, v.r);
     }
     if w.get::<DeDionTube>(e).is_some() {
         return Is::Physics("de Dion tube");
@@ -658,12 +695,6 @@ fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
     } else if let Some(v) = w.get::<SteeringWheelVis>(e) {
         at = rest(v.centre, v.base);
         "steering_wheel".into()
-    } else if let Some(v) = w.get::<SpeedoNeedle>(e) {
-        at = rest(v.centre, v.base);
-        "needle_speed".into()
-    } else if let Some(v) = w.get::<RevNeedle>(e) {
-        at = rest(v.centre, v.base);
-        "needle_revs".into()
     } else if let Some(v) = w.get::<DialNeedle>(e) {
         at = rest(v.centre, v.base);
         match v.source {
@@ -699,6 +730,28 @@ fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
     Is::Part(name, at)
 }
 
+/// What the node of an entity named `name` says beside its shape: a needle its scale, a lever
+/// its gate, a cabin that no shadow of the roof falls into it.
+fn says(w: &World, e: Entity, name: &str, gears: i32) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    if let Some(n) = w.get::<car_view::DialNeedle>(e) {
+        out.insert(extras::DIAL_VALUES.into(), json!(n.scale.values));
+        out.insert(extras::DIAL_DEG.into(), json!(n.scale.deg));
+    }
+    if let Some(l) = w.get::<car_view::GearLeverVis>(e) {
+        // (Degrees, as the gates in code are written: to a ten-thousandth.)
+        let deg = |x: f32| (x.to_degrees() * 1e4).round() / 1e4;
+        let gate: Vec<f32> = (std::iter::once(-1).chain(1..=gears))
+            .flat_map(|g| <[f32; 2]>::from(l.gate.at(g)).map(deg))
+            .collect();
+        out.insert(extras::GATE.into(), json!(gate));
+    }
+    if name.starts_with("cabin") && w.get::<bevy::light::NotShadowReceiver>(e).is_some() {
+        out.insert(extras::UNSHADOWED.into(), json!(true));
+    }
+    out
+}
+
 /// Names that count from 1: the shift lamps, and parts nothing else names.
 fn number_repeats(parts: &mut [Part]) {
     for role in ["shift_lamp", "part"] {
@@ -712,8 +765,8 @@ fn number_repeats(parts: &mut [Part]) {
 /// (`piera_cabin::sky_lit`, which `model_car` puts on again): each face in the one colour it
 /// has, which a paint can be put on. `soup`: as drawn, for the paint `paint`.
 fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
-    use crate::piera_cabin::{cabin_open, roof_frame, split_trim};
-    let (painted, trim) = split_trim(cabin_open(paint));
+    use crate::piera_cabin::{cabin_open, roof_frame};
+    let (painted, trim) = car_view::split_trim(cabin_open(paint));
     let plain = [painted, trim, roof_frame(paint)]
         .into_iter()
         .find(|b| b.pos == soup.pos)
@@ -874,6 +927,7 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
 
     let mut parts: Vec<Part> = Vec::new();
     let mut left: Vec<(&'static str, usize)> = Vec::new();
+    let mut rods = Vec::new();
     for (e, at, hidden) in found {
         let (Some(mesh), Some(mat)) = (
             w.get::<Mesh3d>(e),
@@ -884,6 +938,10 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
         let body_taken = parts.iter().any(|p| p.name == "body");
         let (name, rest) = match what_is(w, e, body_taken) {
             Is::Part(name, rest) => (name, rest),
+            Is::Rod(body, end, r) => {
+                rods.push((body, end, r));
+                continue;
+            }
             Is::Physics(what) => {
                 match left.iter_mut().find(|l| l.0 == what) {
                     Some(l) => l.1 += 1,
@@ -911,7 +969,10 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
                 blend: m.alpha_mode != AlphaMode::Opaque,
                 double_sided: m.double_sided,
                 glass: name == "glass",
+                see_through: (name == "glass")
+                    .then(|| car_view::assets_of(w).glass.see_through.alpha()),
             },
+            says: says(w, e, &name, kind.dials().gears),
             name,
             at: rest.unwrap_or(at),
             soup,
@@ -940,11 +1001,18 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
         let body = parts.iter().find(|p| p.name == "body");
         body.ok_or("a car with no body")?.at.translation
     };
+    // The springs it has no rods for. (The roadster's links are drawn a way of their own.)
+    let mut q = w.query::<&car_view::LinkRod>();
+    let links: HashSet<usize> = q.iter(w).map(|l| l.0).collect();
+    let car = &w.resource::<crate::SimRes>().0.cars[0].car;
+    let hidden = |i: &usize| !own && !links.contains(&car.spring_link(*i));
+    let springs_hidden = (0..4).filter(hidden).collect();
     let mut views = views(&kind.camera());
     for at in parts
         .iter_mut()
         .map(|p| &mut p.at.translation)
         .chain(views.iter_mut().map(|v| &mut v.eye))
+        .chain(rods.iter_mut().map(|(body, ..)| body))
     {
         *at -= frame;
     }
@@ -965,6 +1033,8 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
         parts,
         views,
         chassis_origin: Some(-frame),
+        rods,
+        springs_hidden,
         notes,
     })
 }
@@ -1517,12 +1587,6 @@ mod tests {
                 format!("wheel_{}", ["fl", "fr", "rl", "rr"][v.0])
             } else if let Some(v) = w.get::<CycleWing>(e) {
                 format!("wing_{}", ["fl", "fr"][v.0])
-            } else if let Some(v) = w.get::<SpeedoNeedle>(e) {
-                rest(v.centre, v.base);
-                "needle_speed".into()
-            } else if let Some(v) = w.get::<RevNeedle>(e) {
-                rest(v.centre, v.base);
-                "needle_revs".into()
             } else if let Some(v) = w.get::<DialNeedle>(e) {
                 rest(v.centre, v.base);
                 let speed = v.source == DialSource::Speed;
@@ -1670,7 +1734,7 @@ mod tests {
             for want in contract::driven(kind)
                 .parts
                 .into_iter()
-                .chain(["camera_forward", "camera_back"])
+                .chain(["camera_back"])
             {
                 named(&nodes, want);
             }
@@ -1801,7 +1865,8 @@ mod tests {
                 let hide = node.name.starts_with("shift_lamp")
                     || node.name.starts_with("cabin_open")
                     || node.name == "roof_lining";
-                let said = node.extras.as_ref().is_some_and(|e| e["m7_hidden"] == true);
+                let says = node.extras.as_ref().and_then(|e| e.get("m7_hidden"));
+                let said = says == Some(&json!(true));
                 assert_eq!(said, hide, "{n} {}", node.name);
             }
 

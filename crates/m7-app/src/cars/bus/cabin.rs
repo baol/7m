@@ -949,7 +949,7 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
 // The cabin in the drawn car (`car_view::Body::Vehicle`).
 
 use crate::car_view::{
-    BodyPart, Cabin, CabinParts, DialNeedle, DialSource, GearLeverVis, SteeringWheelVis,
+    BodyPart, Cabin, CabinParts, DialNeedle, DialScale, DialSource, GearLeverVis, SteeringWheelVis,
 };
 
 /// The bus's cabin as drawn (`cars::CarDef::body`): the driven body, the cabin, its
@@ -986,7 +986,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     use bevy::light::NotShadowReceiver;
     let mat = || MeshMaterial3d(glossy.clone());
     let dull = || MeshMaterial3d(dull.clone());
-    let (painted, trim) = crate::piera_cabin::split_trim(cabin);
+    let (painted, trim) = crate::car_view::split_trim(cabin);
     p.spawn((
         BodyPart,
         NotShadowReceiver,
@@ -1030,7 +1030,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
             centre: centre + offset,
             axis,
             base,
-            max: dials.speedo_max,
+            scale: DialScale::to(dials.speedo_max),
             source: DialSource::Speed,
         },
         Mesh3d(meshes.add(needle().build())),

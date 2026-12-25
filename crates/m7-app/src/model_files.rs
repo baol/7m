@@ -134,6 +134,7 @@ mod tests {
                 && near(&x.colour, &y.colour, 1e-5)
                 && near(&[x.roughness], &[y.roughness], 1e-5)
                 && file(&a_doc, i) == file(&b_doc, j)
+                && same_data(&x.extras, &y.extras)
         };
         let camera = |d: &gltf::Gltf, node: &str| -> Option<Vec<f32>> {
             let n = d.nodes().find(|n| n.name() == Some(node))?;
@@ -223,7 +224,7 @@ mod tests {
                 let m = &s.materials[from];
                 let paint = glb::Material {
                     name: "paint_099".into(),
-                    ..*m
+                    ..m.clone()
                 };
                 s.materials.push(paint);
                 let new = s.materials.len() - 1;
@@ -431,6 +432,29 @@ mod tests {
         for (_, tris) in over {
             assert!(tris <= 3486, "{tris}");
         }
+    }
+
+    /// The triangles of a driven car's file, the driver apart: 3,000, a little over the most of
+    /// the five plain cars (la Peperina's 2,841 on 25 December 2026), and 9,000 for la Piera,
+    /// whose cabin is in the file twice, under the closed roof and the open one (8,516). Both
+    /// are assumptions, to find a model that grows unseen: no frame rate was measured for them.
+    #[test]
+    fn a_driven_car_is_within_its_triangles() {
+        let mut over = Vec::new();
+        for kind in CarKind::ALL {
+            let s = glb::read(car(kind));
+            let of = |mesh: usize| s.meshes[mesh].primitives.iter().map(|p| p.pos.len() / 3);
+            let all: usize = s.nodes.iter().filter_map(|n| n.mesh).flat_map(of).sum();
+            let most = match kind {
+                CarKind::Piera => 9000,
+                _ => 3000,
+            };
+            println!("{}: {all} triangles of {most}", kind.key());
+            if all > most {
+                over.push(format!("{}: {all} triangles, over {most}", kind.key()));
+            }
+        }
+        assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
     /// `models/cars/<car>/built.txt`, written by `models/build.sh`, is what the car's file
