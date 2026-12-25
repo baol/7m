@@ -2155,9 +2155,9 @@ mod tests {
 
             let mut whole = from_file(kind, &driven_scene(kind), None);
             let eye = Vec3::from_array(kind.camera().eye);
-            let mut s = driven_scene(kind);
-            move_wheels(&mut s, 0.004);
             for up in [0.0, 0.5] {
+                let mut s = driven_scene(kind);
+                move_wheels(&mut s, 0.004);
                 node(&mut s, "camera_forward").translation[1] += up;
                 let mut file = from_file(kind, &s, None);
                 let w = file.world_mut();
@@ -2166,9 +2166,13 @@ mod tests {
                 assert_eq!(seen.car, kind);
                 let off = seen.at.distance(eye + up * Vec3::Y);
                 assert!(off < 1e-5, "{kind:?}: the eye {off} m off");
+                // (With the eye where it is in both: which faces of a closed pane are drawn goes
+                // by the eye, `panes`.)
+                if up == 0.0 {
+                    let what = format!("{kind:?}, wheels 4 mm up");
+                    same_car(&mut whole, &mut file, true, &what);
+                }
             }
-            let mut file = from_file(kind, &s, None);
-            same_car(&mut whole, &mut file, true, "wheels 4 mm up");
         }
     }
 

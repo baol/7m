@@ -687,7 +687,6 @@ mod tests {
                 CarKind::Piera => 0.078,
                 CarKind::Paciosa => -0.050,
                 CarKind::Bus => -0.086,
-                _ => 0.0,
             };
             if (sh.pieces[0].4 + higher - y).abs() > 0.005 {
                 off.push(format!("{k:?}: {:.3} vs drawn {y:.3}", sh.pieces[0].4));
