@@ -61,8 +61,9 @@ const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/car_view/drawn_va
 
 /// How far a row's sums may be. The figures are f32, whose last digit is 7.6e-6 past 64 m, where
 /// the cars stand: one of a place's 12 numbers falling the other way moves a sum by 6.3e-7, and
-/// 16 of them, all to one side, by this. (An estimate from the format; how many fall the other
-/// way on another system is to be measured there: the test prints the largest difference.)
+/// 16 of them, all to one side, by this. (An estimate from the
+/// format. Measured on Linux on ARM, 25 December 2026: at most 5.9e-8, and every digest above the
+/// recorded one; the test prints the largest difference.)
 const NEAR: f64 = 1e-5;
 
 /// FNV-1a, 64 bits, and the numbers unrounded.

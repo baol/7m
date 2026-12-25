@@ -252,8 +252,9 @@ struct Outcome {
 /// the 13 drives, the largest move from the recorded build on one Linux x86-64 machine, and on
 /// the Mac with two portable maths libraries (25 December 2026): places 5.6e-12 m, attitude 7.0e-14, speeds 2.2e-12 m/s,
 /// turning 5.1e-13 rad/s, springs 1.5e-14 m, rack 1.5e-16 m, wheels 3.4e-12 rad/s, engine
-/// 3.0e-11 rad/s, manifold 2.9e-14. The tolerance is ten times that (assumed margin: Windows,
-/// Linux on ARM and older processors were not measured). The springs' rates, the wheels' angles, the tyres'
+/// 3.0e-11 rad/s, manifold 2.9e-14. The tolerance is ten times that (assumed margin: Windows
+/// and older processors were not measured; Linux on ARM then ran this test and used at most a
+/// tenth of it). The springs' rates, the wheels' angles, the tyres'
 /// carcasses and the frame's bending are not here: they act on these.
 const STATE: [(&str, std::ops::Range<usize>, f64); 9] = [
     ("place", 0..3, 6e-11),
