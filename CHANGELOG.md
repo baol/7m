@@ -610,6 +610,9 @@
   by the scene file's own checksum (`docs/developing.md`, "The earth's hash"): scene pack
   3's beside the coast road baked with the town, whose baker since pack 3 (retaining
   walls beside every street on steep ground) changes them all along the coast.
+- The world scene no longer stops for a quarter of a second when the lot's deck comes into
+  memory with ground far from it: the grid the cars' contact is looked up in holds only the
+  16 m squares with something in them (276 ms before, 1 ms now, on the development laptop).
 
 ## 0.3.0
 
