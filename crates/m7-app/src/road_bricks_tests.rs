@@ -259,6 +259,46 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     assert!(off(&g, lane.0) < 0.2, "{:?} for {:?}", g.at(), lane.0);
 }
 
+/// A road's roughness other than as baked (`--road-roughness`, given to every tile as it is
+/// read) is part of a record's class on bricks as on a scene file, in the same words.
+#[test]
+fn a_roughness_set_in_the_world_is_in_the_record_s_class() {
+    let Some(g) = bricks() else { return };
+    assert_eq!(course_run::class_of(&g.sim).road, "", "as baked");
+    let (w, p) = (g.sim.world.clone().unwrap(), g.at());
+    for t in w.terrain.tiles_near(p[0], p[1], 50.0) {
+        t.terrain.set_roughness(0.5);
+    }
+    assert_eq!(course_run::class_of(&g.sim).road, "roughness 0.50");
+}
+
+/// From another region of the world of bricks (the lot's deck, the Busa) the coast run is
+/// offered as from its own: Go and the globe's ring; Go opens its region and puts the car in
+/// the box. Skipped with bricks of one region.
+#[test]
+fn go_reaches_the_run_from_another_region() {
+    let Some(mut g) = bricks() else { return };
+    let w = g.sim.world.clone().unwrap();
+    let home = road_course::region(&w).expect("the run's region");
+    let list = crate::challenge_list::list();
+    let entry = list.iter().find(|e| e.id == Place::Coast.key()).unwrap();
+    let others: Vec<String> = w.areas.iter().map(|a| a.name.clone()).collect();
+    println!("regions {others:?}, the run in {home}");
+    for area in others.iter().filter(|a| **a != home) {
+        g.sim.set_world_area(area).unwrap();
+        g.settle();
+        assert!(road_course::here(&g.sim).is_none(), "{area} has no coast run");
+        assert!(course_run::world_builds(entry), "a ring from {area}");
+        assert_eq!(course_run::go_refused(&g.runs, &g.sim, entry), None, "{area}");
+        course_run::go(&mut g.runs, &mut g.sim, entry).unwrap();
+        g.settle();
+        assert_eq!(g.sim.world.as_ref().unwrap().area, home);
+        let (r, at) = (g.course(), g.at());
+        assert!((at[0] - r.box_at.0[0]).hypot(at[1] - r.box_at.0[1]) < 0.2);
+        assert_eq!(g.phase(), Some(Phase::Ready), "in the box from {area}");
+    }
+}
+
 /// The marks and the route hints' cones on bricks: each comes when its own ground is in
 /// memory, none before, and stands where the scene file's stands, within a centimetre.
 #[test]

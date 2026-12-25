@@ -169,8 +169,7 @@ ten splits at named places on the way, and keeps records by car and by driver
 Every challenge is a row of the records pane (the drawer's **Records** entry), with **Go**
 to its start box, beside the chosen one's hall of fame by car or by driver and the splits
 of its best runs; Go is greyed where the challenge has no run, and the globe rings in gold
-each one on the earth whose run is in the world scene (the coast road's run is on its own
-scene for now; see [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
+each one on the earth whose run is in the world scene (see [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
 
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
