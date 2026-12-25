@@ -5341,37 +5341,9 @@ fn camoscio_body() -> Body {
     }
 }
 
-/// Where the hatchback 4x4's screen meets the bonnet (model frame x) [m]: a key section.
-pub fn camoscio_screen_foot() -> f32 {
-    spec(VehicleKind::Camoscio).axle_x()[0] - CAMOSCIO_ARCH
-}
-
-/// The hatchback 4x4's section stations (model frame x), front to back: where
-/// `camoscio_ring` may be asked.
-pub fn camoscio_stations() -> Vec<f32> {
-    let secs = camoscio_body().sections(&CAMOSCIO_WINDOW_EDGES);
-    secs.iter().map(|s| s.x).collect()
-}
-
 /// The hatchback 4x4's glass along the car (model frame x, front edge then rear edge): the
 /// rear side window and the tailgate's window.
-pub const CAMOSCIO_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1.615)];
-
-/// The hatchback 4x4's shell section at the station `x` (model frame): the ring of points
-/// from the right side's underside (+Z) up round the crown (index 8) and down the left,
-/// the very points the body lofts there. Only a station's ring is the skin: the loft joins
-/// neighbouring stations with straight quads, and a ring asked for between them would
-/// not lie on those (the heights' clamps kink across a span, as near x 0.66 between the
-/// screen's foot and the door glass's edge). So `x` must be one of the loft's stations
-/// (key sections, window edges, arch samples); anything else panics.
-pub fn camoscio_ring(x: f32) -> Vec<Vec3> {
-    let body = camoscio_body();
-    let secs = body.sections(&CAMOSCIO_WINDOW_EDGES);
-    let Some(s) = secs.iter().find(|s| (s.x - x).abs() < 1e-5) else {
-        panic!("x {x} is not one of il Camoscio's section stations");
-    };
-    ring(s).to_vec()
-}
+const CAMOSCIO_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1.615)];
 
 /// 3.43 × 1.50 × 1.47 m, wheelbase 2.17 m, track 1.254 / 1.258 m, tall narrow tyres on
 /// 13-inch steel wheels (145 section, 0.56 m), overhangs 0.64 / 0.62 m, 0.18 m clear of the
@@ -7147,8 +7119,8 @@ mod tests {
         println!("{}: {} triangles written to {dir}", kind.name(), vm.triangles());
     }
 
-    /// The hatchback 4x4 is the shape it was before its cockpit took points from its body
-    /// (`camoscio_ring`): every paint's parked mesh and driven body (positions, normals,
+    /// The hatchback 4x4 is the shape it was before its sections were functions of their own:
+    /// every paint's parked mesh and driven body (positions, normals,
     /// colours, body then glass) and the driven car's rear axle hash as they did then, bit
     /// for bit (FNV-1a, as `vehicle_dump` writes them). Recorded from the code at commit
     /// 8f450b7, before the body's sections moved into `camoscio_keys`.

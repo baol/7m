@@ -399,6 +399,47 @@ pub(crate) fn read(bytes: &[u8]) -> Scene {
     out
 }
 
+/// The triangles of the nodes that `which` picks, with their materials, in the game's axes and
+/// the model's frame: for tests that measure what a file draws.
+#[cfg(test)]
+pub(crate) fn faces(
+    s: &Scene,
+    which: &dyn Fn(&str) -> bool,
+) -> Vec<(usize, [bevy::math::Vec3; 3])> {
+    use bevy::math::{Quat, Vec3};
+    let mut out = Vec::new();
+    for n in s.nodes.iter().filter(|n| which(&n.name)) {
+        let Some(mesh) = n.mesh else { continue };
+        assert_eq!(n.parent, Some(0), "{}", n.name);
+        let (at, turn) = (Vec3::from(n.translation), Quat::from_array(n.rotation));
+        let place = |p: [f32; 3]| Vec3::from(axes::vector_back((at + turn * Vec3::from(p)).into()));
+        for p in &s.meshes[mesh].primitives {
+            let three = p.pos.chunks(3).map(|t| [t[0], t[1], t[2]].map(place));
+            out.extend(three.map(|t| (p.material, t)));
+        }
+    }
+    out
+}
+
+/// Take the nodes that `which` picks out of `s`, which have none under them. (A parent is named
+/// by its place in the list, which moves.)
+#[cfg(test)]
+pub(crate) fn take_out(s: &mut Scene, which: &dyn Fn(&str) -> bool) {
+    let mut left = 0;
+    let to: Vec<Option<usize>> = (s.nodes.iter())
+        .map(|n| {
+            (!which(&n.name)).then(|| {
+                left += 1;
+                left - 1
+            })
+        })
+        .collect();
+    s.nodes.retain(|n| !which(&n.name));
+    for n in &mut s.nodes {
+        n.parent = n.parent.map(|p| to[p].expect("a parent that stays"));
+    }
+}
+
 fn material(m: &Material) -> Value {
     let mut o = json!({
         "name": m.name,

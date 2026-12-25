@@ -413,10 +413,8 @@ impl CarKind {
     /// The vehicle model it is drawn from (`vehicles`), and in which palette colour; None:
     /// its own model (`car_view`).
     pub fn prop(self) -> Option<(VehicleKind, usize)> {
-        match self.def().body {
-            crate::car_view::Body::Vehicle(kind, _) => Some((kind, self.paint())),
-            crate::car_view::Body::Own(_) => None,
-        }
+        let kind = self.def().body.vehicle()?;
+        Some((kind, self.paint()))
     }
 
     /// Its paint for this run: its paint option's (`options::Role::Paint`), else its own.

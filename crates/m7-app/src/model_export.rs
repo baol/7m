@@ -779,11 +779,7 @@ fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
 /// colours are paint.
 fn driven(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
     let mut model = driven_whole(kind, paint)?;
-    let vehicle = match kind.def().body {
-        car_view::Body::Own(_) => None,
-        car_view::Body::Vehicle(vehicle, _) => Some(vehicle),
-    };
-    split(&mut model, &attachments(vehicle, true));
+    split(&mut model, &attachments(kind.def().body.vehicle(), true));
     Ok(model)
 }
 
@@ -875,7 +871,7 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
     let mut app = car_view::windowless_as(kind, as_said);
     let paint = match kind.def().body {
         car_view::Body::Own(_) => car_view::GREEN,
-        car_view::Body::Vehicle(..) => PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1,
+        _ => PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1,
     };
     let w = app.world_mut();
     let mut q = w.query_filtered::<(Entity, &Transform), With<car_view::CarRoot>>();
@@ -1041,15 +1037,20 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
 
 // ---- Commands ----------------------------------------------------------------------------
 
-/// Write `model` to `path` (its folder made if needed) and print its line.
-fn save(model: &Model, path: &Path) -> Result<(), String> {
-    let (scene, s) = scene(model);
-    let bytes = glb::write(&scene);
+/// Write a file, its folder made if needed.
+fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(fail)?;
     }
-    std::fs::write(path, &bytes).map_err(fail)?;
+    std::fs::write(path, bytes).map_err(fail)
+}
+
+/// Write `model` to `path` and print its line.
+fn save(model: &Model, path: &Path) -> Result<(), String> {
+    let (scene, s) = scene(model);
+    let bytes = glb::write(&scene);
+    put(path, &bytes)?;
     let mut notes = model.notes.clone();
     if s.blended > 0 {
         notes.insert(
@@ -1076,6 +1077,22 @@ fn save(model: &Model, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Write the file of `kind`: the car as the game's code builds it, or the game's own file, byte
+/// for byte, of a car that is nowhere else (`car_view::Body::File`).
+fn save_car(kind: CarKind, path: &Path) -> Result<(), String> {
+    if !kind.def().body.is_a_file() {
+        return save(&driven(kind, None)?, path);
+    }
+    let bytes = crate::model_files::car(kind);
+    put(path, bytes)?;
+    println!(
+        "{}: {} bytes, the game's own file",
+        path.display(),
+        bytes.len()
+    );
+    Ok(())
+}
+
 /// The file's content of a parked kind and of a driven car, for the tests that read it back.
 #[cfg(test)]
 pub(crate) fn parked_scene(kind: VehicleKind, colour: usize) -> glb::Scene {
@@ -1085,9 +1102,13 @@ pub(crate) fn parked_scene(kind: VehicleKind, colour: usize) -> glb::Scene {
 /// A driven car's file content, made once for all the tests of a run and handed out as a
 /// copy: making one draws the car in several paints, each a car put down and settled, and
 /// most tests of the files start from one. What is made depends on the car and the paint
-/// alone (`car_view::windowless_as` starts every car from its options' defaults).
+/// alone (`car_view::windowless_as` starts every car from its options' defaults). A car that
+/// only its file has is the game's own file, whatever the paint.
 #[cfg(test)]
 fn kept(whole: bool, kind: CarKind, paint: Option<usize>) -> glb::Scene {
+    if kind.def().body.is_a_file() {
+        return glb::read(crate::model_files::car(kind));
+    }
     type Key = (bool, &'static str, Option<usize>);
     static KEPT: std::sync::Mutex<Vec<(Key, glb::Scene)>> = std::sync::Mutex::new(Vec::new());
     let key = (whole, kind.key(), paint);
@@ -1129,10 +1150,7 @@ fn save_all(dir: &Path) -> Result<(), String> {
         )?;
     }
     for k in CarKind::ALL {
-        save(
-            &driven(k, None)?,
-            &dir.join("cars").join(format!("{}.glb", k.key())),
-        )?;
+        save_car(k, &dir.join("cars").join(format!("{}.glb", k.key())))?;
     }
     Ok(())
 }
@@ -1152,7 +1170,7 @@ pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
         }
         if let Some((what, out)) = car {
             let kind = CarKind::parse(&what).ok_or_else(|| format!("unknown car '{what}'"))?;
-            save(&driven(kind, None)?, &PathBuf::from(out))?;
+            save_car(kind, &PathBuf::from(out))?;
         }
         if let Some(dir) = all {
             save_all(&PathBuf::from(dir))?;
@@ -1504,10 +1522,6 @@ mod tests {
         }
         for (kind, want) in [
             (CarKind::Scheggia, "hoop 40"),
-            (
-                CarKind::Camoscio,
-                "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
-            ),
             (CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
             (
                 CarKind::Peperina,
@@ -1634,7 +1648,7 @@ mod tests {
     /// roadster the lowest point of its tyres.
     fn model_frame(w: &mut World, kind: CarKind) -> Vec3 {
         let root = root_of(w);
-        if let car_view::Body::Vehicle(vehicle, _) = kind.def().body {
+        if let Some(vehicle) = kind.def().body.vehicle() {
             let car = &w.resource::<crate::SimRes>().0.cars[0].car;
             let chassis = car.chassis_pose();
             let centre = |i: usize| {
@@ -1667,7 +1681,6 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         for (kind, paint, engine, tyres) in [
             (CarKind::Scheggia, None, "", None),
-            (CarKind::Camoscio, None, "", None),
             (CarKind::Piera, Some("red"), "", None),
             (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
             (CarKind::Paciosa, Some("mustard"), "", None),
@@ -1727,7 +1740,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         crate::cars::set_piera_sunroof(false);
-        for kind in CarKind::ALL {
+        for kind in (CarKind::ALL.into_iter()).filter(|k| !k.def().body.is_a_file()) {
             let n = kind.key();
             let model = driven(kind, None).unwrap();
             let nodes = check_file(&model);

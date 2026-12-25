@@ -240,9 +240,7 @@ fn rest(kind: CarKind) -> Rest {
 /// wheel centres there: as `car_view::spawn_prop_car` has it. None: the roadster, whose
 /// model is in the chassis' frame itself (`scheggia_frame`).
 fn frame(kind: CarKind, wheels: [Vec3; 4]) -> Option<Vec3> {
-    let Body::Vehicle(vehicle, _) = kind.def().body else {
-        return None;
-    };
+    let vehicle = kind.def().body.vehicle()?;
     let mean = |v: [Vec3; 4]| v.into_iter().sum::<Vec3>() / 4.0;
     let (phys, model) = (
         mean(wheels),
@@ -1530,12 +1528,80 @@ mod tests {
         app.update();
     }
 
-    /// Written and read, every car is drawn as the one built in code: the same entities with
-    /// the same markers, meshes, places and materials, in every body mode.
+    /// The cars that are still built in code too, against which a file of theirs is compared.
+    fn in_code() -> impl Iterator<Item = CarKind> {
+        (CarKind::ALL.into_iter()).filter(|k| !k.def().body.is_a_file())
+    }
+
+    /// A car that only its file has is drawn as the file says, by a reader of its own
+    /// (`glb::read`): every face of the body, what stands on it, the cabin and the glass is
+    /// drawn once, where the file has it on the chassis and in its material's colour, and
+    /// nothing else stands still in it. (Of a closed pane the inner faces are left out, `panes`.
+    /// The paint's colour is not the file's to say. What moves is looked at in
+    /// `car_view::tests::*_drawn_where_physics_says`.)
+    #[test]
+    fn a_files_faces_are_what_is_drawn() {
+        let _lock = lock();
+        let from_files = (CarKind::ALL.into_iter()).filter(|k| k.def().body.is_a_file());
+        for kind in from_files {
+            let n = kind.key();
+            let s = driven_scene(kind);
+            let mut app = from_file(kind, &s, None);
+            let offset = car_view::assets_of(app.world()).offset.unwrap();
+            let w = app.world_mut();
+            type Still = (
+                With<BodyPart>,
+                With<ChildOf>,
+                Without<SteeringWheelVis>,
+                Without<DialNeedle>,
+                Without<GearLeverVis>,
+            );
+            let mut q = w.query_filtered::<(&Mesh3d, &Transform), Still>();
+            let meshes = w.resource::<Assets<Mesh>>();
+            let mut got: Vec<([Vec3; 3], [f32; 4])> = Vec::new();
+            for (m, at) in q.iter(w) {
+                let m = mesh_of(meshes.get(&m.0).unwrap());
+                let place = |p: [f32; 3]| at.transform_point(p.into()) - offset;
+                let three = m.pos.chunks(3).map(|t| [t[0], t[1], t[2]].map(place));
+                got.extend(three.zip(m.col.chunks(3).map(|c| c[0])));
+            }
+            let still = |n: &str| {
+                let starts = |with: &str| n == with || n.starts_with(&format!("{with}_"));
+                ["body", "glass", "cabin"].into_iter().any(starts) || contract::attachment(n)
+            };
+            let want = glb::faces(&s, &still);
+            assert!(want.len() > 1000, "{n}: {}", want.len());
+            let mut inner = 0;
+            for (m, t) in &want {
+                let m = &s.materials[*m];
+                let near = |g: &[Vec3; 3]| (0..3).all(|k| g[k].distance(t[k]) < 1e-5);
+                let Some(i) = got.iter().position(|(g, _)| near(g)) else {
+                    assert!(m.name.starts_with("glass"), "{n}: {} at {t:?}", m.name);
+                    inner += 1;
+                    continue;
+                };
+                let (_, colour) = got.swap_remove(i);
+                let own = srgb(m.colour);
+                let same = (0..3).all(|k| (colour[k] - own[k]).abs() < 2e-3);
+                assert!(
+                    same || m.name.starts_with("paint"),
+                    "{n}: {} {colour:?}",
+                    m.name
+                );
+            }
+            assert!(got.is_empty(), "{n}: {} more faces", got.len());
+            let said = made(kind, &s).unwrap().1;
+            println!("{n}: {} faces, {inner} of closed panes", want.len());
+            assert_eq!(inner > 0, said.contains("closed panes"), "{said}");
+        }
+    }
+
+    /// Written and read, every car built in code is drawn from its file as it is without: the
+    /// same entities with the same markers, meshes, places and materials, in every body mode.
     #[test]
     fn a_file_draws_the_car_built_in_code() {
         let _lock = lock();
-        for kind in CarKind::ALL {
+        for kind in in_code() {
             let n = kind.key();
             let mut file = from_file(kind, &driven_scene(kind), None);
             let mut code = windowless_as(kind, DrawnAs::default());
@@ -1556,7 +1622,7 @@ mod tests {
     #[test]
     fn a_car_from_a_file_moves_as_the_one_built_in_code() {
         let _lock = alone();
-        for kind in CarKind::ALL {
+        for kind in in_code() {
             let n = kind.key();
             let mut apps = [
                 windowless_as(kind, DrawnAs::default()),
@@ -1750,7 +1816,7 @@ mod tests {
     /// they turn on the scales their nodes give and by the car's steering gear, and the rest of
     /// the car is as before. A lever leans by the gate its node gives (`GATE`); a needle without
     /// its scale and a lever without its gate are refused. What a file leaves out is said when it
-    /// is read.
+    /// is read. (La Scheggia built in code, which has none of them.)
     #[test]
     fn moving_parts_the_code_built_cabin_lacks() {
         let _lock = lock();
@@ -1773,7 +1839,7 @@ mod tests {
                 }],
             });
         };
-        for kind in [CarKind::Camoscio, CarKind::Scheggia] {
+        for kind in [CarKind::Scheggia] {
             let mut s = driven_scene(kind);
             let has = |s: &glb::Scene, name: &str| s.nodes.iter().any(|n| n.name == name);
             let needles = ["needle_speed", "needle_revs"];
@@ -1923,10 +1989,11 @@ mod tests {
         let _lock = lock();
         for kind in CarKind::ALL {
             let mut s = driven_scene(kind);
-            let trim =
-                |n: &glb::Node| n.name.ends_with("_trim") || n.name.starts_with("cabin_trim");
-            s.nodes
-                .retain(|n| !trim(n) && !["cabin", "cabin_2"].contains(&n.name.as_str()));
+            glb::take_out(&mut s, &|n| {
+                n.ends_with("_trim")
+                    || n.starts_with("cabin_trim")
+                    || ["cabin", "cabin_2"].contains(&n)
+            });
             let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
             let bare = count(&mut from_file(kind, &s, None));
             // (The body's mesh again, in roughnesses of their own.)
@@ -1990,7 +2057,7 @@ mod tests {
     #[test]
     fn a_closed_pane_is_drawn_as_a_sheet() {
         let _lock = lock();
-        for kind in CarKind::ALL {
+        for kind in in_code() {
             let said = made(kind, &driven_scene(kind)).unwrap().1;
             assert!(!said.contains("closed panes"), "{said}");
         }
@@ -2124,7 +2191,9 @@ mod tests {
             });
             says(&|s| move_wheels(s, -0.1));
 
-            let mut code = windowless_as(kind, DrawnAs::default());
+            // (Built first: a cabin in code keeps its frame, which `camera` reads.)
+            let code = (!kind.def().body.is_a_file())
+                .then(|| windowless_as(kind, DrawnAs::default()));
             let eye = Vec3::from_array(kind.camera().eye);
             let mut s = driven_scene(kind);
             move_wheels(&mut s, 0.004);
@@ -2138,8 +2207,10 @@ mod tests {
                 let off = seen.at.distance(eye + up * Vec3::Y);
                 assert!(off < 1e-5, "{kind:?}: the eye {off} m off");
             }
-            let mut file = from_file(kind, &s, None);
-            same_car(&mut code, &mut file, true, "wheels 4 mm up");
+            if let Some(mut code) = code {
+                let mut file = from_file(kind, &s, None);
+                same_car(&mut code, &mut file, true, "wheels 4 mm up");
+            }
         }
     }
 
@@ -3077,6 +3148,9 @@ mod tests {
                     wrong.push(format!("{n}: {source:?} {scale:?}, the HUD's is to {max}"));
                 }
             }
+            if kind.def().body.is_a_file() {
+                continue;
+            }
             let (code, _) = made(kind, &driven_scene(kind)).unwrap_or_else(|e| panic!("{e}"));
             let mut check = |same: bool, what: String| {
                 if !same {
@@ -3120,7 +3194,7 @@ mod tests {
                 a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| near(a, b)),
                 format!("the rods {a:?}, {b:?}"),
             );
-            // (La Scheggia's and il Camoscio's levers are their files' alone.)
+            // (La Scheggia's lever is her file's alone.)
             if let Some(gate) = &code.gate {
                 for g in -1..=dials.gears {
                     let got = file.gate.as_ref().map(|own| Vec2::from(own.at(g)));

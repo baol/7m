@@ -1632,7 +1632,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   tyres from the ground) up, except ahead of the front wheels, where the body's lower
   edge is its front lower edge (the fifth figure of the piece: the drawn body's lowest
   point there across the middle 0.8 m of its width, measured on each car's mesh, from
-  0.12 m on la Scheggia to 0.40 m on la Paciosa). It meets the cone with a face (a rim
+  0.12 m on la Scheggia to 0.40 m on la Paciosa; il Camoscio's is 0.285 m, 45 mm below
+  its modelled body). It meets the cone with a face (a rim
   point or the tip inside the box, pushed out through the nearest side or the
   underside) or with a lower edge on the flank (the flank's normal at the edge's
   deepest point). A bumper edge above the base therefore presses the cone away and
@@ -1801,9 +1802,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   rounded sitting dimensions, shares and the righting by eye), none measured on a
   driver. La Peperina's harnessed
   driver is given the same turn, more than the belts would allow: a liberty taken so
-  the view is of use. The cabins were built for the view ahead; for the view back the
-  4x4 got its rear (pillars, roof rails, load floor, wheel arch boxes, tail panel,
-  following the body's own sections 4 mm inside the skin), la Peperina's driven
+  the view is of use. The cabins were built for the view ahead; for the view back il
+  Camoscio's model has its rear lined all the way round, la Peperina's driven
   tailgate lost the prop's inner panel behind the glass and got its frame lined,
   la Piera's shelf and la Paciosa's were moved to the glass's foot. A test casts the
   picture's rays from the turned eye (half-way and all the way) and counts those that

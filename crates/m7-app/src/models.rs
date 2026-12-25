@@ -1389,6 +1389,15 @@ pub fn built_in() -> Result<Registry, String> {
     registry(parked, cars, people, Vec::new())
 }
 
+/// A car from the game's own files where the run has installed none (tests, and the car the
+/// export puts down): all of them are read once and kept. The game's files are good or no run
+/// starts, so one that is refused here ends the run with its reason.
+pub(crate) fn own_car(kind: CarKind) -> &'static DrivenCar {
+    static OWN: OnceLock<Registry> = OnceLock::new();
+    let all = OWN.get_or_init(|| built_in().unwrap_or_else(|e| panic!("{e}")));
+    all.car(kind).expect("a file for every car")
+}
+
 /// The figures of a run with the folder `dir`: every `DIR/people/NAME.glb`, over the game's own
 /// of that name or beside them; and how many are the folder's. (Any name is a figure's: a
 /// seat's marker calls it.)
