@@ -1569,9 +1569,9 @@ mod tests {
     }
 
     /// A car that only its file has is drawn as the file says, by a reader of its own
-    /// (`glb::read`): every face of the body, what stands on it, the cabin and the glass is
-    /// drawn once, where the file has it on the chassis and in its material's colour, and
-    /// nothing else stands still in it. (Of a closed pane the inner faces are left out, `panes`.
+    /// (`glb::read`): every face of the body, what stands on it, the cabin, the shift lamps and
+    /// the glass is drawn once, where the file has it on the chassis and in its material's colour,
+    /// and nothing else stands still in it. (Of a closed pane the inner faces are left out, `panes`.
     /// The paint's colour is the file's to say where the car has none of the palette. What moves
     /// is looked at in `car_view::tests::*_drawn_where_physics_says`.)
     #[test]
@@ -1602,7 +1602,8 @@ mod tests {
             }
             let still = |n: &str| {
                 let starts = |with: &str| n == with || n.starts_with(&format!("{with}_"));
-                ["body", "glass", "cabin"].into_iter().any(starts) || contract::attachment(n)
+                let parts = ["body", "glass", "cabin", "shift_lamp"];
+                parts.into_iter().any(starts) || contract::attachment(n)
             };
             let want = glb::faces(&s, &still);
             assert!(want.len() > 1000, "{n}: {}", want.len());
