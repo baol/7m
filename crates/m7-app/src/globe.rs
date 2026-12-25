@@ -73,12 +73,10 @@ const R: f64 = 6371.0;
 /// The sea's sphere lies this far under the rest [km]: more than the land's flat
 /// triangles dip (0.97 km for `globe::MAX_EDGE`) and its own facets only go lower.
 const SEA_UNDER: f64 = 3.0;
-/// The render layer of everything on the globe: the maps' too (`views::FLAT_LAYER`), which
-/// the world's meshes are on, so this camera draws them too, a metre as a kilometre: the
-/// lot's lie inside the earth, a road scene's ground reaches out of it and covers part of
-/// the picture. The painted sky is on its view's own layers (`views::eye_layer`), so on the
-/// lot space is dark behind the earth on every preset.
-pub const LAYER: usize = 2;
+/// The render layer of everything on the globe, and of nothing else: the globe's camera is
+/// on it alone, so whatever is loaded and wherever the car is, the world is not in its
+/// picture (0 to 9 are the world's and the views': `views::eye_layer`).
+pub const LAYER: usize = 10;
 /// The camera's vertical field of view.
 const FOV: f32 = 40.0 * std::f32::consts::PI / 180.0;
 /// The camera's height above the ground [km]: from a tile filling the view (a tile is
@@ -688,7 +686,9 @@ impl Globe {
     /// Closed, a jump's shot ended with it.
     pub fn close(&mut self) {
         self.open = false;
-        self.shot = None;
+        if self.shot.take().is_some() {
+            self.said = None;
+        }
     }
 
     /// Shows what `reader` reads: what the globe knew of another source goes, and the new
@@ -805,6 +805,16 @@ fn start_side() -> Side {
 
 fn first_opened(globe: Res<Globe>, made: Option<Res<GlobeImage>>) -> bool {
     globe.open && made.is_none()
+}
+
+/// A side's name on the switch, with the format of the bricks its source holds (none with
+/// no bricks there): "online (v10)".
+fn side_name(side: Side, format: Option<&str>) -> String {
+    let name = match side {
+        Side::Local => "this machine",
+        Side::Online => "online",
+    };
+    format.map_or(name.into(), |f| format!("{name} ({f})"))
 }
 
 /// The first reading of the side the globe starts on.
@@ -1235,10 +1245,12 @@ fn setup(
                 ))
                 .with_children(|l| {
                     l.spawn(words("bricks:"));
-                    for (side, name) in [(Side::Local, "this machine"), (Side::Online, "online")] {
+                    for side in [Side::Local, Side::Online] {
+                        // (making a side's reader asks nothing of the network)
+                        let format = crate::globe_world::reader_of(side).ok().and_then(|r| r.format());
                         l.spawn((
                             SideWord(side),
-                            words(name),
+                            words(&side_name(side, format.as_deref())),
                             Node {
                                 padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
                                 border_radius: BorderRadius::all(Val::Px(4.0)),
@@ -1343,16 +1355,28 @@ fn apply_open(
     mut globe: ResMut<Globe>,
     mut flags: ResMut<crate::UiFlags>,
     mut cams: Query<&mut Camera, With<GlobeCamera>>,
-    mut panels: Query<&mut Camera, (With<bevy_egui::PrimaryEguiContext>, Without<GlobeCamera>)>,
+    mut panels: Query<
+        (&mut Camera, &mut bevy_egui::EguiContextSettings),
+        (With<bevy_egui::PrimaryEguiContext>, Without<GlobeCamera>),
+    >,
     mut root: Query<(&mut Node, &mut ImageNode), With<GlobeRoot>>,
     mut chrome: Query<&mut Visibility, With<Chrome>>,
     notes: Res<crate::notes::NoteMode>,
+    jump: Res<crate::globe_jump::Jump>,
 ) {
     // (the drawer's tab and the panels are not part of the globe; the notes taken on it are)
-    for mut c in &mut panels {
+    // Hidden, they take no click, wheel or key either.
+    for (mut c, mut settings) in &mut panels {
         let on = !globe.open || notes.holds();
         if c.is_active != on {
             c.is_active = on;
+            let input = &mut settings.input_system_settings;
+            input.run_write_window_pointer_moved_messages = on;
+            input.run_write_pointer_button_messages = on;
+            input.run_write_window_touch_messages_system = on;
+            input.run_write_mouse_wheel_messages_system = on;
+            input.run_write_pinch_gesture_messages_system = on;
+            input.run_write_keyboard_input_messages_system = on;
         }
     }
     // (Esc closes it: `esc`, the one rule for Esc.)
@@ -1364,6 +1388,10 @@ fn apply_open(
         globe.was_frozen = flags.frozen;
         flags.frozen = true;
         globe.drawn = None;
+        // (closed in a dive whose ground is still being read: it goes on)
+        if jump.pending() {
+            globe.shot = Some(Shot::Dive { still: 0.0 });
+        }
     } else if globe.applied.is_some() {
         flags.frozen = globe.was_frozen;
         // (a jump's shot leaves the camera at the car: opened again, it is over the car's
@@ -1593,7 +1621,7 @@ fn drive_there(
     rewind: Option<ResMut<crate::telemetry::Rewind>>,
 ) {
     // (a jump asked for at the start waits until the world has been read)
-    if !globe.open || jump.pending() || (globe.jump_at_start && !globe.loaded) {
+    if !globe.open || jump.pending() || !globe.loaded {
         return;
     }
     if std::mem::take(&mut globe.jump_at_start) {
@@ -2122,6 +2150,8 @@ fn labels(
     let rings: Vec<Option<(f64, f64)>> = world
         .areas
         .iter()
+        // (Only the rings drawn: a name steps aside for no other.)
+        .take(MARKS)
         .map(|a| {
             let at = s2cell::xyz_of_latlon(a.start[0], a.start[1]);
             globe.view.project(at, w, h)
@@ -2318,6 +2348,7 @@ fn readout(
     // The place chosen, and what Enter does there.
     match (&globe.said, globe.pin) {
         (Some(said), _) => line = format!("{line}\n{said}"),
+        (None, _) if !globe.loaded => line = format!("{line}\nreading the bricks..."),
         (None, Some(p)) => {
             let what = match can_drive_to(&tiles, p) {
                 // (a touch screen has the plate)
@@ -2338,7 +2369,6 @@ fn readout(
                 describe(&tiles, p)
             );
         }
-        (None, None) if !globe.loaded => line = format!("{line}\nreading the bricks..."),
         (None, None) => {}
     }
     if text.0 != line {
@@ -2813,6 +2843,41 @@ mod tests {
         Arc::new(crate::globe_world::Fetched(Arc::new(f)))
     }
 
+    /// The switch names each side with the format its source holds: an address's by its
+    /// version folder, a zip's as scene bricks, and none where there are no bricks. (A folder
+    /// of scene bricks: `a_jump_lands_on_the_ground_of_the_side_shown`.)
+    #[test]
+    fn the_switch_names_each_side_s_format() {
+        use crate::world_fetch::Source;
+        let dir = std::env::temp_dir().join(format!("m7-globe-format-{}", std::process::id()));
+        let of = |s: Source| side_name(Side::Online, reader(s, &dir).format().as_deref());
+        assert_eq!(of(Source::Http("http://127.0.0.1:9/world/v10".into())), "online (v10)");
+        assert_eq!(of(Source::Http("http://127.0.0.1:9/world/v11/".into())), "online (v11)");
+        assert_eq!(of(Source::Zip(dir.join("pack.zip"))), "online (v11)");
+        std::fs::create_dir_all(dir.join("v10")).unwrap();
+        assert_eq!(of(Source::Folder(dir.join("v10"))), "online (v10)");
+        assert_eq!(side_name(Side::Local, None), "this machine");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The globe's camera sees nothing of the world: the ground, the sea and everything else
+    /// spawned as a mesh, the painted skies and what the views draw are on other layers, the
+    /// globe open or closed, on either side.
+    #[test]
+    fn the_globe_s_camera_sees_nothing_of_the_world() {
+        use crate::views::{eye_layer, picture_layer, ViewsPlugin, FLAT_LAYER, MAX};
+        let mut app = App::new();
+        app.add_plugins(ViewsPlugin);
+        let ground = app.world_mut().spawn(Mesh3d::default()).id();
+        let globe = RenderLayers::layer(LAYER);
+        let of_ground = app.world().get::<RenderLayers>(ground).unwrap();
+        assert!(of_ground.intersects(&RenderLayers::layer(FLAT_LAYER)), "a mesh as the world's are spawned");
+        assert!(!of_ground.intersects(&globe));
+        for v in (0..MAX).map(ViewId) {
+            assert!(!RenderLayers::from_layers(&[0, FLAT_LAYER, eye_layer(v), picture_layer(v)]).intersects(&globe));
+        }
+    }
+
     /// Two folders of bricks (the second stands in for the online ones) hold an area of the
     /// same name, the second's ground some 20 m higher: the car stands on the ground of the
     /// side it was driven to from, and the world left open goes on reading its own folder.
@@ -2840,6 +2905,8 @@ mod tests {
             assert!(w.resource::<GlobeTiles>().disk.contains(&Cell::of_latlon(at[0], at[1], TILE)));
             let home = w.resource::<Source>().reader.as_ref().unwrap().home().unwrap();
             assert_eq!(home, roots[k]);
+            let format = w.resource::<Source>().reader.as_ref().unwrap().format();
+            assert_eq!(format.as_deref(), Some(m7_scene::bricks::FOLDER), "by the bricks in it");
             start(&mut sim, &home, at).unwrap();
             assert!(apart(standing(&mut sim).unwrap(), at) < ROAD_REACH);
             let open = sim.world.clone().unwrap();
@@ -2865,6 +2932,33 @@ mod tests {
         };
         let (a, b) = (ground(&opened[2]), ground(&opened[1]));
         assert!((12.0..28.0).contains(&(b - a)), "{a} and {b}");
+
+        // Esc in the dive, the ground still being read: the car lands all the same; driven
+        // off meanwhile, it is left where it is.
+        use bevy::ecs::system::RunSystemOnce;
+        w.init_resource::<Time<Real>>();
+        for driven_off in [false, true] {
+            let mut jump = crate::globe_jump::Jump::default();
+            crate::globe_jump::ask(&mut sim, &mut jump, &roots[0], at, None, 0.0).unwrap();
+            standing(&mut sim).unwrap();
+            if driven_off {
+                let c = sim.ground_place();
+                sim.teleport_level(0, [c[0] + 40.0, c[1]], 0.0, f64::INFINITY);
+            }
+            let before = sim.ground_place();
+            w.resource_mut::<Globe>().shot = Some(Shot::Dive { still: 0.0 });
+            w.resource_mut::<Globe>().close();
+            w.insert_resource(jump);
+            w.insert_resource(crate::SimRes(sim));
+            let t0 = std::time::Instant::now();
+            while w.resource::<crate::globe_jump::Jump>().pending() {
+                assert!(t0.elapsed().as_secs() < 60, "the jump did not end");
+                w.run_system_once(crate::globe_jump::land).unwrap();
+            }
+            assert_eq!(w.resource::<crate::globe_jump::Jump>().landed.is_none(), driven_off);
+            sim = w.remove_resource::<crate::SimRes>().unwrap().0;
+            assert_eq!(sim.ground_place() == before, driven_off);
+        }
         std::fs::remove_dir_all(base).ok();
     }
 

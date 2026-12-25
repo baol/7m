@@ -28,6 +28,7 @@ pub enum Layer {
     QuitCard,
     Typing,
     Notes,
+    Globe,
     Prompt,
     KeyCapture,
     TryCard,
@@ -35,7 +36,6 @@ pub enum Layer {
     TouchMenu,
     Help,
     Drawer,
-    Globe,
 }
 
 impl Layer {
@@ -44,6 +44,8 @@ impl Layer {
         Layer::QuitCard,
         Layer::Typing,
         Layer::Notes,
+        // (it hides everything below)
+        Layer::Globe,
         Layer::Prompt,
         Layer::KeyCapture,
         Layer::TryCard,
@@ -51,7 +53,6 @@ impl Layer {
         Layer::TouchMenu,
         Layer::Help,
         Layer::Drawer,
-        Layer::Globe,
     ];
 
     /// The layers for which Esc is a word of their own.
@@ -205,7 +206,6 @@ fn esc_rule(
     if !esc && !b {
         return;
     }
-    let over = globe.as_ref().is_some_and(|g| g.open);
     let mut open: Open = [false; Layer::STACK.len()];
     for (i, l) in Layer::STACK.into_iter().enumerate() {
         open[i] = match l {
@@ -218,10 +218,9 @@ fn esc_rule(
             Layer::TryCard => try_card.as_ref().is_some_and(|t| t.shown),
             Layer::Records => pane.is_open(),
             Layer::TouchMenu => menu.open,
-            // (the open globe hides the panels: Esc is not theirs then)
-            Layer::Help => flags.help && !over,
-            Layer::Drawer => drawer.open && !over,
-            Layer::Globe => over,
+            Layer::Help => flags.help,
+            Layer::Drawer => drawer.open,
+            Layer::Globe => globe.as_ref().is_some_and(|g| g.open),
         };
     }
     // (Esc and B in the same frame: one press, Esc's.)
@@ -334,7 +333,7 @@ mod tests {
     #[test]
     fn esc_closes_from_the_top_then_asks() {
         let mut open = vec![Layer::Globe, Layer::Drawer, Layer::Help, Layer::Records];
-        for want in [Layer::Records, Layer::Help, Layer::Drawer, Layer::Globe] {
+        for want in [Layer::Globe, Layer::Records, Layer::Help, Layer::Drawer] {
             assert_eq!(on_press(&with(&open), false, true), Does::Close(want));
             open.retain(|l| *l != want);
         }

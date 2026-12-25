@@ -1235,8 +1235,8 @@ press Enter, and the car lands in the box itself, facing the way the run goes. (
 scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
 card (H) lists these keys under GLOBE (BETA).
 
-The plate at the top left, **this machine | online**, says which bricks the globe shows; a
-click on it or Space shows the other ones. **This machine** is the folder or zip the game
+The plate at the top left, **this machine | online**, says which bricks the globe shows,
+each with its format (`online (v10)`); a click on it or Space shows the other ones. **This machine** is the folder or zip the game
 was given, or a baked world put in `assets/world`; with neither it says "no bricks on this
 machine". **Online** is the address the game was given, or the bricks this version of the game
 reads from the network. The globe starts on the side the game reads already. The switch
@@ -1456,8 +1456,8 @@ Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller 
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
-**Esc** closes what is open on top, one thing a press: the records pane, the touch menu,
-the help card, the setup drawer, the globe, in that order. With nothing open it asks
+**Esc** closes what is open on top, one thing a press: the globe, the records pane, the touch
+menu, the help card, the setup drawer, in that order. With nothing open it asks
 "Quit 7m?": Enter quits, Esc stays. Where Esc already means something on the card
 in front it keeps that meaning: a text field you are typing in (Esc leaves the field),
 "Who's driving?" (keeps the last name), the notes screen,

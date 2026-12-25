@@ -530,8 +530,8 @@ have shadow cascades, each its own; `quality` drops the cascades Bevy builds for
 that never draw them (the 2D ones, and the minimap's) before they are culled. What one view
 must not see of another's is on layers too: a view's 3D camera sees the world's layer 0 and
 its own (`views::eye_layer`: its painted dome, centred on it), its map's camera the flat
-light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees the
-flat light's layer alone, so no dome.
+light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees a
+layer of its own (`globe::LAYER`), which nothing of the world is on.
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what

@@ -275,8 +275,9 @@ pub fn home() -> Option<PathBuf> {
 }
 
 /// Whether `folder` is the cache of a download (`fetched_at`).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn is_fetched(folder: &std::path::Path) -> bool {
-    download_at(folder).is_some()
+    fetched_at(folder).is_some()
 }
 
 /// Of a download's cache, whether a directory was taken from it because the network did not
@@ -333,6 +334,9 @@ mod no_store {
     use super::*;
     pub fn home() -> Option<PathBuf> {
         None
+    }
+    pub fn is_fetched(_: &std::path::Path) -> bool {
+        false
     }
     pub fn download_at(_: &std::path::Path) -> Option<bool> {
         None
@@ -738,6 +742,20 @@ mod native {
 
         pub fn source(&self) -> &Source {
             &self.source
+        }
+
+        /// The format of the bricks this reads, by its version folder's name ("v10"; "v11"
+        /// for scene bricks): what the folder holds, or the folder the address names. Asks
+        /// nothing of the network.
+        pub fn format(&self) -> String {
+            let named = |n: &str| is_version_folder(n).then(|| n.to_string());
+            let name = match &self.source {
+                Source::Zip(_) => return m7_scene::bricks::FOLDER.into(),
+                Source::Folder(p) if crate::world_bricks::is_bricks(p) => return m7_scene::bricks::FOLDER.into(),
+                Source::Folder(p) => p.file_name().and_then(|n| named(&n.to_string_lossy())),
+                Source::Http(b) => b.trim_end_matches('/').rsplit('/').next().and_then(named),
+            };
+            name.unwrap_or_else(version_folder)
         }
 
         /// The version folder this reads: the source's, or the cache's.

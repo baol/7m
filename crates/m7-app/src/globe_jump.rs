@@ -49,10 +49,16 @@ pub const ROAD_REACH: f64 = 1500.0;
 /// tiles round the place are some megabytes to fetch).
 pub const GIVE_UP: f64 = 90.0;
 
+/// Farther than this from the place, the car has been driven off [m] (a choice: about a
+/// car's length).
+const DRIVEN_OFF: f64 = 5.0;
+
 /// A jump under way: where to (the world frame's metres), and since when [s, real time].
 #[derive(Resource, Default)]
 pub struct Jump {
     pending: Option<([f64; 2], f64)>,
+    /// The scene it was asked in (`Sim::scene_gen`).
+    scene: u32,
     /// The jump goes to a challenge's start box: the compass bearing [deg] the car faces
     /// there, put down on the place itself, not on the nearest road.
     heading: Option<f64>,
@@ -279,6 +285,7 @@ pub fn ask(
 ) -> Result<(), String> {
     let p = start(sim, root, latlon)?;
     jump.pending = Some((p, now));
+    jump.scene = sim.scene_gen;
     jump.heading = heading;
     jump.landed = None;
     info!(
@@ -326,8 +333,11 @@ pub fn land(
         return;
     };
     let sim = &mut sim.0;
-    let Some(w) = sim.world.clone() else {
-        // (the scene was changed meanwhile)
+    // The globe closed on the way (Esc), the game runs: once the player has gone elsewhere
+    // (another scene, another place, or driven off) the car is no more the jump's.
+    let car = sim.ground_place();
+    let gone = sim.scene_gen != jump.scene || (car[0] - p[0]).hypot(car[1] - p[1]) > DRIVEN_OFF;
+    let Some(w) = sim.world.clone().filter(|_| !gone) else {
         jump.pending = None;
         return;
     };

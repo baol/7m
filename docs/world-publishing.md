@@ -154,8 +154,8 @@ another format keeps its own; the user data folder of `paths.rs` (on macOS
 - A directory (fixed name) is asked for once a run, with the ETag it was last given
   (`If-None-Match`, kept beside it as `<name>.etag`). A 304 keeps the cached copy; a new
   one replaces it. Without an answer, or with an answer that fails its check, the cached
-  copy is used, a warning is logged and `world_fetch::download_at` says so (for a line on
-  screen; nothing shows it yet). With no answer and no cached copy, `get` fails.
+  copy is used, a warning is logged and `world_fetch::download_at` says so (the HUD's
+  scene line shows it). With no answer and no cached copy, `get` fails.
 - The cache is kept under `CACHE_LIMIT` (4 GB, the owner's choice): after each
   object is stored, if the cache is over the limit, the files used longest ago are deleted
   until it is at 95 % of it. A file's modification time is set when it is used. Never

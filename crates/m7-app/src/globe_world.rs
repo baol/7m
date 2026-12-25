@@ -50,6 +50,10 @@ pub trait Reader: Send + Sync {
     fn out_of_date(&self) -> bool {
         false
     }
+    /// The format of the bricks it reads, by its version folder's name ("v10"), if it knows.
+    fn format(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A version folder (holding `5/`, `9/`, ...): a bake's.
@@ -151,6 +155,9 @@ impl Reader for Fetched {
     }
     fn out_of_date(&self) -> bool {
         self.0.out_of_date()
+    }
+    fn format(&self) -> Option<String> {
+        Some(self.0.format())
     }
 }
 
