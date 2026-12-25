@@ -307,9 +307,10 @@ Points that hold the design together:
   `LimbRule` for one limb of it). When the files are read, `models` has each car seat the
   figures it names (`DrivenCar::seat`), so what does not fit is said once; the spawn draws them
   as parts of the body. Each frame `car_view::update_arms` asks the same rule again for the
-  arms that hold the steering wheel, from the wheel as it is drawn, so a replay and a ghost
-  need nothing recorded for them. The driver's head is taken out of the view from its own eyes
-  by render layers (`car_view::hide_heads`), view by view.
+  arms that hold the steering wheel, from the angle the wheel is drawn at, held to the degrees
+  the figure's hands go with it, so a replay and a ghost need nothing recorded for them. The
+  driver's head is taken out of the view from its own eyes by render layers
+  (`car_view::hide_heads`), view by view.
 - **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, la
   Scheggia's hoop and what a trim adds (`trim_`) are nodes of their own
   (`model_contract::ATTACHMENTS`), split from the builders' one mesh by the export. The

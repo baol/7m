@@ -41,7 +41,9 @@ pub struct Part {
     pub end: Option<Vec3>,
     /// From its pivot, turned as the figure stands.
     pub mesh: Triangles,
-    #[allow(dead_code)] // (kept for the tests: `new` holds them to the contract)
+    /// (Read by the tests alone, which hold the cars to the figure by them: the game is done with
+    /// them when `new` has held them to the contract.)
+    #[allow(dead_code)]
     pub measures: Measures,
 }
 
@@ -92,6 +94,8 @@ pub struct Figure {
     pub idle: Vec<Idle>,
     /// For each limb of the contract, how far its middle joint is turned outwards [degrees].
     pub out_deg: Vec<f32>,
+    /// How far its hands go round with what they hold, each way [degrees].
+    pub hands_fixed_deg: f32,
     /// The hip point to the top of what is on the head, the trunk upright [m].
     pub seated_height: f32,
 }
@@ -142,6 +146,16 @@ fn number(f: &ModelFile, name: &str, bad: &mut Vec<String>) -> Option<f32> {
         bad.push(format!("{name} on the root is {v}, not a number"));
     }
     x
+}
+
+/// A number the root must have, in degrees, held to what is `allowed`. None: it is not there.
+fn degrees(f: &ModelFile, name: &str, allowed: Range, bad: &mut Vec<String>) -> Option<f32> {
+    if property(&f.extras, name).is_none() {
+        bad.push(format!("no {name} on the root"));
+    }
+    let x = number(f, name, bad)?;
+    hold(bad, &format!("{name} is"), x, "degrees", allowed);
+    Some(x)
 }
 
 /// The places without faces that a figure's file has, with the sides in their names: each,
@@ -561,17 +575,7 @@ impl Figure {
                     ));
                 }
             }
-            match number(f, l.out_deg, &mut bad) {
-                Some(x) => {
-                    let what = format!("{} is", l.out_deg);
-                    hold(&mut bad, &what, x, "degrees", CONTRACT.out_deg);
-                    out_deg.push(x);
-                }
-                None if property(&f.extras, l.out_deg).is_none() => {
-                    bad.push(format!("no {} on the root", l.out_deg));
-                }
-                None => {}
-            }
+            out_deg.extend(degrees(f, l.out_deg, CONTRACT.out_deg, &mut bad));
             let Some(r) = l.idle else { continue };
             for side in Side::BOTH {
                 let node = f.node(&contract::sided(r.name, Some(side)));
@@ -586,6 +590,9 @@ impl Figure {
                 }
             }
         }
+        let (name, range) = (CONTRACT.hands_fixed, CONTRACT.hands_fixed_deg);
+        // (Without it the file is refused below.)
+        let hands_fixed_deg = degrees(f, name, range, &mut bad).unwrap_or_default();
         let mut seated_height = 0.0f32;
         if let Some(head) = part(CONTRACT.head, None) {
             for look in looks(&outfits) {
@@ -611,6 +618,7 @@ impl Figure {
             materials: f.materials.clone(),
             idle,
             out_deg,
+            hands_fixed_deg,
             seated_height,
         };
         let said = made.said();
@@ -972,6 +980,8 @@ pub(crate) mod tests {
         for l in CONTRACT.limbs {
             data.insert(l.out_deg.into(), json!(pick(CONTRACT.out_deg)));
         }
+        let fixed = pick(CONTRACT.hands_fixed_deg);
+        data.insert(CONTRACT.hands_fixed.into(), json!(fixed));
         root.extras = Some(Value::Object(data));
         s.nodes.push(root);
         for p in CONTRACT.pieces {
@@ -1138,7 +1148,7 @@ pub(crate) mod tests {
         assert!(refused(&s).contains("left and right are the figure's own"));
     }
 
-    /// The root's numbers: how far the joints turn out.
+    /// The root's numbers: how far the joints turn out, and how far the hands go round.
     #[test]
     fn the_roots_numbers() {
         let with = |edit: &dyn Fn(&mut serde_json::Map<String, Value>)| {
@@ -1146,21 +1156,21 @@ pub(crate) mod tests {
             edit(s.nodes[0].extras.as_mut().unwrap().as_object_mut().unwrap());
             s
         };
-        for l in CONTRACT.limbs {
-            let said = refused(&with(&|m| drop(m.remove(l.out_deg))));
+        let limbs = CONTRACT.limbs.iter().map(|l| l.out_deg);
+        for name in limbs.chain([CONTRACT.hands_fixed]) {
+            let said = refused(&with(&|m| drop(m.remove(name))));
+            assert!(said.contains(&format!("no {name} on the root")), "{said}");
+            let said = refused(&with(&|m| drop(m.insert(name.into(), json!("far")))));
             assert!(
-                said.contains(&format!("no {} on the root", l.out_deg)),
+                said.contains(&format!("{name} on the root is \"far\"")),
                 "{said}"
             );
-            let said = refused(&with(&|m| drop(m.insert(l.out_deg.into(), json!("far")))));
-            assert!(
-                said.contains(&format!("{} on the root is \"far\"", l.out_deg)),
-                "{said}"
-            );
-            let said = refused(&with(&|m| drop(m.insert(l.out_deg.into(), json!(90.0)))));
-            let want = format!("{} is 90.000 degrees, the contract allows", l.out_deg);
+            let said = refused(&with(&|m| drop(m.insert(name.into(), json!(95.0)))));
+            let want = format!("{name} is 95.000 degrees, the contract allows");
             assert!(said.contains(&want), "{said}");
         }
+        let f = figure(&made(MOST)).unwrap_or_else(|e| panic!("{e}")).0;
+        assert_eq!(f.hands_fixed_deg, CONTRACT.hands_fixed_deg.most);
     }
 
     /// A mesh drawn about another place than its joint, a pair of joints in the wrong place and

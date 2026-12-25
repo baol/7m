@@ -31,7 +31,7 @@ With Blender 5.3.1:
 models/build.sh                 # every car
 models/build.sh piera lepre     # these cars only
 models/build.sh --check         # build all, and say which of the game's files differs
-models/build.sh --open paciosa  # build one and open its .blend
+models/build.sh --open paciosa  # build one and open its .blend, the driver's markers in it
 ```
 
 What is built goes to `target/models/<car>/`, which git ignores. For a car the game has, a
@@ -74,11 +74,14 @@ figure itself is `assets/models/people/figure.glb`, the same for every car.
 `shared/people.py` places them in a finished car: each car's `people` script in its `build/`
 holds its figures (the hip point, the feet, the outfit and the lean), the hands are put on
 the rim across the wheel's middle, and `build.sh` runs it as the car's last step before the
-game's file is written. La Scheggia's own script places hers.
+game's file is written, and leaves the car with its markers in `target/models/<car>/people.blend`,
+which is what `--open` shows. La Scheggia's own script places hers, in her own .blend.
+The figure's file is kept as it was built; its script comes into `models/` with stage 4 of
+[the models' plan](../docs/superpowers/specs/2026-12-24-models-in-the-repository-design.md).
 
 | Node | Parent | Where |
 |---|---|---|
-| `seat_driver` | the root | the hip point, 5 to 10 cm above the cushion |
+| `seat_driver` | the root | the hip point, about 5 to 10 cm above the cushion's drawn top; where the back is, see each car's script |
 | `foot_l`, `foot_r` | the root | where the soles rest, at the pedals |
 | `hand_l`, `hand_r` | `steering_wheel` | on the rim, the wheel straight ahead; at most 2 cm from it |
 
@@ -91,14 +94,15 @@ game's file is written. La Scheggia's own script places hers.
 - Scale 1 on every one of them. Set `matrix_world` after the parent, so that the place is the
   one in the scene.
 - `seat_driver` has the custom property `m7_outfit`, a text: `racer` (overalls and helmet) or
-  `suit` (suit and hat). `m7_figure` may name another figure's file (`figure`); without it the
-  first one there is.
+  `suit` (suit and hat). `m7_figure` may name another figure's file; without it the
+  one every car shares sits there, `figure`, whatever other files there are.
 - Export with Custom Properties on (`export_extras=True`), and keep the empties in the export.
 - A passenger's place has the same names with the seat's at the end: `seat_passenger`,
   `foot_l_passenger`, `hand_l_passenger`. The game reads and checks them, and leaves the seat
   empty for now.
 
-A test holds the game's own files to this (`cargo test -p m7-app every_car_seats_its_driver`);
+A test holds the game's own files to this (`cargo test -p m7-app every_car_seats_its_driver`),
+and to a seat behind the wheel, limbs that reach and legs clear of the wheel;
 "Figures" in [docs/developing.md](../docs/developing.md) has the rest.
 
 ## Licence

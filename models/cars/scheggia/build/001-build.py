@@ -397,8 +397,8 @@ def main():
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
     for name, side in (("wing_fl", 1), ("wing_fr", -1)): put(name, made(wing(side)))
-    # Where the people sit: markers without a mesh, read by the seating (people/build/checks/002-seat-figure.py, and the game once
-    # its reader takes them). A seat marker is the hip point, 9 cm above the cushion and 13 cm ahead of the seat
+    # Where the people sit: markers without a mesh, read by the game, which seats the figure of assets/models/people/
+    # at the driver's (models/README.md, "The driver's place"). A seat marker is the hip point, 9 cm above the cushion and 13 cm ahead of the seat
     # back, turned as the trunk leans; `m7_outfit` names the figure's outfit. The hand markers are children of the
     # steering wheel, on its rim, so they turn with it; the foot markers are on the floor ahead of each seat.
     def mark(name, at, parent=None, lean=0, **props):

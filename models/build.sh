@@ -5,7 +5,8 @@
 #                               the game has: its file into assets/models/ and its built.txt
 #   models/build.sh --check     build every car into target/models/ only, and say which file of
 #                               assets/models/ is not what its sources give now
-#   models/build.sh --open CAR  build CAR and open its .blend in Blender
+#   models/build.sh --open CAR  build CAR and open its finished .blend in Blender (the one with
+#                               the driver's markers, for a car that is driven)
 #
 # Run it from anywhere; it works in the repository's root. What is built goes to
 # target/models/<car>/. built.txt, beside a car's scripts, lists the Blender that built it, every
@@ -84,7 +85,7 @@ build() {
         camoscio)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/before-lever.blend --python $K/build/002-gear-lever.py -- $T/camoscio.blend $T/camoscio.glb -
-            b $T/camoscio.blend --python $K/build/003-people.py -- $T/game.glb ;;
+            b $T/camoscio.blend --python $K/build/003-people.py -- $T/game.glb $T/people.blend ;;
         piera)
             b --python $K/build/001-rebuild-clean.py -- $K/start.glb $T/1.blend
             b $T/1.blend --python $K/build/002-folded-cloth.py -- $T/2.blend
@@ -94,13 +95,13 @@ build() {
             b $T/people.blend --python $K/build/005-game-export.py -- $T/game.glb ;;
         peperina)
             b --python $K/build/001-build.py -- $K/start.glb $T -
-            b $T/peperina.blend --python $K/build/002-people.py -- $T/game.glb ;;
+            b $T/peperina.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
         paciosa)
             b --python $K/build/001-build.py -- $K/start.glb $T
-            b $T/paciosa.blend --python $K/build/002-people.py -- $T/game.glb ;;
+            b $T/paciosa.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
         bus)
             b --python $K/build/001-build.py -- $K/start.glb $T/bus.blend
-            b $T/bus.blend --python $K/build/002-people.py -- $T/game.glb ;;
+            b $T/bus.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
         codamozza)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/codamozza.blend --python $K/build/002-parked-export.py -- $T/game.glb ;;
@@ -148,7 +149,10 @@ case ${1:-} in
         exit $bad ;;
     --open)
         [ $# -eq 2 ] || { echo "build.sh --open CAR" >&2; exit 2; }
-        build "$2"; exec "$BLENDER" "target/models/$2/$2.blend" ;;
+        build "$2"
+        # (With the driver's markers: the people step's, or the car's own where one script does all.)
+        OPEN=target/models/$2/people.blend; [ -f "$OPEN" ] || OPEN=target/models/$2/$2.blend
+        exec "$BLENDER" "$OPEN" ;;
     -*) echo "build.sh: no option '$1' (--check, --open CAR)" >&2; exit 2 ;;
     *)
         [ $# -gt 0 ] || set -- $ALL

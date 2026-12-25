@@ -16,9 +16,10 @@ are, and so every pose, are read from the figures' and the cars' files.
 | A figure's pieces and joints | the file's nodes: `torso`, `head`, `upper_arm_*`, `forearm_*`, `thigh_*`, `shin_*`; a joint is a node's own pivot, a limb's end its reference (`grip`, `sole`) |
 | Its outfits and colours | the figure's root properties (`m7_outfits`) and each outfit part's `m7_follows` |
 | How far its elbows and knees turn out | the figure's root properties (`m7_elbow_out_deg`, `m7_knee_out_deg`) |
-| How its hands shuffle on a turning wheel (step 5) | the figure's root properties (`m7_hands_fixed_deg`, `m7_hands_reach_deg`, `m7_hand_lift`) |
+| How far its hands go with a turning wheel | the figure's root property `m7_hands_fixed_deg` |
+| How they shuffle beyond that (step 5) | the figure's root properties `m7_hands_reach_deg`, `m7_hand_lift` |
 | Where a figure sits and how it leans | the car's `seat_<who>` marker, a node without faces: its place and its turn |
-| Which figure and outfit sit there | the marker's `m7_figure` and `m7_outfit`; where it says nothing, the first figure file and its first outfit, in name order; a name that is not there is refused |
+| Which figure and outfit sit there | the marker's `m7_figure` and `m7_outfit`; where it says nothing, the figure every car shares, the one named `figure`, in its first outfit in name order; a name that is not there is refused |
 | Where its feet rest | the car's `foot_l`, `foot_r` (`foot_l_<who>` for another seat) |
 | Where its hands hold | the car's `hand_l`, `hand_r`, children of `steering_wheel`, as they hold with the wheel straight |
 | The wheel's turn | the game's steering angle, as for the wheel itself |
@@ -38,8 +39,8 @@ One `const` table in `figure_contract.rs`, read by the reader, the tests and the
 - **Limbs**, which the rule poses: the arm (`upper_arm`, `forearm`) towards `hand`, idle
   at `rest`, bending down; the leg (`thigh`, `shin`) towards `foot`, bending up.
 - **Whole-figure ranges**: seated height (hip point to the top of whatever follows the
-  head in any outfit), shoulder width, hip width and the turn-out angles; with step 5 the
-  three figures of the hands' shuffle.
+  head in any outfit), shoulder width, hip width and the turn-out angles, and how far
+  the hands go with the wheel; with step 5 the two figures of the hands' shuffle.
 - **Clearances** (step 6) a seated figure keeps from a car's own meshes: head to roof, shoulder to
   door, knee to wheel, thigh to cushion.
 
@@ -72,8 +73,9 @@ table's numbers, and each number's comment names its car and the day measured.
 4. Legs first, then arms (the arms' idle points ride on the thighs).
 5. Trunk and legs are placed when the car is put down. The arms are placed each frame:
    a hand's place is its marker's place in the steering wheel's frame, and goes round with
-   the wheel as it is drawn, so the replay and a ghost show it from what they already record.
-   With step 5 the shuffle's angle for the wheel's turn is taken off that, and a hand is
+   the wheel for the figure's first degrees each way and holds there beyond, by the angle the
+   wheel is drawn at, so the replay and a ghost show it from what they already record. With
+   the rest of step 5 the shuffle's angle for the wheel's turn is taken off that, and a hand is
    lifted off the rim while it slides.
 6. From the seat the driver's own head, and what follows it, is not drawn.
 
@@ -86,13 +88,15 @@ table's numbers, and each number's comment names its car and the day measured.
 - **Every figure file against the contract**; a test holds the folder to the files compiled
   in. A miss names file, piece and limit.
 - **Every car's own file seats its driver**: each hand within 2 cm of the steering wheel's rim
-  on its own side, the cushion 3 to 12 cm under the hip point, every limb long enough.
+  on its own side, the hip point behind the wheel's centre with the cushion 3 to 12 cm
+  under it, the floor or a pedal under each foot, every limb long enough with the wheel
+  straight and at the hands' fixed angle each way, no leg in the steering wheel.
 - **Every car against the contract's extremes** (step 6): two figures made in the test from the
   table alone, every measure at its least and every measure at its most, are seated at
   every seat of every driven car's file; each limb reaches and bends over the wheel's
   whole turn and every clearance holds. A miss names car, seat and limb or clearance.
-- **The rule against the figure's own seating script**: hip point, lean and head top of
-  the seated figure, and with step 5 the shuffle's angles at a written list of wheel angles
+- **The rule against reference values** worked out apart from the game's code: hip point, lean and
+  head top of the seated figure, and with step 5 the shuffle's angles at a written list of wheel angles
   (both directions, each branch, each boundary), agree within a millimetre and a hundredth of
   a degree.
 - **Pictures from hidden runs**, la Scheggia first: each car with its driver from
@@ -108,8 +112,9 @@ Each ends with targeted checks; the full list runs once before review.
 2. Markers in the car file's reader and the naming contract.
 3. The rule: trunk, head, legs and resting arms, drawn in a driven car from its file.
 4. A driver in every car: the markers in every driven car's file, asked for by the reader, and
-   the hands fixed on the rim, turning with the wheel.
-5. The hands' shuffle on a wheel that turns far.
+   the hands on the rim, turning with the wheel.
+5. The hands on a wheel that turns far: first they hold at the figure's fixed angle and the rim
+   slides through them; then the shuffle beyond it.
 6. The measuring tool and the two extreme figures in every car.
 
 The passenger in the other front seat, with its weight, and the player's choice of

@@ -44,8 +44,8 @@ Six cars can be driven:
 
 Every car has its driver, who holds the wheel and turns it with you: in overalls and a helmet
 in la Scheggia and la Peperina, in a suit in the others. In the cockpit view you see the arms
-and legs, not the head. The hands stay where they hold the rim, so with much lock the arms
-cross. Parked cars are empty.
+and legs, not the head. The hands go with the wheel for the first 35 degrees each way
+and hold there beyond, while the rim slides through them. Parked cars are empty.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with

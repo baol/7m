@@ -169,7 +169,9 @@ tests first and follow them.
    serves both ("Car models as GLB files" in `docs/developing.md`). The models' files live in
    `assets/models/`, built from the cars' sources in `models/` by `models/build.sh` (only the
    van's is still what its builder writes): they are not written from the builders ("The
-   model files in the game", same page).
+   model files in the game", same page). A driven car's file needs the driver's markers
+   (seat, feet, hands), described in `models/README.md`, "The driver's place"; the figure that
+   sits there is one file, shared by every car.
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;

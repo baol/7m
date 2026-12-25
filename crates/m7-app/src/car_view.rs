@@ -211,6 +211,13 @@ pub struct Shown {
     pub live: bool,
 }
 
+impl Shown {
+    /// How far the steering wheel is turned to the right [deg], past a full turn too.
+    pub(crate) fn wheel_deg(&self) -> f32 {
+        self.view.ch[ch::STEER].clamp(-1.0, 1.0) * self.lock_deg
+    }
+}
+
 /// How a car is fitted as far as it shows: its paint (`cars::CarKind::paint`) and its tyres'
 /// radius and width [m], where they are drawn as fitted (`cars::CarDef::drawn_tyre`).
 #[derive(Component, Clone, Copy, PartialEq, Debug, Default)]
@@ -268,8 +275,18 @@ pub(crate) struct SteeringWheelVis {
     pub(crate) base: Quat,
 }
 
-/// A part of an arm whose hand holds the steering wheel (a car from its file, `model_car`):
-/// the hand stays on its place on the rim, all the way round (`update_arms`).
+impl SteeringWheelVis {
+    /// The wheel turned `deg` to the right. (That is clockwise as the driver sees it: negative
+    /// about the column's axis, which points at the driver.)
+    pub(crate) fn turned(&self, deg: f32) -> Transform {
+        Transform::from_translation(self.centre)
+            .with_rotation(Quat::from_axis_angle(self.axis, -deg.to_radians()) * self.base)
+    }
+}
+
+/// A part of an arm whose hand holds the steering wheel (a car from its file, `model_car`): the
+/// hand goes with its place on the rim as far as the figure's hands go, and holds there while
+/// the wheel turns on (`update_arms`).
 #[derive(Component, Clone, Copy)]
 pub(crate) struct ArmVis {
     pub(crate) rule: LimbRule,
@@ -279,6 +296,9 @@ pub(crate) struct ArmVis {
     pub(crate) shoulder: Vec3,
     /// Where the hand holds, in the steering wheel's own frame.
     pub(crate) hand: Vec3,
+    /// How far the hand goes round with the wheel, each way [deg]
+    /// (`figure::Figure::hands_fixed_deg`: never less than nought).
+    pub(crate) fixed_deg: f32,
 }
 
 /// The city car's speedometer needle: turns about the dial's normal (`axis`, through
@@ -2018,27 +2038,26 @@ fn update_car(
         let Ok((shown, _)) = cars.get(of.parent()) else {
             continue;
         };
-        // (Steering right turns the rim clockwise as the driver sees it: negative about the
-        // column's axis, which points at the driver.)
-        let turned = shown.view.ch[ch::STEER].clamp(-1.0, 1.0) * shown.lock_deg;
-        *t = Transform::from_translation(sw.centre)
-            .with_rotation(Quat::from_axis_angle(sw.axis, -turned.to_radians()) * sw.base);
+        *t = sw.turned(shown.wheel_deg());
     }
 }
 
-/// The driver's arms after the steering wheel (`update_car`): each hand goes round with the
-/// place it holds. (In a replay and on a ghost as in the car: the drawn wheel is what is
-/// followed. An arm too short for a place on the far side of the rim is drawn straight
-/// towards it.)
+/// The driver's arms on the steering wheel: each hand goes round with the place it holds for the
+/// first degrees each way (`ArmVis::fixed_deg`) and stays there beyond, the rim sliding through
+/// it. (By the wheel's turn as `update_car` has it, from what is shown: in a replay and on a ghost
+/// as in the car. A wheel's drawn turn would not say which time round it is.)
 fn update_arms(
-    wheels: Query<(&ChildOf, &Transform), With<SteeringWheelVis>>,
-    mut arms: Query<(&ArmVis, &ChildOf, &mut Transform), Without<SteeringWheelVis>>,
+    cars: Query<&Shown>,
+    wheels: Query<(&ChildOf, &SteeringWheelVis)>,
+    mut arms: Query<(&ArmVis, &ChildOf, &mut Transform)>,
 ) {
     for (arm, of, mut t) in &mut arms {
-        let Some((_, wheel)) = wheels.iter().find(|(w, _)| w.parent() == of.parent()) else {
+        let wheel = wheels.iter().find(|(w, _)| w.parent() == of.parent());
+        let (Some((_, wheel)), Ok(shown)) = (wheel, cars.get(of.parent())) else {
             continue;
         };
-        let hand = wheel.transform_point(arm.hand);
+        let deg = shown.wheel_deg().clamp(-arm.fixed_deg, arm.fixed_deg);
+        let hand = wheel.turned(deg).transform_point(arm.hand);
         t.set_if_neq(arm.rule.posed(arm.shoulder, hand).0[arm.part]);
     }
 }
@@ -2220,6 +2239,8 @@ fn hide_heads(
     cars: Query<&SimCarOf>,
     mut heads: Query<(&ChildOf, &mut RenderLayers), With<DriversHead>>,
 ) {
+    // (What nearly every head has, made once.)
+    let everyone = crate::views::world_layers();
     for (of, mut layers) in &mut heads {
         let car = cars.get(of.parent()).ok().map(|c| c.0);
         let inside = |f: &Follows, st: &CamState| Some(f.car) == car && st.from_the_seat();
@@ -2227,7 +2248,7 @@ fn hide_heads(
             let outside = views.iter().filter(|(_, f, st)| !inside(f, st));
             crate::views::layers_of(outside.map(|(id, ..)| *id))
         } else {
-            crate::views::world_layers()
+            everyone.clone()
         };
         layers.set_if_neq(want);
     }

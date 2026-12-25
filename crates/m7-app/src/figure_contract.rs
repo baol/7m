@@ -47,9 +47,10 @@ const MARGIN: f32 = 0.15;
 
 /// A first range, an assumption: today's figure with 15 % either way (`MARGIN`), to be replaced
 /// by the cars' measured limits (step 6 of `docs/superpowers/specs/2026-12-23-car-figures-
-/// design.md`). `today` is measured in that figure's file as `figure` measures it, and its
-/// joints and lengths are those of its build script and report (23 December 2026), which has
-/// the limbs from published body-size tables for an adult of middle size.
+/// design.md`). `today` is measured in that figure's file as `figure` measures it. The file is kept
+/// as it was built on 23 December 2026, with the limbs of an adult of middle size from published
+/// body-size tables; its script comes into the repository with stage 4 of
+/// `docs/superpowers/specs/2026-12-24-models-in-the-repository-design.md`.
 const fn first(today: f32) -> Range {
     first_of(today, today)
 }
@@ -205,12 +206,21 @@ pub struct FigureContract {
     pub seated_height: Range,
     /// How far elbows and knees are turned outwards [degrees].
     pub out_deg: Range,
+    /// The property of a figure's root that says how far its hands go round with what they hold,
+    /// each way [degrees], and its range. Beyond that they stay, and it slides through them.
+    pub hands_fixed: &'static str,
+    pub hands_fixed_deg: Range,
 }
+
+/// The figure that sits where a car's marker names none, by its file's name: the one called as
+/// every figure's root is. (By this rule and not by the order of the files: one more figure
+/// changes no car.)
+pub const SHARED: &str = CONTRACT.root;
 
 // ---- The table -------------------------------------------------------------------------------
 
-/// Every range here is a first range, an assumption: today's figure with 15 % either way, to be
-/// replaced by the cars' measured limits (step 6). See `first`.
+/// Every range here is an assumption, nearly all of them a first range: today's figure with 15 %
+/// either way, to be replaced by the cars' measured limits (step 6). See `first`.
 pub const CONTRACT: FigureContract = FigureContract {
     root: "figure",
     trunk: "torso",
@@ -227,6 +237,13 @@ pub const CONTRACT: FigureContract = FigureContract {
     // First range, an assumption: today's knees are turned 8 degrees and its elbows 20, and the
     // one range holds both.
     out_deg: first_of(8.0, 20.0),
+    hands_fixed: "m7_hands_fixed_deg",
+    // An assumption, from no measurement: less is a hand that hardly follows, and at a quarter of
+    // a turn each hand is where the wheel's middle was.
+    hands_fixed_deg: Range {
+        least: 10.0,
+        most: 90.0,
+    },
 };
 
 const PIECES: &[Piece] = &[
@@ -461,7 +478,7 @@ mod tests {
                 assert!(c.limbs[..i].iter().any(lies_on), "{}", idle.name);
             }
         }
-        for r in [c.seated_height, c.out_deg] {
+        for r in [c.seated_height, c.out_deg, c.hands_fixed_deg] {
             range(r, "the whole figure");
         }
         // The head stands on the trunk: with every measure at its least, and at its most, there

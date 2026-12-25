@@ -7,15 +7,15 @@
   are files in the game, built from their sources in the repository (`models/build.sh`;
   each car's `built.txt` ties its file to its scripts). A run no longer builds a car in
   code: a model file that is refused stops the start and says which. With the models, la
-  Paciosa's paints no longer come with a
-  black vinyl roof, and la Peperina's livery is one colour with a white panel on each
-  door. For developers: `--models DIR` now tries a folder's files over the game's own,
-  `--models builtin` and `?models=builtin` are gone, and a parked car of a kind the game
-  drives comes from its car's file.
+  Paciosa's paints no longer come with a black vinyl roof, and la Peperina's livery is one
+  colour with a white panel on each door. For developers: `--models DIR` now tries a
+  folder's files over the game's own, `--models builtin` and `?models=builtin` are gone, and
+  a parked car of a kind the game drives comes from its car's file.
 - Every car has a driver: someone in racing overalls and a helmet in la Scheggia and la
   Peperina, someone in a suit in the others, seated on the car's own seat, hands on the
-  steering wheel and turning with it. You see them from outside, in replays and on a ghost;
-  from the driver's seat you see arms and legs but not the head. Parked cars stay empty.
+  steering wheel: they go with it for the first 35 degrees each way and hold there beyond.
+  You see them from outside, in replays and on a ghost; from the driver's seat you see arms
+  and legs but not the head. Parked cars stay empty.
 - For developers: the driver is a model file of its own (`assets/models/people/`), one for
   every car, read and checked against one table of what a figure may measure
   (`figure_contract`). A driven car's file says where its driver sits, rests the feet and

@@ -103,15 +103,11 @@ pub(crate) fn world_layers() -> RenderLayers {
 }
 
 /// The layers of a mesh that of the views in the window only `players`' draw, and every view in
-/// flat light. Its shadow in the scene's sun is in all of them.
+/// flat light. Its shadow in the scene's sun is in all of them. (Nothing is allocated: Bevy keeps
+/// the layers under 64 in the component itself.)
 pub(crate) fn layers_of(players: impl Iterator<Item = ViewId>) -> RenderLayers {
-    let eyes = players.map(eye_layer);
-    RenderLayers::from_layers(
-        &[FLAT_LAYER, SHADOW_LAYER]
-            .into_iter()
-            .chain(eyes)
-            .collect::<Vec<_>>(),
-    )
+    let all = RenderLayers::from_layers(&[FLAT_LAYER, SHADOW_LAYER]);
+    players.fold(all, |layers, v| layers.with(eye_layer(v)))
 }
 
 /// Where a view is drawn.

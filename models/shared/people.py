@@ -1,6 +1,7 @@
 # Where the driver sits: markers without a mesh in a finished car, read by the game, which seats the figure of
 # assets/models/people/ at them. Read by a car's people script (exec) with the car's .blend open.
-#   seat_driver   the hip point, 9 cm above the cushion and 13 cm ahead of the seat back, turned as the trunk leans;
+#   seat_driver   the hip point, about 5 to 10 cm above the cushion's drawn top (where the back is, see each car's
+#                 script), turned as the trunk leans;
 #                 `m7_outfit` names the figure's outfit
 #   foot_l, foot_r  on the floor ahead of the seat
 #   hand_l, hand_r  children of the steering wheel, on its rim across its middle, so they turn with it
@@ -29,6 +30,6 @@ def place_driver(seat, feet, outfit, lean=5):
         print("OUT %-12s %s" % (n, " ".join("%.3f" % c for c in ob[n].matrix_world.translation)))
 
 def write(argv):
-    """`OUT.glb`, and `OUT.blend` when a later step needs the markers in the .blend."""
+    """`OUT.glb`, and `OUT.blend` with the markers in it: to look at, and for a later step that reads it."""
     if len(argv) > 1: bpy.ops.wm.save_as_mainfile(filepath=argv[1], copy=True)
     bpy.ops.export_scene.gltf(filepath=argv[0], export_format="GLB", export_cameras=True, export_extras=True)

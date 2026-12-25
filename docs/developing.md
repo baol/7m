@@ -1472,10 +1472,10 @@ assumption (`model_car::MANY`), not a measured cost. Besides:
 
 Two kinds of extras matter, and Blender drops all of them when Custom Properties is off:
 `m7_gate_deg` (a lever then leans by the car's gate in code, and is refused on a car that has
-none), and those of the figures' markers. Without `m7_figure` and `m7_outfit` the first
-figure sits there in its first outfit, and a driver's hand marker that stands on the root is
-refused without its `m7_parent`. Where the others are there and disagree with what the game finds, the file's line says so and
-the run goes on:
+none), and those of the figures' markers. Without `m7_figure` the figure every
+car shares sits there, without `m7_outfit` in its first outfit, and a driver's hand
+marker that stands on the root is refused without its `m7_parent`. Where the others are there
+and disagree with what the game finds, the file's line says so and the run goes on:
 `m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
 "cabin_open" is not what the game does`.
 
@@ -1572,7 +1572,9 @@ There is one figure now, `figure`, with two outfits: `racer` (racing overalls, a
 with a comb) and `suit` (a dark suit and tie, a hat and glasses).
 
 **Who sits there** is what the seat's marker says (`m7_figure`, `m7_outfit`); where it says
-nothing, the first figure and its first outfit, in name order. A name that is not there is
+nothing, the figure every car shares, which is the one named `figure`
+(`figure_contract::SHARED`), in its first outfit in name order. One more file in the folder
+changes no car: it sits where a marker names it. A name that is not there is
 refused. Only the driver's seat is taken for now (`model_car::OCCUPIED`). The run prints who
 sits where: `scheggia: "seat_driver": NAME (OUTFIT), N triangles`.
 
@@ -1586,10 +1588,10 @@ sits where: `scheggia: "seat_driver": NAME (OUTFIT), N triangles`.
   figure's degrees. A part's side axis is the car's right made square to its length.
 - A limb that is too short for its marker is drawn straight towards it, and the run says by how
   much; so it does for one too long to fold to it.
-- The hands are fixed on the rim: each goes round with the steering wheel on the place its
-  marker has there, and the arm follows it every frame (`car_view::update_arms`). They do not
-  shuffle on a wheel that turns far: past a quarter of a turn each hand is on the other's side
-  and the arms cross.
+- Each hand goes round with the steering wheel, on the place its marker has on the rim, for the
+  figure's first degrees each way (`m7_hands_fixed_deg`: 35), and holds there beyond while the
+  rim slides through it. The arm follows it every frame (`car_view::update_arms`), by the
+  wheel's own angle.
 
 The figure is part of the body in every body mode. The driver's head, with what it wears, is
 not drawn in the view from the driver's own eyes (`car_view::hide_heads`, by render layers, so
@@ -1606,7 +1608,20 @@ A ghost keeps its head.
 - Straight under the hip point the first face of the body or the cabin that looks up is 3 to
   12 cm down: the cushion. (An assumption, from 4.8 to 9.5 cm in four cars seated by hand; the
   floor is 22 cm down and more.)
-- The figure reaches its pedals and the wheel.
+- The hip point is at most 2 cm to a side of the steering wheel's centre. (An assumption.)
+- Straight under each foot's place the first face that looks up is 2 to 7 cm down: the floor or a
+  pedal. (An assumption: the shoe's underside is 3 cm under the place the marker gives, and
+  up to 6 on a shin that leans.)
+- Legs and arms are long enough for their places, the wheel straight and turned as far as the
+  hands go with it, each way.
+- No thigh and no shin is in the steering wheel, the wheel straight. Each is taken as a round bar
+  about the line from joint to joint, as thick as its mesh is wide, and the wheel as a full
+  plate of its largest radius, as thick as its rim. (An assumption, on the strict side: a
+  knee between two spokes counts as in the wheel.) Nor does that line go through a face of
+  the body or the cabin.
+
+It does not check the head against the roof, the arms against the doors, or the knees against
+the dashboard but for the middle of the limb.
 
 The figure stands in its file, arms down, facing the nose of the car (glTF's +Z), its origin at
 the hip point. The nodes, with `_l` and `_r` for the figure's own left and right:
@@ -1631,16 +1646,17 @@ own: an outfit colours them by name.
 | `m7_follows` | a part of an outfit | what it moves with: `torso` or `head` |
 | `m7_outfits` | the root | the outfits, a table (as text, or as it is): `{NAME: {"nodes": [parts it puts on], "hide": [pieces it covers], "colours": {MATERIAL: "RRGGBB"}}}`. Where nobody says which, the first in name order. Without it the figure is its body alone |
 | `m7_elbow_out_deg`, `m7_knee_out_deg` | the root | how far elbows and knees are turned outwards |
+| `m7_hands_fixed_deg` | the root | how far the hands go round with the steering wheel, each way: 10 to 90 (an assumption) |
 
-(`m7_hands_fixed_deg`, `m7_hands_reach_deg` and `m7_hand_lift` on the root of the game's figure
-are for the hands' shuffle, the plan's step 5; the game does not read them.)
+(`m7_hands_reach_deg` and `m7_hand_lift` on the root of the game's figure are for the hands'
+shuffle, the plan's step 5; the game does not read them.)
 
 What is measured: a piece's length from pivot to pivot, or to the place it ends in (the
 head's is its own height); its width and depth, the whole extent of its mesh across that line,
 with what an outfit puts on it, in the outfit where that is most; the distance between the
-shoulders and between the hip joints, and their height over the hip point; the seated height, from the hip point to the top of
-what is on the head with the trunk upright. Each has a least and a most in the table. **They
-are first ranges, an assumption**: the one figure there is with 15 % either way, until they are
+shoulders and between the hip joints, and their height over the hip point; the seated height,
+from the hip point to the top of what is on the head with the trunk upright. Each has a least
+and a most in the table. **They are first ranges, an assumption**: the one figure there is with 15 % either way, until they are
 measured in the cars. A file outside them is refused with everything that is wrong with it.
 So is one whose mesh lies away from its joint (it starts at
 its pivot, stops at its end and lies about the line between them, within a few centimetres:
