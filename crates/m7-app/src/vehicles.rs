@@ -14,7 +14,9 @@
 //! leaves them out.
 
 use crate::layout::{Obstacle, ObstacleGrid, ObstacleKind, Shape};
-use crate::meshes::{cylinder, MeshBuilder};
+#[cfg(test)]
+use crate::meshes::cylinder;
+use crate::meshes::MeshBuilder;
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
