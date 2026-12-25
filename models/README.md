@@ -72,8 +72,9 @@ faces), which the car's build script makes. A file without `seat_driver` is refu
 figure itself is `assets/models/people/figure.glb`, the same for every car.
 
 `shared/people.py` places them in a finished car: each car's `people` script in its `build/`
-holds its figures (the hip point, the feet, the outfit and the lean), the hands are put on
-the rim across the wheel's middle, and `build.sh` runs it as the car's last step before the
+holds its figures (the hip point, the feet, the outfit, the lean and `hands`), the hands are
+put on the rim, both `hands` degrees up it from its middle (0 for most, il Camoscio 22, il Bus
+-38, which is below the middle), and `build.sh` runs it as the car's last step before the
 game's file is written, and leaves the car with its markers in `target/models/<car>/people.blend`,
 which is what `--open` shows. La Scheggia's own script places hers, in her own .blend.
 The figure's file is kept as it was built; its script comes into `models/` with stage 4 of
@@ -81,7 +82,7 @@ The figure's file is kept as it was built; its script comes into `models/` with 
 
 | Node | Parent | Where |
 |---|---|---|
-| `seat_driver` | the root | the hip point, about 5 to 10 cm above the cushion's drawn top; where the back is, see each car's script |
+| `seat_driver` | the root | the hip point, about 3 to 10 cm above the cushion's drawn top |
 | `foot_l`, `foot_r` | the root | where the soles rest, at the pedals |
 | `hand_l`, `hand_r` | `steering_wheel` | on the rim, the wheel straight ahead; at most 2 cm from it |
 
@@ -102,8 +103,22 @@ The figure's file is kept as it was built; its script comes into `models/` with 
   empty for now.
 
 A test holds the game's own files to this (`cargo test -p m7-app every_car_seats_its_driver`),
-and to a seat behind the wheel, limbs that reach and legs clear of the wheel;
-"Figures" in [docs/developing.md](../docs/developing.md) has the rest.
+and to a seat behind the wheel, limbs that reach, soles on the floor and legs clear of the
+wheel; "Figures" in [docs/developing.md](../docs/developing.md) has the rest.
+
+`check-seating.py` measures what that test does not see, on the files in `assets/models/`: the
+arms against the trunk and the legs over the wheel angles the hands go with, the head against
+the roof, and the legs in their full thickness against the wheel and the car.
+
+```sh
+python3 models/check-seating.py          # every driven car
+python3 models/check-seating.py paciosa  # this one
+```
+
+It needs numpy, and takes Blender's own Python where the system's has none. It prints every gap
+and ends with 1 if one is out of bounds. Three small ones are accepted and still said as `FAIL`:
+il Camoscio's upper arm in the jacket (0.7 cm) and forearm on the thigh (0.1 cm), and il Bus's
+upper arm in the jacket (1 cm), all near the end of the hands' way.
 
 ## Licence
 

@@ -1503,9 +1503,10 @@ key on the root node. The game reads the whole file of la Scheggia, and of il Ca
 Peperina, la Paciosa and the bus with the driver's markers their `people` script adds
 (`models/shared/people.py`). For la Piera, la Codamozza and la Lepre a last script of the
 car's writes the file as the game reads it today (la Piera's roof states joined, the two
-parked cars their outside only); these go when the reader takes the whole files. La Zeppa and la Scatoletta are not in the game. A test
-(`cargo test -p m7-app --test model_sources`) holds `models/` and `assets/models/` free of
-`.blend` files and of paths of the machine a file was made on.
+parked cars their outside only); these go when the reader takes the whole files. La Zeppa and
+la Scatoletta are not in the game. A test (`cargo test -p m7-app --test model_sources`) holds
+`models/` and `assets/models/` free of `.blend` files and of paths of the machine a file was
+made on.
 
 ### The model files in the game
 
@@ -1606,22 +1607,24 @@ A ghost keeps its head.
   the mesh's largest radius about the node's axis (an assumption that parts rim from spokes
   in the six files).
 - Straight under the hip point the first face of the body or the cabin that looks up is 3 to
-  12 cm down: the cushion. (An assumption, from 4.8 to 9.5 cm in four cars seated by hand; the
-  floor is 22 cm down and more.)
+  12 cm down: the cushion. (An assumption: the six files have 3.4 to 9.8 cm, 25 December 2026,
+  and the floor at the feet is 21 cm down and more.)
 - The hip point is at most 2 cm to a side of the steering wheel's centre. (An assumption.)
-- Straight under each foot's place the first face that looks up is 2 to 7 cm down: the floor or a
-  pedal. (An assumption: the shoe's underside is 3 cm under the place the marker gives, and
-  up to 6 on a shin that leans.)
+- The lowest point of each shoe, on the posed figure, is between 0.2 cm in and 2 cm over the
+  first face under it that looks up: the floor or a pedal. (An assumption; the six files have
+  0.35 to 0.5 cm.)
 - Legs and arms are long enough for their places, the wheel straight and turned as far as the
   hands go with it, each way.
 - No thigh and no shin is in the steering wheel, the wheel straight. Each is taken as a round bar
   about the line from joint to joint, as thick as its mesh is wide, and the wheel as a full
   plate of its largest radius, as thick as its rim. (An assumption, on the strict side: a
-  knee between two spokes counts as in the wheel.) Nor does that line go through a face of
-  the body or the cabin.
+  knee between two spokes counts as in the wheel.)
+- The middle line of a thigh or a shin, from joint to joint, goes through no face of the body or
+  the cabin. This is the line alone: up to half the limb's width can be in the body unseen.
 
-It does not check the head against the roof, the arms against the doors, or the knees against
-the dashboard but for the middle of the limb.
+It does not check the head against the roof, the arms against the doors, the trunk and the legs,
+or the legs in their full thickness: `models/check-seating.py` measures those (`models/README.md`,
+"The driver's place").
 
 The figure stands in its file, arms down, facing the nose of the car (glTF's +Z), its origin at
 the hip point. The nodes, with `_l` and `_r` for the figure's own left and right:
@@ -1656,9 +1659,9 @@ head's is its own height); its width and depth, the whole extent of its mesh acr
 with what an outfit puts on it, in the outfit where that is most; the distance between the
 shoulders and between the hip joints, and their height over the hip point; the seated height,
 from the hip point to the top of what is on the head with the trunk upright. Each has a least
-and a most in the table. **They are first ranges, an assumption**: the one figure there is with 15 % either way, until they are
-measured in the cars. A file outside them is refused with everything that is wrong with it.
-So is one whose mesh lies away from its joint (it starts at
+and a most in the table. **They are first ranges, an assumption**: the one figure there is with
+15 % either way, until they are measured in the cars. A file outside them is refused with
+everything that is wrong with it. So is one whose mesh lies away from its joint (it starts at
 its pivot, stops at its end and lies about the line between them, within a few centimetres:
 `figure_contract::OVER`, `ASIDE`), or has see-through faces. More than 512 triangles in an outfit
 get a `WARNING`:

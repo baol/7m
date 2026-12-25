@@ -89,7 +89,7 @@ table's numbers, and each number's comment names its car and the day measured.
   in. A miss names file, piece and limit.
 - **Every car's own file seats its driver**: each hand within 2 cm of the steering wheel's rim
   on its own side, the hip point behind the wheel's centre with the cushion 3 to 12 cm
-  under it, the floor or a pedal under each foot, every limb long enough with the wheel
+  under it, each shoe on the floor or a pedal, every limb long enough with the wheel
   straight and at the hands' fixed angle each way, no leg in the steering wheel.
 - **Every car against the contract's extremes** (step 6): two figures made in the test from the
   table alone, every measure at its least and every measure at its most, are seated at

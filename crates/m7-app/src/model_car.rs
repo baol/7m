@@ -3023,7 +3023,8 @@ mod tests {
     /// The hands go round with the wheel as far as the figure's go, and stop there: every car of
     /// the game's own files is steered to each side, well past that, and on every frame each arm
     /// is where the rule has it for the place its hand holds, the wheel turned no further than
-    /// that. An arm that reaches ends in that place.
+    /// that. An arm that reaches ends in that place. Steered right the left hand is higher than
+    /// with the wheel straight and the right hand lower, and steered left the other way round.
     #[test]
     fn the_hands_follow_the_steering_wheel() {
         let _lock = lock();
@@ -3060,6 +3061,9 @@ mod tests {
                 let mut q = w.query::<&Shown>();
                 let shown = q.single(w).unwrap();
                 let deg = shown.view.ch[ch::STEER] * shown.lock_deg;
+                if frame % 120 == 119 {
+                    assert_eq!(deg > 0.0, right, "{n}: steered to the other side");
+                }
                 let side = usize::from(deg > 0.0);
                 most[side] = most[side].max(deg.abs());
                 let mut q = w.query::<(&SteeringWheelVis, &Transform)>();
@@ -3071,6 +3075,7 @@ mod tests {
                     Transform::from_translation(vis.centre).with_rotation(turn)
                 };
                 assert!(wheel.rotation.angle_between(turned(deg).rotation) < 2e-3);
+                let straight = turned(0.0);
                 let held = turned(deg.signum() * deg.abs().min(fixed));
                 let mut q = w.query::<(&ArmVis, &Transform)>();
                 for (arm, at) in q.iter(w) {
@@ -3099,6 +3104,10 @@ mod tests {
                     if deg.abs() > fixed {
                         let first = *stopped[side][i].get_or_insert(end);
                         assert!(end.distance(first) < 5e-4, "{what}: the hand went on");
+                        // (Which way round, by height alone: Y is up in the car's frame.)
+                        let rise = end.y - straight.transform_point(arm.hand).y;
+                        let up = (Side::BOTH[i] == Side::Left) == (deg > 0.0);
+                        assert_eq!(rise > 0.0, up, "{what}: {:?} hand {rise}", Side::BOTH[i]);
                     }
                 }
             }
@@ -3143,19 +3152,20 @@ mod tests {
     /// How far a hand's place may be from the rim's surface [m]: about a rim's thickness, the
     /// most at which a hand is seen to hold it.
     const HELD: f32 = 0.02;
-    /// How far under the hip point the seat's cushion is met [m]. An assumption: 0.048 to
-    /// 0.095 in the four cars whose seating was worked out by hand (23 December 2026), with
-    /// some room either way; the floor is 0.22 and more under it.
+    /// How far under the hip point the seat's cushion is met [m]. An assumption: 0.034 to
+    /// 0.098 in the six files (25 December 2026), with some room above; the floor at the feet is
+    /// 0.21 and more under it.
     const SEAT: [f32; 2] = [0.03, 0.12];
 
     /// How far to a side of the steering wheel's centre the hip point may be [m]: the driver's
     /// seat is behind the driver's wheel. An assumption: a hand's breadth would be another seat's.
     const ASIDE: f32 = 0.02;
-    /// How far under a foot's marker the floor or a pedal is met [m]. The marker is where the
-    /// figure's `sole_*` comes, which is 3 cm inside the shoe's underside and 5 cm ahead of its
-    /// heel: on a shin that leans by up to 60 degrees the shoe's lowest point is 3 to 6 cm under
-    /// it. An assumption: a centimetre either way of that is seen as resting.
-    const REST: [f32; 2] = [0.02, 0.07];
+    /// How far over the floor or a pedal the lowest point of a posed shoe may be [m]; below nought
+    /// it is in it. An assumption: 2 mm in is not seen, and 2 cm over passes for a foot held on a
+    /// pedal. (The six files have 0.0035 to 0.0049.)
+    const SOLE: [f32; 2] = [-0.002, 0.02];
+    /// From how far over that point the floor is looked for [m], so that a shoe in it is found.
+    const OVER_SOLE: f32 = 0.15;
 
     /// The part of a steering wheel that a limb must keep out of: a round plate as wide as the
     /// wheel and as thick as its rim, with no gaps between the spokes.
@@ -3292,23 +3302,19 @@ mod tests {
                  within {ASIDE}"
             ));
         }
-        let rests = |what: &str, p: Vec3, [least, most]: [f32; 2]| {
-            let met = first_under(&faces, p);
-            println!("{name}: under the {what} {met:?}");
+        // (From `over` above a point down: how far under it the first face that looks up is.)
+        let rests = |what: &str, p: Vec3, over: f32, [least, most]: [f32; 2]| {
+            let met = first_under(&faces, p + over * Vec3::Y).map(|(d, of)| (d - over, of));
+            println!("{name}: under the {what} {met:.4?}");
             let on = met.is_some_and(|(d, _)| (least..=most).contains(&d));
             (!on).then(|| {
                 format!(
-                    "under the {what} the first face that looks up is {met:?} m down, not {least} \
-                     to {most}"
+                    "under the {what} the first face that looks up is {met:.4?} m down, not \
+                     {least} to {most}"
                 )
             })
         };
-        bad.extend(rests("hip point", hip, SEAT));
-        for foot in ["foot_l", "foot_r"] {
-            // (`new` refuses a seat without them.)
-            let at = car.marker(foot).map(|m| m.at.translation);
-            bad.extend(at.and_then(|p| rests(foot, p, REST)));
-        }
+        bad.extend(rests("hip point", hip, 0.0, SEAT));
 
         // The figure that sits there, with the wheel straight and turned as far as its hands go
         // with it: every limb reaches its place.
@@ -3342,7 +3348,8 @@ mod tests {
 
         // Its legs, the wheel straight: each part a round bar about the line from joint to
         // joint, half as thick as its mesh is wide, clear of the wheel; and that line through no
-        // face of the car.
+        // face of the car (the line alone: up to half the limb's width can be in the body
+        // unseen). And its shoes, by the lowest point of each as it is posed.
         let x = rim.iter().flat_map(|t| t.iter()).map(|p| p.x);
         let (lo, hi) = x.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), x| {
             (lo.min(x), hi.max(x))
@@ -3356,6 +3363,13 @@ mod tests {
         let posed = at_turn(0.0);
         for l in CONTRACT.limbs.iter().filter(|l| l.holds.is_none()) {
             for side in Side::BOTH {
+                let shin = figure.index(l.parts[1], Some(side)).unwrap();
+                let (at, shin) = (posed.at[shin], &figure.parts[shin]);
+                let points = shin.mesh.pos.iter();
+                let points = points.map(|p| at.transform_point(Vec3::from(*p)));
+                let lowest = points.min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+                let what = format!("sole of {}", shin.name);
+                bad.extend(rests(&what, lowest, OVER_SOLE, SOLE));
                 for part in l.parts {
                     let part = figure.index(part, Some(side)).unwrap();
                     let (at, part) = (posed.at[part], &figure.parts[part]);
@@ -3405,14 +3419,15 @@ mod tests {
     /// In the game's own file of every driven car, with the figure that sits there:
     /// - the hands hold the steering wheel's rim (`RIM`, `HELD`), each on its own side;
     /// - the hip point is behind the wheel's centre (`ASIDE`) and over the seat's cushion (`SEAT`);
-    /// - the floor or a pedal is under each foot (`REST`);
+    /// - each shoe's lowest point is on the floor or a pedal (`SOLE`);
     /// - legs and arms are long enough for their places, the wheel straight and turned as far as
     ///   the hands go with it, each way;
-    /// - no thigh and no shin is in the steering wheel (`Plate`) or goes through the body or the
-    ///   cabin.
+    /// - no thigh and no shin is in the steering wheel (`Plate`), and its middle line, from joint
+    ///   to joint, goes through no face of the body or the cabin. (The line alone: up to half the
+    ///   limb's width can be in the body unseen.)
     ///
-    /// (Not checked: the head under the roof, the arms against the doors, the knees against the
-    /// dashboard but for the middle of the limb.)
+    /// (Not checked here: the head under the roof, the arms against the doors, the trunk and the
+    /// legs, and the legs in their full thickness. `models/check-seating.py` measures those.)
     #[test]
     fn every_car_seats_its_driver() {
         let _lock = lock();
