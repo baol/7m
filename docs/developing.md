@@ -302,7 +302,8 @@ A preview of the globe the world scene will open
 grid of the world's objects (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
 colour where they are in the cloud and in another where they are on this machine's disk.
 
-- `7m --globe` opens it over the game, which holds still under it; `7m --globe
+- Its key (`globe`, `Mod+KeyG`) and the touch menu open it, not during a timed run
+  (`globe::Ask`); `7m --globe` opens it at the start. The game holds still under it. `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
   kilometres (1.5 to 25,000); with `,jump` after the height the car is driven to that
   place at once. Drag turns the earth, the wheel zooms, the arrow keys and
@@ -323,10 +324,16 @@ colour where they are in the cloud and in another where they are on this machine
   (the Busa: 46 MB, 5 s); `7m --check-world` checks them; `scripts/publish-world.sh`
   uploads them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
   top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
-- What exists is read in the background from the source the game drives the world scene
+- What exists is read in the background from one of two sources, every area of it. The
+  globe starts on the one the game drives the world scene
   from (`world_fetch`: `--baked-url` or `M7_WORLD`, a folder or an http(s) address; else a
   baked world in `assets/world`; else the bucket of `packaging/world.txt`, with its cache
-  in `scenes/world/v10` of the user data folder), every area of the folder. A tile is on this disk when it is in that folder
+  in `scenes/world/v10` of the user data folder). Its switch (Space, or a click) goes to the other
+  side (`world_fetch::Side`, `side`): this machine's is the folder or zip given, else
+  `assets/world`; the online one the address given, else the bucket. `M7_GLOBE_SOURCE=local`
+  or `online` starts it on that side, for a picture. An open world reads from the folder it
+  was opened at for as long as it is held (`world_store::open_at`, `world_fetch::fetched_at`),
+  so the two sources can hold areas of the same name. A tile is on this disk when it is in that folder
   or cache; one that is not is fetched when it is driven to. With the folder `7m --bake-world` writes, the
   globe follows its directories down to the tiles (reading a few kilobytes: no geometry),
   shows every tile listed, in the disk's colour where its file is there and the cloud's
@@ -339,11 +346,12 @@ colour where they are in the cloud and in another where they are on this machine
   `tools/fetch-data.sh globe` fetches the two files into `data/natural-earth/`, and
   `cargo run --release -p m7-scene --example globe_pack` writes the file again and prints
   what it read and made. The same inputs give the same bytes.
-- Without `--globe` nothing of it is made.
+- Nothing of it is made, and nothing read, before it is first opened; the browser's build
+  leaves it out.
   They must be equal (`s2frame::tests::same_numbers_everywhere` holds the native one).
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
-- Fetching and publishing ([world-publishing.md](world-publishing.md)): `world_fetch::get`
+- Fetching and publishing ([world-publishing.md](world-publishing.md)): `Fetcher::get`
   gives an object by its name under the folder of the map format (`v10/`), from
   `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), else from the bucket
   named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v10/`
@@ -451,7 +459,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
-| `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
+| `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); no window |

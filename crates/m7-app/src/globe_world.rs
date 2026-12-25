@@ -46,6 +46,14 @@ pub trait Reader: Send + Sync {
     fn home(&self) -> Option<PathBuf>;
     /// What it is, in words.
     fn name(&self) -> String;
+    /// Whether a directory is the cache's copy, the network not having answered.
+    fn out_of_date(&self) -> bool {
+        false
+    }
+    /// The format of the bricks it reads, by its version folder's name ("v10"), if it knows.
+    fn format(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A version folder (holding `5/`, `9/`, ...): a bake's.
@@ -108,44 +116,57 @@ impl Reader for Folder {
     }
 }
 
-/// This run's source (`world_fetch`): a baked folder, or a download with its cache.
-pub struct Run;
+/// A source of `world_fetch`: a baked folder, a zip, or a download with its cache.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Fetched(pub std::sync::Arc<crate::world_fetch::Fetcher>);
 
-impl Reader for Run {
+#[cfg(not(target_arch = "wasm32"))]
+impl Reader for Fetched {
     fn directories(&self) -> Result<Vec<(Cell, Vec<u8>)>, String> {
-        crate::world_fetch::directories()
+        self.0.directories(&crate::world_fetch::seeds())
     }
     fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
-        crate::world_fetch::get(rel)
+        self.0.get(rel)
     }
     fn tail(&self, rel: &str, n: usize) -> Result<Vec<u8>, String> {
         // A far object of a download is fetched whole: the game reads every one when it
         // opens the world, and from the cache that does not wait.
         if self.fetches() && rel.starts_with(&format!("{FAR_LEVEL}/")) && !self.has(rel) {
-            let b = crate::world_fetch::get(rel)?;
+            let b = self.0.get(rel)?;
             return Ok(b[b.len().saturating_sub(n)..].to_vec());
         }
-        crate::world_fetch::tail(rel, n)
+        self.0.tail(rel, n)
     }
     fn has(&self, rel: &str) -> bool {
-        crate::world_fetch::has(rel)
+        self.0.has(rel)
     }
     fn fetches(&self) -> bool {
-        matches!(
-            crate::world_fetch::source(),
-            Some(crate::world_fetch::Source::Http(_))
-        )
+        matches!(self.0.source(), crate::world_fetch::Source::Http(_))
     }
     fn home(&self) -> Option<PathBuf> {
-        crate::world_fetch::home()
+        Some(self.0.home())
     }
     fn name(&self) -> String {
-        match crate::world_fetch::source() {
-            Some(crate::world_fetch::Source::Folder(p) | crate::world_fetch::Source::Zip(p)) => p.display().to_string(),
-            Some(crate::world_fetch::Source::Http(base)) => format!("{base} (cached)"),
-            None => "no world".into(),
+        use crate::world_fetch::Source;
+        match self.0.source() {
+            Source::Folder(p) | Source::Zip(p) => p.display().to_string(),
+            Source::Http(base) => format!("{base} (cached)"),
         }
     }
+    fn out_of_date(&self) -> bool {
+        self.0.out_of_date()
+    }
+    fn format(&self) -> Option<String> {
+        Some(self.0.format())
+    }
+}
+
+/// What reads a side of the globe's switch, or why it cannot be read.
+pub fn reader_of(side: crate::world_fetch::Side) -> Result<std::sync::Arc<dyn Reader>, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return Ok(std::sync::Arc::new(Fetched(crate::world_fetch::side(side)?)));
+    #[cfg(target_arch = "wasm32")]
+    return Err(format!("no bricks in the browser ({side:?})"));
 }
 
 /// A named place (a town, a village, ...).

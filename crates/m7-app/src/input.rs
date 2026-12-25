@@ -26,6 +26,7 @@ impl Plugin for InputPlugin {
         app.init_resource::<Seat>()
             .init_resource::<FiguresUnsaved>()
             .init_resource::<crate::globe_jump::Going>()
+            .init_resource::<crate::globe::Ask>()
             .add_systems(Last, save_figures_on_exit.in_set(bevy::app::OnAppExitSystems))
             .add_systems(
                 Update,
@@ -503,10 +504,11 @@ pub(crate) fn act(
     runs: Res<crate::course_run::Runs>,
     mut going: ResMut<crate::globe_jump::Going>,
     // (One parameter for these: a system takes at most 16.)
-    (mut run_ask, mut start_ask, mut reset_ask): (
+    (mut run_ask, mut start_ask, mut reset_ask, mut globe_ask): (
         ResMut<crate::course_run::RestartAsk>,
         ResMut<crate::course_run::StartAsk>,
         ResMut<crate::course_run::ResetAsk>,
+        ResMut<crate::globe::Ask>,
     ),
 ) {
     let asked = seat.frame();
@@ -587,6 +589,12 @@ pub(crate) fn act(
                 info!("G: {text}");
             }
             scene_msg.toast(text, scene_msg_now(&time) + seconds);
+        }
+    }
+    // (The open globe reads its key itself, `globe::toggle`: the game holds still under it.)
+    if pressed(Function::Globe) && live {
+        if let Err(e) = globe_ask.open(&runs) {
+            scene_msg.toast(e, scene_msg_now(&time) + 6.0);
         }
     }
     if pressed(Function::InputAids) {
@@ -1198,6 +1206,7 @@ mod tests {
         w.init_resource::<crate::course_run::RestartAsk>();
         w.init_resource::<crate::course_run::StartAsk>();
         w.init_resource::<crate::globe_jump::Going>();
+        w.init_resource::<crate::globe::Ask>();
         w.init_resource::<crate::name_prompt::NamePrompt>();
         w.init_resource::<crate::records_pane::RecordsPane>();
         w.init_resource::<crate::esc::QuitCard>();
@@ -1268,6 +1277,23 @@ mod tests {
         w.resource_mut::<ButtonInput<KeyCode>>().press(k);
         run_input(w);
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    }
+
+    /// Cmd-G asks for the globe and leaves the scene; during a timed run it says why not, as
+    /// G does.
+    #[test]
+    fn the_globe_s_key_asks_for_it() {
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        let scene = w.resource::<crate::SimRes>().0.scene;
+        press_cmd(&mut w, KeyCode::KeyG);
+        assert_ne!(*w.resource::<crate::globe::Ask>(), Default::default());
+        assert_eq!(w.resource::<crate::SimRes>().0.scene, scene);
+        w.insert_resource(crate::globe::Ask::default());
+        w.resource_mut::<crate::course_run::Runs>().card_up = true;
+        press_cmd(&mut w, KeyCode::KeyG);
+        assert_eq!(*w.resource::<crate::globe::Ask>(), Default::default());
+        assert_eq!(w.resource::<crate::control::ControlUi>().toasts.len(), 1);
     }
 
     /// The car away from the start, and a cone knocked over (moved 3 m up).

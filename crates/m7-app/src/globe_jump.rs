@@ -48,10 +48,16 @@ pub const ROAD_REACH: f64 = 1500.0;
 /// tiles round the place are some megabytes to fetch).
 pub const GIVE_UP: f64 = 90.0;
 
+/// Farther than this from the place, the car has been driven off [m] (a choice: about a
+/// car's length).
+const DRIVEN_OFF: f64 = 5.0;
+
 /// A jump under way: where to (the world frame's metres), and since when [s, real time].
 #[derive(Resource, Default)]
 pub struct Jump {
     pending: Option<([f64; 2], f64)>,
+    /// The scene it was asked in (`Sim::scene_gen`).
+    scene: u32,
     /// The jump goes to a challenge's start box: the compass bearing [deg] the car faces
     /// there, put down on the place itself, not on the nearest road.
     heading: Option<f64>,
@@ -217,15 +223,17 @@ pub fn next_place(sim: &mut crate::sim::Sim) -> Option<Result<String, String>> {
     Some(go_to(sim, &stop))
 }
 
-/// The first half: the world scene, the car at the place (latitude, longitude [deg]).
+/// The first half: the world scene of the bricks at `root` (the source the globe shows), the
+/// car at the place (latitude, longitude [deg]).
 /// Returns the place in the world frame's metres, or why not (nothing has changed then,
 /// except that the world scene may have become the scene).
-pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], String> {
+pub fn start(sim: &mut crate::sim::Sim, root: &std::path::Path, latlon: [f64; 2]) -> Result<[f64; 2], String> {
     // The area the place is in, found from the folder's directories alone; only that area
     // is opened (as the scene, on its own frame), not first another one.
-    let areas = match (&sim.world, sim.scene) {
-        (Some(w), SceneId::World) => w.areas.clone(),
-        _ => crate::world_store::areas()?,
+    let open = sim.world.as_ref().filter(|w| sim.scene == SceneId::World && w.root == root);
+    let areas = match open {
+        Some(w) => w.areas.clone(),
+        None => crate::world_store::areas_of(root)?,
     };
     let Some((area, _)) = area_for(&areas, latlon) else {
         return Err(format!(
@@ -233,9 +241,9 @@ pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], St
             FRAME_REACH / 1000.0
         ));
     };
-    if sim.scene != SceneId::World || sim.world.as_ref().is_none_or(|w| w.area != area) {
-        info!("globe: the place is in {area}: its frame and ground");
-        sim.set_world_area(&area)?;
+    if open.is_none_or(|w| w.area != area) {
+        info!("globe: the place is in {area} of {}: its frame and ground", root.display());
+        sim.set_world_at(root, &area)?;
         info!("scene: {} ({area})", SceneId::World.label());
     }
     let w = sim.world.clone().ok_or("the world scene is not open")?;
@@ -269,12 +277,14 @@ pub fn area_for(
 pub fn ask(
     sim: &mut crate::sim::Sim,
     jump: &mut Jump,
+    root: &std::path::Path,
     latlon: [f64; 2],
     heading: Option<f64>,
     now: f64,
 ) -> Result<(), String> {
-    let p = start(sim, latlon)?;
+    let p = start(sim, root, latlon)?;
     jump.pending = Some((p, now));
+    jump.scene = sim.scene_gen;
     jump.heading = heading;
     jump.landed = None;
     info!(
@@ -322,8 +332,11 @@ pub fn land(
         return;
     };
     let sim = &mut sim.0;
-    let Some(w) = sim.world.clone() else {
-        // (the scene was changed meanwhile)
+    // The globe closed on the way (Esc), the game runs: once the player has gone elsewhere
+    // (another scene, another place, or driven off) the car is no more the jump's.
+    let car = sim.ground_place();
+    let gone = sim.scene_gen != jump.scene || (car[0] - p[0]).hypot(car[1] - p[1]) > DRIVEN_OFF;
+    let Some(w) = sim.world.clone().filter(|_| !gone) else {
         jump.pending = None;
         return;
     };
@@ -414,7 +427,7 @@ pub fn land(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The baked world of the tests (`M7_WORLD`), if set. Without it the world's source
@@ -422,7 +435,7 @@ mod tests {
     /// network.
     fn world() -> Option<std::sync::Arc<crate::world_store::World>> {
         std::env::var_os("M7_WORLD")?;
-        crate::world_store::world(None).ok()
+        crate::world_store::world().ok()
     }
 
     /// A place goes to the area whose frame's point is nearest, within the reach of one
@@ -473,7 +486,7 @@ mod tests {
         let s = w.directory.start;
         let want = [s[0] + 200.0, s[1] - 220.0];
         let latlon = s2cell::latlon_of_xyz(w.frame.xyz(want[0], want[1]));
-        let p = start(&mut sim, latlon).unwrap();
+        let p = start(&mut sim, &w.root, latlon).unwrap();
         assert!(
             (p[0] - want[0]).hypot(p[1] - want[1]) < 0.01,
             "{p:?} for {want:?}"
@@ -481,7 +494,7 @@ mod tests {
         assert_eq!(sim.scene, SceneId::World);
         // The store reads the ground round the place (every tile in the road's reach:
         // the globe's list of what is on disk is the folder's own).
-        let disk = crate::globe_world::list(&crate::globe_world::Run).on_disk;
+        let disk = crate::globe_world::list(&crate::globe_world::Fetched(crate::world_fetch::side(crate::world_fetch::own_side()).unwrap())).on_disk;
         assert!(!ground_is_there(&w, &disk, p) || w.terrain.loaded().len() > 4);
         let t0 = std::time::Instant::now();
         while !ground_is_there(&w, &disk, p) {
@@ -558,7 +571,7 @@ mod tests {
         assert!(tried >= 10, "{tried} landings tried");
         // Any place of the frame beyond its reach is refused.
         let far_away = s2cell::latlon_of_xyz(w.frame.xyz(40_000.0, 0.0));
-        assert!(start(&mut sim, far_away).is_err());
+        assert!(start(&mut sim, &w.root, far_away).is_err());
     }
 
     /// Bricks round Riva and Arco cut from the Busa's scene file (its ground as measured
@@ -707,7 +720,7 @@ mod tests {
 
     /// The ground round the car read, then the car where it was put: at latitude and
     /// longitude, or why it is not on the ground.
-    fn standing(sim: &mut crate::sim::Sim) -> Result<[f64; 2], String> {
+    pub(crate) fn standing(sim: &mut crate::sim::Sim) -> Result<[f64; 2], String> {
         let t0 = std::time::Instant::now();
         while sim.world_place.is_some() || sim.world_hold {
             if t0.elapsed().as_secs() > 120 {
@@ -736,7 +749,7 @@ mod tests {
     }
 
     /// The distance between two places on the earth [m].
-    fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    pub(crate) fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
         let (a, b) = (s2cell::xyz_of_latlon(a[0], a[1]), s2cell::xyz_of_latlon(b[0], b[1]));
         6_371_000.0 * (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
     }
@@ -855,11 +868,11 @@ mod tests {
             sim.reset_to_start(0);
             assert!(apart(standing(&mut sim).unwrap(), at) < ROAD_REACH, "{name}, started again");
         }
-        start(&mut sim, at[0]).unwrap();
+        start(&mut sim, &root, at[0]).unwrap();
         assert!(apart(standing(&mut sim).unwrap(), at[0]) < ROAD_REACH, "a jump");
         // (nowhere: refused, the car and its start as they were)
         let kept = sim.cars[0].start_at.clone();
-        assert!(sim.set_start(0, "East Town").is_err() && start(&mut sim, [41.9, 12.5]).is_err());
+        assert!(sim.set_start(0, "East Town").is_err() && start(&mut sim, &root, [41.9, 12.5]).is_err());
         assert_eq!(sim.cars[0].start_at, kept);
 
         // The north's far heights gone: it cannot be opened, and the car, its start and the

@@ -2007,7 +2007,7 @@ pub(crate) mod tests {
 
     /// `made_up_area` with its ground's shape moved by `by` [m] (the same ground at another
     /// place of the frame).
-    fn made_up_area_moved(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64), by: [f64; 2]) -> (RoadScene, Scene, S2Frame) {
+    pub(crate) fn made_up_area_moved(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64), by: [f64; 2]) -> (RoadScene, Scene, S2Frame) {
         let made_up_height = |x: f64, z: f64| made_up_height(x - by[0], z - by[1]);
         use m7_scene::format::{CoverGrid, FrameRec, Grid, Road, RoadKind, RoadSample, RoughSpec, Tree, WorldExt};
         let f = S2Frame::of(&t);

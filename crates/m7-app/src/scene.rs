@@ -85,8 +85,8 @@ impl SceneId {
             return false;
             #[allow(unreachable_code)]
             // (a baked folder; or the bucket, once its first directory is in the cache: the
-            // scene key does not wait for the network)
-            return crate::world_fetch::ready();
+            // scene key does not wait for the network; or the world open last)
+            return crate::world_store::is_open() || crate::world_fetch::ready();
         }
         match self.file() {
             None => true,
@@ -97,8 +97,8 @@ impl SceneId {
         }
     }
     /// Whether the scene is offered (the next-scene key, the touch menu): the world scene,
-    /// a beta, only when this run asked for it (`--scene world`, `--globe`, `--baked-url`:
-    /// `ask_for_world`); every other scene always.
+    /// a beta, only when this run asked for it (`--scene world`, `--globe`, `--baked-url`, a
+    /// place driven to from the globe: `ask_for_world`); every other scene always.
     pub fn offered(self) -> bool {
         self != SceneId::World || WORLD_ASKED.load(std::sync::atomic::Ordering::Relaxed)
     }

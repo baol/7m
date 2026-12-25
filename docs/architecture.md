@@ -519,7 +519,12 @@ Points that hold the design together:
   challenges' start boxes from their own list, and G (`globe_jump::next_stop`, `go_to`; to another area `Going`, which names it on the screen first) and
   `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
   for the others, and with no list, the headers' places are used.
-  The globe lists such a folder through the same door
+  The globe shows one of two sources, this machine's bricks or the online ones
+  (`world_fetch::Side`), each read by a `Fetcher` of its own; a jump opens its world at that
+  source's folder (`globe_jump::start` → `Sim::set_world_at` → `world_store::open_at`, kept by
+  folder and area), and every read of an open world goes by its own folder
+  (`world_store::read_object` → `world_fetch::fetched_at`).
+  The globe lists a folder of scene bricks through the same door
   (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
   on this disk, with no per-second disk check. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
@@ -608,8 +613,8 @@ have shadow cascades, each its own; `quality` drops the cascades Bevy builds for
 that never draw them (the 2D ones, and the minimap's) before they are culled. What one view
 must not see of another's is on layers too: a view's 3D camera sees the world's layer 0 and
 its own (`views::eye_layer`: its painted dome, centred on it), its map's camera the flat
-light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees the
-flat light's layer alone, so no dome.
+light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees a
+layer of its own (`globe::LAYER`), which nothing of the world is on.
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what

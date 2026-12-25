@@ -26,7 +26,7 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
         "start",
         "only with the force feedback on, which `main` leaves off there (`FfbPlugin::enabled`)",
     ),
-    ("m7-app/globe.rs", "build", GLOBE),
+    ("m7-app/globe.rs", "read", GLOBE),
     ("m7-app/globe_top.rs", "*", GLOBE),
     ("m7-app/globe_world.rs", "side_by_side", GLOBE),
     ("m7-app/world_store.rs", "open_with", WORLD),
@@ -49,7 +49,7 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
 
 const WORLD: &str =
     "only with a world shown; the web build has none (`SceneId::available`, `web::start`)";
-const GLOBE: &str = "only with --globe, which the page does not pass on (`web::OPTIONS`)";
+const GLOBE: &str = "only with the globe, which `main` leaves out of the browser's build";
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
 const TOOL: &str =

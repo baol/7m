@@ -1561,7 +1561,7 @@ pub(crate) mod tests {
         let mut sim = world_sim(&w);
         sim.reset_to_start(0);
         settle(&mut sim);
-        let p = crate::globe_jump::start(&mut sim, latlon).expect("the dive asked for");
+        let p = crate::globe_jump::start(&mut sim, &root, latlon).expect("the dive asked for");
         let w = sim.world.clone().unwrap();
         // (the globe's own gate, Enter, and its list of the tiles on this disk)
         let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));

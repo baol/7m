@@ -375,11 +375,18 @@ pub struct NoteMode {
     clean_captured: Arc<AtomicBool>,
     pins_captured: Arc<AtomicBool>,
     out: Option<Out>,
+    /// The game holds still for the notes (over the globe it did before, and does after).
+    froze: bool,
 }
 
 impl NoteMode {
     pub fn idle(&self) -> bool {
         self.phase == Phase::Idle
+    }
+
+    /// The picture is on the screen for its notes.
+    pub fn holds(&self) -> bool {
+        matches!(self.phase, Phase::Active | Phase::Capture)
     }
 
     /// Start note mode on a screenshot just taken; `captured` turns true once the clean
@@ -444,6 +451,7 @@ fn notes_update(
         Phase::Active => {
             if !flags.frozen {
                 flags.frozen = true;
+                nm.froze = true;
                 vt.pause();
                 freeze_log("frozen", &sim.0);
             }
@@ -475,7 +483,7 @@ fn notes_update(
             };
             if nm.pins.len() == 0 {
                 ui.toasts.push((shot.toast.clone(), now + 5.0));
-                unfreeze(&mut flags, &mut vt, &sim.0);
+                unfreeze(&mut nm.froze, &mut flags, &mut vt, &sim.0);
                 nm.shot = None;
                 nm.phase = Phase::Idle;
                 BUSY.store(false, Ordering::SeqCst);
@@ -508,7 +516,7 @@ fn notes_update(
                 };
                 info!("{msg}");
                 ui.toasts.push((msg, now + TOAST_S));
-                unfreeze(&mut flags, &mut vt, &sim.0);
+                unfreeze(&mut nm.froze, &mut flags, &mut vt, &sim.0);
                 nm.shot = None;
                 nm.phase = Phase::Idle;
                 BUSY.store(false, Ordering::SeqCst);
@@ -534,7 +542,7 @@ fn notes_update(
                             .push("the picture with the pins was not captured".into());
                     }
                 }
-                unfreeze(&mut flags, &mut vt, &sim.0);
+                unfreeze(&mut nm.froze, &mut flags, &mut vt, &sim.0);
                 nm.phase = Phase::Writing;
                 nm.frames = 0;
             }
@@ -591,8 +599,8 @@ fn notes_update(
     }
 }
 
-fn unfreeze(flags: &mut crate::UiFlags, vt: &mut Time<Virtual>, sim: &crate::sim::Sim) {
-    if flags.frozen {
+fn unfreeze(froze: &mut bool, flags: &mut crate::UiFlags, vt: &mut Time<Virtual>, sim: &crate::sim::Sim) {
+    if std::mem::take(froze) {
         flags.frozen = false;
         vt.unpause();
         freeze_log("resumed", sim);

@@ -1170,15 +1170,15 @@ fn run(args: Vec<String>) {
     if let Some(v) = arg_value(&args, "--show-vehicle") {
         vehicles::install_show(&mut app, &v);
     }
-    // `--globe [LAT,LON,KM[,jump]]`: the world scene's globe, open over the game from the start
-    // (a preview until the world scene opens it itself). Without the option nothing of
-    // it is made.
-    if args.iter().any(|a| a == "--globe") {
+    // The world scene's globe, which its key opens; `--globe [LAT,LON,KM[,jump]]`: open over
+    // the game from the start. Nothing of it is made before it opens. (No bricks in the
+    // browser, and no globe.)
+    if !cfg!(target_arch = "wasm32") {
         let (view, jump) = arg_value(&args, "--globe")
             .and_then(|v| globe::View::parse_option(&v).ok())
             .unwrap_or((globe::View::START, false));
         app.add_plugins(globe::GlobePlugin {
-            open: Some(view),
+            open: args.iter().any(|a| a == "--globe").then_some(view),
             jump,
         });
     }

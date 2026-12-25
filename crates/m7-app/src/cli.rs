@@ -374,7 +374,7 @@ pub static OPTIONS: &[Opt] = &[
         about: "Start in this world. A road scene needs its baked file (scripts/fetch-scenes.sh,\n\
                 docs/real-roads.md); without it 7m stops with an error. world, the baked bricks\n\
                 read over the network, is a beta: offered (G) only when asked for, by this,\n\
-                --globe or --baked-url.",
+                --globe or --baked-url, or a place driven to from the globe.",
         values: scene_values,
         default: "lot",
         needs: None,
@@ -1514,8 +1514,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Optional("LAT,LON,KM[,jump]"),
         group: Group::Tools,
-        about: "Open the world scene's globe over the game (a beta, offered with the other scenes\n\
-                this run): the earth, the grid of the world's objects and the bricks that exist\n\
+        about: "Start with the world scene's globe open over the game (a beta; in the game Cmd-G\n\
+                or Ctrl-G opens it): the earth, the grid of the world's objects and the bricks that exist\n\
                 (docs/developing.md). LAT,LON,KM puts\n\
                 the camera over a place at a height; with ,jump the car is driven to that place\n\
                 at once, as a click and Enter do. Esc closes it.",

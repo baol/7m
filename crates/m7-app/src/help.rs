@@ -251,24 +251,30 @@ pub const PANELS: Section = Section {
     ],
 };
 
-/// The world scene's globe (a beta, `--globe`): keys while it is open (`globe.rs`). Not in
+/// The world scene's globe (a beta): its key, and those while it is open (`globe.rs`). Not in
 /// the web build, which has no world scene yet.
 pub const GLOBE: Section = Section {
     title: "GLOBE (BETA)",
-    note: Some("7m --globe; keys while it is open:"),
+    note: Some("choose where to drive; Esc closes it too"),
     rows: &[
+        desktop(&[Act(Function::Globe)], "open / close the globe"),
         desktop(&[Word("drag")], "turn the earth; arrow keys too"),
         desktop(
             &[Fixed(Function::GlobeIn), Fixed(Function::GlobeOut)],
             "closer / farther; mouse wheel too",
         ),
-        desktop(&[Word("click")], "choose a place"),
-        desktop(&[OneFixed(Function::GlobeDrive)], "drive there"),
+        desktop(
+            &[Word("click"), OneFixed(Function::GlobeDrive)],
+            "choose a place / drive there",
+        ),
         desktop(
             &[Fixed(Function::GlobeNextArea)],
             "over the next area's start",
         ),
-        desktop(&[Fixed(Function::Back)], "close the globe"),
+        desktop(
+            &[Fixed(Function::GlobeSource)],
+            "bricks: this machine / online",
+        ),
     ],
 };
 
@@ -1540,7 +1546,10 @@ mod tests {
         );
         assert_eq!(expand(find("replay speed"), &m), [cap(UP), cap(DOWN)]);
         // (The numpad's Enter is Enter.)
-        assert_eq!(expand(find("drive there"), &m), [cap("Enter")]);
+        assert_eq!(
+            expand(find("choose a place / drive there"), &m),
+            [Item::Word("click".into()), cap("Enter")]
+        );
         // The car's own control, the start and the run's restart, by default.
         let m = KeyMap::default();
         assert_eq!(
