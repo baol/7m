@@ -633,10 +633,10 @@ and in Sarro).
 - The panorama has no Copernicus tile N38 E015: its far north-east corner (from about
   30 km away, the land north of 38 N and east of 15 E) is missing and shows as sea,
   as does the lowest metre and a half of the plain of Catania.
-- G stops at Sarro, on a level shoulder of the road 330 m along from the village's old stop,
-  and not at
-  Zafferana Etnea, where the road climbs at 6 % right at the end barrier; the jump from the
-  globe reaches it.
+- G stops at Sarro on the one level stretch of the road there, 330 m along from the
+  village's old stop, with the car in its lane beside the centre line, and not at Zafferana
+  Etnea, where the road climbs at 6 % right at the end barrier; the jump from the globe
+  reaches it.
 - Zafferana's streets are not drivable beyond 260 m from the route.
 
 ## The lot at sea
