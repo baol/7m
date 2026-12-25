@@ -717,7 +717,7 @@ pub struct Globe {
 }
 
 impl Globe {
-    fn new(open: Option<View>, jump_at_start: bool, side: Side) -> Globe {
+    pub(crate) fn new(open: Option<View>, jump_at_start: bool, side: Side) -> Globe {
         Globe {
             open: open.is_some(),
             view: open.unwrap_or(View::START).clamped(),
