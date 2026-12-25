@@ -2052,7 +2052,9 @@ fn spawn_lot_marks(
 /// file (`circuit.json`, `yard.json`) when those files exist. Its start line: the
 /// course's line (the loop's, between its posts), or, for a course that starts on leaving
 /// the box (the yard's), the box's exit edge. A list whose box lies more than
-/// `course_view::LIST_BOX_OFF` from the course's, which the run judges, is reported.
+/// `course_view::LIST_BOX_OFF` from the course's, which the run judges, is reported and
+/// the box is drawn where it is judged, so its paint and its start line are where the
+/// clock starts.
 pub(crate) fn lot_start(
     place: crate::courses::Place,
     ch: &crate::challenges::Challenge,
@@ -2064,15 +2066,29 @@ pub(crate) fn lot_start(
     let sb = course.start_box;
     let judged = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
     let off = (judged[0] - m.box_at[0]).hypot(judged[1] - m.box_at[1]);
-    if off > crate::course_view::LIST_BOX_OFF {
+    let mid_at = if off > crate::course_view::LIST_BOX_OFF {
         warn!(
-            "the list's start box for {} is {off:.1} m off its course's, which is judged",
+            "the list's start box for {} is {off:.1} m off its course's, which is judged: \
+             drawn where it is judged",
             place.key()
+        );
+        judged
+    } else {
+        m.box_at
+    };
+    let q = std::f64::consts::FRAC_PI_2;
+    let quarter = (m.box_yaw / q).round() * q;
+    if (m.box_yaw - quarter).abs() > 1e-6 {
+        warn!(
+            "the list turns {}'s start box {:.1} degrees, not a quarter turn: its course's box \
+             is drawn whole round it",
+            place.key(),
+            m.box_yaw.to_degrees()
         );
     }
     let (side, turn) = (ch.board)(sb);
     let size = turned_size(sb, m.box_yaw);
-    let mid = frame(m.box_at);
+    let mid = frame(mid_at);
     let line = match course.start {
         crate::courses::Start::Line(l) => Some(l.map(frame)),
         crate::courses::Start::Box(_) => Some(exit_edge(mid, m.box_yaw, size)),
@@ -3561,5 +3577,33 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("; "));
+    }
+
+    /// A list whose lot box lies further than `LIST_BOX_OFF` from its course's is drawn
+    /// where the run judges it: the box and its start line where the clock starts, the flag
+    /// where the list puts it.
+    #[test]
+    fn a_lot_box_moved_in_the_list_is_drawn_where_it_is_judged() {
+        let list = crate::challenge_list::list();
+        let courses = crate::courses::courses(0);
+        for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
+            let m = list
+                .iter()
+                .find(|e| e.id == place.key())
+                .and_then(|e| e.marks(None))
+                .expect("each lot challenge listed");
+            let sb = course.start_box;
+            let judged = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
+            let at = |box_at| {
+                let marks = crate::challenge_list::Marks { box_at, ..m };
+                lot_start(place, ch, course, marks, None)
+            };
+            let (exact, moved) = (at(judged), at([judged[0] + 3.0, judged[1]]));
+            assert!(
+                exact.mid == judged && moved.mid == judged && moved.line == exact.line,
+                "{}: the box moved with a list 3 m off its course",
+                place.key()
+            );
+        }
     }
 }
