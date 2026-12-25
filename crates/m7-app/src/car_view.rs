@@ -3,8 +3,8 @@
 //! strain-coloured frame from `deformed_nodes` / `tube_strain` (the roadster's spaceframe, the
 //! others' unibody as its equivalent beam frame).
 //!
-//! The roadster and the hatchback 4x4 are drawn from their model files alone (`Body::File`,
-//! `model_car`); the other cars have a body and a cabin in code too (`Body::Vehicle`).
+//! The roadster, the hatchback 4x4 and the bus are drawn from their model files alone
+//! (`Body::File`, `model_car`); the other cars have a body and a cabin in code too (`Body::Vehicle`).
 
 use crate::camera::{CamState, MainCamera};
 use crate::figure::LimbRule;
@@ -2279,18 +2279,22 @@ mod tests {
         println!("inside rear drawn off the ground in {lifted} frames, up to {:.1} mm", lift_max * 1000.0);
     }
 
-    /// The bus as drawn: the driven body of its own on the physics' four wheels (no axle
+    /// The bus as drawn from its file: on the physics' four wheels (no axle
     /// part: the swing axles' wheels follow their own poses, camber and all), its model
     /// frame on the physics' wheel centres and its ground within 25 mm of the road under
-    /// the settled bus, the cabin's eye where `bus_cabin::eye` says; one dial, the
+    /// the settled bus, the cockpit camera's eye where the file has it; one dial, the
     /// speedometer to 120 km/h, and no rev counter; the wheel turns with the steering
     /// (2.8 turns lock to lock), the lever is there; driven off screen (up through three
     /// gears, a turn, a stop) the wheels are drawn where the physics puts them every
     /// frame and the needle shows the road speed; no more links than the replay keeps.
     #[test]
     fn bus_drawn_where_physics_says() {
-        use crate::cars::bus_cabin as bc;
         let mut app = app(CarKind::Bus);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Bus));
+        let place = |name: &str| {
+            let n = file.nodes.iter().find(|n| n.name == name).unwrap();
+            Vec3::from(crate::glb::axes::vector_back(n.translation))
+        };
         {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -2304,7 +2308,7 @@ mod tests {
             assert_eq!(q.iter(w).count(), 1);
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
-            let off = sw.centre - bc::wheel_place().0;
+            let off = sw.centre - place("steering_wheel");
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4)
@@ -2321,16 +2325,13 @@ mod tests {
                 .sum::<Vec3>()
                 / 4.0;
             let want = phys - model;
-            let o = bc::model_offset();
+            let o = assets_of(w).offset;
+            assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!(
-                (off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0,
-                "{off:?} {o:?}"
-            );
-            assert!(
-                (o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004,
+                (o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004,
                 "{o:?} {want:?}"
             );
-            let ground = pose.translation.vector.y as f32 + o[1];
+            let ground = pose.translation.vector.y as f32 + o.y;
             let mut links = Vec::new();
             sim.cars[0].car.links(&mut links);
             println!(
@@ -2340,9 +2341,12 @@ mod tests {
             );
             assert!(ground.abs() < 0.025, "{ground}");
             assert!(links.len() <= crate::rewind::NLINK);
-            let eye = Vec3::from_array(bc::eye()) - Vec3::new(o[0], o[1], 0.0);
-            assert!((eye - bc::EYE_MODEL).length() < 1e-6);
-            assert_eq!(CarKind::Bus.camera().eye, bc::eye());
+            // (The car table's eye, which stands in where no car is drawn, is the file's.)
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
+            let table = Vec3::from_array(CarKind::Bus.camera().eye);
+            assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut turned, mut max_kmh, mut camber) =
             (0.0f32, 0.0f32, [f32::INFINITY, f32::NEG_INFINITY]);

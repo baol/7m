@@ -49,6 +49,8 @@ mod controls_parity;
 mod crash_tests;
 mod drawer;
 #[cfg(test)]
+mod driver_view_tests;
+#[cfg(test)]
 mod drift_eval;
 mod drivelog;
 #[cfg(not(target_arch = "wasm32"))]

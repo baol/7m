@@ -2908,7 +2908,7 @@ pub(crate) mod tests {
         for d in ["parked", "cars"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
-        let bus = glb::write(&with_a_driver(driven_scene(CarKind::Bus)));
+        let bus = glb::write(&driven_scene(CarKind::Bus));
         std::fs::write(dir.join("cars/bus.glb"), &bus).unwrap();
         let berta = |dir: &Path| {
             let got = load(dir).unwrap_or_else(|e| panic!("{e}"));

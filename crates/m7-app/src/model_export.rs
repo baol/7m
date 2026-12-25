@@ -502,7 +502,7 @@ struct Cut {
 /// the body (triangles joined by their corners, `Pieces`) that lies wholly in the box is the
 /// attachment's. The boxes are measured on the models, about a centimetre round each part;
 /// how much each must find is in the tests. A model that has none of these parts, or has one
-/// in one piece with something else, has no row: the van parked and the sports saloon.
+/// in one piece with something else, has no row: the van and the sports saloon.
 fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
     let mut out = Vec::new();
     let mut one = |name, lo: [f32; 3], hi: [f32; 3]| out.push(Cut { name, lo, hi });
@@ -522,11 +522,6 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
         Some(VehicleKind::Piera) => {
             one("mirror_l", [0.54, 0.90, -0.63], [0.58, 0.97, -0.55]);
             pair(&mut one, WIPERS, [0.65, 0.92, 0.07], [0.745, 1.03, 0.31]);
-        }
-        Some(VehicleKind::Berta) if driven => {
-            pair(&mut one, MIRRORS, [1.82, 1.20, 0.82], [1.91, 1.45, 1.06]);
-            pair(&mut one, WIPERS, [1.99, 1.25, 0.09], [2.02, 1.27, 0.55]);
-            one("tailpipe", [-2.15, 0.27, 0.33], [-1.98, 0.34, 0.43]);
         }
         Some(VehicleKind::Paciosa) => {
             pair(&mut one, MIRRORS, [0.65, 0.88, 0.68], [0.75, 0.96, 0.78]);
@@ -1500,10 +1495,6 @@ mod tests {
                 CarKind::Paciosa,
                 "mirror_l 12, mirror_r 12, wiper_l 8, wiper_r 8, tailpipe 8",
             ),
-            (
-                CarKind::Bus,
-                "mirror_l 32, mirror_r 32, wiper_l 8, wiper_r 8, tailpipe 8",
-            ),
         ] {
             let m = driven(kind, None).unwrap();
             assert_eq!(found(&m), want, "{}", kind.key());
@@ -1636,7 +1627,6 @@ mod tests {
             (CarKind::Piera, Some("red"), "", None),
             (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
             (CarKind::Paciosa, Some("mustard"), "", None),
-            (CarKind::Bus, Some("sea_blue"), "", None),
         ] {
             let n = kind.key();
             let app = car_view::windowless(kind);

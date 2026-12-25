@@ -1632,8 +1632,9 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   tyres from the ground) up, except ahead of the front wheels, where the body's lower
   edge is its front lower edge (the fifth figure of the piece: the drawn body's lowest
   point there across the middle 0.8 m of its width, measured on each car's mesh, from
-  0.12 m on la Scheggia to 0.40 m on la Paciosa; two are under their modelled bodies: il
-  Camoscio's, 0.285 m, by 45 mm, and la Scheggia's by 9 mm). It meets the cone with a face (a rim
+  0.12 m on la Scheggia to 0.40 m on la Paciosa; three are off their modelled bodies: il
+  Camoscio's, 0.285 m, is 45 mm under it and la Scheggia's 9 mm, and il Bus's, 0.386 m, is
+  86 mm over it, whose floor reaches forward to the bumper). It meets the cone with a face (a rim
   point or the tip inside the box, pushed out through the nearest side or the
   underside) or with a lower edge on the flank (the flank's normal at the edge's
   deepest point). A bumper edge above the base therefore presses the cone away and
@@ -2850,70 +2851,56 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 `cars/bus.rs` is the bus's game side; its limits:
 
-- The body is the parked van's shape and size, built again by a builder of its own
-  (`vehicles::build_driven_bus`): 4.28 m long as the physics, 1.72 m wide over the panels
-  and bumpers (the published width is 1.75 m) and 1.94 m high (1.925 m), on the physics'
-  wheelbase with tracks of 1.37 and 1.36 m (1.375 and 1.360 m). It is an original shape
-  made from published outside dimensions and by eye; no drawing was measured. The driven
-  shell (`vehicles::bus_shell`) is the parked one's sections with the sills at the
-  physics' 0.300 m (the parked van's are drawn at 0.24 m), the valances under the bumpers
-  at the physics' panel feet (0.40 m) and a front that rounds in more gently; the front
-  panel stands out 45 mm at its middle (by eye). The parked vans are unchanged (a hash
-  test holds every colour's mesh), and the driven body's own meshes are recorded the
-  same way.
-- It costs 1666 triangles without its wheels, more than the about 1500 asked of a body
-  (the parked van is 1477 with its wheels): the panes' frames and rubber, the rounded
-  front panel, the door lines and what is under the tail make the difference. Its cabin
-  is another 1648 (the reveals round every pane and the floor's step are in it). An
-  offscreen cockpit picture on the coast road ran at the same frame rate as la Paciosa's
-  from the same place (145 and 138 frames a second on the machine it was made on); the
-  frame-rate bench was not run.
-- Under the tail the gearbox and the engine are drawn as two blocks with their
-  undersides at the physics' contact points for them (0.34 and 0.25 m over the road) and
-  a silencer across behind; their shapes are placeholders. The lowest point of the bus
-  is the front axle's lower tube (0.22 m, the published 225 mm), which is drawn only as
-  the physics' links, as dark rods, like every car's suspension.
+- It is drawn from its file alone (`assets/models/cars/bus.glb`, `car_view::Body::File`):
+  4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
+  width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
+  made from published outside dimensions and by eye; no drawing was measured. Its sills
+  are at the physics' 0.300 m. The parked vans are la Berta's own file (1477 triangles
+  with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
+- It is 2399 triangles: 1082 the body, 22 the glass, 392 the four wheels and 903 the
+  cabin with its steering wheel, lever and needle.
+- The lowest point of the bus is the front axle's lower tube (0.22 m, the published 225
+  mm), which is drawn only as the physics' links, as dark rods, like every car's
+  suspension.
 - The wheels are parts on the physics' wheel poses, so the swing axles' camber shows:
   the drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says`
   prints the range over a short drive). The model's frame is put on the physics' wheel
   centres at spawn; they sit 14 mm lower than the model's 0.335 m (the tyres'
   deflection), so the driven body stands 14 mm lower than a parked one. The wheels are
   drawn at the physics' tyre size (7.00-14).
-- The glass is the driven cars' one-sided blended glass with a tint of its own
-  (`vehicles::BUS_GLASS_TINT`, about a fifth opaque, by eye). The screen's corner
-  pillars are the parked van's: the cab doors' glass ends upright where the screen
-  leans back, which leaves a pillar that widens towards its foot.
-- The contact outline (`contact::CarShape`) is the drawn body's box from the sills to
-  the roof and the four tyres below it, measured on the mesh
-  (`outline_is_the_drawn_body`). The mirrors stand 0.10 m out past it on each side and
+- The glass is the driven cars' one-sided blended glass, in the colour and opacity of the
+  file's material `glass` (about a fifth opaque, by eye).
+- The contact outline (`contact::CarShape`) is the parked van's box from the sills to
+  the roof and the four tyres below it, held against the drawn body
+  (`outline_is_the_drawn_body`): as long, 15 mm narrower on each side, 15 mm higher at
+  the roof. The mirrors stand 0.18 m out past it on each side and
   touch nothing. The physics' `skin` points (the outer skin's points for the body's own
-  contact) are measured from this mesh, as the other cars' (see the body contact notes):
+  contact) are measured from the bus's body in code (`vehicles::build_driven_bus`), not
+  from the file, by the method of the other cars' (see the body contact notes):
   eight pairs, three of them on the centreline; the skin stands at most 3.9 cm past the
   contact points and tyres (it was 18.2 cm). If the mesh changes they are to be measured
   again (`skin_points_at_their_measured_places` holds the measured places).
-- The cabin (`cars/bus/cabin.rs`) is an original interior. Estimates, none from a
-  drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
-  deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base
-  (as the other cabins derive them) and 0.12 m behind the front axle (the physics has
-  the driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's
-  angle (66 degrees from level) and its height, the lever's length, the dial's size and
-  place, the step in the floor under the rear bench (0.62 m, over the drawn gearbox).
-  The wheel and the dial are placed for reading: at 1600 x 900 with the HUD on, the
-  dial's pod stands 11 px over the HUD's pedal panel and 15 px under the rim's inner
-  edge, and the rim's top stays under the line from the eyes over the screen's foot
-  (`the_dial_shows`, `the_road_shows_over_the_dashboard`); with the wheel turned more
-  than about 84 degrees a spoke passes over it. The HUD's panels in that test are
-  measured on a picture, so another window size or HUD layout is not covered by it.
-  The shell and the glass are drawn from outside only, so the cabin closes itself:
-  `the_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them and from a
-  passenger's eyes in every direction and finds a face of the cabin or a pane first
-  (each pane has a reveal from the lining out to the skin); `nothing_flickers` finds no
-  two faces of different colours in one plane, in the cabin or on the body. One
+- The cabin is an original interior, in the file. Estimates, none from a drawing: the eyes
+  0.77 m over the driver's cushion and 0.12 m behind the front axle (the physics has the
+  driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's angle (66
+  degrees from level) and its height, the lever's length, the dial's size and place.
+  `driver_view_tests` measures on the file what the driver sees. Level road first shows
+  5.1 m ahead of the eyes, 4.0 m ahead of the front bumper, limited by the screen's lower
+  frame (`the_buss_road_shows_over_the_dashboard`). At 1600 x 900 with the HUD on, every
+  mark of the dial is in view with the wheel straight, 4 px over the HUD's pedal panel; the
+  foot of the dial's housing, under the scale's open part, is 12 px behind that panel, and
+  with the wheel turned 9 degrees or more a spoke can pass over a mark
+  (`the_buss_dial_shows`). The HUD's panels in that test are measured on a picture, so
+  another window size or HUD layout is not covered by it.
+  The body and the glass are drawn from outside only, so the cabin closes itself:
+  `the_buss_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them, from
+  where they turn to look back and from a passenger's in every direction, and finds a face
+  of the cabin, a pane or a pane's frame first. `nothing_flickers_in_the_bus` finds no two
+  faces of different colours in one plane in the cabin, and eight pairs on the body: a
+  chrome strip and the white post behind each cab door's window overlap by 6 mm. One
   dial, the speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev
   counter in the cabin, as in buses of the period, while the HUD's rev counter is the
-  game's own and stays, as for la Piera. `the_road_shows_over_the_dashboard`
-  measures where level road first shows from the eyes, straight ahead: 4.5 m ahead, 3.4
-  m ahead of the front bumper, limited by the wiper lying along the screen's foot.
+  game's own and stays, as for la Piera.
 - Tunables: `bus::k_radial` is the only thing in this car's tyre data that follows the
   pressure, and the tunable says so. The springs are listed by their torsion rates. The
   common coil spring rates (zero on this car) and the perch offsets are hidden: on a

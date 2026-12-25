@@ -30,8 +30,6 @@ use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
 
 #[cfg(test)]
-pub use bus::cabin as bus_cabin;
-#[cfg(test)]
 pub use piera::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
 pub use peperina::livery_by_name;

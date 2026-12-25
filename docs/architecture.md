@@ -330,8 +330,8 @@ Points that hold the design together:
   dials take their tops from the same scales (`CarKind::dials`).
   The links, the frame and la Piera's cloth roof are built in code in both cases.
 - **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for la
-  Scheggia and il Camoscio: the file has all that is drawn, and the table has il Camoscio's
-  `VehicleKind`, for its dimensions and its parked self. La Scheggia is no parked kind (`None`):
+  Scheggia, il Camoscio and il Bus: the file has all that is drawn, and the table has the last
+  two's `VehicleKind`, for their dimensions and their parked selves. La Scheggia is no parked kind (`None`):
   her file says where her model sits on the chassis (`m7_chassis_origin`), and what colour her
   paint is. Where a run has no files installed (the tests, the export)
   `car_view::spawn_kind` draws such a car from the game's own (`models::own_car`), and a test holds

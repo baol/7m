@@ -180,11 +180,12 @@ tests first and follow them.
      (`VehicleSpec`); `VehicleKind::car` says which car the kind is when driven, and one file then
      serves both ("Car models as GLB files" in `docs/developing.md`). `parking.rs` parks every
      kind at the roadside or names it as one that is not parked (its fallbacks and its test).
-   - Code still holds: the bodies and cabins of la Piera, la Peperina, la Paciosa and the bus
+   - Code still holds: the bodies and cabins of la Piera, la Peperina and la Paciosa
      (`car_view::Body::Vehicle`, which the tests compare with their files); the suspension links,
      the strain-coloured frame and the contact shadow, drawn from the physics, and la Piera's
-     cloth roof as it moves; and the parked kinds' builders in `vehicles.rs`, whose meshes are
-     asserted bit-identical by hash tests: their rows are not edited.
+     cloth roof as it moves; and the builders in `vehicles.rs` of the parked kinds and, for the
+     tests alone, of the bus, whose meshes are asserted bit-identical by hash tests: their rows
+     are not edited.
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
    follow `cars/camoscio.rs`, and `cars/peperina.rs` for a car with options.
    - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
