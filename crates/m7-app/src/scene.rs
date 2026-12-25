@@ -31,7 +31,7 @@ pub enum SceneId {
 static WORLD_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The world scene offered with the others this run (`--scene world`, `--globe`,
-/// `--baked-url`).
+/// `--baked-url`, a dive from the globe).
 pub fn ask_for_world() {
     WORLD_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
@@ -167,7 +167,7 @@ fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
     let list = crate::challenge_list::list();
     v.extend(
         list.iter()
-            .filter(|e| e.on_earth() && crate::course_run::world_builds(e, Some(w)))
+            .filter(|e| e.on_earth() && crate::course_run::world_builds(e, w))
             .map(|e| Place::new(&e.name, "challenge", e.start.at, Some(e.start.deg))),
     );
     v.retain(|p| w.area_of(p.brick).is_some());

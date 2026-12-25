@@ -759,9 +759,14 @@ pub fn region(w: &crate::world_store::World) -> Option<String> {
     in_world(w).region
 }
 
+/// The same of a folder's `areas`, no world of it open (the globe's other side).
+pub fn region_of(areas: &[crate::world_store::AreaFrame]) -> Option<String> {
+    placed_in(areas, "").ok()?.1
+}
+
 fn in_world(w: &crate::world_store::World) -> Placed {
     let placed = || {
-        let (r, region) = placed_in(w)?;
+        let (r, region) = placed_in(&w.areas, &w.area)?;
         let run = (region.as_ref() == Some(&w.area)).then(|| Arc::new(r));
         Ok(Placed { run, region })
     };
@@ -771,11 +776,11 @@ fn in_world(w: &crate::world_store::World) -> Placed {
 /// The coast run's course from its file in the metres of the region that holds it, with that
 /// region's name; with none that does, in the first region's its file fits. Each region is
 /// tried in its own metres (a frame is flat: hundreds of km from its middle its metres are no
-/// longer the ground's, and the file's lengths do not fit them), the open one first.
-fn placed_in(w: &crate::world_store::World) -> Result<(Resolved, Option<String>), String> {
+/// longer the ground's, and the file's lengths do not fit them), the `open` one first.
+fn placed_in(areas: &[crate::world_store::AreaFrame], open: &str) -> Result<(Resolved, Option<String>), String> {
     let (file, text) = crate::challenge_file::load(PLACE.key).ok_or("no coast.json")?;
-    let mut areas: Vec<_> = w.areas.iter().collect();
-    areas.sort_by_key(|a| a.name != w.area);
+    let mut areas: Vec<_> = areas.iter().collect();
+    areas.sort_by_key(|a| a.name != open);
     let (mut placed, mut refused) = (None, None);
     for a in areas {
         let g = m7_scene::geo::Georef::World(a.frame);
@@ -811,7 +816,7 @@ fn placed_in(w: &crate::world_store::World) -> Result<(Resolved, Option<String>)
 /// The coast run's course in a world of bricks' metres, from its file (its roads are not
 /// asked: their ground may not be in memory).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
-    placed_in(w).map(|r| r.0)
+    placed_in(&w.areas, &w.area).map(|r| r.0)
 }
 
 /// The coast run's course on a scene file's ground, from its file (`challenge_file::load`:

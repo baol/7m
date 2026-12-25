@@ -30,8 +30,9 @@
   key), or **Globe** in the touch menu. During a timed run it stays shut, as the scene does.
   A plate on it, this machine | online, or Space, switches between the bricks on this
   computer and the online ones, each named with its format (v10, v11); the car moves to the
-  other ground when you drive to a place there. On a touch screen it is dragged, zoomed and
-  tapped, with buttons for Drive there and Close.
+  other ground when you drive to a place there. The challenges' rings are those the side
+  shown has a run for. On a touch screen it is dragged, zoomed and tapped, with buttons for
+  Drive there and Close.
 - The globe is drawn alone: over a road scene the driven ground and the sea no longer lie across
   it.
 - Esc closes the globe again (it did nothing), and notes taken over the globe leave the game

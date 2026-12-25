@@ -297,7 +297,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
 
 ### The world scene's globe
 
-A preview of the globe the world scene will open
+The globe over the game
 (`docs/superpowers/specs/2026-12-19-world-globe-design.md`): the earth as a sphere, the
 grid of the world's objects (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
 colour where they are in the cloud and in another where they are on this machine's disk.
@@ -1572,7 +1572,7 @@ built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next
 save. A coast run under way is not changed: the change waits until it is over. The list
-is also read by the globe (a ring at every challenge on the earth) and the records
+is also read by the globe (a ring at every challenge whose run the side shown holds) and the records
 pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does). The lot's two challenges still draw
 their starts from their courses in code; a test checks their entries against them. The list was written once
 from the game as it stood (the coast run's flag where the game used to search for a clear

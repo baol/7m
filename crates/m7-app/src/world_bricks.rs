@@ -979,8 +979,12 @@ type Made = (Arc<Scene>, Seas, bool);
 /// where it is, not everywhere.
 pub type Seas = Arc<[(Cell, f64)]>;
 
-/// The folders opened this run, each with its regions.
-static OPEN: Mutex<Vec<(PathBuf, Arc<[Arc<Bricks>]>)>> = Mutex::new(Vec::new());
+/// A folder's regions, once read; locked while they are.
+type Opened = Arc<Mutex<Option<Arc<[Arc<Bricks>]>>>>;
+
+/// The folders opened this run, each with its regions. The list is never locked while a
+/// folder is read: an address that answers slowly holds up only who asks for that address.
+static OPEN: Mutex<Vec<(PathBuf, Opened)>> = Mutex::new(Vec::new());
 
 /// The folders found not to hold bricks this run (`of`): the answer is kept for the whole
 /// run, so a folder that becomes one of bricks while the game runs (a bake into it) is
@@ -991,8 +995,8 @@ static NOT_BRICKS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 /// the order of their cells; or None when `root` is not one (a `v10` folder: found once per
 /// run).
 pub fn regions(root: &Path) -> Option<Result<Arc<[Arc<Bricks>]>, String>> {
-    if let Some((_, r)) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|b| b.0 == root) {
-        return Some(Ok(r.clone()));
+    if OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|b| b.0 == root) {
+        return Some(open(root));
     }
     if NOT_BRICKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r == root) {
         return None;
@@ -1023,12 +1027,22 @@ pub fn area(root: &Path, name: &str) -> Option<Arc<Bricks>> {
 
 /// The folder of bricks at `root`, opened once per run.
 fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
-    let mut v = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, r)) = v.iter().find(|b| b.0 == root) {
+    let slot = {
+        let mut v = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        match v.iter().find(|b| b.0 == root) {
+            Some(b) => b.1.clone(),
+            None => {
+                v.push((root.to_path_buf(), Opened::default()));
+                v[v.len() - 1].1.clone()
+            }
+        }
+    };
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(r) = &*slot {
         return Ok(r.clone());
     }
     let r: Arc<[Arc<Bricks>]> = Bricks::read_regions(root, true)?.into_iter().map(Arc::new).collect();
-    v.push((root.to_path_buf(), r.clone()));
+    *slot = Some(r.clone());
     Ok(r)
 }
 

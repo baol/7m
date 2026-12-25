@@ -271,6 +271,13 @@ pub fn area_for(
         .map(|(n, p, _)| (n, p))
 }
 
+/// The yaw in the world's frame of a car at `p` that faces the compass bearing `deg`.
+fn box_yaw(w: &crate::world_store::World, p: [f64; 2], deg: f64) -> f64 {
+    let [lat, lon] = s2cell::latlon_of_xyz(w.frame.xyz(p[0], p[1]));
+    let to_local = |la: f64, lo: f64| w.frame.local_of(s2cell::xyz_of_latlon(la, lo));
+    crate::challenge_file::bearing_yaw(&to_local, lat, lon, deg)
+}
+
 /// Ask for a jump: [`start`], and the second half left for [`land`].
 /// `heading`: a challenge's start box at the place, the car to face this compass bearing
 /// [deg] exactly there (else the nearest road).
@@ -283,6 +290,10 @@ pub fn ask(
     now: f64,
 ) -> Result<(), String> {
     let p = start(sim, root, latlon)?;
+    // (facing the run's way from the first: a run may be started before `land` has come)
+    if let (Some(deg), Some(w)) = (heading, sim.world.clone()) {
+        sim.put_in_box(0, p, box_yaw(&w, p, deg))?;
+    }
     jump.pending = Some((p, now));
     jump.scene = sim.scene_gen;
     jump.heading = heading;
@@ -327,15 +338,18 @@ pub fn land(
     tiles: Res<crate::globe::GlobeTiles>,
     mut sim: ResMut<crate::SimRes>,
     time: Res<Time<Real>>,
+    runs: Option<Res<crate::course_run::Runs>>,
 ) {
     let Some((p, since)) = jump.pending else {
         return;
     };
     let sim = &mut sim.0;
     // The globe closed on the way (Esc), the game runs: once the player has gone elsewhere
-    // (another scene, another place, or driven off) the car is no more the jump's.
+    // (another scene, another place, or driven off) or has started the run in the box they
+    // were put in, the car is no more the jump's.
     let car = sim.ground_place();
-    let gone = sim.scene_gen != jump.scene || (car[0] - p[0]).hypot(car[1] - p[1]) > DRIVEN_OFF;
+    let started = !globe.open && runs.is_some_and(|r| crate::course_run::scene_held(&r).is_some());
+    let gone = started || sim.scene_gen != jump.scene || (car[0] - p[0]).hypot(car[1] - p[1]) > DRIVEN_OFF;
     let Some(w) = sim.world.clone().filter(|_| !gone) else {
         jump.pending = None;
         return;
@@ -368,8 +382,7 @@ pub fn land(
     // turned through the world's own frame, as the scene's georeference turns it).
     if let Some(deg) = jump.heading.take() {
         let [lat, lon] = s2cell::latlon_of_xyz(w.frame.xyz(p[0], p[1]));
-        let to_local = |la: f64, lo: f64| w.frame.local_of(s2cell::xyz_of_latlon(la, lo));
-        let yaw = crate::challenge_file::bearing_yaw(&to_local, lat, lon, deg);
+        let yaw = box_yaw(&w, p, deg);
         if let Err(e) = sim.put_in_box(0, p, yaw) {
             let m = format!("{e}: the car is back at the area's start");
             warn!("globe: {m}");

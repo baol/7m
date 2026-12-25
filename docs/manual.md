@@ -1260,7 +1260,7 @@ was given, or a baked world put in `assets/world`; with neither it says "no bric
 machine". **Online** is the address the game was given, or the bricks this version of the game
 reads from the network. The globe starts on the side the game reads already. The switch
 changes the globe alone: the car stays on the ground it is on until you drive to a place,
-and then stands on the ground of the side shown. If the online bricks do not answer, the
+and then stands on the ground of the side shown. If the online bricks cannot be read, the
 globe says so, and Space goes back.
 
 On a touch screen one finger drags the earth, two zoom, a tap chooses a place, and the

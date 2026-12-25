@@ -327,8 +327,9 @@ Points that hold the design together:
   lines by latitude and longitude, measures along them, and asks `m7_scene::roads::Roads`
   only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a
   challenge (`course_run::built`): its start box, flag, START board, minimap dot and
-  arrow, its ring on the globe and its Go are there only for a course built on the
-  ground; elsewhere Go is refused in plain words (`course_run::go_refused`, which the
+  arrow and its Go are there only for a course built on the ground, its ring on the globe
+  only where the bricks of the side shown hold the whole run (`course_run::built_in`);
+  elsewhere Go is refused in plain words (`course_run::go_refused`, which the
   records pane's greyed Go shows too), and from a world of bricks it never opens a scene
   file. A start is drawn by one path on every ground, `world::spawn_start`, from a placed
   box (`world::PlacedStart`: middle, turn, size, start line, START word, board, flag) on
