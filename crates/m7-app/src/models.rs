@@ -1272,7 +1272,7 @@ static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 
 /// The game's own models read and checked as a run reads them, nothing printed: how many
 /// cars and parked kinds, or everything that is wrong with a file (`selftest`).
-pub fn check_built_in() -> Result<(usize, usize), String> {
+pub fn check_game_files() -> Result<(usize, usize), String> {
     QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
     let read = built_in();
     QUIET.store(false, std::sync::atomic::Ordering::Relaxed);

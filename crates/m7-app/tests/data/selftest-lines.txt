@@ -53,4 +53,5 @@
   il Bus speed bump 30 km/h: 7.6 s, max 28.2 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [5787 5617 6768 6646] N, underbody 0 N, end (1.8, 48.2) up 1.000, origin 0.006 m above ground
   il Bus square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.2 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [4688 4517 5513 5234] N, underbody 0 N, end (88.0, 15.6) up 0.999, origin -0.056 m above ground
   il Bus totals: 142.1 s simulated, max speed 60 km/h, max lat 0.72 g, lowest frame node 0.134 m, max beam strain 1.5e-4, NaN resets 0, physics faults 0
+  models: 6 cars and 7 parked kinds read from the game's files and checked
 SELFTEST PASSED

@@ -895,7 +895,7 @@ pub fn run() -> bool {
     }
     // The car models: every run draws them from the game's files, and a refused file stops a
     // start, so a package's self-test reads them as a start does.
-    match crate::models::check_built_in() {
+    match crate::models::check_game_files() {
         Ok((cars, parked)) => println!(
             "  models: {cars} cars and {parked} parked kinds read from the game's files and checked"
         ),
