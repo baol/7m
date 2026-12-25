@@ -588,7 +588,7 @@ pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
     };
     if g.recording.as_ref().is_none_or(|r| r.t0 != run.t0) {
         let mut r = Recording::new(car, run.t0);
-        r.placed = runs.deck.as_ref().map(|d| d.at);
+        r.placed = runs.placed();
         g.recording = Some(r);
     }
     if let Some(r) = g.recording.as_mut().filter(|r| now > r.at) {
@@ -644,7 +644,7 @@ fn draw(
             false => sim.0.ticks as f64 * crate::sim::DT,
         };
         let running = run.filter(|r| r.phase == Phase::Running && now >= r.t0);
-        let placed = runs.deck.as_ref().map(|d| d.at);
+        let placed = runs.placed();
         let view = running.and_then(|r| {
             d.ghost
                 .view_placed(now - r.t0, crate::origin::get(), placed)

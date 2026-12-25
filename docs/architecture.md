@@ -320,7 +320,9 @@ Points that hold the design together:
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. The
   courses of the ground open are built in two parts, `course_run::lot_courses` (the lot
   scene, the lot's deck in a world) and `course_run::earth_courses` (the coast run on its
-  road scene), into `Runs::courses`, and that one list decides what is offered of a
+  road scene and in the world's region that holds it: `road_course` places the run file's
+  lines by latitude and longitude, measures along them, and asks `m7_scene::roads::Roads`
+  only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a
   challenge (`course_run::built`): its start box, flag, START board, minimap dot and
   arrow, its ring on the globe and its Go are there only for a course built on the
   ground; elsewhere Go is refused in plain words (`course_run::go_refused`, which the
@@ -530,7 +532,9 @@ Points that hold the design together:
   `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
   reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
   car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
-  (`course_view`; in a world scene of bricks, `course_view::world_starts` through
+  (`course_view::course_marks`, on a scene file and on bricks alike: each line, sign, flag
+  and post once its own ground is in memory; in a world scene of bricks, the start boxes by
+  `course_view::world_starts` through
   `challenge_list::in_world`, the entries whose box lies on the open world's ground and
   whose course `course_run::Runs` has built there, drawn by `world::spawn_start` on a
   `course_view::Ground` as a scene file's are, the bricks' tiles answering for the file's

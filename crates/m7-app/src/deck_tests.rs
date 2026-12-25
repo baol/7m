@@ -527,11 +527,12 @@ fn deck_courses_cones_and_ground() {
     assert_eq!(run.1.phase, Phase::Ready, "waiting for the start key");
 }
 
-/// Go in a world for the coast run's entry: its course is not built on these bricks, so
-/// Go is refused in plain words, no scene file is opened and the car stays where it was;
-/// the yard on the deck is offered, from the same spot.
+/// Go in a world for the coast run's entry where no region holds the coast road (these
+/// bricks are the deck's alone): refused in plain words, no scene file is opened and the car
+/// stays where it was; the yard on the deck is offered, from the same spot. (With the coast
+/// road in the bricks Go reaches the box: `road_bricks_tests`.)
 #[test]
-fn deck_go_to_the_coast_is_refused_in_a_world() {
+fn deck_go_to_the_coast_is_refused_in_a_world_without_it() {
     let at = placement();
     let mut sim = sim_at(
         Some(at),

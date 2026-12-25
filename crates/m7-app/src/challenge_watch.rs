@@ -102,13 +102,17 @@ fn watch(
         }
     }
     if coast {
-        // (Checked on the coast road's scene, the one it is placed on.)
-        let check = sim
-            .0
-            .road
-            .as_ref()
-            .filter(|r| r.scene.name == crate::road_course::SCENE_KEY)
-            .map(|r| crate::road_course::from_file(&r.scene, &r.terrain));
+        // (Checked on the ground it is placed on: a scene file's roads, a world of bricks'
+        // metres; its lines there as their ground is drawn, `course_view::course_marks`.)
+        let on_scene = |r: &std::sync::Arc<crate::scene::RoadScene>| {
+            let here = r.scene.name == crate::road_course::SCENE_KEY;
+            here.then(|| crate::road_course::from_file(r))
+        };
+        let check = match (&sim.0.road, &sim.0.world) {
+            (Some(r), _) => on_scene(r),
+            (None, Some(w)) => Some(crate::road_course::from_file_in(w)),
+            (None, None) => None,
+        };
         match check {
             Some(Err(e)) => {
                 warn!("--watch-challenges: {e}; the coast run stays as it was")

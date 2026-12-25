@@ -148,7 +148,7 @@ fn header_places(regions: &[Arc<crate::world_bricks::Bricks>]) -> Vec<Place> {
 }
 
 /// `v` and the challenges on the earth whose course a world of bricks builds
-/// (`course_run::world_builds`: none yet), those whose brick `w`'s folder holds, in G's
+/// (`course_run::world_builds`), those whose brick `w`'s folder holds, in G's
 /// order: G and `--at` stop at no box with no run.
 fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
     let list = crate::challenge_list::list();

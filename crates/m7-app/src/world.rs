@@ -41,6 +41,7 @@ impl Plugin for WorldPlugin {
                 sync_world,
                 sync_lot_on_bricks,
                 crate::course_view::world_starts,
+                crate::course_view::course_marks,
                 update_cones,
                 update_start_marks,
             )
@@ -505,8 +506,6 @@ fn sync_world(
         None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
         Some(road) => {
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
-            // The rest of its course, shown once its run is accepted (`course_view`).
-            crate::course_view::spawn_marks(&mut commands, &mut meshes, &mut materials, road);
             spawn_road_starts(
                 &mut commands,
                 &mut meshes,
@@ -533,7 +532,7 @@ fn sync_world(
 
 /// A road scene's starts (`spawn_start`): the coast run's box, flag and dot, and its
 /// board, which comes with the course when the run is accepted (`course_view`), drawn
-/// only when its course is built there (`course_view::marks`, from `road_course::for_scene` as the run's courses
+/// only when its course is built there (`course_view::start_box`, from `road_course::for_scene` as the run's courses
 /// are). The list's entries with no run on the scene have no start. Returns what was
 /// spawned.
 pub(crate) fn spawn_road_starts(
@@ -543,7 +542,7 @@ pub(crate) fn spawn_road_starts(
     road: &crate::scene::RoadScene,
     coarse: bool,
 ) -> Vec<Entity> {
-    match crate::course_view::marks(road).start_box {
+    match crate::course_view::start_box(road) {
         Some(b) => spawn_start(
             commands,
             meshes,
@@ -3417,12 +3416,6 @@ mod tests {
             .iter(&world)
             .map(|s| s.place.key())
             .collect();
-        drawn.extend(
-            world
-                .query::<&crate::course_view::WorldStart>()
-                .iter(&world)
-                .map(|s| s.0.key()),
-        );
         let paints: Vec<PlacedStart> = world
             .query::<&StartPaint>()
             .iter(&world)
@@ -3511,11 +3504,9 @@ mod tests {
     /// arrow, which follow the `StartSpot`s) are those of the courses built there, from
     /// the same list the run reads, each painted box where its challenge's files put it
     /// and of their size (`boxes_off`): the lot scene's two, the deck's two at sea in a world,
-    /// the coast run's on tusa-cefalu (skipped without `M7_SCENES`), and on the world from
-    /// bricks on the coast none of the coast run's while its course is not built there,
-    /// the ground under the list's boxes read first so a box drawn without its course
-    /// would show (skipped without `M7_WORLD`; the lot's, if its deck is in the pack and
-    /// read, are its own). One row per ground: what must be built and drawn there, and what must
+    /// the coast run's on tusa-cefalu (skipped without `M7_SCENES`) and on the world from
+    /// bricks on the coast (skipped without `M7_WORLD`; the lot's, if its deck is in the
+    /// pack and read, are its own). One row per ground: what must be built and drawn there, and what must
     /// not; every ground that is wrong is named in one message.
     #[test]
     fn every_ground_draws_the_starts_of_its_built_courses() {
@@ -3554,10 +3545,12 @@ mod tests {
                     std::env::var_os("M7_WORLD")?;
                     let mut s = crate::sim::Sim::new();
                     s.set_scene(SceneId::World).ok()?;
+                    let at = crate::road_course::here(&s)?.box_at.0;
+                    s.world.clone()?.read_round(at, &mut s.layout);
                     Some(s)
                 },
-                &[],
                 coast,
+                &[],
             ),
         ];
         let mut wrong = Vec::new();

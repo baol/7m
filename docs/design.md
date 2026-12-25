@@ -2464,7 +2464,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   from the north the way it runs). The finish line counts crossed either way: its
   `Step::alt` is the same line the other way round, so a one-way course's rule (a line
   counts from the side before it) passes both. The course is measured along the main
-  road: 24.13 km. Where the car is (`Resolved::locate`) is read from the nearest of the
+  road: 24.13 km. The game measures along the centre lines the run's file carries,
+  placed by latitude and longitude, so a scene file and scene bricks give the same metres;
+  the streets the bake found (`challenge_fix`) are asked for only near the car, for its lane
+  and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
   climb, the route between the climb's join and the main road's way in (past it, the
   distance to that point), and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is

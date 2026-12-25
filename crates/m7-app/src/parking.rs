@@ -1285,16 +1285,14 @@ pub const START_CLEAR: f64 = 0.5;
 /// `list` without the vehicles standing on a challenge's start: in its start box (the
 /// footprint grown by `START_CLEAR`), or within `road_course::BOARD_CLEAR` of its flag's
 /// pole or of the coast run's START board. The starts are those drawn (`course_view::
-/// marks`: a course built on the scene), placed from the list of challenges
+/// start_box`: a course built on the scene), placed from the list of challenges
 /// (`challenge_list`) when the scene is loaded, so a challenge added later finds its start
 /// clear with no rebake.
 pub fn clear_of_starts(road: &RoadScene, list: Vec<Parked>) -> Vec<Parked> {
     use crate::road_course::{BOARD_CLEAR, BOX_SIDE};
     let mut boxes = Vec::new();
     let mut posts = Vec::new();
-    // (The boxes, flags and board as drawn: `course_view::marks`.)
-    let drawn = crate::course_view::marks(road);
-    for b in drawn.start_box.iter() {
+    if let Some(b) = crate::course_view::start_box(road) {
         let (sn, cs) = b.yaw.sin_cos();
         let (f, n) = ([cs, -sn], [sn, cs]);
         let h = 0.5 * BOX_SIDE;
@@ -1649,9 +1647,7 @@ mod tests {
             eprintln!("tusa-cefalu not baked: start box check skipped");
             return;
         };
-        let (sc, t) = (&road.scene, road.terrain.as_ref());
-        let r = crate::road_course::from_file(sc, t).expect("the coast course");
-        let b = crate::course_view::start_box(sc, t, &r).expect("the coast run's entry in the list");
+        let b = crate::course_view::start_box(&road).expect("the coast run and its entry in the list");
         let half = 0.5 * crate::road_course::BOX_SIDE;
         let (f, rr) = ([b.yaw.cos(), -b.yaw.sin()], [b.yaw.sin(), b.yaw.cos()]);
         let p = |u: f64, v: f64| {

@@ -1207,8 +1207,12 @@ back to it). The first G goes on from the place nearest the car, a later one fro
 brought you to, wherever you have driven since. To leave the world scene, choose another
 in the touch menu or start the game again. Hamlets are
 not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
-only where its run is: on the bricks the lot's, on its deck; the coast run's box at
-Lampare is not drawn there until its run is (it is on its own scene, `tusa-cefalu`). The road and kilometre readout and
+only where its run is: the lot's on its deck, the coast run's at Lampare where the bricks
+hold the coast road. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
+scene, with the same start box, splits, finish, best times and ghosts; its marks and the
+hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
+lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
+and the clock of a run under way goes on. The road and kilometre readout and
 `--at` with a place's name or a station are there with bricks baked from now on (older
 ones do not list the roads' stations: there a name goes to the road nearest the place).
 Bricks that list their places also take the names of the challenges whose run is in the
@@ -1244,8 +1248,7 @@ it shows a map of the bricks; click a place on it and press Enter, and the view 
 the place and comes down behind the car on the nearest road. Every challenge on the earth
 whose run is in the world has a gold ring at its start box, named beside it close in;
 click inside the ring and press Enter, and the car lands in the box itself, facing the
-way the run goes. (The coast road's run is not in the world scene yet, so it has no ring:
-it is on its own scene, `tusa-cefalu`.) The help
+way the run goes. The help
 card (H) lists these keys under GLOBE (BETA).
 
 ## Guard rails

@@ -1873,7 +1873,7 @@ type Built = fn(&crate::challenge_list::Entry) -> bool;
 
 /// A dive always lands in the world scene (`globe_jump::start`, `set_world_area`), from a
 /// road scene too: a ring is shown for a challenge whose course the world builds
-/// (`course_run::world_builds`; none yet), so none leads to a box with no run.
+/// (`course_run::world_builds`), so none leads to a box with no run.
 const IN_WORLD: Built = crate::course_run::world_builds;
 
 /// The rings of the challenges on the earth (`challenge_list::Entry::on_earth`) whose
@@ -2103,7 +2103,7 @@ mod tests {
 
     /// A challenge on the earth whose course is built has its ring at its start box: a
     /// click on the ring picks it, one beside it does not, and a challenge on the lot has
-    /// none; with no course built in the world the dive lands in (today's) none has.
+    /// none; where no course is built none has, and the world the dive lands in builds it.
     #[test]
     fn a_click_on_a_challenge_s_ring_picks_it() {
         let list = crate::challenge_list::read(
@@ -2134,12 +2134,12 @@ mod tests {
             None
         );
         assert!(
-            challenge_rings(v, w, h, &list, IN_WORLD).is_empty(),
-            "no course on the earth built in the world yet"
+            challenge_rings(v, w, h, &list, |_| false).is_empty(),
+            "no course built"
         );
         assert_eq!(
             challenge_at(v, w, h, &list, IN_WORLD, (w / 2.0, h / 2.0)),
-            None
+            Some(coast)
         );
     }
 

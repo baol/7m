@@ -2,10 +2,12 @@
 
 ## Unreleased
 
+- The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
+  box, the climb, every split, the finish, the hint cones, R at 10 s, the same best times
+  and ghosts. The records pane's Go and the globe's ring at Lampare reach it from anywhere
+  in the world scene, the lot's deck and the Busa included.
 - A challenge's start box, flag, START board, minimap dot and arrow, and its ring on the
-  globe, are shown only where its run is. In the world scene the coast run's box at
-  Lampare, which no run kept there, is gone until the run comes to the bricks; the lot's
-  places on the deck keep theirs. The records pane's Go is greyed where the challenge has
+  globe, are shown only where its run is. The records pane's Go is greyed where the challenge has
   no run on the ground ("LAMPARE - CEFALÙ: no run on this ground yet", shown when you point
   at it), and from the world scene it never opens another scene. A list entry with a box
   and no course is no longer drawn, and its Go is greyed.
