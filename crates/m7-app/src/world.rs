@@ -507,31 +507,13 @@ fn sync_world(
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
             // The rest of its course, shown once its run is accepted (`course_view`).
             crate::course_view::spawn_marks(&mut commands, &mut meshes, &mut materials, road);
-            // The coast road's start: its flag and dot, and its board, which comes with
-            // the course when the run is accepted (`course_view`).
-            if let Some(b) = crate::course_view::marks(road).start_box {
-                spawn_start_mark(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    crate::courses::Place::Coast,
-                    b.mid,
-                    b.board,
-                    Some(b.flag),
-                    crate::quality::current().light_lot(),
-                );
-            }
-            // The flags of the list's other challenges on this scene (`challenge_list`):
-            // standing at all times, beside their painted boxes.
-            for b in crate::course_view::marks(road).others.iter() {
-                spawn_flag(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    b.flag,
-                    crate::quality::current().light_lot(),
-                );
-            }
+            spawn_road_starts(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                road,
+                crate::quality::current().light_lot(),
+            );
             // Aerial perspective: next to nothing within a few hundred metres, a clear tint
             // by 3-5 km, the mountains 15-30 km inland pale silhouettes.
             FogBase::Exponential(ROAD_FOG_DENSITY)
@@ -547,6 +529,33 @@ fn sync_world(
         f.falloff = base.falloff(0.0);
     }
     commands.insert_resource(base);
+}
+
+/// A road scene's starts: the coast run's flag and dot, and its board, which comes with
+/// the course when the run is accepted (`course_view`), drawn only when its course is
+/// built there (`course_view::marks`, from `road_course::for_scene` as the run's courses
+/// are). The list's entries with no run on the scene have no start. Returns what was
+/// spawned.
+pub(crate) fn spawn_road_starts(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    road: &crate::scene::RoadScene,
+    coarse: bool,
+) -> Vec<Entity> {
+    match crate::course_view::marks(road).start_box {
+        Some(b) => spawn_start_mark(
+            commands,
+            meshes,
+            materials,
+            crate::courses::Place::Coast,
+            b.mid,
+            b.board,
+            Some(b.flag),
+            coarse,
+        ),
+        None => Vec::new(),
+    }
 }
 
 /// What is drawn of a brick's exact piece in the world scene (the platform's lot at sea).
@@ -3103,5 +3112,129 @@ mod tests {
                 "{place:?}: the cloth flies away"
             );
         }
+    }
+
+    /// The starts drawn on `sim`'s ground by the paths the game draws them by (the lot
+    /// scene's, `spawn_lot`; a road scene's, `spawn_road_starts`; the deck's at sea,
+    /// `sync_lot_on_bricks`; a world's, `course_view::world_starts`), as the places of
+    /// their `StartSpot`s and world boxes, and the places of the courses the run builds
+    /// there (`course_run::Runs::courses`), each sorted.
+    fn starts_and_courses(mut sim: crate::sim::Sim) -> (Vec<&'static str>, Vec<&'static str>) {
+        use bevy::ecs::system::RunSystemOnce;
+        type St<'w, 's> = (
+            Commands<'w, 's>,
+            ResMut<'w, Assets<Mesh>>,
+            ResMut<'w, Assets<StandardMaterial>>,
+        );
+        let mut runs = crate::course_run::Runs::for_tests();
+        crate::course_run::step(&mut runs, &mut sim, false);
+        let mut built: Vec<&'static str> = runs.courses.iter().map(|c| c.place.key()).collect();
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let mut st: SystemState<St> = SystemState::new(&mut world);
+        {
+            let (mut c, mut m, mut mt) = st.get_mut(&mut world).unwrap();
+            let coarse = crate::quality::current().light_lot();
+            match &sim.road {
+                Some(road) => {
+                    spawn_road_starts(&mut c, &mut m, &mut mt, road, coarse);
+                }
+                None if sim.in_lot() => spawn_lot(&mut c, &sim, &mut m, &mut mt, coarse),
+                None => {}
+            }
+        }
+        st.apply(&mut world);
+        world.insert_resource(SimRes(sim));
+        world.insert_resource(runs);
+        world.run_system_once(sync_lot_on_bricks).unwrap();
+        world
+            .run_system_once(crate::course_view::world_starts)
+            .unwrap();
+        let mut drawn: Vec<&'static str> = world
+            .query::<&StartSpot>()
+            .iter(&world)
+            .map(|s| s.place.key())
+            .collect();
+        drawn.extend(
+            world
+                .query::<&crate::course_view::WorldStart>()
+                .iter(&world)
+                .map(|s| s.0.key()),
+        );
+        for v in [&mut drawn, &mut built] {
+            v.sort_unstable();
+            v.dedup();
+        }
+        (drawn, built)
+    }
+
+    /// On every ground the starts drawn (box, flag, board, the minimap's dot and the
+    /// arrow, which follow the `StartSpot`s) are those of the courses built there, from
+    /// the same list the run reads: the lot scene's two, the deck's two at sea in a world,
+    /// the coast run's on tusa-cefalu (skipped without `M7_SCENES`), and on the world from
+    /// bricks on the coast none of the coast run's while its course is not built there
+    /// (skipped without `M7_WORLD`; the lot's, if its deck is in the pack and read, are
+    /// its own). One row per ground: what must be built and drawn there, and what must
+    /// not; every ground that is wrong is named in one message.
+    #[test]
+    fn every_ground_draws_the_starts_of_its_built_courses() {
+        use crate::scene::SceneId;
+        type Open = fn() -> Option<crate::sim::Sim>;
+        let lot: &[&str] = &["circuit", "yard"];
+        let coast: &[&str] = &["coast"];
+        let rows: [(&str, Open, &[&str], &[&str]); 4] = [
+            ("the lot scene", || Some(crate::sim::Sim::new()), lot, coast),
+            (
+                "the deck at sea in a world",
+                || {
+                    Some(crate::deck_tests::sim_at(
+                        Some(crate::lot_brick::placement()),
+                        crate::cars::CarKind::Scheggia,
+                        Layout::parking_lot().spawn.0,
+                        0.0,
+                    ))
+                },
+                lot,
+                coast,
+            ),
+            (
+                "tusa-cefalu",
+                || {
+                    let mut s = crate::sim::Sim::new();
+                    s.set_scene(SceneId::TusaCefalu).ok()?;
+                    Some(s)
+                },
+                coast,
+                lot,
+            ),
+            (
+                "the world from bricks on the coast",
+                || {
+                    std::env::var_os("M7_WORLD")?;
+                    let mut s = crate::sim::Sim::new();
+                    s.set_scene(SceneId::World).ok()?;
+                    Some(s)
+                },
+                &[],
+                coast,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (ground, open, must, never) in rows {
+            let Some(sim) = open() else {
+                eprintln!("{ground}: not to be had here (M7_SCENES, M7_WORLD): skipped");
+                continue;
+            };
+            let (drawn, built) = starts_and_courses(sim);
+            let fits =
+                must.iter().all(|p| built.contains(p)) && !never.iter().any(|p| built.contains(p));
+            if drawn != built || !fits {
+                wrong.push(format!(
+                    "{ground}: drawn {drawn:?}, built {built:?}; must {must:?}, never {never:?}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("; "));
     }
 }

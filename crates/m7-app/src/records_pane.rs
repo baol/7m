@@ -198,6 +198,11 @@ pub(crate) fn records_pane_ui(
         .iter()
         .map(|e| road_board::row(e, runs, car.key()))
         .collect();
+    // (Go greyed, with its words, where the challenge has no run: `course_run::go_refused`.)
+    let refused: Vec<Option<String>> = list
+        .iter()
+        .map(|e| crate::course_run::go_refused(runs, sim, e))
+        .collect();
     let mut sel = pane
         .chosen
         .as_ref()
@@ -325,6 +330,7 @@ pub(crate) fn records_pane_ui(
                                         ui,
                                         &list,
                                         &rows,
+                                        &refused,
                                         sel,
                                         pane.side == Side::Challenges,
                                         car,

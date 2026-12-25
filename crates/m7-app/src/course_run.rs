@@ -963,32 +963,111 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     sync_hints(runs, sim);
 }
 
+/// Whether `place`'s course is built on the ground open now (`Runs::courses`, the list
+/// the run reads). The one rule for what the game offers of a challenge: its start box,
+/// flag, START board, minimap dot and start arrow are drawn, its ring shown on the globe
+/// and its Go offered only for a course built here (`entry_built`, `go_refused`).
+pub fn built(runs: &Runs, place: Place) -> bool {
+    runs.courses.iter().any(|c| c.place == place)
+}
+
+/// Whether a list entry's challenge has its course built on the ground open now
+/// (`built`; an entry with a box and no course never has).
+pub fn entry_built(runs: &Runs, e: &crate::challenge_list::Entry) -> bool {
+    place_of(e).is_some_and(|p| built(runs, p))
+}
+
+/// What the courses were built for (the scene's generation, and whether the lot's props
+/// were in its layout): what is drawn from them is drawn again when it changes.
+pub fn built_for(runs: &Runs) -> Option<(u32, bool)> {
+    runs.built
+}
+
+/// The words of a Go refused because the challenge has no run on the ground (the
+/// drawer's greyed Go says the same).
+pub fn no_run_text(e: &crate::challenge_list::Entry) -> String {
+    format!("{}: no run on this ground yet", e.name)
+}
+
+/// Why the drawer's Go to `e` is not offered (None: it is). In a world of bricks Go stays
+/// in the world, a scene file is never opened from it: the challenge's course must be
+/// built there (the lot's on its deck, from anywhere in a world with the lot). On a scene
+/// file the entry's own ground open asks the same; another scene's is opened by Go when
+/// opening it builds the course (`scene_of`), the lot scene's places and the coast run's
+/// road as today. A timed run holding the scene is `go`'s to say (`scene_held`).
+pub fn go_refused(
+    runs: &Runs,
+    sim: &crate::sim::Sim,
+    e: &crate::challenge_list::Entry,
+) -> Option<String> {
+    let Some(place) = place_of(e) else {
+        return Some(no_run_text(e));
+    };
+    if sim.world.is_some() || ground_here(sim).as_deref() == Some(e.ground.as_str()) {
+        return (!built(runs, place)).then(|| no_run_text(e));
+    }
+    if crate::scene::SceneId::parse(&e.ground).is_none() {
+        return Some(no_scene_text(e));
+    }
+    (scene_of(place) != e.ground).then(|| no_run_text(e))
+}
+
+/// The words of a Go to an entry whose ground is no scene of the game.
+fn no_scene_text(e: &crate::challenge_list::Entry) -> String {
+    format!(
+        "{}: its ground \"{}\" is no scene of this game",
+        e.name, e.ground
+    )
+}
+
+/// The scene file whose opening builds `place`'s course (`lot_courses`, `earth_courses`):
+/// the lot's places on the lot, the coast run on its road.
+fn scene_of(place: Place) -> &'static str {
+    if place.def().lot.is_some() {
+        "lot"
+    } else {
+        road_course::SCENE_KEY
+    }
+}
+
+/// Whether the ground open now builds `place`'s course (what `build_courses` will make of
+/// it, before the runs are stepped).
+fn builds(sim: &crate::sim::Sim, place: Place) -> bool {
+    lot_courses(sim).is_some_and(|(c, _)| c.iter().any(|c| c.place == place))
+        || earth_courses(sim).is_some_and(|(c, _)| c.place == place)
+}
+
 /// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
 /// (`Sim::put_in_box`, as the globe puts it in a box), its ground made the scene first
-/// when it is another (as the next-scene key makes it: nothing changes if that scene
-/// cannot be had, or while a timed run holds the scene, `scene_held`). Nothing is started:
-/// the start key in the box does that, as everywhere. A run under way ends (its visit
-/// summed up, the route hints taken in); the run where the car stands is a fresh one, as
-/// after any move. The cones are put back, as the restart key puts them.
+/// when it is another scene file (as the next-scene key makes it: nothing changes if that
+/// scene cannot be had, or while a timed run holds the scene, `scene_held`). Refused,
+/// with nothing changed, where the challenge has no run (`go_refused`). Nothing is
+/// started: the start key in the box does that, as everywhere. A run under way ends (its
+/// visit summed up, the route hints taken in); the run where the car stands is a fresh
+/// one, as after any move. The cones are put back, as the restart key puts them.
 pub fn go(
     runs: &mut Runs,
     sim: &mut crate::sim::Sim,
     e: &crate::challenge_list::Entry,
 ) -> Result<(), String> {
+    if let Some(why) = go_refused(runs, sim, e) {
+        return Err(why);
+    }
     // (The marks of a road scene are found once it is open: a failure after the switch
-    // says the scene was loaded, and the car stands at its start, as after G.)
-    // (In a world with the lot on its deck, a lot entry is reached there, from anywhere.)
-    let on_deck = sim.world.is_some() && sim.layout.lot_props.is_some() && !e.on_earth();
+    // says the scene was loaded, and the car stands at its start, as after G. A world
+    // of bricks is not left: what Go reaches there is built in it, `go_refused`.)
     let mut switched = None;
-    if !on_deck && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
-        let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| {
-            format!(
-                "{}: its ground \"{}\" is no scene of this game",
-                e.name, e.ground
-            )
-        })?;
+    if sim.world.is_none() && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
+        let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| no_scene_text(e))?;
         crate::input::choose_scene(sim, runs, id)?;
         switched = Some(id);
+        if !place_of(e).is_some_and(|p| builds(sim, p)) {
+            return Err(format!(
+                "{}: {} loaded, but no run on its ground yet: the car is at its start",
+                e.name,
+                id.short()
+            ));
+        }
     }
     let m = marks_here(sim, e).ok_or_else(|| match switched {
         Some(id) => format!(
@@ -2648,9 +2727,9 @@ mod tests {
     }
 
     /// Go across scenes, one rule for every row: from the lot to the coast road's box
-    /// (the scene loaded), back to the yard's box on the lot, and into the box of an entry
-    /// with a box and no course (it lands there as the others do). A ground that is no
-    /// scene of the game is refused and nothing moves.
+    /// (the scene loaded), back to the yard's box on the lot. An entry with a box and no
+    /// course has no run anywhere: refused in plain words, as a ground that is no scene of
+    /// the game is, and nothing moves.
     #[test]
     fn go_takes_the_car_to_any_challenge_s_box() {
         let mut sim = crate::sim::Sim::new();
@@ -2685,13 +2764,15 @@ mod tests {
         assert!(near(&sim, &entry("coast")) < 0.05);
         run_for(&mut r, &mut sim, 1.0 + courses::CONE_FADE_S);
         assert_eq!(accepted(&r, Place::Coast), 0.0, "nothing started");
-        // A box and no course yet: the same Go, to its box.
+        // A box and no course yet: refused, nothing moves.
         let mut only = entry("coast");
         only.id = "box-only".into();
         only.start.at[0] += 0.0005;
         assert_eq!(place_of(&only), None);
-        go(&mut r, &mut sim, &only).unwrap();
-        assert!(near(&sim, &only) < 0.05);
+        let before = observe(&sim).pos;
+        assert_eq!(go(&mut r, &mut sim, &only), Err(no_run_text(&only)));
+        assert_eq!(go_refused(&r, &sim, &only), Some(no_run_text(&only)));
+        assert_eq!(observe(&sim).pos, before);
         // Back to the lot, to the yard.
         go(&mut r, &mut sim, &entry("yard")).unwrap();
         assert!(sim.in_lot());

@@ -3,7 +3,9 @@
 //! (`challenge_list`): nothing of the run is baked into the scene or read from it to place
 //! them, so the run is a file and an entry, with no rebake. In a scene file the box is drawn into
 //! the streamed chunks (`road_view::build_chunk`) and the flag by `world` with the lot's
-//! starts'; in a world scene `world_starts` draws both.
+//! starts'; in a world scene `world_starts` draws both. A start is drawn only for a course
+//! built on the ground (`course_run::built`, the list the run reads): a list entry whose
+//! course is not built here, or that has none, has no box and no flag.
 //!
 //! The rest of the course appears once the run is accepted (the start pressed in the box,
 //! `course_run::accepted`) and goes when the run is left: a band painted across the
@@ -90,15 +92,12 @@ pub struct StartBox {
     pub flag: ([f64; 3], f32),
 }
 
-/// The course as drawn in a scene: its lines (none when its file does not fit the
-/// scene), and its start box.
+/// The course as drawn in a scene: its lines and its start box, none when its file does
+/// not fit the scene (then the run has no course to keep the box's promise).
 #[derive(Debug, Default)]
 pub struct Drawn {
     pub marks: Vec<Mark>,
     pub start_box: Option<StartBox>,
-    /// The start boxes and flags of the list's other challenges on this scene, which
-    /// have no run in the game yet (no board).
-    pub others: Vec<StartBox>,
 }
 
 /// The start box's painted sides' width [m] (as the Scrub Loop's box).
@@ -152,11 +151,6 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
                 .collect()
         }),
         start_box: start_box(&road.scene, &road.terrain, course.as_deref()),
-        others: crate::challenge_list::on_scene(&road.scene)
-            .into_iter()
-            .filter(|(e, _)| e.id != crate::road_course::PLACE.key)
-            .map(|(_, m)| drawn_box(road.terrain.as_ref(), m, None))
-            .collect(),
     });
     let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, v)) = c.iter().find(|(k, _)| *k == key) {
@@ -168,32 +162,33 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
 
 /// Where the coast run's start box and flag are drawn, from its entry in the list
 /// (`challenge_list::on_scene`; none on a scene with no entry), with its START board from
-/// the run's file `r` when it fits the scene (`StartBox`). The box itself is the run's
-/// file's when it has one, the box the run is judged by: a list whose box lies more than
-/// `LIST_BOX_OFF` from it is reported, and the file's is drawn.
+/// the run's file `r` (`StartBox`); none without the run's file fitting the scene (`r`
+/// none: no course is built, `course_run::built`). The box itself is the run's file's, the
+/// box the run is judged by: a list whose box lies more than `LIST_BOX_OFF` from it is
+/// reported, and the file's is drawn.
 pub fn start_box(
     scene: &m7_scene::Scene,
     t: &SceneTerrain,
     r: Option<&crate::road_course::Resolved>,
 ) -> Option<StartBox> {
+    let r = r?;
     let (_, m) = crate::challenge_list::on_scene(scene)
         .into_iter()
         .find(|(e, _)| e.id == crate::road_course::PLACE.key)?;
-    let m = match r {
-        Some(r) => {
-            let ((a, yaw), b) = (r.box_at, m.box_at);
-            let off = (a[0] - b[0]).hypot(a[1] - b[1]);
-            if off > LIST_BOX_OFF {
-                bevy::log::warn!(
-                    "the list's start box for {} is {off:.1} m off its file's; the file's is drawn and judged",
-                    crate::road_course::PLACE.key
-                );
-            }
-            crate::challenge_list::Marks { box_at: a, box_yaw: yaw, ..m }
-        }
-        None => m,
+    let ((a, yaw), b) = (r.box_at, m.box_at);
+    let off = (a[0] - b[0]).hypot(a[1] - b[1]);
+    if off > LIST_BOX_OFF {
+        bevy::log::warn!(
+            "the list's start box for {} is {off:.1} m off its file's; the file's is drawn and judged",
+            crate::road_course::PLACE.key
+        );
+    }
+    let m = crate::challenge_list::Marks {
+        box_at: a,
+        box_yaw: yaw,
+        ..m
     };
-    Some(drawn_box(t, m, r.and_then(|r| r.board)))
+    Some(drawn_box(t, m, r.board))
 }
 
 /// How far the list's start box may lie from its file's before it is reported [m] (a
@@ -315,12 +310,12 @@ fn surface_y(t: &SceneTerrain, road: usize, s: f64, d: f64, p: [f64; 2]) -> f64 
     }
 }
 
-/// The start boxes, when their middles lie in the chunk being built: the coast run's, the
-/// one part of its course drawn into the scene's chunks (the rest is `spawn_marks`'),
-/// and those of the list's other challenges on the scene.
+/// The coast run's start box, when its middle lies in the chunk being built: the one part
+/// of its course drawn into the scene's chunks (the rest is `spawn_marks`'), and only when
+/// its course is built (`marks`).
 pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
     let drawn = marks(road);
-    for b in drawn.start_box.iter().chain(drawn.others.iter()) {
+    for b in drawn.start_box.iter() {
         if tiles.near(b.mid[0], b.mid[2], crate::road_course::BOX_SIDE) {
             let bld = tiles.at(b.mid[0], b.mid[2], 1);
             box_sides(bld, road.terrain.as_ref(), b);
@@ -328,42 +323,67 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
     }
 }
 
-/// A start box and flag of a world scene (`world_starts`).
+/// A start box and flag of a world scene (`world_starts`), of the challenge at its place.
 #[derive(Component)]
-pub struct WorldStart;
+pub struct WorldStart(pub crate::challenges::Place);
 
 /// How far round a box's middle the ground must be in memory before it is drawn [m]: the
 /// box's half diagonal and a little (`BOX_SIDE` 6 m: 4.2 m).
 const BOX_GROUND: f64 = 5.0;
 
+/// What `world_starts` drew for: the scene, the reading of the list, and what the courses
+/// were built for (`course_run::built_for`).
+type StartsKey = (u32, u64, Option<(u32, bool)>);
+
 /// The start boxes and flags of the list's challenges a world scene holds
-/// (`challenge_list::in_world`), on the ground of its bricks as a road scene's are on its
-/// file's (`drawn_box`, `box_sides`: one path): each drawn once the ground under its box
-/// and its flag is in memory (`World::ready_within`), all again for another scene or
-/// another reading of the list. The box is painted as a mesh of its own (a brick's chunks
-/// carry none, `road_view::chunk_tiles`); the flag stands at all times, as those of the
-/// challenges with no run in the game yet: the world scene has no runs. A box whose ground
-/// is read but holds no tile under it (the world's edge) is not drawn.
+/// (`challenge_list::in_world`) whose course is built on its ground (`course_run::built`,
+/// the list the run reads: a box nothing keeps is not drawn), on the ground of its bricks
+/// as a road scene's are on its file's (`drawn_box`, `box_sides`: one path): each drawn
+/// once the ground under its box and its flag is in memory (`World::ready_within`), all
+/// again for another scene, another reading of the list or other courses built. The box
+/// is painted as a mesh of its own (a brick's chunks carry none, `road_view::chunk_tiles`);
+/// the flag stands at all times. A box whose ground is read but holds no tile under it
+/// (the world's edge) is not drawn.
+#[allow(clippy::type_complexity)]
 pub fn world_starts(
     mut commands: Commands,
     sim: Res<crate::SimRes>,
+    runs: Option<Res<crate::course_run::Runs>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     old: Query<Entity, With<WorldStart>>,
-    // (the scene and the list read; the entries the world holds and not yet drawn)
-    mut left: Local<Option<((u32, u64), Vec<(String, crate::challenge_list::Marks)>)>>,
+    // (what was drawn for; the entries the world holds, built and not yet drawn)
+    mut left: Local<
+        Option<(
+            StartsKey,
+            Vec<(
+                String,
+                crate::challenges::Place,
+                crate::challenge_list::Marks,
+            )>,
+        )>,
+    >,
 ) {
-    let key = (sim.0.scene_gen, crate::challenge_list::generation());
+    let runs = runs.as_deref();
+    let key = (
+        sim.0.scene_gen,
+        crate::challenge_list::generation(),
+        runs.and_then(crate::course_run::built_for),
+    );
     if left.as_ref().is_none_or(|(k, _)| *k != key) {
         for e in &old {
             commands.entity(e).despawn();
         }
-        let todo = sim.0.world.as_ref().map_or(Vec::new(), |w| {
-            crate::challenge_list::in_world(w)
+        let todo = match (&sim.0.world, runs) {
+            (Some(w), Some(runs)) => crate::challenge_list::in_world(w)
                 .into_iter()
-                .map(|(e, m)| (e.id, m))
-                .collect()
-        });
+                .filter_map(|(e, m)| {
+                    let place = crate::course_run::place_of(&e)?;
+                    crate::course_run::built(runs, place).then_some((e.id, place, m))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         *left = Some((key, todo));
     }
     let (Some(w), Some((_, todo))) = (&sim.0.world, left.as_mut()) else {
@@ -375,7 +395,7 @@ pub fn world_starts(
     let coarse = crate::quality::current().light_lot();
     let mut i = 0;
     while i < todo.len() {
-        let (id, m) = todo[i].clone();
+        let (id, place, m) = todo[i].clone();
         if !w.ready_within(m.box_at, BOX_GROUND) || !w.ready_within(m.flag_at, 1.0) {
             i += 1;
             continue;
@@ -391,7 +411,7 @@ pub fn world_starts(
         // (its vertices from the thread's origin, `road_view::v3`: placed there)
         let o = crate::meshes::origin();
         commands.spawn((
-            WorldStart,
+            WorldStart(place),
             crate::origin::Rebased,
             Mesh3d(meshes.add(bld.build())),
             MeshMaterial3d(materials.add(StandardMaterial {
@@ -407,7 +427,7 @@ pub fn world_starts(
         commands
             .entity(flag)
             .remove::<crate::world::WorldEntity>()
-            .insert(WorldStart);
+            .insert(WorldStart(place));
         info!("world scene: the start box and flag of {id} drawn");
     }
 }
@@ -945,17 +965,19 @@ mod tests {
     use crate::sim::Sim;
 
     /// A world scene of bricks (`M7_WORLD`, a folder or zip cut from the coast road's
-    /// scene) holds the coast run's entry, and its start box and flag stand where the scene
-    /// file draws them (`marks(road).start_box`), the file's put into the bricks' frame
-    /// through their latitude and longitude (the bricks have a frame of their own): the
-    /// flag on the same spot (1 cm), the box within `LIST_BOX_OFF` (the file draws its run
-    /// file's box, the bricks the list's, which has no run there yet); and both on the same
-    /// ground (1 cm, as the bricks' other answers, `parity_tests`), the box's painted sides
-    /// over it by the paint's lift: one path, `drawn_box` and `box_sides` on either's
-    /// `Ground`. Skipped without the bricks or the scene (`M7_SCENES`); the test never reads
-    /// the network.
+    /// scene) holds the coast run's entry, but draws none of its start while the run
+    /// builds no coast course there (`course_run::built`: a box nothing keeps is not
+    /// drawn, `world_starts`). The path it will draw by once built is the scene file's:
+    /// the start box and flag the bricks give stand where the scene file draws them
+    /// (`marks(road).start_box`), the file's put into the bricks' frame through their
+    /// latitude and longitude (the bricks have a frame of their own): the flag on the same
+    /// spot (1 cm), the box within `LIST_BOX_OFF` (the file draws its run file's box, the
+    /// bricks the list's); and both on the same ground (1 cm, as the bricks' other
+    /// answers, `parity_tests`), the box's painted sides over it by the paint's lift: one
+    /// path, `drawn_box` and `box_sides` on either's `Ground`. Skipped without the bricks
+    /// or the scene (`M7_SCENES`); the test never reads the network.
     #[test]
-    fn a_world_of_bricks_draws_the_start_where_the_scene_does() {
+    fn a_world_of_bricks_draws_no_coast_start_while_its_course_is_not_built() {
         let mut file = Sim::new();
         if std::env::var_os("M7_WORLD").is_none() || file.set_scene(SceneId::TusaCefalu).is_err() {
             eprintln!("no bricks (M7_WORLD) or no coast scene (M7_SCENES): skipped");
@@ -1032,5 +1054,21 @@ mod tests {
             let up = v[1] as f64 - w.terrain.drawn_y(q);
             assert!(up > 0.0 && up < 0.1, "{up} m over the ground at {q:?}");
         }
+        // Not drawn: the run builds no coast course on the bricks yet.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut runs = crate::course_run::Runs::for_tests();
+        crate::course_run::step(&mut runs, &mut bricks, false);
+        assert!(!crate::course_run::built(
+            &runs,
+            crate::challenges::Place::Coast
+        ));
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.insert_resource(crate::SimRes(bricks));
+        world.insert_resource(runs);
+        world.run_system_once(world_starts).unwrap();
+        let drawn = world.query::<&WorldStart>().iter(&world).count();
+        assert_eq!(drawn, 0, "a start box nothing keeps");
     }
 }

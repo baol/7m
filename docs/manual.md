@@ -1098,9 +1098,10 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   are read from `coast.json`, every point a place on the earth, and put on the scene's
   roads when the scene loads. The start box and the flag are placed from the list of
   challenges, `list.json`, so nothing of the run is in the scene itself, and the parked
-  cars keep clear of every start in the list. A challenge added to your copy of the list
-  stands its box and flag where you put it; the coast run's own box stays where its file
-  has it. The game brings its own copy; a copy in `challenges/`, beside
+  cars keep clear of the start. The box and the flag stand only when the run's file fits
+  the scene, as the run does: a box with no run is not drawn. A challenge added to your
+  copy of the list is listed in the records pane, its Go greyed until it has a run; the
+  coast run's own box stays where its file has it. The game brings its own copy; a copy in `challenges/`, beside
   the folder of your saved setups (see [Where your files live](#where-your-files-live)), is
   read instead, so a split or the finish moved there shows at the next start. A file the
   game cannot use (a field missing, a line off its street) is named in the log with the
@@ -1203,10 +1204,10 @@ shows for three seconds. With several scenes in one folder or zip (the coast roa
 the Busa, say) G goes through the places of them all, and `--at` takes their names. Going from one of the scenes to another, the game stands still for a moment (a few seconds on a slow machine): the screen names the place and says it is loading the ground. The place becomes the car's start (back to the start, Cmd-R / Ctrl-R, comes
 back to it). The first G goes on from the place nearest the car, a later one from the place G
 brought you to, wherever you have driven since. To leave the world scene, choose another
-in the touch menu, press **Go** in the records pane, or start the game again. Hamlets are
-not on G's way; the globe and `--at` reach them. The challenges' start boxes and flags
-stand on the bricks as on the scene files, each once the ground under it is read. Not
-there yet: timed runs. The road and kilometre readout and
+in the touch menu or start the game again. Hamlets are
+not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
+only where its run is: on the bricks the lot's, on its deck; the coast run's box at
+Lampare is not drawn there until its run is (it is on its own scene, `tusa-cefalu`). The road and kilometre readout and
 `--at` with a place's name or a station are there with bricks baked from now on (older
 ones do not list the roads' stations: there a name goes to the road nearest the place).
 Bricks that list their places also take the challenges' names, and a name whose own ground
@@ -1240,9 +1241,10 @@ arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or f
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
 it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
 the place and comes down behind the car on the nearest road. Every challenge on the earth
-has a gold ring at its start box, named beside it close in; click inside the ring and
-press Enter, and the car lands in the box itself, facing the way the run goes. (The world
-scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
+whose run is in the world has a gold ring at its start box, named beside it close in;
+click inside the ring and press Enter, and the car lands in the box itself, facing the
+way the run goes. (The coast road's run is not in the world scene yet, so it has no ring:
+it is on its own scene, `tusa-cefalu`.) The help
 card (H) lists these keys under GLOBE (BETA).
 
 ## Guard rails
@@ -1994,7 +1996,13 @@ whose only marks are its box and flag (a list entry with no course file yet) say
 only" as its type. Every row has **Go**: it closes the pane and takes you to the
 challenge's start box, stopped, facing the way out, loading its scene first if you are on
 another (not during a timed run, see [Timed runs](#timed-runs): then the pane stays open
-and says why under the table), and starts nothing; the start key in the box starts the run, as everywhere. The
+and says why under the table), and starts nothing; the start key in the box starts the run, as everywhere.
+Go is greyed where the challenge has no run on the ground you are on, its reason shown
+when you point at it and under the table if you press it, for example "LAMPARE - CEFALÙ:
+no run on this ground yet": a "box only" entry everywhere, and in the world scene every
+challenge whose run is not there (the coast run, for now; the Scrub Loop and the Test
+Yard are there when the bricks include the lot's deck). From the world scene Go never
+opens another scene. The
 row chosen at first is the challenge whose box is nearest you on the ground you are on,
 else the first. On its right, the chosen challenge's hall of fame: one line per car (or,
 with **By driver**, per driver) with its best time, driver, date and set-up (the options

@@ -1307,9 +1307,9 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
-    // (A scene file's chunks carry the list's start boxes; a brick's do not: the world
-    // scene paints them from the list as it is read, `course_view::world_starts`, so a box
-    // moved in the list needs no new bricks.)
+    // (A scene file's chunks carry the start box of the course built on it; a brick's do
+    // not: the world scene paints those of its built courses from the list as it is read,
+    // `course_view::world_starts`, so a box moved in the list needs no new bricks.)
     if tiles.split.is_none() {
         crate::course_view::draw(&mut tiles, road);
     }

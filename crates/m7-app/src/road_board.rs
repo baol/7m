@@ -191,11 +191,14 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
 }
 
 /// The left side of the records pane: the challenges, every row the same columns and the
-/// same Go; `cursor` is the row chosen (`Some(i)` back: a row clicked; `go`: its Go).
+/// same Go, greyed with its words where `refused` says why it is not offered
+/// (`course_run::go_refused`); `cursor` is the row chosen (`Some(i)` back: a row clicked;
+/// `go`: its Go).
 pub fn challenge_table(
     ui: &mut egui::Ui,
     list: &[Entry],
     rows: &[Row],
+    refused: &[Option<String>],
     cursor: usize,
     focused: bool,
     car: crate::cars::CarKind,
@@ -231,12 +234,15 @@ pub fn challenge_table(
                     ui.label(egui::RichText::new(c.as_str()).color(DIM));
                 }
                 ui.label(egui::RichText::new(r.best.as_str()).monospace());
-                if ui
-                    .push_id(("challenge_go", i), |ui| ui.button("Go"))
+                let why = refused.get(i).and_then(|w| w.as_deref());
+                let b = ui
+                    .push_id(("challenge_go", i), |ui| {
+                        ui.add_enabled(why.is_none(), egui::Button::new("Go"))
+                    })
                     .inner
                     .on_hover_text("To its start box, stopped; the start key there starts it")
-                    .clicked()
-                {
+                    .on_disabled_hover_text(why.unwrap_or_default());
+                if b.clicked() {
                     go = Some(i);
                 }
                 ui.end_row();

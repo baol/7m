@@ -1189,6 +1189,7 @@ fn control(
     world: Res<GlobeWorld>,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     jump: Res<crate::globe_jump::Jump>,
+    runs: Option<Res<crate::course_run::Runs>>,
     mut next_area: Local<usize>,
     mut dragged: Local<Option<f32>>,
 ) {
@@ -1213,7 +1214,8 @@ fn control(
             let (w, h) = (size.x as f64, size.y as f64);
             // (A click on a challenge's ring chooses its start box.)
             let list = crate::challenge_list::list();
-            match challenge_at(globe.view, w, h, &list, (c.x as f64, c.y as f64)) {
+            let built = built_by(runs.as_deref());
+            match challenge_at(globe.view, w, h, &list, &built, (c.x as f64, c.y as f64)) {
                 Some(i) => {
                     let e = &list[i];
                     globe.pin = Some(s2cell::xyz_of_latlon(e.start.at[0], e.start.at[1]));
@@ -1290,6 +1292,7 @@ fn drive_there(
     mut jump: ResMut<crate::globe_jump::Jump>,
     time: Res<Time<Real>>,
     rewind: Option<ResMut<crate::telemetry::Rewind>>,
+    runs: Option<Res<crate::course_run::Runs>>,
 ) {
     // (a jump asked for at the start waits until the world has been read)
     if !globe.open || jump.pending() || (globe.jump_at_start && !globe.loaded) {
@@ -1305,11 +1308,13 @@ fn drive_there(
         globe.said = Some("click a place first".into());
         return;
     };
-    // (A challenge chosen: its start box, exactly, facing the run's way.)
+    // (A challenge chosen: its start box, exactly, facing the run's way; only one whose
+    // course is built, as only its ring is drawn.)
+    let built = built_by(runs.as_deref());
     let challenge = globe.challenge.as_ref().and_then(|id| {
         crate::challenge_list::list()
             .iter()
-            .find(|e| &e.id == id && e.on_earth())
+            .find(|e| &e.id == id && e.on_earth() && built(*e))
             .map(|e| (e.start.at, e.start.deg))
     });
     let done = can_drive_to(&tiles, p)
@@ -1784,7 +1789,8 @@ fn labels(
     mut texts: Query<(&PlaceName, &mut Text)>,
     mut marks: Query<(&AreaMark, &mut Node), Without<PlaceLabel>>,
     mut pin: Query<&mut Node, (With<PinMark>, Without<PlaceLabel>, Without<AreaMark>)>,
-    mut done: Local<Option<(View, [u32; 2], u64)>>,
+    runs: Option<Res<crate::course_run::Runs>>,
+    mut done: Local<Option<(View, [u32; 2], u64, Option<(u32, bool)>)>>,
 ) {
     if !globe.open {
         return;
@@ -1808,6 +1814,7 @@ fn labels(
         globe.view,
         [size.x as u32, size.y as u32],
         crate::challenge_list::generation(),
+        runs.as_deref().and_then(crate::course_run::built_for),
     );
     if *done == Some(key) && !world.is_changed() {
         return;
@@ -1827,7 +1834,11 @@ fn labels(
         .iter()
         .flatten()
         .copied()
-        .chain(challenge_rings(globe.view, w, h, &list).iter().map(|r| (r.1, r.2)))
+        .chain(
+            challenge_rings(globe.view, w, h, &list, &built_by(runs.as_deref()))
+                .iter()
+                .map(|r| (r.1, r.2)),
+        )
         .collect();
     let shown = labels_for(globe.view, w, h, &world.places, &seen, LABELS);
     for (label, mut node) in &mut names {
@@ -1863,19 +1874,34 @@ fn labels(
     }
 }
 
-/// The rings of the challenges on the earth (`challenge_list::Entry::on_earth`) in a view
-/// `w` by `h` points: (the entry's index in the list, x, y of the ring's middle, its start
-/// box), those on the near side of the earth and within the view, in the list's order.
+/// Whether a challenge's course is built on the ground open now (`course_run::entry_built`;
+/// none without the runs): only those have a ring, as only those have a start drawn.
+type Built<'a> = &'a dyn Fn(&crate::challenge_list::Entry) -> bool;
+
+/// The test of `Built` for the runs there are.
+fn built_by(
+    runs: Option<&crate::course_run::Runs>,
+) -> impl Fn(&crate::challenge_list::Entry) -> bool + '_ {
+    move |e: &crate::challenge_list::Entry| {
+        runs.is_some_and(|r| crate::course_run::entry_built(r, e))
+    }
+}
+
+/// The rings of the challenges on the earth (`challenge_list::Entry::on_earth`) whose
+/// course is `built` in a view `w` by `h` points: (the entry's index in the list, x, y of
+/// the ring's middle, its start box), those on the near side of the earth and within the
+/// view, in the list's order.
 fn challenge_rings(
     view: View,
     w: f64,
     h: f64,
     list: &[crate::challenge_list::Entry],
+    built: Built,
 ) -> Vec<(usize, f64, f64)> {
     let r = CHALLENGE_MARK as f64 / 2.0;
     list.iter()
         .enumerate()
-        .filter(|(_, e)| e.on_earth())
+        .filter(|(_, e)| e.on_earth() && built(*e))
         .filter_map(|(i, e)| {
             let at = s2cell::xyz_of_latlon(e.start.at[0], e.start.at[1]);
             let (x, y) = view.project(at, w, h)?;
@@ -1891,11 +1917,12 @@ fn challenge_at(
     w: f64,
     h: f64,
     list: &[crate::challenge_list::Entry],
+    built: Built,
     c: (f64, f64),
 ) -> Option<usize> {
     let r = CHALLENGE_MARK as f64 / 2.0;
     // (Only the rings drawn: the first `CHALLENGES`.)
-    challenge_rings(view, w, h, list)
+    challenge_rings(view, w, h, list, built)
         .into_iter()
         .take(CHALLENGES)
         .map(|(i, x, y)| (i, (x - c.0).hypot(y - c.1)))
@@ -1913,6 +1940,7 @@ fn challenge_labels(
     mut marks: Query<(&ChallengeMark, &mut Node), Without<ChallengeLabel>>,
     mut plates: Query<(&ChallengeLabel, &mut Node), Without<ChallengeMark>>,
     mut texts: Query<(&ChallengeName, &mut Text)>,
+    runs: Option<Res<crate::course_run::Runs>>,
 ) {
     if !globe.open {
         return;
@@ -1922,7 +1950,7 @@ fn challenge_labels(
     };
     let (w, h) = (size.x as f64, size.y as f64);
     let list = crate::challenge_list::list();
-    let rings = challenge_rings(globe.view, w, h, &list);
+    let rings = challenge_rings(globe.view, w, h, &list, &built_by(runs.as_deref()));
     let named = globe.view.km_per_point(h) < CHALLENGE_NAMED_UNDER;
     let half = CHALLENGE_MARK / 2.0;
     for (mark, mut node) in &mut marks {
@@ -2085,8 +2113,9 @@ mod tests {
         assert_eq!((v.lat, v.lon, v.height), (89.5, -170.0, HEIGHT[1]));
     }
 
-    /// A challenge on the earth has its ring at its start box: a click on the ring picks
-    /// it, one beside it does not, and a challenge on the lot has none.
+    /// A challenge on the earth whose course is built has its ring at its start box: a
+    /// click on the ring picks it, one beside it does not, and a challenge on the lot has
+    /// none; with no course built (the runs of a world with no coast run) none has.
     #[test]
     fn a_click_on_a_challenge_s_ring_picks_it() {
         let list = crate::challenge_list::read(
@@ -2102,13 +2131,30 @@ mod tests {
             height: 5.0,
         };
         let (w, h) = (1600.0, 900.0);
-        let rings = challenge_rings(v, w, h, &list);
+        let all: Built = &|_| true;
+        let rings = challenge_rings(v, w, h, &list, all);
         assert_eq!(rings.len(), 1, "only the coast run lies on the earth: {rings:?}");
         assert_eq!(rings[0].0, coast);
         assert!((rings[0].1 - w / 2.0).abs() < 0.5 && (rings[0].2 - h / 2.0).abs() < 0.5);
-        assert_eq!(challenge_at(v, w, h, &list, (w / 2.0 + 4.0, h / 2.0 - 4.0)), Some(coast));
+        assert_eq!(
+            challenge_at(v, w, h, &list, all, (w / 2.0 + 4.0, h / 2.0 - 4.0)),
+            Some(coast)
+        );
         let off = CHALLENGE_MARK as f64;
-        assert_eq!(challenge_at(v, w, h, &list, (w / 2.0 + off, h / 2.0)), None);
+        assert_eq!(
+            challenge_at(v, w, h, &list, all, (w / 2.0 + off, h / 2.0)),
+            None
+        );
+        let runs = crate::course_run::Runs::for_tests();
+        let none = built_by(Some(&runs));
+        assert!(
+            challenge_rings(v, w, h, &list, &none).is_empty(),
+            "no course built"
+        );
+        assert_eq!(
+            challenge_at(v, w, h, &list, &none, (w / 2.0, h / 2.0)),
+            None
+        );
     }
 
     #[test]

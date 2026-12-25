@@ -1284,7 +1284,8 @@ pub const START_CLEAR: f64 = 0.5;
 
 /// `list` without the vehicles standing on a challenge's start: in its start box (the
 /// footprint grown by `START_CLEAR`), or within `road_course::BOARD_CLEAR` of its flag's
-/// pole or of the coast run's START board. The starts come from the list of challenges
+/// pole or of the coast run's START board. The starts are those drawn (`course_view::
+/// marks`: a course built on the scene), placed from the list of challenges
 /// (`challenge_list`) when the scene is loaded, so a challenge added later finds its start
 /// clear with no rebake.
 pub fn clear_of_starts(road: &RoadScene, list: Vec<Parked>) -> Vec<Parked> {
@@ -1293,7 +1294,7 @@ pub fn clear_of_starts(road: &RoadScene, list: Vec<Parked>) -> Vec<Parked> {
     let mut posts = Vec::new();
     // (The boxes, flags and board as drawn: `course_view::marks`.)
     let drawn = crate::course_view::marks(road);
-    for b in drawn.start_box.iter().chain(drawn.others.iter()) {
+    for b in drawn.start_box.iter() {
         let (sn, cs) = b.yaw.sin_cos();
         let (f, n) = ([cs, -sn], [sn, cs]);
         let h = 0.5 * BOX_SIDE;
