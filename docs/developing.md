@@ -948,8 +948,10 @@ that change, and said in it; a figure tuned in the game's files does not touch i
 
 `what_each_car_draws` (`crates/m7-app/src/car_view/drawn_tests.rs`) holds, for each car as a game
 run draws it, a digest of its body and one of the physics shown (the links, the strain frame, the
-contact shadow): just put down, seen through, and moved to a place set by hand. It folds what is
-drawn (places, meshes, colours, materials, what is hidden), so it tells whether a change of the
+contact shadow): just put down, seen through, and moved to a place set by hand. Four more rows hold a
+car with its body hidden, la Piera's cloth roof half-way, la Peperina's other engine with its shift
+lamps lit, and a second paint. It folds what is drawn (places, meshes, colours, materials, what is
+hidden, what casts a shadow), so it tells whether a change of the
 code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
 with a deliberate change to what it is drawn from: that car's file, its physics at rest (where the
 wheels, the links and the body on them stand), or the lot's start point, where it is put down. Then

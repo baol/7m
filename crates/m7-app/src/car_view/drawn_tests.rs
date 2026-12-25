@@ -4,7 +4,7 @@
 use super::*;
 use crate::cars::{options, CarKind};
 use bevy::ecs::system::RunSystemOnce;
-use bevy::light::NotShadowReceiver;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::DAffine3;
 use bevy::mesh::VertexAttributeValues;
 
@@ -15,7 +15,7 @@ type Row = (&'static str, &'static str, [u64; 2]);
 
 /// Recorded from a macOS build on Apple silicon. A row of zeros is one to be recorded.
 #[rustfmt::skip]
-const RECORDED: [Row; 24] = [
+const RECORDED: [Row; 28] = [
     ("scheggia", "at rest", [0x09d7c1899197b923, 0xeb73fa3db449cdd5]),
     ("scheggia", "see-through", [0xaefe3504da6f3bb2, 0x923fc365991e859e]),
     ("scheggia", "moved", [0x93f1189997552624, 0xdce9568b87027a14]),
@@ -40,6 +40,10 @@ const RECORDED: [Row; 24] = [
     ("bus", "at rest", [0xb034c8eb49b0d4a1, 0x9f742e2114220c66]),
     ("bus", "see-through", [0x76044de76823fb09, 0xd17dd923fcaae3d9]),
     ("bus", "moved", [0xdbbeb9a6efa8d800, 0xf0dca727d7e0cf78]),
+    ("camoscio", "frame only", [0, 0]),
+    ("piera, roof half-way", "at rest", [0, 0]),
+    ("peperina, engine 1.6f", "moved, 6500 rpm", [0, 0]),
+    ("paciosa, dark_green", "at rest", [0, 0]),
 ];
 
 /// The steps the figures are rounded to before they are folded: places [m] and unit vectors,
@@ -154,6 +158,15 @@ fn one(w: &World, entity: Entity) -> One {
         e.get::<RenderLayers>(),
     );
     fold.bytes(says.as_bytes());
+    // What else its material and its shadow are.
+    fold.numbers([m.metallic, m.depth_bias].map(f64::from), PLACE);
+    fold.numbers(m.emissive.to_f32_array().map(f64::from), COLOUR);
+    let casts = if e.contains::<NotShadowCaster>() {
+        "casts no shadow"
+    } else {
+        "casts a shadow"
+    };
+    fold.bytes(casts.as_bytes());
 
     let physics = [
         (e.contains::<LinkRod>(), "link"),
@@ -185,13 +198,17 @@ fn one(w: &World, entity: Entity) -> One {
         physics: physics.iter().any(|(is, _)| *is),
         digest: fold.0,
         says: format!(
-            "{is}, {} corners at ({:.5}, {:.5}, {:.5}), colour {base:.4?} rough {} reflect {} {says}",
+            "{is}, {} corners at ({:.5}, {:.5}, {:.5}), colour {base:.4?} rough {} reflect {} {says}, \
+             {casts}, metallic {} emissive {:.4?} depth bias {}",
             mesh.count_vertices(),
             p.x,
             p.y,
             p.z,
             m.perceptual_roughness,
             m.reflectance,
+            m.metallic,
+            m.emissive.to_f32_array(),
+            m.depth_bias,
         ),
     }
 }
@@ -238,25 +255,23 @@ fn moved(v: &View, rpm: f32) -> View {
     out
 }
 
-/// The car in `app` in its three states: just put down; seen through, with the strain frame;
-/// and moved by hand (`moved`), without the simulation.
-fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
-    fn with_shadow(app: &mut App) -> Vec<One> {
-        app.world_mut().run_system_once(place_blob).unwrap();
-        drawn(app)
-    }
-    // (Two frames: the shift lamps are put out in the second, `windowless_as`.)
-    fn seen(app: &mut App, mode: BodyMode) {
-        app.world_mut().resource_mut::<ViewSettings>().body_mode = mode;
-        app.update();
-        app.update();
-    }
-    app.world_mut().run_system_once(spawn_blob).unwrap();
-    let rest = with_shadow(app);
-    seen(app, BodyMode::Translucent);
-    let through = with_shadow(app);
-    seen(app, BodyMode::Solid);
+/// What `app` draws now, the contact shadow put under the car (`spawn_blob` has run).
+fn with_shadow(app: &mut App) -> Vec<One> {
+    app.world_mut().run_system_once(place_blob).unwrap();
+    drawn(app)
+}
 
+/// The car in `app` in this body mode. (Two frames: the shift lamps are put out in the second,
+/// `windowless_as`.)
+fn seen(app: &mut App, mode: BodyMode) {
+    app.world_mut().resource_mut::<ViewSettings>().body_mode = mode;
+    app.update();
+    app.update();
+}
+
+/// The car in `app` moved by hand (`moved`), without the simulation, its engine `rpm` fast (None:
+/// 900 under its limiter, between the shift lamps' speeds, `ShiftLamp`, so that some are lit).
+fn moved_by_hand(app: &mut App, rpm: Option<f32>) -> Vec<One> {
     // As a ghost is: not the simulation's car, so what is put in `Shown` stays there.
     let w = app.world_mut();
     let limiter = w.resource::<SimRes>().0.cars[0]
@@ -266,24 +281,37 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
         .limiter_rpm as f32;
     let mut q = w.query_filtered::<(Entity, &mut Shown), With<CarRoot>>();
     let (root, mut shown) = q.single_mut(w).unwrap();
-    // (Between the shift lamps' speeds, `ShiftLamp`: some are lit.)
-    shown.view = moved(&shown.view, limiter - 900.0);
+    shown.view = moved(&shown.view, rpm.unwrap_or(limiter - 900.0));
     shown.live = false;
     w.entity_mut(root).remove::<SimCarOf>();
     app.update();
     app.world_mut().entity_mut(root).insert(SimCarOf(0));
+    with_shadow(app)
+}
+
+/// The car in `app` in its three states: just put down; seen through, with the strain frame;
+/// and moved by hand.
+fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
+    app.world_mut().run_system_once(spawn_blob).unwrap();
+    let rest = with_shadow(app);
+    seen(app, BodyMode::Translucent);
+    let through = with_shadow(app);
+    seen(app, BodyMode::Solid);
     [
         ("at rest", rest),
         ("see-through", through),
-        ("moved", with_shadow(app)),
+        ("moved", moved_by_hand(app, None)),
     ]
 }
 
 /// Every car as a game run draws it, from the game's own files, in its default paint and
 /// options: with the city car's roof open too, and the cup hatchback on its other tyres, which
-/// its wheels are drawn as. What is folded of each entity: its place in the world, its mesh's
-/// places, normals, colours and indices, its material, whether it is shown, whether shadows
-/// fall on it, and its render layers. The order of the entities does not count.
+/// its wheels are drawn as. And one row each of what those do not show: a car with the body
+/// hidden, the cloth roof on its way, the cup hatchback with its other engine, whose shift lamps
+/// light at other speeds, and a car in a second paint. What is folded of each entity: its place
+/// in the world, its mesh's places, normals, colours and indices, its material, whether it is
+/// shown, whether it casts a shadow and shadows fall on it, and its render layers. The order of
+/// the entities does not count.
 ///
 /// A row changes with a deliberate change to what it is drawn from: that car's file; its physics
 /// at rest, which say where the wheels, the links and the body on them stand; the lot's start
@@ -302,15 +330,16 @@ fn what_each_car_draws() {
         .unwrap_or_else(|e| e.into_inner());
     let files = crate::models::built_in().unwrap_or_else(|e| panic!("{e}"));
     let files: &'static crate::models::Registry = Box::leak(Box::new(files));
-    let put_down = |kind| {
+    let painted = |kind, paint| {
         windowless_as(
             kind,
             DrawnAs {
                 files: Some(files),
-                paint: None,
+                paint,
             },
         )
     };
+    let put_down = |kind| painted(kind, None);
 
     let mut got: Vec<(String, &'static str, Vec<One>)> = Vec::new();
     let mut look = |car: String, mut app: App| {
@@ -344,6 +373,67 @@ fn what_each_car_draws() {
             );
         }
     }
+
+    let mut row =
+        |car: String, state: &'static str, app: &mut App, see: fn(&mut App) -> Vec<One>| {
+            app.world_mut().run_system_once(spawn_blob).unwrap();
+            got.push((car, state, see(app)));
+        };
+    let mut app = put_down(CarKind::Camoscio);
+    row("camoscio".into(), "frame only", &mut app, |app| {
+        seen(app, BodyMode::FrameOnly);
+        with_shadow(app)
+    });
+
+    // (Half open, and one frame of `windowless_as` further: 0.528 of the way.)
+    let mut app = put_down(CarKind::Piera);
+    options::toggle_roof(CarKind::Piera);
+    let w = app.world_mut();
+    let mut q = w.query::<&mut Sunroof>();
+    q.single_mut(w).unwrap().open = 0.5;
+    app.update();
+    options::toggle_roof(CarKind::Piera);
+    row(
+        "piera, roof half-way".into(),
+        "at rest",
+        &mut app,
+        with_shadow,
+    );
+
+    // (Another engine alone does not draw the car again, and the lamps' speeds are taken when it is
+    // drawn: it is asked for here. At 6500 rpm two are lit, three with the default engine.)
+    let kind = CarKind::Peperina;
+    let mut app = put_down(kind);
+    let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
+    let car = &mut sim.cars[0];
+    let i = options::find(kind, options::Role::Engine).unwrap();
+    let other = 1 - options::current(car, i).unwrap();
+    options::choose(car, i, other).unwrap();
+    car.car_gen = car.car_gen.wrapping_add(1);
+    app.update();
+    app.update();
+    let w = app.world_mut();
+    let mut q = w.query::<&ShiftLamp>();
+    let lit = q.iter(w).filter(|l| l.rpm <= 6500.0).count();
+    assert_eq!(lit, 2, "the lamps are the other engine's");
+    let engine = &options::engine_codes(kind)[other];
+    row(
+        format!("{}, engine {engine}", kind.key()),
+        "moved, 6500 rpm",
+        &mut app,
+        |app| moved_by_hand(app, Some(6500.0)),
+    );
+
+    let (kind, name) = (CarKind::Paciosa, "dark_green");
+    let paint = crate::vehicles::palette_index(name).unwrap();
+    assert_ne!(kind.paint(), paint, "a second paint");
+    let mut app = painted(kind, Some(paint));
+    row(
+        format!("{}, {name}", kind.key()),
+        "at rest",
+        &mut app,
+        with_shadow,
+    );
 
     let recorded = |car: &str, state: &str| {
         let row = RECORDED.iter().find(|r| r.0 == car && r.1 == state);
