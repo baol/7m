@@ -1294,10 +1294,13 @@ mkdir -p my-models/parked && cp assets/models/parked/lepre.glb my-models/parked/
 ```
 
 The export options write the parked kinds as built in code and the cars' files as the game has them
-(`--models` with one of them is refused; `M7_MODELS` is not read there). `--replay`, `--where`,
+(`--models` with one of them is refused; `M7_MODELS` is not read there). `--where`,
 `--check-world`, `--merge-world`, `--ffb-test` and `--ffb-trace` draw nothing and do not read the
-models. `--selftest` draws nothing either, and before its verdict reads the game's own model files
-as a start does (its `models:` line), so a package whose files are refused fails it. `--bake-world`
+models. `--replay` draws nothing either, and reads them as a run does, as a car's contact outline is
+measured from its model: replay a drive made with a tried model with the same `--models`.
+`--selftest` reads the game's own model files first, as a start does (its `models:` line, near the
+end), and drives with their outlines, whatever `--models` or `M7_MODELS` says; a package whose files
+are refused fails it. `--bake-world`
 and `--check-bricks` build pictures with parked cars in them and read the models as a run does. The
 colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.
 The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s, which the export
@@ -1579,9 +1582,14 @@ plates and il Camoscio's mudflaps are `"none"`.
   larger tyre than the drawn one reaches below 0 by the difference. Where the middle of the wheel is
   inside the body's box, seen from above, the corner ends at the body's underside. A wheel that
   stands beside the body, or has a marked wing that reaches out of it, keeps its full height.
-- **The front lower edge** is the lowest point of the contact body ahead of the front tyres and
-  between their inner faces. Faces are cut there, so a corner of a long face behind the tyres
-  does not decide it. A body with nothing there has its underside for it.
+- **The front lower edge** is the lowest point of the contact body at the nose: within 0.17 m of
+  its foremost point, the radius of a cone's base (`cones::CONE_BASE`), ahead of the front tyres
+  and between their inner faces. Only the cones read it. Faces are cut there, so a floor or a
+  corner of a long face further behind does not decide it. A body with nothing there has its
+  underside for it.
+- **The size.** No corner of the boxes is more than 3.3 m from the chassis' origin
+  (`contact::MAX_REACH`): that is as far as the contact search looks round a car, whichever way
+  it lies. The file of a larger car is refused.
 
 Every figure is rounded to the millimetre (a half goes away from zero), so the same file gives
 the same outline on every machine. A file that gives no outline is refused, by the name of the

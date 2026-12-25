@@ -634,6 +634,11 @@ fn run(args: Vec<String>) {
             .filter(|a| !a.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| paths::telemetry_file().display().to_string());
+        // (The car's contact outline is its model's: the one it was driven with.)
+        if let Err(e) = models::install(models::source(&args).as_deref()) {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
         replay(&path, !args.iter().any(|a| a == "--raw"));
         return;
     }
