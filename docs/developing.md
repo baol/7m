@@ -1499,11 +1499,11 @@ black trim out by its colour; from a file it keeps the gloss it was written with
 `models/` holds the sources of the cars modelled in Blender: the build scripts, the files they
 start from and the style rules. `models/build.sh` builds them (below) and each car's README
 lists its steps; the results go to `target/models/`, as `KEY/KEY.glb` with the car's
-key on the root node. The game reads the whole file of il Camoscio, la Peperina, la Paciosa
-and the bus. For la Scheggia, la Piera, la Codamozza and la Lepre a last script of the car's
-writes the file as the game reads it today (la Scheggia without the figure's markers, la
-Piera's roof states joined, the two parked cars their outside only); these go when the reader
-takes the whole files. La Zeppa and la Scatoletta are not in the game. A test
+key on the root node. The game reads the whole file of la Scheggia, and of il Camoscio, la
+Peperina, la Paciosa and the bus with the driver's markers their `people` script adds
+(`models/shared/people.py`). For la Piera, la Codamozza and la Lepre a last script of the
+car's writes the file as the game reads it today (la Piera's roof states joined, the two
+parked cars their outside only); these go when the reader takes the whole files. La Zeppa and la Scatoletta are not in the game. A test
 (`cargo test -p m7-app --test model_sources`) holds `models/` and `assets/models/` free of
 `.blend` files and of paths of the machine a file was made on.
 

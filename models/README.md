@@ -71,6 +71,11 @@ Every car the game drives has a driver, and the car's file says where: empties (
 faces), which the car's build script makes. A file without `seat_driver` is refused. The
 figure itself is `assets/models/people/figure.glb`, the same for every car.
 
+`shared/people.py` places them in a finished car: each car's `people` script in its `build/`
+holds its figures (the hip point, the feet, the outfit and the lean), the hands are put on
+the rim across the wheel's middle, and `build.sh` runs it as the car's last step before the
+game's file is written. La Scheggia's own script places hers.
+
 | Node | Parent | Where |
 |---|---|---|
 | `seat_driver` | the root | the hip point, 5 to 10 cm above the cushion |
