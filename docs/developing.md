@@ -1445,46 +1445,57 @@ black trim out by its colour; from a file it keeps the gloss it was written with
 ### The cars made in Blender
 
 `models/` holds the sources of the cars modelled in Blender: the build scripts, the files they
-start from and the style rules. `models/README.md` says how to build one; the results go to
-`target/models/`, as `KEY/KEY.glb` with the car's key on the root node, the name the game looks
-for. Of these the game reads four with `--models DIR`, from `DIR/cars/`: il Camoscio, la
-Peperina, la Paciosa and the bus. La Lepre's goes into `DIR/parked/` and has not been tried
-there under this name yet; those of la Scheggia, la Piera and la Codamozza have parts the reader
-does not know, and la Zeppa and la Scatoletta are not in the game. The game does not read
-`models/`, and the cars it draws by default are still the ones built in code. A test
+start from and the style rules. `models/build.sh` builds them (below) and `models/README.md`
+says what each step does; the results go to `target/models/`, as `KEY/KEY.glb` with the car's
+key on the root node. The game reads the whole file of il Camoscio, la Peperina, la Paciosa
+and the bus. For la Scheggia, la Piera, la Codamozza and la Lepre a last script of the car's
+writes the file as the game reads it today (la Scheggia without the figure's markers, la
+Piera's roof states joined, the two parked cars their outside only); these go when the reader
+takes the whole files. La Zeppa and la Scatoletta are not in the game. The cars a plain start
+draws are still the ones built in code. A test
 (`cargo test -p m7-app --test model_sources`) holds `models/` and `assets/models/` free of
 `.blend` files and of paths of the machine a file was made on.
 
 ### The model files in the game
 
-`assets/models/` holds the file of every car (`cars/CAR.glb`) and every parked kind
-(`parked/KIND.glb`), in git. They are compiled into the game, natively and on the web
-(`crates/m7-app/src/model_files.rs`), and are what `--export-models` writes: the models built
-in code, the parked ones in palette colour 0.
+`assets/models/` holds the cars as modelled, built from their sources in `models/`: one file
+for each car the game drives (`cars/CAR.glb`), from which its kind is parked too, and a parked
+file for each kind that is no car of the game's (`parked/codamozza.glb`, `parked/lepre.glb`,
+`parked/berta.glb`). They are in git and compiled into the game, natively and on the web
+(`crates/m7-app/src/model_files.rs`). The van's file is still the model built in code, as
+`--export-models` writes it, and a test holds it to a fresh export.
 
 `7m --models builtin` (or `M7_MODELS=builtin`; in the browser `?models=builtin`) draws every
 vehicle from them, read and checked by the same code as a folder's; without the option the
-models are built in code. A folder of one's own is still `--models DIR`; one that is
-called `builtin` is given as `./builtin`. A parked vehicle from a file has the variant the file
-was written with, in every paint (above), so the lot looks a little different from the one
-built in code: every parked Piera has the same roof, every Peperina the same livery.
+models are built in code, which is what a plain start shows. A folder of one's own is still
+`--models DIR`; one that is called `builtin` is given as `./builtin`. A parked vehicle from a
+file has the variant the file was written with, in every paint (above): every parked Piera
+has the same roof, every Peperina the same livery. The run's first lines say what each file
+gave and where a parked car is not the size of its kind's figures or over its budget.
 
-Their numbers are the shortest text that reads back to the same value, and a test reads all
-of them back to the bit, so no corner moves by being written.
-
-A test holds each file to a fresh export, byte for byte on the system they are made on (macOS
-on ARM) and elsewhere part by part (places, triangles, materials, cameras and data, lengths
-within 0.01 mm), as another system's maths library may round a sine another way. So after a
-change of a builder, of the export or of a car's rest position:
+`models/build.sh` builds them with Blender 5.3.1:
 
 ```sh
-7m --export-models assets/models
+models/build.sh                 # every car; the game's files into assets/models/, each with its built.txt
+models/build.sh piera lepre     # these cars only
+models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
+models/build.sh --open paciosa  # build one and open its .blend
+```
+
+`models/cars/<car>/built.txt` is written by a build: the Blender that ran, every file the
+build read (the car's scripts, the shared steps, its starting file, and for la Codamozza il
+Camoscio's sources) and the file the game reads, each with its SHA-256. A test
+(`cargo test -p m7-app built_txt`) holds its lines to the files, so a script changed without a
+new build fails, and so does a file changed by hand. `packaging/models.txt` lists the
+checksums of all the files compiled in, and a test holds it to them:
+
+```sh
 (cd assets/models && shasum -a 256 cars/*.glb parked/*.glb)   # its lines into packaging/models.txt
 ```
 
-and build again, as the files are compiled in. `packaging/models.txt` lists the checksums, and
-a test holds it to the files. A new car or kind needs its file here: `model_files.rs` does not
-compile without it.
+Build the game again after either, as the files are compiled in. A new car or kind needs its
+file here: `model_files.rs` does not compile without it. After a change of the van's builder
+or of the export, `7m --export-models` into a scratch folder gives its new `parked/berta.glb`.
 
 They add 2.33 MB to every build. On the web, where the reader came in with them, the
 release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB (after `wasm-bindgen`, 73.52 to

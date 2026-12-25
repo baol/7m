@@ -3,6 +3,10 @@
 # code-built model it replaces. To be refitted when there is a shape reference.
 # Run:  blender -b --python-exit-code 1 --python models/cars/lepre/build/001-build.py -- models/cars/paciosa/start.glb target/models/lepre <render folder or ->
 # La Paciosa's starting file gives the shared materials, no shape.
+# TRIMMED for the parked budget (body, glass, wheels and the door mirror: 1,500 triangles), the shape unchanged:
+#   the room's lining is the cabin's (STYLE rule 6), each pane is one sheet, the backs of the parts sunk into the skin are
+#   left out, and the one door mirror is a node of its own, `mirror_l`: it gives way, so it is no part of the car's width
+#   or of its middle (the reader measures a mirror left in the body with it).
 # Axes: nose to -Y, Z up, metres, +X the car's left (the driver's side).
 # Origin: as the parked kind's file has it, on the ground under the body's middle (NOT mid-wheelbase):
 #   wheels at y -1.310 and +1.140. A driven car wants its origin where its physics puts it; that is decided with its physics.
@@ -48,6 +52,14 @@ def mat(name):
     return m
 
 def lerp(a, b, t): return a + (b - a) * t
+
+class Proud(Part):
+    """Parts that stand on the skin. The back of one sunk into the skin is seen from nowhere and is left out (rule 6)."""
+    whole = False                           # set for a part whose back is seen through the glass, from the seat
+    def prism(s, outline, n, d0, d1, m, m_top=None):
+        k = len(s.f); Part.prism(s, outline, n, d0, d1, m, m_top)
+        if d0 < 0 and not s.whole: del s.f[k + 1]
+        return s
 
 # ------------------------------------------------------------------ the hull's rings
 # half ring: 0 bottom centre, 1 sill, 2 side low, 3 side top, 4 waist, 5 roof edge low, 6 roof edge, 7 roof mid, 8 top centre
@@ -133,13 +145,13 @@ def body():
         quad = [ring_at(R, YD[0])[3], side_pt(R, YD[0], .28), side_pt(R, YD[1], .28), ring_at(R, YD[1])[3]]; dn = out_n([f(q) for q in quad], (sg, 0, 0))
         for y in YD: groove([f(ring_at(R, y)[3]), f(side_pt(R, y, .28))], dn, ext=0)
 
-    # windows: a hole through the wall, the pane 1 cm behind the skin
-    glass = Part(); wins = {}; pillars = []
+    # windows: a hole through the wall, the pane one sheet 1 cm behind the skin (rule 10; it was a slab from 1.4 to 2 cm)
+    glass = Part(); wins = {}; pillars = []; panes = []
     def window(name, pts, margins, hint):
         pts = [V(q) for q in pts]; n = out_n(pts, hint); c = sum(pts, V()) / len(pts); pts = [q - n * (q - c).dot(n) for q in pts]   # flat
         o, n = inset(pts, margins, hint); wins[name] = (o, n)
         boolean(b, Part().prism(o, n, -.11, .06, RUBBER))
-        o2, _ = inset(pts, [m - .012 for m in margins], hint); glass.prism(o2, n, -.020, -.014, "glass")
+        o2, _ = inset(pts, [m - .012 for m in margins], hint); glass.add([q - n * .010 for q in o2], [[0, 1, 2, 3]], "glass"); panes.append(n)   # one sheet, its edge 1.2 cm inside the wall
     e2 = R.S2[4] + V((0, 0, .012)); e3 = R.r[0][6]
     window("screen", [mx(e2), e2, e3, mx(e3)], [.035, .045, .03, .045], (0, -1, 1))
     tb = V((.640, R.tpre[0].y, R.tpre[4].z + .006)); tt = V((R.r[-1][6].x - .005, R.r[-1][0].y, R.r[-1][6].z))
@@ -158,8 +170,9 @@ def body():
         if q.material_index == pi and q.normal.z < -.3 and abs(q.normal.x) > .5 and q.center.z < .30 and YF < q.center.y < YR: q.material_index = di
 
     # ---------------------------------------------- what stands proud
-    d = Part()
+    d = Proud(); d.whole = True
     for pil, pn in pillars: d.prism(pil, pn, -.035, .004, DARK)          # the middle pillar: a dark post across the one side opening, over the pane
+    d.whole = False
     def plan(pts_half, inner_half, z0, z1, m=DARK):
         pts = [(-x, y) for x, y in pts_half[::-1] if x > 0] + list(pts_half) + list(inner_half) + [(-x, y) for x, y in inner_half[::-1] if x > 0]
         d.prism([(x, y, z0) for x, y in pts], (0, 0, 1), 0, z1 - z0, m)
@@ -190,8 +203,10 @@ def body():
     so, sn = wins["screen"]; a, c2 = so[0], so[1]
     if a.x > c2.x: a, c2 = c2, a
     u = (c2 - a).normalized(); v = sn.cross(u); v = v if v.z > 0 else -v; mid = (a + c2) / 2
+    d.whole = True
     for off in (-.10, .40): d.slab(mid + u * (off - .12) + v * .035, sn, u, .40, .022, .016, .028, DARK)
-    d.slab((.785, -.70, .875), (0, 1, 0), (1, 0, 0), .13, .09, .03, .03, "chrome", "c_9EADBD")              # one door mirror, the driver's
+    d.whole = False
+    mirror = Part().slab((.785, -.70, .875), (0, 1, 0), (1, 0, 0), .13, .09, .03, .03, "chrome", "c_9EADBD")   # one door mirror, the driver's: a node of its own
     for sg in (1, -1):
         f = (lambda q: V(q)) if sg > 0 else (lambda q: mx(V(q)))
         nx = f(V((1, 0, .03)))
@@ -203,8 +218,8 @@ def body():
                 for j in range(3): fs.append([3 * i + j, 3 * i + (j + 1) % 3, 3 * i + 3 + (j + 1) % 3, 3 * i + 3 + j])
             fs += [[0, 1, 2], [3 * k - 1, 3 * k - 2, 3 * k - 3]]; d.add(vs, fs, PAINT)
     d.disc((-.42, 1.80, .295), (0, 1, 0), (0, 0, 1), .028, 4, .115, 0, "chrome")                           # exhaust
-    R.width = 2 * max(abs(q.x) for q in d.v if not (-.78 < q.y < -.62 and .82 < q.z < .93))
-    return b, d, glass, R
+    R.width = 2 * max(abs(q.x) for q in d.v)
+    return b, d, glass, R, mirror, panes
 
 def wheel(side):
     """A 12-sided tyre; the car's own steel wheel: a dished bright disc with four dark slots and a plain cap. 96 triangles."""
@@ -267,6 +282,33 @@ def node(name, mesh, root, cols, at):
     for j in range(3): m[j][3] = at[j]
     o.matrix_world = m; return o
 
+def split_off(me, material):
+    """The faces of one material taken out of a finished mesh, as a mesh of their own."""
+    i = [m.name for m in me.materials].index(material)
+    out = me.copy(); bm = bmesh.new(); bm.from_mesh(out)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index != i], context="FACES"); bm.to_mesh(out); bm.free()
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index == i], context="FACES"); bm.to_mesh(me); bm.free()
+    return out
+def joined(a, b):
+    """Two finished meshes as one: b's faces added to a."""
+    names = [m.name for m in a.materials]; remap = []
+    for m in b.materials:
+        if m.name not in names: a.materials.append(m); names.append(m.name)
+        remap.append(names.index(m.name))
+    bm = bmesh.new(); bm.from_mesh(a); old = set(bm.faces); bm.from_mesh(b)
+    for f in bm.faces:
+        if f not in old: f.material_index = remap[f.material_index]
+    bm.to_mesh(a); bm.free(); bpy.data.meshes.remove(b); return a
+def renormal(me, name):
+    """The shading of a finished mesh again, after faces left it or joined it: smooth within a panel, hard at the folds it has."""
+    for a in list(me.attributes):
+        if a.name == "custom_normal": me.attributes.remove(a)
+    o = bpy.data.objects.new("n", me); bpy.context.scene.collection.objects.link(o)
+    m = o.modifiers.new("wn", "WEIGHTED_NORMAL"); m.keep_sharp = True; m.mode = "FACE_AREA"; m.weight = 50
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+    new = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); bpy.data.objects.remove(o); bpy.data.meshes.remove(me); new.name = name; return new
+
 def part_mesh(name, part, angle=30):
     o = to_obj(name, part); me = finish(o, angle=angle); bpy.data.objects.remove(o); me.name = name; return me
 
@@ -320,18 +362,24 @@ def main():
         if "paint" in bpy.data.materials: bpy.data.materials["paint"].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*NEW_MATS["paint"][0], 1)
     sc = bpy.context.scene; ob = bpy.data.objects
     root = bpy.data.objects.new(CAR, None); sc.collection.objects.link(root)
-    b, det, glass, R = body()
+    b, det, glass, R, mirror, panes = body()
     tmp = bpy.data.objects.new("t", b.data.copy()); sc.collection.objects.link(tmp); tmp.data = finish(tmp, mirror=True); sh = checks(tmp); bpy.data.objects.remove(tmp)
     print("OUT shell alone: %d triangles, open edges %d, points without a mirror twin %d" % (sh["tris"], sh["open_edges"], sh["unmirrored_verts"]))
     nb = finish(b, det, mirror=True); bpy.data.objects.remove(b); nb.name = "body"
     def fixed(name, me):
         o = bpy.data.objects.new(name, me); sc.collection.objects.link(o); o.parent = root; return o
-    fixed("body", nb)
-    fixed("glass", part_mesh("glass", glass))
+    lining = split_off(nb, LINING); ltris = len(lining.polygons)                                      # the room inside is the cabin's
+    fixed("body", renormal(nb, "body"))
+    go = to_obj("n", glass)                                             # each pane a sheet that faces out
+    bm = bmesh.new(); bm.from_mesh(go.data); bm.faces.ensure_lookup_table()
+    bmesh.ops.reverse_faces(bm, faces=[f for f, n in zip(bm.faces, panes) if f.normal.dot(n) < 0])
+    bm.to_mesh(go.data); bm.free(); gm = finish(go); bpy.data.objects.remove(go); gm.name = "glass"; fixed("glass", gm)
+    fixed("mirror_l", part_mesh("mirror_l", mirror))
     co = to_obj("n", furniture())                                       # the flat marks on the dials face the driver
     bm = bmesh.new(); bm.from_mesh(co.data)
     bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if all(e.is_boundary for e in f.edges) and f.normal.dot(DN) < 0])
-    bm.to_mesh(co.data); bm.free(); cm = finish(co); bpy.data.objects.remove(co); cm.name = "cabin"; fixed("cabin", cm)
+    bm.to_mesh(co.data); bm.free(); cm = finish(co); bpy.data.objects.remove(co)
+    fixed("cabin", renormal(joined(cm, lining), "cabin"))
     for side, names, tr in ((1, ("wheel_fl", "wheel_rl"), 1), (-1, ("wheel_fr", "wheel_rr"), -1)):
         wm = part_mesh("wheel_l" if side > 0 else "wheel_r", wheel(side), angle=40)
         for n, y, t in zip(names, (YF, YR), (TF, TR)):
@@ -340,21 +388,23 @@ def main():
     bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
     bpy.context.view_layer.update()
     lo = [1e9] * 3; hi = [-1e9] * 3
-    for n in ("body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"):
+    for n in ("body", "glass", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"):
         o = ob[n]
         for v in o.data.vertices:
             w = o.matrix_world @ v.co
             for i in range(3): lo[i] = min(lo[i], w[i]); hi[i] = max(hi[i], w[i])
-    print("OUT size: length %.3f (kind 3.860; nose %.3f, tail %.3f)  width with mirrors %.3f, without %.3f (kind 1.590)  height %.3f (kind 1.420)" % (hi[1] - lo[1], lo[1], hi[1], hi[0] - lo[0], R.width, hi[2]))
+    mw = max(abs((ob["mirror_l"].matrix_world @ v.co).x) for v in ob["mirror_l"].data.vertices)
+    print("OUT size: length %.3f (kind 3.860; nose %.3f, tail %.3f)  width %.3f (kind 1.590), middle %+.4f across; to the mirror's tip %.3f  height %.3f (kind 1.420)" % (hi[1] - lo[1], lo[1], hi[1], hi[0] - lo[0], (hi[0] + lo[0]) / 2, mw, hi[2]))
+    pk = ("body", "glass", "mirror_l", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr")
+    print("OUT parked parts: %d triangles (budget 1,500): %s" % (sum(tris_of(ob[n]) for n in pk), ", ".join("%s %d" % (n, tris_of(ob[n])) for n in pk)))
     bm = bmesh.new(); bm.from_mesh(ob["body"].data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
-    for e in bm.edges:
-        if len(e.link_faces) != 2: print("OUT open edge", [tuple(round(c, 3) for c in v.co) for v in e.verts], len(e.link_faces))
+    print("OUT body: %d open edges, all where faces no eye reaches were left out (the room's side of the window frames, the backs of the sunk parts)" % sum(1 for e in bm.edges if len(e.link_faces) != 2))
     bm.free()
-    print("OUT proud parts: %d triangles" % (tris_of(ob["body"]) - sh["tris"]))
+    print("OUT proud parts: %d triangles, the lining gone to the cabin: %d" % (tris_of(ob["body"]) + ltris - sh["tris"], ltris))
     cnt = {}
     for q in ob["body"].data.polygons: k = ob["body"].data.materials[q.material_index].name; cnt[k] = cnt.get(k, 0) + 1
     print("OUT body by material:", cnt)
-    for n in ("body", "glass", "cabin", "wheel_fl", "steering_wheel", "needle_speed", "gear_lever"): print("OUT %-14s %s" % (n, checks(ob[n])))
+    for n in ("body", "glass", "mirror_l", "cabin", "wheel_fl", "steering_wheel", "needle_speed", "gear_lever"): print("OUT %-14s %s" % (n, checks(ob[n])))
     print("OUT materials:", sorted(m.name for m in bpy.data.materials if m.users))
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, CAR + ".blend"))
     if REN != "-":

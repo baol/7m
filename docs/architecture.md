@@ -280,12 +280,14 @@ Points that hold the design together:
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
   the parked one, whose wheels are then checked against the car's physics. Without the option
   every kind is built in code; the tests hold the two equal.
-- **The model files are assets of the game.** `assets/models/` has one for every car and kind,
+- **The model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
   in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
   `--models builtin` hands their bytes to the same reader as a folder's (`models::registry`),
   in the browser too, where there are no folders and no threads and they are read one after
-  another. For now they are written from the builders, and a test holds each to a fresh
-  export: the code is the source, the file the copy.
+  another. They are built from the cars' sources in `models/` by `models/build.sh`, and each
+  car's `built.txt` ties the file to the scripts it came from; a parked kind that is a car of
+  the game's has no file of its own and is taken from its car's. Only the van's file is still
+  written from its builder.
 - **The Blender cars' sources stand beside the game.** `models/` holds the scripts that build the
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The

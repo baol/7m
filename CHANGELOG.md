@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- For developers: the car models in `assets/models/` are now the cars as modelled, built
+  from their sources by `models/build.sh`; `7m --models builtin` draws them, with the wheel,
+  seats, dials and lever of each cabin. A parked car of a kind the game drives comes from
+  its car's file. Each car's `built.txt` ties its file to its scripts, held by a test. A
+  plain start draws the models built in code as before.
 - In the world scene (bricks from a folder, a zip or a download) the challenges' start
   boxes and flags stand where they stand on the scene files, and the records pane opens on
   the challenge whose box is nearest the car. Bricks baked from now on carry no painted

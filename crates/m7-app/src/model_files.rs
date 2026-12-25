@@ -2,9 +2,11 @@
 //! platform and in the web build. `models` reads them as it reads a folder's
 //! (`--models builtin`).
 //!
-//! They are the models built in code, written by `7m --export-models assets/models`, and the
-//! tests hold them to that. `packaging/models.txt` lists their checksums. A car or a kind
-//! added to the game needs its file here.
+//! They are the cars as modelled, built from their sources in `models/` (`models/README.md`):
+//! one file for each car, from which its kind is parked too, and a parked file for each kind
+//! that is no car of the game's. The van's is still the model built in code, written by
+//! `7m --export-models`, and a test holds it to that. `packaging/models.txt` lists the
+//! checksums. A car or a kind added to the game needs its file here.
 
 use crate::cars::CarKind;
 use crate::vehicles::VehicleKind;
@@ -49,17 +51,18 @@ mod tests {
     use serde_json::Value;
     use std::collections::HashSet;
 
-    /// Every file: its name under `assets/models`, its bytes here and what the export writes.
-    fn all() -> Vec<(String, &'static [u8], glb::Scene)> {
-        let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), car(k), driven_scene(k)));
-        let kinds = VehicleKind::ALL.map(|k| {
-            let name = format!("parked/{}.glb", k.name());
-            (name, parked(k), parked_scene(k, 0))
-        });
+    /// Every model built in code, as the export writes it: its name under a models folder
+    /// and its scene.
+    fn all() -> Vec<(String, glb::Scene)> {
+        let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), driven_scene(k)));
+        let kinds = VehicleKind::ALL.map(|k| (format!("parked/{}.glb", k.name()), parked_scene(k, 0)));
         cars.into_iter().chain(kinds).collect()
     }
 
-    /// The files are the models built in code, as the export writes them now: byte for byte
+    /// The files here that are still the model built in code: the van's.
+    const FROM_CODE: [VehicleKind; 1] = [VehicleKind::Berta];
+
+    /// The files of `FROM_CODE` are the models built in code, as the export writes them now: byte for byte
     /// where they were made (macOS on ARM). Elsewhere the system's maths library may round
     /// the last digit of a sine another way, so there the same model, a rounding apart, is asked
     /// for (`alike`).
@@ -70,16 +73,18 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         let made_here = cfg!(all(target_os = "macos", target_arch = "aarch64"));
         let mut old = Vec::new();
-        for (name, here, scene) in all() {
-            let fresh = glb::write(&scene);
+        for kind in FROM_CODE {
+            let name = format!("parked/{}.glb", kind.name());
+            let here = parked(kind).expect("a kind built in code has its own file");
+            let fresh = glb::write(&parked_scene(kind, 0));
             if here != fresh && (made_here || !alike(&name, here, &fresh)) {
                 old.push(name);
             }
         }
         assert!(
             old.is_empty(),
-            "not what the export writes now: {old:?} (7m --export-models assets/models, then \
-             the checksums: docs/developing.md)"
+            "not what the export writes now: {old:?} (7m --export-models into a scratch folder, \
+             that file copied to assets/models, then the checksums: docs/developing.md)"
         );
     }
 
@@ -270,7 +275,7 @@ mod tests {
             }
         }
         let (mut files, mut count) = (0, 0);
-        for (name, _, s) in all() {
+        for (name, s) in all() {
             let mut same = |what: &str, got: &[f32], want: &[f32]| {
                 let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<u32>>();
                 assert!(bits(got) == bits(want), "{name}: {what}");
@@ -346,7 +351,9 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), car(k)));
-        let kinds = VehicleKind::ALL.map(|k| (format!("parked/{}.glb", k.name()), parked(k)));
+        let kinds = VehicleKind::ALL
+            .into_iter()
+            .filter_map(|k| Some((format!("parked/{}.glb", k.name()), parked(k)?)));
         let mut want: Vec<String> = (cars.into_iter().chain(kinds))
             .map(|(name, bytes)| format!("{}  {name}", sha256(bytes)))
             .collect();
@@ -359,8 +366,8 @@ mod tests {
         assert_eq!(listed, want, "the lines should be:\n{}", want.join("\n"));
     }
 
-    /// Read as a run reads them, they are every kind and every car, and draw what the code
-    /// builds.
+    /// Read as a run reads them, they are every kind and every car; a kind still built in
+    /// code draws what the code builds.
     #[test]
     fn built_in_files_are_every_model() {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
@@ -372,12 +379,72 @@ mod tests {
         }
         for k in VehicleKind::ALL {
             let a = files.vehicle(k, 0, true).unwrap_or_else(|| panic!("{k:?}"));
-            let b = vehicles::assemble_with(None, k, 0, true);
-            assert_eq!(a.triangles(), b.triangles(), "{k:?} {}", PALETTE[0].0);
+            if FROM_CODE.contains(&k) {
+                let b = vehicles::assemble_with(None, k, 0, true);
+                assert_eq!(a.triangles(), b.triangles(), "{k:?} {}", PALETTE[0].0);
+            }
         }
     }
 
-    /// SHA-256 (FIPS 180-4), for the list alone.
+    /// `models/cars/<car>/built.txt`, written by `models/build.sh`, is what the car's file
+    /// here was built from: every `in` and `out` line's checksum is its file's now, so a
+    /// source changed without a new build, or a file here changed by hand, fails; every file
+    /// here but those of `FROM_CODE` is the `out` of its car; and no build read a file that
+    /// its list leaves out (its own scripts and the shared ones).
+    #[test]
+    fn built_txt_holds_the_files() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |path: &str| {
+            std::fs::read(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+        };
+        let scripts = |dir: &str| -> Vec<String> {
+            let entries = std::fs::read_dir(root.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
+            let names = entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+            names.filter(|n| n.ends_with(".py")).map(|n| format!("{dir}/{n}")).collect()
+        };
+        let cars = CarKind::ALL.map(|k| (k.key().to_string(), format!("cars/{}.glb", k.key())));
+        let kinds = VehicleKind::ALL.into_iter().filter(|k| !FROM_CODE.contains(k));
+        let kinds = kinds.filter(|k| parked(*k).is_some());
+        let kinds = kinds.map(|k| (k.name().to_string(), format!("parked/{}.glb", k.name())));
+        let mut wrong = Vec::new();
+        for (car, file) in cars.into_iter().chain(kinds) {
+            let list = format!("models/cars/{car}/built.txt");
+            let text = String::from_utf8(read(&list)).unwrap();
+            let mut lines = text.lines();
+            let first = lines.next().unwrap_or_default();
+            assert!(first.starts_with("blender "), "{list}: begins {first:?}");
+            let (mut ins, mut out) = (Vec::new(), Vec::new());
+            for line in lines {
+                let mut words = line.split_whitespace();
+                let (Some(what), Some(sum), Some(path), None) =
+                    (words.next(), words.next(), words.next(), words.next())
+                else {
+                    panic!("{list}: {line:?}");
+                };
+                if sha256(&read(path)) != sum {
+                    wrong.push(format!("{list}: {path} is not the file of this line"));
+                }
+                match what {
+                    "in" => ins.push(path.to_string()),
+                    "out" => out.push(path.to_string()),
+                    _ => panic!("{list}: {line:?}"),
+                }
+            }
+            assert_eq!(out, [format!("assets/models/{file}")], "{list}");
+            let mut need = scripts(&format!("models/cars/{car}/build"));
+            need.extend(scripts("models/shared"));
+            for path in need.iter().filter(|p| !ins.contains(p)) {
+                wrong.push(format!("{list}: no line for {path}"));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "build the cars again (models/build.sh CAR):\n{}",
+            wrong.join("\n")
+        );
+    }
+
+    /// SHA-256 (FIPS 180-4), for the lists alone.
     fn sha256(bytes: &[u8]) -> String {
         // The first 32 bits of the fractional parts of the cube roots (and, for the start,
         // the square roots) of the first primes.
