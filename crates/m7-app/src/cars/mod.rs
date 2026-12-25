@@ -126,8 +126,8 @@ pub struct CarDef {
     pub builtin_setups: &'static [(&'static str, &'static str)],
     /// How it is drawn (`car_view`).
     pub body: crate::car_view::Body,
-    /// Its palette colour (`vehicles::PALETTE`) when drawn from a vehicle model without a
-    /// paint option of its own (None: its paint option's, or its own model's).
+    /// Its palette colour (`vehicles::PALETTE`) without a paint option of its own (None: its
+    /// paint option's, or the `paint` of its file).
     pub paint: Option<usize>,
     /// The tyre its wheels are drawn as, (radius, section width) [m] (None: the vehicle
     /// model's wheels, which are the physics' size).
@@ -417,11 +417,16 @@ impl CarKind {
         Some((kind, self.paint()))
     }
 
-    /// Its paint for this run: its paint option's (`options::Role::Paint`), else its own.
+    /// Its paint for this run, a colour of the palette: its paint option's
+    /// (`options::Role::Paint`), else its own. None: the colour is its file's
+    /// (`model_car::DrivenCar`).
+    pub fn palette_paint(self) -> Option<usize> {
+        options::paint(self).or(self.def().paint)
+    }
+
+    /// `palette_paint`, the first colour for a car whose paint is its file's.
     pub fn paint(self) -> usize {
-        options::paint(self)
-            .or(self.def().paint)
-            .unwrap_or_default()
+        self.palette_paint().unwrap_or_default()
     }
 
     /// The gearbox has no synchromesh (`m7_physics::driveline::CrashBox`).

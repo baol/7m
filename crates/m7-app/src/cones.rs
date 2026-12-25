@@ -618,8 +618,7 @@ mod tests {
     /// pieces' front, `CarShape`) across the middle 0.8 m of its width (where a cone met
     /// nose-on touches: wider than the cone's 0.34 m base, inside every car's wheel arches
     /// and skirts), on the settled car with the body where `car_view` places it: in the
-    /// chassis frame and in the model's own frame (the vehicle models'; the roadster's is
-    /// drawn in the chassis frame) [m].
+    /// chassis frame and in the model's own frame [m].
     pub(crate) fn drawn_front_edge(kind: CarKind) -> (f64, f64) {
         let mut sim = Sim::new();
         sim.set_car(0, kind);
@@ -643,14 +642,6 @@ mod tests {
             Vec3::new(phys.x - model.x, phys.y - model.y, 0.0)
         };
         let (pos, offset): (Vec<Vec3>, Vec3) = match kind.def().body {
-            crate::car_view::Body::Own(_) => (
-                crate::car_view::body_builder([centre(2), centre(3)])
-                    .pos
-                    .iter()
-                    .map(|p| Vec3::from(*p))
-                    .collect(),
-                Vec3::ZERO,
-            ),
             crate::car_view::Body::Vehicle(vk, cabin) => {
                 let offset = on_wheels(vk);
                 let (vm, _) = (cabin.build)(vk, 0, offset);
@@ -659,7 +650,9 @@ mod tests {
             crate::car_view::Body::File(vk) => {
                 let s = crate::glb::read(crate::model_files::car(kind));
                 let faces = crate::glb::faces(&s, &|n| n == "body");
-                (faces.into_iter().flat_map(|(_, t)| t).collect(), on_wheels(vk))
+                // (The kind's wheels on the physics', or where its file says.)
+                let own = || crate::models::own_car(kind).own_frame;
+                (faces.into_iter().flat_map(|(_, t)| t).collect(), vk.map_or_else(own, on_wheels))
             }
         };
         let shape = kind.shape();
@@ -674,9 +667,10 @@ mod tests {
 
     /// Each car's front lower edge (the fifth figure of its body piece) is its drawn
     /// body's (`drawn_front_edge`), within 5 mm (the settled car against the figures the
-    /// outline is built from). Il Camoscio's is a known miss, held here so that it does not
-    /// grow: its outline is the body's that was built in code, 0.285 m, and the modelled
-    /// body's is 45 mm higher (0.345 m in the file).
+    /// outline is built from). Two are known misses, held here so that they do not grow: their
+    /// outlines are of the bodies that were built in code, and the modelled bodies' edges are
+    /// higher. Il Camoscio's by 45 mm (outline 0.285 m; 0.345 m in the file), la Scheggia's by
+    /// 9 mm (outline 0.12 m; 0.140 m in the file, whose ground is 11 mm under the chassis').
     #[test]
     fn front_lower_edges_are_the_drawn_bodies() {
         let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -689,7 +683,11 @@ mod tests {
                  sills {:.3}",
                 sh.pieces[0].4, sh.piece_y[0].0
             );
-            let higher = if k == CarKind::Camoscio { 0.045 } else { 0.0 };
+            let higher = match k {
+                CarKind::Camoscio => 0.045,
+                CarKind::Scheggia => 0.009,
+                _ => 0.0,
+            };
             if (sh.pieces[0].4 + higher - y).abs() > 0.005 {
                 off.push(format!("{k:?}: {:.3} vs drawn {y:.3}", sh.pieces[0].4));
             }

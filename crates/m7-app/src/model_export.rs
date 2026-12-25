@@ -497,13 +497,12 @@ struct Cut {
     hi: [f32; 3],
 }
 
-/// Where a model built in code has its attachments (`vehicle` None: the roadster). The
+/// Where a model built in code has its attachments (`vehicle` None: it has none). The
 /// builders make them in one mesh with the body, so they are found by a rule: each piece of
 /// the body (triangles joined by their corners, `Pieces`) that lies wholly in the box is the
 /// attachment's. The boxes are measured on the models, about a centimetre round each part;
 /// how much each must find is in the tests. A model that has none of these parts, or has one
-/// in one piece with something else, has no row: the van parked and the sports saloon, and the
-/// roadster's exhaust along its side.
+/// in one piece with something else, has no row: the van parked and the sports saloon.
 fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
     let mut out = Vec::new();
     let mut one = |name, lo: [f32; 3], hi: [f32; 3]| out.push(Cut { name, lo, hi });
@@ -520,7 +519,6 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
     const MIRRORS: [&str; 2] = ["mirror_l", "mirror_r"];
     const WIPERS: [&str; 2] = ["wiper_l", "wiper_r"];
     match vehicle {
-        None => one("hoop", [-1.18, 0.59, -0.50], [-0.73, 1.10, 0.50]),
         Some(VehicleKind::Piera) => {
             one("mirror_l", [0.54, 0.90, -0.63], [0.58, 0.97, -0.55]);
             pair(&mut one, WIPERS, [0.65, 0.92, 0.07], [0.745, 1.03, 0.31]);
@@ -565,7 +563,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             );
             one("tailpipe", [-1.935, 0.24, -0.395], [-1.815, 0.31, -0.325]);
         }
-        Some(VehicleKind::Berta | VehicleKind::Lepre) => {}
+        Some(VehicleKind::Berta | VehicleKind::Lepre) | None => {}
     }
     out
 }
@@ -679,17 +677,12 @@ fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
     if let Some(v) = w.get::<TiedRod>(e) {
         return Is::Rod(v.body, v.axle, v.r);
     }
-    if w.get::<DeDionTube>(e).is_some() {
-        return Is::Physics("de Dion tube");
-    }
     if w.get::<FrameVis>(e).is_some() {
         return Is::Physics("strain-coloured frame");
     }
     let mut at = None;
     let name = if let Some(v) = w.get::<WheelVis>(e) {
         WHEELS[v.0].to_string()
-    } else if let Some(v) = w.get::<CycleWing>(e) {
-        ["wing_fl", "wing_fr"][v.0].to_string()
     } else if w.get::<AxleVis>(e).is_some() {
         "axle_rear".into()
     } else if let Some(v) = w.get::<SteeringWheelVis>(e) {
@@ -786,10 +779,6 @@ fn driven(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
 /// `driven`, what stands on the body still in it.
 fn driven_whole(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
     let mut model = drawn(kind, paint)?;
-    if matches!(kind.def().body, car_view::Body::Own(_)) {
-        // (One paint only: told by its colour.)
-        return Ok(model);
-    }
     follow_paint(
         &mut model,
         paint.unwrap_or(kind.paint()) % PALETTE.len(),
@@ -869,10 +858,7 @@ fn follow_paint(
 fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
     let as_said = car_view::DrawnAs { paint, ..default() };
     let mut app = car_view::windowless_as(kind, as_said);
-    let paint = match kind.def().body {
-        car_view::Body::Own(_) => car_view::GREEN,
-        _ => PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1,
-    };
+    let paint = PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1;
     let w = app.world_mut();
     let mut q = w.query_filtered::<(Entity, &Transform), With<car_view::CarRoot>>();
     let (root, chassis) = q
@@ -978,30 +964,14 @@ fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
     }
     number_repeats(&mut parts);
 
-    // The model frame in the chassis frame: where the vehicle model's body was put, or for
-    // a body in the chassis frame itself (the roadster's) the lowest point of its tyres.
-    let own = matches!(kind.def().body, car_view::Body::Own(_));
-    let frame = if own {
-        let low = parts
-            .iter()
-            .filter(|p| WHEELS.contains(&p.name.as_str()))
-            .flat_map(|p| {
-                p.soup
-                    .pos
-                    .iter()
-                    .map(|v| p.at.transform_point((*v).into()).y)
-            })
-            .fold(f32::INFINITY, f32::min);
-        Vec3::new(0.0, low, 0.0)
-    } else {
-        let body = parts.iter().find(|p| p.name == "body");
-        body.ok_or("a car with no body")?.at.translation
-    };
-    // The springs it has no rods for. (The roadster's links are drawn a way of their own.)
+    // The model frame in the chassis frame: where the vehicle model's body was put.
+    let body = parts.iter().find(|p| p.name == "body");
+    let frame = body.ok_or("a car with no body")?.at.translation;
+    // The springs it has no rods for.
     let mut q = w.query::<&car_view::LinkRod>();
     let links: HashSet<usize> = q.iter(w).map(|l| l.0).collect();
     let car = &w.resource::<crate::SimRes>().0.cars[0].car;
-    let hidden = |i: &usize| !own && !links.contains(&car.spring_link(*i));
+    let hidden = |i: &usize| !links.contains(&car.spring_link(*i));
     let springs_hidden = (0..4).filter(hidden).collect();
     let mut views = views(&kind.camera());
     for at in parts
@@ -1521,7 +1491,6 @@ mod tests {
             whole(&parked(kind, 0), &parked_whole(kind, 0), kind.name());
         }
         for (kind, want) in [
-            (CarKind::Scheggia, "hoop 40"),
             (CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
             (
                 CarKind::Peperina,
@@ -1578,7 +1547,6 @@ mod tests {
             With<Mesh3d>,
             Without<LinkRod>,
             Without<TiedRod>,
-            Without<DeDionTube>,
             Without<FrameVis>,
         )>();
         let mut all: Vec<Entity> = q.iter(w).collect();
@@ -1599,8 +1567,6 @@ mod tests {
             };
             let name = if let Some(v) = w.get::<WheelVis>(e) {
                 format!("wheel_{}", ["fl", "fr", "rl", "rr"][v.0])
-            } else if let Some(v) = w.get::<CycleWing>(e) {
-                format!("wing_{}", ["fl", "fr"][v.0])
             } else if let Some(v) = w.get::<DialNeedle>(e) {
                 rest(v.centre, v.base);
                 let speed = v.source == DialSource::Speed;
@@ -1644,32 +1610,19 @@ mod tests {
     }
 
     /// The model frame in the chassis frame, worked out from the physics and the vehicle's
-    /// dimensions: the model's wheel centres on the physics' as they stand, or for the
-    /// roadster the lowest point of its tyres.
+    /// dimensions: the model's wheel centres on the physics' as they stand.
     fn model_frame(w: &mut World, kind: CarKind) -> Vec3 {
-        let root = root_of(w);
-        if let Some(vehicle) = kind.def().body.vehicle() {
-            let car = &w.resource::<crate::SimRes>().0.cars[0].car;
-            let chassis = car.chassis_pose();
-            let centre = |i: usize| {
-                let c = (chassis.inverse() * car.wheel_pose(i)).translation.vector;
-                Vec3::new(c.x as f32, c.y as f32, c.z as f32)
-            };
-            let stand = (0..4).map(centre).sum::<Vec3>() / 4.0;
-            let model = vehicles::spec(vehicle).wheel_centres();
-            let model = model.iter().sum::<Vec3>() / 4.0;
-            return (stand - model) * Vec3::new(1.0, 1.0, 0.0);
-        }
-        let mut q = w.query_filtered::<Entity, With<car_view::WheelVis>>();
-        let wheels: Vec<Entity> = q.iter(w).collect();
-        let mut low = f32::INFINITY;
-        for e in wheels {
-            let at = in_chassis(w, root, e);
-            for p in entity_soup(w, e).pos {
-                low = low.min(at.transform_point3(p.into()).y);
-            }
-        }
-        Vec3::new(0.0, low, 0.0)
+        let vehicle = kind.def().body.vehicle().expect("a kind of vehicle");
+        let car = &w.resource::<crate::SimRes>().0.cars[0].car;
+        let chassis = car.chassis_pose();
+        let centre = |i: usize| {
+            let c = (chassis.inverse() * car.wheel_pose(i)).translation.vector;
+            Vec3::new(c.x as f32, c.y as f32, c.z as f32)
+        };
+        let stand = (0..4).map(centre).sum::<Vec3>() / 4.0;
+        let model = vehicles::spec(vehicle).wheel_centres();
+        let model = model.iter().sum::<Vec3>() / 4.0;
+        (stand - model) * Vec3::new(1.0, 1.0, 0.0)
     }
 
     /// The files' cars are those of a tool run (`--screenshot --car NAME`), as the docs
@@ -1680,7 +1633,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         for (kind, paint, engine, tyres) in [
-            (CarKind::Scheggia, None, "", None),
             (CarKind::Piera, Some("red"), "", None),
             (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
             (CarKind::Paciosa, Some("mustard"), "", None),

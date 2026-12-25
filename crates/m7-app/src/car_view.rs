@@ -1,15 +1,14 @@
-//! The car on screen: flat-shaded low-poly roadster body (chassis frame), wheels and cycle
-//! wings from `wheel_pose`, suspension rods from `links`, and the strain-coloured
-//! spaceframe from `deformed_nodes` / `tube_strain`.
+//! The car on screen: the body, its glass and its cabin on the chassis pose, wheels, cycle
+//! wings and a rigid axle from `wheel_pose`, suspension rods from `links`, and the
+//! strain-coloured frame from `deformed_nodes` / `tube_strain` (the roadster's spaceframe, the
+//! others' unibody as its equivalent beam frame).
 //!
-//! The hatchback 4x4 is drawn from its model file alone (`Body::File`, `model_car`): the body
-//! and the cabin on the chassis pose, its four wheels and its rigid rear axle on the wheel
-//! poses; its "frame" is the unibody's equivalent beam frame, strain coloured like the
-//! roadster's spaceframe.
+//! The roadster and the hatchback 4x4 are drawn from their model files alone (`Body::File`,
+//! `model_car`); the other cars have a body and a cabin in code too (`Body::Vehicle`).
 
 use crate::camera::{CamState, MainCamera};
 use crate::figure::LimbRule;
-use crate::meshes::{arc_into, ball, cylinder, section, unit_rod, MeshBuilder};
+use crate::meshes::{unit_rod, MeshBuilder};
 use crate::rewind::{ch, Pose, View};
 use crate::sim::Sim;
 use crate::sim_car::SimCar;
@@ -492,17 +491,11 @@ fn sunroof_eased(open: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The roadster's screen: a light blue tint, fainter in the see-through body modes.
-pub(crate) const SCHEGGIA_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
-    solid: Color::srgba(0.6, 0.85, 1.0, 0.28),
-    see_through: Color::srgba(0.6, 0.85, 1.0, 0.12),
-};
-
 /// On a drawn car's root: what it was drawn from.
 #[derive(Component)]
 pub(crate) struct CarAssets {
-    /// The model's frame in the chassis frame (None: the roadster's, which has its own).
-    pub(crate) offset: Option<Vec3>,
+    /// The model's frame in the chassis frame.
+    pub(crate) offset: Vec3,
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     /// A cabin with a material of its own (the city car's), see-through with the body.
@@ -517,7 +510,7 @@ pub(crate) struct CarAssets {
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     scheggia: bool,
     /// How the glass material is tinted in each body mode (the model's own,
-    /// `vehicles::GlassTint`; the roadster's screen has its own).
+    /// `vehicles::GlassTint`).
     pub(crate) glass: crate::vehicles::GlassTint,
     /// The physics tick the frame mesh was last built at.
     frame_built: Option<u64>,
@@ -549,307 +542,6 @@ pub fn p3(p: &Point3<f64>) -> Vec3 {
 /// A world point (physics) in render space.
 pub fn wp3(p: &Point3<f64>) -> Vec3 {
     crate::origin::to_render(p.x, p.y, p.z)
-}
-
-// ---- Palette ------------------------------------------------------------------------
-pub(crate) const GREEN: [f32; 4] = [0.05, 0.55, 0.22, 1.0];
-const YELLOW: [f32; 4] = [1.0, 0.80, 0.05, 1.0];
-const BLACK: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
-const DARK: [f32; 4] = [0.12, 0.12, 0.14, 1.0];
-const ALU: [f32; 4] = [0.78, 0.80, 0.84, 1.0];
-const CHROME: [f32; 4] = [0.92, 0.92, 0.95, 1.0];
-const SUIT: [f32; 4] = [0.15, 0.25, 0.75, 1.0];
-const HELMET: [f32; 4] = [0.98, 0.98, 0.98, 1.0];
-const RED: [f32; 4] = [0.9, 0.1, 0.1, 1.0];
-const LAMP: [f32; 4] = [1.0, 0.98, 0.8, 1.0];
-
-/// The body shell in the chassis frame (X fwd, Y up, Z right; ground at Y = 0).
-fn body_mesh(rear_wheel_centre: [Vec3; 2]) -> Mesh {
-    body_builder(rear_wheel_centre).build()
-}
-
-/// `body_mesh`'s triangles before they become a mesh (measured by `cones`' tests).
-pub(crate) fn body_builder(rear_wheel_centre: [Vec3; 2]) -> MeshBuilder {
-    let mut b = MeshBuilder::new();
-    // Nose cone (yellow), x 1.72 → 1.45.
-    b.colour = YELLOW;
-    b.loft(
-        &[
-            section(1.74, 0.11, 0.21, 0.35, 0.05),
-            section(1.64, 0.20, 0.15, 0.41, 0.06),
-            section(1.45, 0.25, 0.12, 0.44, 0.07),
-        ],
-        true,
-        false,
-    );
-    // Grille.
-    b.colour = BLACK;
-    b.cuboid(
-        Vec3::new(1.742, 0.28, 0.0),
-        Vec3::new(0.006, 0.05, 0.075),
-        Quat::IDENTITY,
-    );
-    // Bonnet + tub (green), nose joint to the rear panel.
-    b.colour = GREEN;
-    b.loft(
-        &[
-            section(1.45, 0.25, 0.12, 0.44, 0.07),
-            section(1.10, 0.30, 0.11, 0.50, 0.06),
-            section(0.70, 0.36, 0.10, 0.53, 0.05),
-            section(0.30, 0.50, 0.10, 0.58, 0.04),
-            section(-0.75, 0.52, 0.10, 0.62, 0.04),
-            section(-1.25, 0.47, 0.17, 0.64, 0.05),
-            section(-1.42, 0.43, 0.22, 0.60, 0.06),
-        ],
-        false,
-        true,
-    );
-    // Yellow stripe along the bonnet top.
-    b.colour = YELLOW;
-    b.quad(
-        Vec3::new(1.44, 0.444, -0.05),
-        Vec3::new(1.44, 0.444, 0.05),
-        Vec3::new(0.32, 0.584, 0.05),
-        Vec3::new(0.32, 0.584, -0.05),
-        Some(Vec3::new(0.9, 0.0, 0.0)),
-    );
-    // Bonnet louvres.
-    b.colour = DARK;
-    for k in 0..4 {
-        let x = 0.95 - 0.09 * k as f32;
-        for s in [-1.0f32, 1.0] {
-            b.cuboid(
-                Vec3::new(x, 0.52, s * 0.22),
-                Vec3::new(0.02, 0.012, 0.07),
-                Quat::from_rotation_x(s * 0.35),
-            );
-        }
-    }
-    // Cockpit opening, seats, driver.
-    b.colour = BLACK;
-    b.cuboid(
-        Vec3::new(-0.24, 0.607, 0.0),
-        Vec3::new(0.46, 0.014, 0.44),
-        Quat::IDENTITY,
-    );
-    b.colour = DARK;
-    b.cuboid(
-        Vec3::new(-0.62, 0.70, 0.24),
-        Vec3::new(0.05, 0.16, 0.18),
-        Quat::from_rotation_z(0.25),
-    );
-    b.cuboid(
-        Vec3::new(-0.62, 0.68, -0.24),
-        Vec3::new(0.05, 0.14, 0.18),
-        Quat::from_rotation_z(0.25),
-    );
-    b.colour = SUIT;
-    b.cuboid(
-        Vec3::new(-0.50, 0.73, 0.24),
-        Vec3::new(0.10, 0.13, 0.16),
-        Quat::from_rotation_z(0.2),
-    );
-    // Arms toward the wheel.
-    for s in [-1.0f32, 1.0] {
-        b.prism(
-            Vec3::new(-0.45, 0.80, 0.24 + s * 0.15),
-            Vec3::new(0.08, 0.72, 0.24 + s * 0.11),
-            0.032,
-        );
-    }
-    b.colour = HELMET;
-    ball(
-        &mut b,
-        Vec3::new(-0.47, 0.95, 0.24),
-        0.13,
-        Vec3::new(1.05, 1.0, 0.95),
-    );
-    b.colour = RED;
-    b.cuboid(
-        Vec3::new(-0.47, 1.065, 0.24),
-        Vec3::new(0.11, 0.025, 0.025),
-        Quat::IDENTITY,
-    );
-    b.colour = BLACK;
-    b.cuboid(
-        Vec3::new(-0.355, 0.95, 0.24),
-        Vec3::new(0.03, 0.045, 0.085),
-        Quat::IDENTITY,
-    );
-    // Steering wheel.
-    b.colour = BLACK;
-    let wc = Vec3::new(0.10, 0.71, 0.24);
-    let n = 10;
-    for k in 0..n {
-        let a0 = k as f32 / n as f32 * std::f32::consts::TAU;
-        let a1 = (k + 1) as f32 / n as f32 * std::f32::consts::TAU;
-        let rot = Quat::from_rotation_z(0.35);
-        let p0 = wc + rot * Vec3::new(0.0, a0.cos() * 0.13, a0.sin() * 0.13);
-        let p1 = wc + rot * Vec3::new(0.0, a1.cos() * 0.13, a1.sin() * 0.13);
-        b.prism(p0, p1, 0.011);
-    }
-    // Windscreen frame.
-    b.colour = ALU;
-    for s in [-1.0f32, 1.0] {
-        b.prism(
-            Vec3::new(0.33, 0.57, s * 0.48),
-            Vec3::new(0.21, 0.90, s * 0.46),
-            0.015,
-        );
-    }
-    b.prism(
-        Vec3::new(0.21, 0.90, -0.46),
-        Vec3::new(0.21, 0.90, 0.46),
-        0.015,
-    );
-    // Roll bar.
-    b.colour = DARK;
-    for s in [-1.0f32, 1.0] {
-        b.prism(
-            Vec3::new(-0.76, 0.60, s * 0.46),
-            Vec3::new(-0.80, 1.06, s * 0.40),
-            0.024,
-        );
-        b.prism(
-            Vec3::new(-0.80, 1.06, s * 0.40),
-            Vec3::new(-1.15, 0.63, s * 0.30),
-            0.018,
-        );
-    }
-    b.prism(
-        Vec3::new(-0.80, 1.06, -0.40),
-        Vec3::new(-0.80, 1.06, 0.40),
-        0.024,
-    );
-    // Headlights on stalks.
-    for s in [-1.0f32, 1.0] {
-        b.colour = DARK;
-        b.prism(
-            Vec3::new(1.18, 0.42, s * 0.30),
-            Vec3::new(1.24, 0.60, s * 0.40),
-            0.015,
-        );
-        b.colour = CHROME;
-        cylinder(
-            &mut b,
-            Vec3::new(1.18, 0.62, s * 0.40),
-            Vec3::X,
-            0.13,
-            0.085,
-            10,
-        );
-        b.colour = LAMP;
-        cylinder(
-            &mut b,
-            Vec3::new(1.31, 0.62, s * 0.40),
-            Vec3::X,
-            0.006,
-            0.07,
-            10,
-        );
-    }
-    // Side exhaust on the left (passenger side of the RHD car).
-    b.colour = CHROME;
-    cylinder(
-        &mut b,
-        Vec3::new(0.55, 0.27, -0.58),
-        -Vec3::X,
-        1.15,
-        0.05,
-        8,
-    );
-    for k in 0..4 {
-        let z = -0.36;
-        let x = 0.95 - 0.07 * k as f32;
-        b.prism(
-            Vec3::new(x, 0.38, z),
-            Vec3::new(0.55 - 0.03 * k as f32, 0.27, -0.56),
-            0.018,
-        );
-    }
-    // Tail lights.
-    b.colour = RED;
-    for s in [-1.0f32, 1.0] {
-        b.cuboid(
-            Vec3::new(-1.43, 0.48, s * 0.33),
-            Vec3::new(0.01, 0.035, 0.035),
-            Quat::IDENTITY,
-        );
-    }
-    // Rear wings (full mudguards), fixed to the body, plus their stays to the tub.
-    for (i, c) in rear_wheel_centre.iter().enumerate() {
-        let s = if i == 0 { -1.0 } else { 1.0 };
-        b.colour = GREEN;
-        arc_into(&mut b, *c, 0.31, 0.30, 0.02, 0.25, 2.95, 12);
-        b.colour = GREEN;
-        // Inner panel joining the wing to the body side.
-        b.quad(
-            *c + Vec3::new(0.20, 0.24, -s * 0.14),
-            *c + Vec3::new(-0.27, 0.20, -s * 0.14),
-            Vec3::new(c.x - 0.27, c.y + 0.20, s * 0.44),
-            Vec3::new(c.x + 0.20, c.y + 0.24, s * 0.48),
-            Some(*c + Vec3::new(0.0, -1.0, 0.0)),
-        );
-    }
-    b
-}
-
-/// The widths of the roadster's front and rear wheels as they are drawn [m].
-pub(crate) const SCHEGGIA_WHEELS: [f32; 2] = [0.19, 0.215];
-
-/// Wheel mesh in the wheel frame (X fwd, Y up, axle Z): faceted tyre, dark rim, four
-/// bright spokes so rotation is easy to read.
-pub(crate) fn wheel_mesh(width: f32) -> Mesh {
-    let mut b = MeshBuilder::new();
-    let (r_tyre, r_rim, segs) = (0.27f32, 0.17f32, 14);
-    let ring = |r: f32, z: f32| -> Vec<Vec3> {
-        (0..segs)
-            .map(|k| {
-                let a = (k as f32 + 0.5) / segs as f32 * std::f32::consts::TAU;
-                Vec3::new(r * a.cos(), r * a.sin(), z)
-            })
-            .collect()
-    };
-    let hw = width * 0.5;
-    b.colour = [0.07, 0.07, 0.08, 1.0];
-    b.loft(&[ring(r_tyre, -hw), ring(r_tyre, hw)], false, false);
-    // Sidewalls (annulus) on both faces, slightly bulged.
-    for s in [-1.0f32, 1.0] {
-        let o = ring(r_tyre, s * hw);
-        let i = ring(r_rim, s * (hw - 0.015));
-        for k in 0..segs {
-            let j = (k + 1) % segs;
-            b.quad(o[k], o[j], i[j], i[k], Some(Vec3::new(0.0, 0.0, -s * 1.0)));
-        }
-        // Rim face.
-        b.colour = [0.25, 0.26, 0.30, 1.0];
-        let c = Vec3::new(0.0, 0.0, s * (hw - 0.03));
-        let rim = ring(r_rim, s * (hw - 0.03));
-        for k in 0..segs {
-            let j = (k + 1) % segs;
-            b.tri(c, rim[k], rim[j], Some(Vec3::new(0.0, 0.0, -s)));
-        }
-        // Spokes.
-        b.colour = YELLOW;
-        for k in 0..4 {
-            let a = k as f32 * std::f32::consts::FRAC_PI_2;
-            let rot = Quat::from_rotation_z(a);
-            b.cuboid(
-                c + rot * Vec3::new(0.09, 0.0, s * 0.006),
-                Vec3::new(0.075, 0.017, 0.008),
-                rot,
-            );
-        }
-        // Hub nut.
-        b.colour = CHROME;
-        b.cuboid(
-            c + Vec3::new(0.0, 0.0, s * 0.01),
-            Vec3::new(0.03, 0.03, 0.012),
-            Quat::IDENTITY,
-        );
-        b.colour = [0.07, 0.07, 0.08, 1.0];
-    }
-    b.build()
 }
 
 /// How the driven car is drawn: from which files, and in which paint.
@@ -973,7 +665,6 @@ pub fn spawn_kind(
     let root = commands.spawn_empty().id();
     match (files.and_then(|f| f.car(car.kind)), &car.kind.def().body) {
         (Some(file), _) => file.spawn(commands, root, car, place, look, meshes, materials),
-        (None, Body::Own(spawn)) => spawn(commands, root, car, meshes, materials),
         (None, Body::Vehicle(kind, cabin)) => {
             spawn_prop_car(commands, root, car, place, meshes, materials, *kind, cabin, look)
         }
@@ -1068,136 +759,17 @@ pub fn despawn(commands: &mut Commands, root: Entity, parts: &Query<(Entity, &Ca
     }
 }
 
-/// The roadster's own model (`Body::Own`).
-pub fn spawn_scheggia(
-    commands: &mut Commands,
-    root: Entity,
-    sim_car: &SimCar,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let car = &sim_car.car;
-    let pose = car.chassis_pose();
-    // Rear wheel centres in the chassis frame at design.
-    let rear: [Vec3; 2] = [2, 3].map(|i| {
-        let w = car.wheel_pose(i);
-        p3(&pose.inverse_transform_point(&Point3::from(w.translation.vector)))
-    });
-    let body_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.45,
-        metallic: 0.0,
-        ..default()
-    });
-    let glass_mat = materials.add(StandardMaterial {
-        base_color: SCHEGGIA_GLASS.colour(BodyMode::Solid),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.1,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    let vcol_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.6,
-        ..default()
-    });
-
-    commands
-        .entity(root)
-        .insert((
-            CarRoot,
-            CarVisual(root),
-            iso_to_transform(&pose),
-            Visibility::default(),
-        ))
-        .with_children(|p| {
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(body_mesh(rear))),
-                MeshMaterial3d(body_mat.clone()),
-            ));
-            // Windscreen glass.
-            let mut g = MeshBuilder::new();
-            g.quad(
-                Vec3::new(0.325, 0.585, -0.465),
-                Vec3::new(0.325, 0.585, 0.465),
-                Vec3::new(0.215, 0.885, 0.445),
-                Vec3::new(0.215, 0.885, -0.445),
-                None,
-            );
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(g.build())),
-                MeshMaterial3d(glass_mat.clone()),
-            ));
-            p.spawn((
-                FrameVis,
-                Mesh3d(meshes.add(MeshBuilder::placeholder())),
-                MeshMaterial3d(vcol_mat.clone()),
-                Visibility::Hidden,
-            ));
-        });
-
-    // Wheels.
-    let front = meshes.add(wheel_mesh(SCHEGGIA_WHEELS[0]));
-    let rear_m = meshes.add(wheel_mesh(SCHEGGIA_WHEELS[1]));
-    for i in 0..4 {
-        let m = if i < 2 { front.clone() } else { rear_m.clone() };
-        commands.spawn((
-            CarVisual(root),
-            WheelVis(i),
-            Mesh3d(m),
-            MeshMaterial3d(vcol_mat.clone()),
-            iso_to_transform(&car.wheel_pose(i)),
-        ));
-    }
-    // Front cycle wings (steer and move with the uprights, do not spin).
-    let mut w = MeshBuilder::new();
-    w.colour = GREEN;
-    arc_into(&mut w, Vec3::ZERO, 0.30, 0.24, 0.018, 0.35, 2.55, 10);
-    // Stay down to the hub.
-    w.colour = DARK;
-    w.prism(Vec3::new(0.0, 0.0, 0.0), Vec3::new(-0.05, 0.29, 0.0), 0.012);
-    let wing = meshes.add(w.build());
-    for i in 0..2 {
-        commands.spawn((
-            CarVisual(root),
-            BodyPart,
-            CycleWing(i),
-            Mesh3d(wing.clone()),
-            MeshMaterial3d(body_mat.clone()),
-            Transform::default(),
-        ));
-    }
-
-    spawn_scheggia_links(
-        commands,
-        root,
-        sim_car,
-        meshes,
-        materials,
-        body_mat,
-        glass_mat,
-        SCHEGGIA_GLASS,
-        Vec::new(),
-    );
-}
-
-/// The roadster's suspension rods, and the drawn car's `CarAssets` with its body's and its
-/// glass' materials and the glass' tint (`other_mats`: what else the body modes see through,
-/// from a file).
+/// The roadster's suspension rods, every one of them and each in its colour, and the drawn
+/// car's `CarAssets`.
 pub(crate) fn spawn_scheggia_links(
     commands: &mut Commands,
     root: Entity,
     sim_car: &SimCar,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    body_mat: Handle<StandardMaterial>,
-    glass_mat: Handle<StandardMaterial>,
-    glass: crate::vehicles::GlassTint,
-    other_mats: Vec<Handle<StandardMaterial>>,
+    body: DrawnBody,
 ) {
+    let DrawnBody { offset, glass_tint, body_mat, glass_mat, cabin_mats, .. } = body;
     // Suspension rods.
     let rod = meshes.add(unit_rod(6));
     let wishbone = materials.add(StandardMaterial {
@@ -1245,17 +817,17 @@ pub(crate) fn spawn_scheggia_links(
     ));
 
     commands.entity(root).insert(CarAssets {
-        offset: None,
+        offset,
         body_mat,
         glass_mat,
-        cabin_mat: other_mats,
+        cabin_mat: cabin_mats,
         frame_mesh: Handle::default(),
         nodes: Vec::new(),
         strain: Vec::new(),
         applied_mode: None,
         car_gen: sim_car.car_gen,
         scheggia: true,
-        glass,
+        glass: glass_tint,
         frame_built: None,
     });
 }
@@ -1483,7 +1055,7 @@ pub(crate) fn spawn_links(
         ));
     }
     commands.entity(root).insert(CarAssets {
-        offset: Some(offset),
+        offset,
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,
@@ -1500,21 +1072,20 @@ pub(crate) fn spawn_links(
 
 /// How a car is drawn (`cars::CarDef::body`).
 pub enum Body {
-    /// Its own model, spawned by this (the roadster's).
-    Own(fn(&mut Commands, Entity, &SimCar, &mut Assets<Mesh>, &mut Assets<StandardMaterial>)),
     /// From a vehicle model (`vehicles`) on the physics' wheel centres, with this cabin.
     Vehicle(crate::vehicles::VehicleKind, &'static Cabin),
     /// From its file alone (`model_car`), on the physics' wheel centres: nothing of it is built
-    /// in code. The kind has its dimensions, and is what it is when parked.
-    File(crate::vehicles::VehicleKind),
+    /// in code. The kind has its dimensions, and is what it is when parked (None: a car that is
+    /// not parked anywhere, whose file says where it sits on the chassis).
+    File(Option<crate::vehicles::VehicleKind>),
 }
 
 impl Body {
-    /// The kind of vehicle it is, but for the roadster, which is none.
+    /// The kind of vehicle it is, if it is one of those that are parked.
     pub fn vehicle(&self) -> Option<crate::vehicles::VehicleKind> {
         match self {
-            Body::Own(_) => None,
-            Body::Vehicle(kind, _) | Body::File(kind) => Some(*kind),
+            Body::Vehicle(kind, _) => Some(*kind),
+            Body::File(kind) => *kind,
         }
     }
 
@@ -2239,7 +1810,76 @@ mod tests {
             .set_car(0, CarKind::Scheggia);
         app.update();
         app.update();
-        assert_eq!(count(&mut app), (4, 0, 2, 0, 0));
+        assert_eq!(count(&mut app), (4, 0, 2, 0, 1));
+    }
+
+    /// The roadster, drawn from its file, driven off screen (pull away, steer, brake): no physics
+    /// faults, and every frame its wheels are drawn where the physics puts them, its front wings
+    /// on the front wheels' centres and across their axles, upright on the car, and its body on
+    /// the chassis; the steering wheel turns with the steering and the needles with their dials.
+    #[test]
+    fn scheggia_drawn_where_physics_says() {
+        let mut app = app(CarKind::Scheggia);
+        let w = app.world_mut();
+        assert_eq!(w.query::<&WheelVis>().iter(w).count(), 4);
+        assert_eq!(w.query::<&CycleWing>().iter(w).count(), 2);
+        assert_eq!(w.query::<&DialNeedle>().iter(w).count(), 2);
+        assert_eq!(w.query::<&GearLeverVis>().iter(w).count(), 1);
+        assert_eq!(w.query::<&LinkRod>().iter(w).count(), 18);
+        assert_eq!(w.query::<&DeDionTube>().iter(w).count(), 1);
+        let (mut turned, mut fastest) = (0.0f32, 0.0f32);
+        for frame in 0..300 {
+            let t = frame as f64 / 60.0;
+            let raw = RawInput {
+                throttle: if t < 3.0 { 0.6 } else { 0.0 },
+                brake: if t >= 4.0 { 1.0 } else { 0.0 },
+                steer: if (1.0..4.0).contains(&t) { 0.4 } else { 0.0 },
+                direct_steer: true,
+                direct_pedals: true,
+                ..Default::default()
+            };
+            {
+                let mut sim = app.world_mut().resource_mut::<SimRes>();
+                for _ in 0..17 {
+                    sim.0.tick(&raw);
+                }
+            }
+            app.update();
+            let w = app.world_mut();
+            let sim = &w.resource::<SimRes>().0;
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            let want: [Transform; 4] =
+                std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
+            let tl = sim.cars[0].car.telemetry();
+            let (kmh, rpm) = ((tl.speed * 3.6).abs() as f32, tl.rpm as f32);
+            fastest = fastest.max(kmh);
+            let mut q = w.query::<(&WheelVis, &Transform)>();
+            for (v, t) in q.iter(w) {
+                assert!(close(t, &want[v.0]), "frame {frame}: wheel {} at {t:?}", v.0);
+            }
+            let mut q = w.query::<(&CycleWing, &Transform)>();
+            for (v, t) in q.iter(w) {
+                let wheel = &want[v.0];
+                assert!((t.translation - wheel.translation).length() < 1e-4, "frame {frame}");
+                let along = (t.rotation * Vec3::Z).dot(wheel.rotation * Vec3::Z);
+                assert!(along > 0.9999, "frame {frame}: wing {} off its axle", v.0);
+                let up = (t.rotation * Vec3::Y).dot(chassis.rotation * Vec3::Y);
+                assert!(up > 0.9, "frame {frame}: wing {} turns with its wheel", v.0);
+            }
+            let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
+            assert!(close(q.single(w).unwrap(), &chassis));
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
+            for (n, t) in q.iter(w) {
+                let v = if n.source == DialSource::Speed { kmh } else { rpm };
+                assert!(close(t, &dial_transform(n, v)), "frame {frame}: {:?}", n.source);
+            }
+            let mut q = w.query::<(&SteeringWheelVis, &Transform)>();
+            let (v, t) = q.single(w).unwrap();
+            turned = turned.max(v.base.angle_between(t.rotation));
+        }
+        assert!(fastest > 20.0, "the car hardly moved ({fastest:.1} km/h)");
+        assert!(turned > 0.5, "the steering wheel hardly turned ({turned:.2} rad)");
     }
 
     /// The city car's fabric roof: closed until opened; the sunroof key does nothing on

@@ -712,7 +712,7 @@ fn draw(
     let place = own
         .iter()
         .find(|(of, a)| of.0 == 0 && a.car_gen == like.car_gen && like.kind == sim.0.cars[0].kind)
-        .and_then(|(_, a)| a.offset);
+        .map(|(_, a)| a.offset);
     let root = car_view::spawn_kind(
         &mut commands,
         like,

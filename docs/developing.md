@@ -454,7 +454,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
-| `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); il Camoscio's is the game's own file, byte for byte; no window |
+| `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); la Scheggia's and il Camoscio's are the game's own files, byte for byte; no window |
 | `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
@@ -1051,9 +1051,9 @@ More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy
 Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
 `--export-car` write one. The files hold what the game draws, so they are written again
 after a model changes; the same build writes the same bytes. Each file gets one printed
-line: nodes, materials, triangles, bytes, bounds, and what was left out. Il Camoscio driven is
-only in its file (`car_view::Body::File`): the export writes that file as it is in the game, the
-driver's markers with it, and its line says so. The code is
+line: nodes, materials, triangles, bytes, bounds, and what was left out. La Scheggia, and il
+Camoscio driven, are only in their files (`car_view::Body::File`): the export writes such a file
+as it is in the game, the driver's markers with it, and its line says so. The code is
 `crates/m7-app/src/model_export.rs` (what is written) and `glb.rs` (the file format).
 
 - **Parked vehicles** (`parked/KIND.glb`) are the seven kinds of `vehicles.rs`, in one palette
@@ -1088,8 +1088,8 @@ Conventions:
 | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | all | the wheels, origin at the wheel's centre, axle along the node's X |
 | `axle_rear` | driven, rigid rear axle | origin midway between the rear wheels' centres |
 | `wing_fl`, `wing_fr` | la Scheggia | the front wings that turn with the wheels, origin at the wheel's centre |
-| `cabin`, `cabin_trim` | il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
-| `steering_wheel` | driven, not la Scheggia; read on every car | origin at the hub, the column along the node's Z |
+| `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
+| `steering_wheel` | driven; read on every car, needed on all but la Scheggia | origin at the hub, the column along the node's Z |
 | `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver; its scale in `m7_dial_values` and `m7_dial_deg` |
 | `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` |
 | `shift_lamp_1` ... `shift_lamp_5` | la Peperina | the lit shift lamps |
@@ -1100,7 +1100,7 @@ Conventions:
 | `aerial` | the same (no model has one now) | an attachment: the radio's aerial |
 | `tailpipe` | the same | an attachment: the exhaust's end outside the body, or a pipe along its side |
 | `rack_bar`, ... (`rack_` and a word) | the same (no model has one now) | an attachment: a roof rack and what it stands on |
-| `hoop` | la Scheggia | an attachment: the roll-over hoop and its stays |
+| `hoop` | the same (no model has one now) | an attachment: a roll-over hoop and its stays |
 | `trim_fogs`, ... (`trim_` and a word) | all, where the model has it (no built-in model has one now) | an attachment: what a trim adds on the body (added lamps, a stripe, a strip along the side) |
 | `camera_forward` | driven | the driver's view ahead. Its place is the driver's eye, where the cockpit camera stands; the direction and the field of view (75 degrees vertical, at 16:9) are for the work in Blender |
 | `camera_back` | driven | the driver's view over the shoulder, where the cockpit camera ends its turn when reversing (`camera::cockpit_seat`, from the car's `CarCamera::look_back`) |
@@ -1116,8 +1116,7 @@ A name that comes again takes `_2`, `_3` (`cabin_trim_2`: la Paciosa's instrumen
 the figure's own. The file of a driven car must have `seat_driver` with `foot_l` and `foot_r`,
 or it is refused; `hand_l` and `hand_r` belong with them, and a test asks for them in the
 game's own files. What the export writes from the cars built in code has no markers: add them
-before trying it in `DIR/cars` (la Scheggia built in code also has a driver of its own in
-`body`: take it out, or two sit in it).
+before trying it in `DIR/cars`.
 
 - They hang on the root. A hand's may hang on `steering_wheel`, and the driver's must; one that
   stands on the root and has `m7_parent` = `steering_wheel` counts as hanging there from its
@@ -1162,12 +1161,12 @@ each must find. What the models have:
 | la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` |
 | la Peperina | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` |
 | bus | two mirrors, two wipers, `tailpipe` (la Berta parked, built in code, has none) |
-| la Scheggia | `hoop` (its exhaust along the side is in the `body`) |
+| la Scheggia | none (its hoop and its exhaust along the side are in the `body`) |
 | la Lepre | none |
 
 | Material | What it is |
 |---|---|
-| `paint` | the body colour (la Scheggia's green) |
+| `paint` | the body colour. A car with a colour of the palette is painted with that; la Scheggia, which has none, is painted in the colour this material has in its file, and needs it |
 | `paint_070`, ... | a shade of it: the paint times a share, in sRGB. The digits are the share's, with the point after the first: `070` is 0.70, `110` is 1.10, `0925` is 0.925; as many as the share needs, three at least. A share over 1 can pass the range of glTF's colours: the colour written ends at 1 in each channel, and the name keeps the share |
 | `glass` | the glass, in its colour and as clear as a driven car shows it; parked, it is drawn solid. `m7_see_through` on it is its opacity in the see-through body modes |
 | `tyre`, `dark`, `chrome`, `lamp`, `amber`, `red`, `plate`, `white` | the shared colours of `vehicles.rs` (`ROLE_COLOURS`) |
@@ -1183,8 +1182,7 @@ nodes, has the plain name, and each further roughness adds its value in hundredt
 
 Paint is told from other colours by building the model in a second palette colour (and more,
 where the second leaves a face open) and seeing what changes with it as the same share of
-the paint. La Scheggia has one paint, and there it is told by the colour alone (a multiple
-of the green).
+the paint.
 
 La Piera's cabin under the open roof is written in the colours its faces have, without
 the daylight the game brightens them with (`piera_cabin::sky_lit`): the game adds the
@@ -1193,7 +1191,7 @@ daylight when it draws the file. (Files written before had it in their colours, 
 
 | Extra | On | What it is |
 |---|---|---|
-| `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m] |
+| `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m]. Where la Scheggia sits on her chassis comes from the one in the game's own file, whichever file is drawn |
 | `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the unlit shift lamps) |
 | `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. |
 | `m7_dial_values` | a needle | the values at the two ends of its scale, in km/h or rpm: `[0, 160]` |
@@ -1268,7 +1266,7 @@ mkdir -p my-models/parked && cp assets/models/parked/lepre.glb my-models/parked/
 7m --models my-models --show-vehicle paciosa,mustard --orbit 30,15,8
 ```
 
-The export options write the models built in code, and il Camoscio's file as the game has it (`--models` with one of them is refused;
+The export options write the models built in code, and la Scheggia's and il Camoscio's files as the game has them (`--models` with one of them is refused;
 `M7_MODELS` is not read there). `--replay`, `--where`, `--check-world`,
 `--merge-world`, `--ffb-test` and `--ffb-trace` draw nothing and do not read the models.
 `--selftest` draws nothing either, and before its verdict reads the game's own model files
@@ -1452,7 +1450,7 @@ How the game knows what is what:
 | what it turns about | the node: its origin is the pivot (the hub, the lever's foot, the dial's middle), and its turn gives the axis. The column is the steering wheel node's own Z, a needle turns about its own Z. Moving or turning the node in Blender moves the pivot or tilts the axis |
 | how it moves | code turns it, by what its node says. A needle goes along its scale (`m7_dial_values`, `m7_dial_deg`; `car_view::DialScale`), and the HUD's dials go to the same top. The lever leans by its gate (`m7_gate_deg`). The steering wheel turns by the car's own steering gear (`CarDef::wheel_turn`), on every car whose file has the node, and the shift lamps light in the last 1000 rpm before the shift point (`car_view::shift_lamp_rpm`). The steering angle, the speeds and the gear are the physics' |
 | a part the car built in code does not have | needles, a steering wheel, a lever and rods may be added to any car (rods to one with an `axle_rear`). A node of any other name needs code first |
-| where the car sits on the chassis | the middle of the kind's four wheels (`VehicleSpec`) comes on the middle of the physics' four, whatever the file holds (`model_car::frame`); la Scheggia's file is in the chassis' own frame |
+| where the car sits on the chassis | the middle of the kind's four wheels (`VehicleSpec`) comes on the middle of the physics' four, whatever the file holds (`model_car::frame`); la Scheggia, which is no parked kind, sits where the game's own file of her says the chassis' origin is (`m7_chassis_origin`, `model_car::own_files_frame`) |
 | whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a model moved as a whole, or four wheels moved alike, is found. (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
 | where the cameras are | the cockpit camera stands at `camera_forward`, carried with the model as it stands on the chassis (`car_view::DriversEye`): moving the node moves the eye. Looking back it goes over the shoulder by the car's own figures (`CarCamera::look_back`), and the line printed at the start says how far `camera_back` is from there. The cameras outside are code (`CarDef`'s) |
 
@@ -1520,7 +1518,7 @@ Paint is put on by the materials' names, as on the parked kinds, and what else a
 with its colour's number stays as written: la Paciosa's vinyl roof, la Peperina's
 livery. In anthracite a cabin built in code has its painted metal dull, as it sorts the
 black trim out by its colour; from a file it keeps the gloss it was written with.
-`--export-car` writes the colour of a tool run, or the file's own for il Camoscio.
+`--export-car` writes the colour of a tool run, or the file's own for la Scheggia and il Camoscio.
 
 ### The cars made in Blender
 

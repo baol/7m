@@ -46,7 +46,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: None,
     setups_subdir: Some("camoscio"),
     builtin_setups: &[],
-    body: crate::car_view::Body::File(VehicleKind::Camoscio),
+    body: crate::car_view::Body::File(Some(VehicleKind::Camoscio)),
     // Red.
     paint: Some(2),
     drawn_tyre: None,

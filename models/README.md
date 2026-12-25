@@ -87,6 +87,8 @@ driver's places):
 - A dial's scale is the one drawn on its face. The HUD's dials go to the same top. A rev
   counter goes to the engine's limiter plus 400 rpm, rounded up to a thousand; a speedometer's
   top is the drawn dial's own.
+- A car without a colour of the game's palette (la Scheggia) is painted in the colour of its
+  material `paint`, and `m7_chassis_origin` on its root says where it sits on the physics' chassis.
 - Export with Custom Properties on (`export_extras=True`), or all of this is lost. The game
   refuses a needle without a scale, a lever without a gate, and a rod tied to nothing.
 

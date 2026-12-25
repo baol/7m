@@ -1,5 +1,5 @@
 //! The roadster: the open-wheel roadster (`m7_physics::cars`, `CarParams::scheggia`), the
-//! first car, drawn by its own model (`car_view`). Its setups are the setups folder
+//! first car, drawn from its file (`car_view::Body::File`). Its setups are the setups folder
 //! itself and its files are written as before there was a second car.
 
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
@@ -48,7 +48,8 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: Some(|p| (24.7 * p.steering.rack_travel / 0.050).to_radians()),
     setups_subdir: None,
     builtin_setups: crate::control::BUILTIN_SETUPS,
-    body: crate::car_view::Body::Own(crate::car_view::spawn_scheggia),
+    body: crate::car_view::Body::File(None),
+    // (Its file's.)
     paint: None,
     drawn_tyre: None,
     traction_axle: Axle::Rear,

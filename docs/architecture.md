@@ -269,8 +269,8 @@ Points that hold the design together:
   an app without a window (`car_view::windowless`), each named by its marker component: a
   new part of a car is in the file by being drawn, and a new marker gets its name in
   `model_export::what_is`. `glb` writes the file and holds the one step between the game's
-  axes and glTF's (`glb::axes`). A car that only its file has (`car_view::Body::File`: il
-  Camoscio) is written as that file, byte for byte. The names are a contract with whoever edits the files,
+  axes and glTF's (`glb::axes`). A car that only its file has (`car_view::Body::File`: la
+  Scheggia, il Camoscio) is written as that file, byte for byte. The names are a contract with whoever edits the files,
   listed in [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the
   one table of them.
 - **Every run draws the cars from their files.** `models` reads the game's own files once
@@ -313,8 +313,8 @@ Points that hold the design together:
   the figure's hands go with it, so a replay and a ghost need nothing recorded for them. The
   driver's head is taken out of the view from its own eyes by render layers
   (`car_view::hide_heads`), view by view.
-- **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, la
-  Scheggia's hoop and what a trim adds (`trim_`) are nodes of their own
+- **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, a
+  roll-over hoop and what a trim adds (`trim_`) are nodes of their own
   (`model_contract::ATTACHMENTS`), split from the builders' one mesh by the export. The
   readers join them to the body to draw it and leave what gives way out of its size; a
   trim's parts are measured with it.
@@ -329,14 +329,16 @@ Points that hold the design together:
   spawn leaves it on the car's root (`car_view::DriversEye`), where `camera` finds it. The HUD's
   dials take their tops from the same scales (`CarKind::dials`).
   The links, the frame and la Piera's cloth roof are built in code in both cases.
-- **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for il
-  Camoscio: the table has its `VehicleKind`, for its dimensions and its parked self, and the
-  file has all that is drawn. Where a run has no files installed (the tests, the export)
-  `car_view::spawn_kind` draws it from the game's own (`models::own_car`), and a test holds what
-  is drawn to the file's faces, read by a second reader (`glb::read`). The others are
-  `Body::Vehicle` with a `Cabin`, or `Body::Own` for la Scheggia: they have a builder in code
-  too, which the game's runs do not draw. The tests spawn each of those both ways, drive both,
-  and compare every entity on every frame.
+- **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for la
+  Scheggia and il Camoscio: the file has all that is drawn, and the table has il Camoscio's
+  `VehicleKind`, for its dimensions and its parked self. La Scheggia is no parked kind (`None`):
+  her file says where her model sits on the chassis (`m7_chassis_origin`), and what colour her
+  paint is. Where a run has no files installed (the tests, the export)
+  `car_view::spawn_kind` draws such a car from the game's own (`models::own_car`), and a test holds
+  what is drawn to the file's faces, read by a second reader (`glb::read`). The others are
+  `Body::Vehicle` with a `Cabin`: they have a builder in code too, which the game's runs do not
+  draw. The tests spawn each of those both ways, drive both, and compare every entity on every
+  frame.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
   placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
   in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the

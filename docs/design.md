@@ -1632,8 +1632,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   tyres from the ground) up, except ahead of the front wheels, where the body's lower
   edge is its front lower edge (the fifth figure of the piece: the drawn body's lowest
   point there across the middle 0.8 m of its width, measured on each car's mesh, from
-  0.12 m on la Scheggia to 0.40 m on la Paciosa; il Camoscio's is 0.285 m, 45 mm below
-  its modelled body). It meets the cone with a face (a rim
+  0.12 m on la Scheggia to 0.40 m on la Paciosa; two are under their modelled bodies: il
+  Camoscio's, 0.285 m, by 45 mm, and la Scheggia's by 9 mm). It meets the cone with a face (a rim
   point or the tip inside the box, pushed out through the nearest side or the
   underside) or with a lower edge on the flank (the flank's normal at the edge's
   deepest point). A bumper edge above the base therefore presses the cone away and
