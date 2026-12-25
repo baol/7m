@@ -85,8 +85,9 @@ Packages:
   10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
   longest ago are removed first.
   What it does not cover, and stays a local run before a push:
-  - la Scheggia's regression trace, whose hashes are of a macOS build (Linux's maths
-    library differs in the last digits): run it on a Mac;
+  - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
+    ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
+    Apple silicon;
   - the game's four longest tests, skipped by name in the workflow's Tests step. Together
     they are 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
@@ -905,14 +906,38 @@ in place of the game's; a refused one is named on the terminal with its line and
 game's is used. The tool runs, the tests and the self-test take the game's (the scripted drivers
 press no key, so it has no frozen copy).
 
+### Records and maths libraries
+
+Some tests hold today's figures by a hash of their bits. Sines, powers and logarithms come
+from the system's maths library, and the frame's matrix products run code chosen by the
+processor: their last digits differ from one system to another, so those hashes hold only where they were made, on macOS with Apple silicon, and are compared there
+alone. On every system the same tests also compare values, recorded in the same build, within
+a tolerance written beside them with its basis:
+
+| Test | Values beside the hash | Tolerance |
+|---|---|---|
+| `m7-physics`, `regression` (la Scheggia's trace) | her state after each second of 13 drives, `tests/data/scheggia-values.txt` | by quantity: place 6e-11 m, wheel speed 3.5e-11 rad/s |
+| `effects::`, `one_cars_marks_are_the_same_to_the_bit` | averages, in the test | 3e-12 |
+| `controls_parity` | averages, `controls_values.txt` | 1e-14 |
+| `lot_guard_tests`, `lot_brick` | averages, `NEAR` | 1e-12 |
+| `what_each_car_draws` | sums of averages, `car_view/drawn_values.txt` | 1e-5 |
+| `selftest_lines` | the saved lines themselves | one unit of a decimal's last digit |
+
+An average (`crates/m7-physics/tests/common/near.rs`) does not see a change smaller than its
+tolerance times the number of values in it: a change meant to change nothing is proven by the
+hashes, on a Mac. `a_small_change_is_outside_the_tolerance` changes five of la Scheggia's
+figures one at a time, four by a hundred-millionth and a spring's perch by 1e-10 m, and sees each. Her values are written, from
+drives whose hashes hold, with
+`M7_REGRESSION_VALUES=1 cargo test --release -p m7-physics --test regression roadster`.
+
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
 makes of scripted keys, stick, touch, wheel and pedals: per car and case, a hash of every
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
 no physics in it, so it changes only with the shaping. The record,
-`controls_parity.json`, is compared only on a macOS build on Apple silicon, where it was
-made: other maths libraries differ in the last digits, and the test is ignored there.
+`controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every
+system compares the averages in `controls_values.txt`, written with it.
 
 ```sh
 cargo test --release -p m7-app -- controls_parity                                  # compare
@@ -934,8 +959,9 @@ hidden, what casts a shadow), so it tells whether a change of the
 code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
 with a deliberate change to what it is drawn from: that car's file, its physics at rest (where the
 wheels, the links and the body on them stand), or the lot's start point, where it is put down. Then
-put zeros in it, run the test, and copy the table it prints. It is compared on a macOS build on
-Apple silicon, where it is recorded; on any other the test says `NOT COMPARED` and checks nothing.
+put zeros in it, run the test, and copy the table it prints, then write the
+values with `M7_RECORD_DRAWN_VALUES=1`. The digests are compared on a macOS build on Apple silicon,
+where they are recorded; the values on every system.
 
 ```sh
 cargo test --release -p m7-app -- what_each_car_draws --nocapture

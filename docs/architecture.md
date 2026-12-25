@@ -712,14 +712,15 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    to fill its descriptions on connect, with today's text as the fallback when the game is
    not running.
 5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
-   match a macOS build only, so `ci.yml` skips it and the check depends on a Mac run
-   before each physics change. The same holds for one check of the ground set: the hash
+   match a macOS build only. The test also compares her state each second within a
+   tolerance, on every system (`crates/m7-physics/tests/common/near.rs`, which the game's
+   tests read by its path), but `ci.yml` still skips it, so the check depends on a run
+   by hand before each physics change. The same holds for one check of the ground set: the hash
    that ties the earth behind walls to the code before the set
    (`the_earths_triangles_are_mains`) is compared on macOS arm64 only; on Linux that test
    runs its two other checks, which cannot see a change inside the earth's builder.
-   *Change:* a macOS job that runs only that test, only when
-   `crates/m7-physics/**` changes. Its cost has not been measured and must be stated
-   before it is added (macOS minutes cost about ten times Linux ones).
+   *Change:* the trace taken off the workflow's skipped tests, so that Linux runs it on
+   every pull request; its cost is stated before that.
 6. **Physics shares the main thread with rendering** (kept on purpose). Physics time adds
    to frame time, and a stall over 50 ms is dropped rather than caught up. A physics
    thread would decouple them, but the web build is single-threaded and rewind, the

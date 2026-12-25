@@ -39,6 +39,9 @@ mod deck_tests;
 mod loop_tests;
 #[cfg(test)]
 mod lot_guard_tests;
+#[cfg(test)]
+#[path = "../../m7-physics/tests/common/near.rs"]
+mod near;
 mod courses;
 mod control;
 mod control_web;
