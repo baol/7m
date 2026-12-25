@@ -399,7 +399,7 @@ of files, one per licence, each with its `LICENCE.txt`:
 | `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
 | `v11/osm/5/<token>.places` | the places of a level-5 cell (JSON, `m7_scene::places`), written with the bricks; asked for once as the bricks are opened, and an address that answers 404 has none: the places of the headers |
 | `v11/index.m7i` | the level-5 cells that have a list |
-| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`) |
+| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`): every source whose content is in the set, so the elevation data in both; a test holds them to `SCENE-LICENCE.md`'s list |
 
 Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name. Publishing writes the objects first, then

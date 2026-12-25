@@ -10,6 +10,8 @@
   the repository's `data/NAME` (`--own-inputs` bakes from it all the same), and `m7-bake
   --count-buildings DIR` counts the map's buildings against those of a folder of scene bricks,
   brick by brick.
+- The licence file of the scene bricks' map set credits the elevation data too: the heights of
+  roads and buildings, the houses the map lacks and the trees in it are made from them.
 - The world scene (beta) reads the new scene bricks (v11) online: `--scene world`, `--globe`
   and `--baked-url` with a bucket's address open the bucket's `v11/`. The older bricks (v10)
   are no longer read, and an address or a folder of them is refused with a plain message. What
