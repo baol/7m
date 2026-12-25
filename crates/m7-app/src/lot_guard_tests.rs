@@ -388,7 +388,7 @@ const NEAR: [(&str, Kept); 9] = [
         (3507790922470576801, [338.4341019533941, 169.2079828569616]),
     ),
 ];
-/// How far the averages may be [m, mostly]: the last digit of a place 500 m out is 1.1e-13 m,
+/// How far the averages may be [m, mostly]: the last digit of a place past 512 m is 1.1e-13 m,
 /// and this is about ten of them (assumed margin; with a portable maths library in place of
 /// macOS's no value of the lot moved at all).
 const NEAR_TOLERANCE: f64 = 1e-12;

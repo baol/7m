@@ -1,5 +1,5 @@
 //! A record to compare within a tolerance, for the systems other than the one an exact hash
-//! was recorded on (their maths libraries differ in the last digits). Read by path from
+//! was recorded on (their last digits differ). Read by path from
 //! `regression.rs` here and from the game's tests.
 //!
 //! Beside a hash of many values it keeps two averages of the same values: the plain one, and
@@ -88,12 +88,12 @@ pub fn differs(now: Kept, was: Kept, tolerance: f64) -> Option<String> {
 }
 
 pub enum Part<'a> {
-    /// A number written with a decimal point, and the unit of its last digit.
+    /// A number written with a decimal point or an exponent, and the unit of its last digit.
     Number(f64, f64),
     Text(&'a str),
 }
 
-/// A text cut into its numbers with a decimal point and what stands between them.
+/// A text cut into its numbers with a decimal point or an exponent and what stands between.
 pub fn parts(s: &str) -> Vec<Part<'_>> {
     let b = s.as_bytes();
     let digits = |mut i: usize| {
@@ -111,19 +111,20 @@ pub fn parts(s: &str) -> Vec<Part<'_>> {
             i += 1;
             continue;
         }
-        i = point;
-        if b.get(point) != Some(&b'.') || digits(point + 1) == point + 1 {
-            continue;
-        }
-        let end = digits(point + 1);
+        let after = if b.get(point) == Some(&b'.') { digits(point + 1) } else { point };
+        let decimals = after.saturating_sub(point + 1);
+        let end = if decimals > 0 { after } else { point };
         i = end;
         let sign = end + 1 + matches!(b.get(end + 1), Some(b'-' | b'+')) as usize;
         if matches!(b.get(end), Some(b'e' | b'E')) && digits(sign) > sign {
             i = digits(sign);
         }
+        if i == point {
+            continue;
+        }
         let power: i32 = if i > end { s[end + 1..i].parse().unwrap() } else { 0 };
         out.push(Part::Text(&s[from..start]));
-        out.push(Part::Number(s[start..i].parse().unwrap(), 10f64.powi(power - (end - point - 1) as i32)));
+        out.push(Part::Number(s[start..i].parse().unwrap(), 10f64.powi(power - decimals as i32)));
         from = i;
     }
     out.push(Part::Text(&s[from..]));

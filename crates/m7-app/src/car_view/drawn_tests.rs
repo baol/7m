@@ -53,44 +53,16 @@ const RECORDED: [Row; 28] = [
 const PLACE: f64 = 1e-5;
 const COLOUR: f64 = 1e-4;
 
-/// The same rows as values, the body and the physics shown: per row the sum over its entities
-/// of the averages of each one's place, mesh and material (`near.rs`), in the order of
-/// `RECORDED`. Compared on every system.
-#[rustfmt::skip]
-const VALUES: [[Kept; 2]; 28] = [
-    [(17415021231945645162, [-151.0948305110541, -24.645692520733544]), (9469265866901607390, [-133.20533469992898, -21.58753639980663])], // scheggia, at rest
-    [(17415021231945645162, [-151.11771735920934, -24.65944336825023]), (15149666309178558641, [-129.80309322746345, -20.1595834641003])], // scheggia, see-through
-    [(17415021231945645162, [-147.40215415112112, -24.164089895358643]), (15149666309178558641, [-127.27839577045641, -19.97230756677663])], // scheggia, moved
-    [(13539180622315381648, [-164.6228561222352, -26.850182111266506]), (7920846666395692426, [-139.4210080619074, -22.41850520160156])], // camoscio, at rest
-    [(13539180622315381648, [-164.64143597984105, -26.86281287492408]), (12176599272905549689, [-135.98573605864388, -20.975391940933473])], // camoscio, see-through
-    [(13539180622315381648, [-161.1915422249676, -26.6540280117829]), (12176599272905549689, [-133.18555339670638, -20.752907906492528])], // camoscio, moved
-    [(17651825686908626880, [-163.0671892855428, -26.387427151603994]), (13980237136057924330, [-189.37487070483283, -30.33776000103392])], // piera, at rest
-    [(17651825686908626880, [-163.08143672845412, -26.39832213197296]), (9339551060125179821, [-185.95676970386782, -28.901997016176445])], // piera, see-through
-    [(17651825686908626880, [-159.93236843805, -26.38894895668071]), (9339551060125179821, [-182.06226906466975, -28.580184420131815])], // piera, moved
-    [(17043833633153069916, [-162.93929763502902, -26.319798229283382]), (13980237136057924330, [-189.37487070483283, -30.33776000103392])], // piera, roof open, at rest
-    [(17043833633153069916, [-163.0199671699144, -26.362667560047985]), (9339551060125179821, [-185.95676970386782, -28.901997016176445])], // piera, roof open, see-through
-    [(17043833633153069916, [-159.8109042129584, -26.326206952740037]), (9339551060125179821, [-182.06226906466975, -28.580184420131815])], // piera, roof open, moved
-    [(1746631462828680060, [-175.90969289373635, -28.644705990930007]), (4824008265383862498, [-151.84372137846057, -24.38685411306576])], // peperina, at rest
-    [(1746631462828680060, [-175.92895361344424, -28.65837982197908]), (8790295400796678807, [-148.4182460296245, -22.947902218542232])], // peperina, see-through
-    [(1746631462828680060, [-172.68463032374805, -28.70509304901538]), (8790295400796678807, [-145.43168443887123, -22.739774226048645])], // peperina, moved
-    [(1746631462828680060, [-175.83220428084454, -28.58304743169724]), (4824008265383862498, [-151.78221233994216, -24.337742198543626])], // peperina, road tyres, at rest
-    [(1746631462828680060, [-175.85168768767898, -28.597028247587165]), (8790295400796678807, [-148.35673320592957, -22.898788590776512])], // peperina, road tyres, see-through
-    [(1746631462828680060, [-172.60991811644357, -28.64547171098636]), (8790295400796678807, [-145.37110187300098, -22.690927840972417])], // peperina, road tyres, moved
-    [(11115047891164606589, [-152.11749638184602, -25.066262776232556]), (11017685067407522354, [-127.3122338460917, -20.6974609680561])], // paciosa, at rest
-    [(11115047891164606589, [-152.13646141545357, -25.08042383442526]), (7836257276288137101, [-123.87673854205013, -19.252473129066647])], // paciosa, see-through
-    [(11115047891164606589, [-149.115354017324, -24.944921741649015]), (7836257276288137101, [-121.22070498937114, -18.964053331766316])], // paciosa, moved
-    [(4879647037215840864, [-130.43255935370317, -20.929241146546833]), (13980237136057924330, [-189.1347525433096, -30.21450176181462])], // bus, at rest
-    [(4879647037215840864, [-130.44774159679307, -20.940255698543382]), (13322444476128333460, [-185.68213836018003, -28.761722744048775])], // bus, see-through
-    [(4879647037215840864, [-129.17019599981177, -21.309872462927153]), (13322444476128333460, [-181.66243673493642, -28.32370849149688])], // bus, moved
-    [(13539180622315381648, [-164.6245116385428, -26.84961428053167]), (12176599272905549689, [-135.98573605864388, -20.975391940933473])], // camoscio, frame only
-    [(12676899734541449108, [-163.1317553851563, -26.42376337777601]), (13980237136057924330, [-189.37487070483283, -30.33776000103392])], // piera, roof half-way, at rest
-    [(1746631462828680060, [-172.67765599675644, -28.69742075577902]), (4824008265383862498, [-148.8571597877073, -24.178726120572172])], // peperina, engine 1.6f, moved, 6500 rpm
-    [(11115047891164606589, [-152.1499952961266, -25.082490707323686]), (11017685067407522354, [-127.3122338460917, -20.6974609680561])], // paciosa, dark_green, at rest
-];
+/// The same rows as values, one line each: for the body and for the physics shown, the sum over
+/// its entities of what is no number, and of the averages of each one's place, mesh and material
+/// (`near.rs`). Compared on every system; read when the test runs, so that recording needs no
+/// second build.
+const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/car_view/drawn_values.txt");
 
-/// How far a row's sums may be. The figures are f32, whose last digit is 2.4e-7 m a few metres
-/// from the middle of the lot's start and 7.6e-6 m past 64 m, where the cars stand (an estimate
-/// from the format, not measured on another system).
+/// How far a row's sums may be. The figures are f32, whose last digit is 7.6e-6 past 64 m, where
+/// the cars stand: one of a place's 12 numbers falling the other way moves a sum by 6.3e-7, and
+/// 16 of them, all to one side, by this. (An estimate from the format; how many fall the other
+/// way on another system is to be measured there: the test prints the largest difference.)
 const NEAR: f64 = 1e-5;
 
 /// FNV-1a, 64 bits, and the numbers unrounded.
@@ -102,6 +74,14 @@ impl Fold {
     }
 
     fn bytes(&mut self, bytes: &[u8]) {
+        self.digest(bytes);
+        for b in bytes {
+            self.1.word(u64::from(*b));
+        }
+    }
+
+    /// Into the digest alone: the rounded numbers, which the values have unrounded.
+    fn digest(&mut self, bytes: &[u8]) {
         for b in bytes {
             self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
         }
@@ -116,7 +96,7 @@ impl Fold {
             } else {
                 i64::MIN
             };
-            self.bytes(&n.to_le_bytes());
+            self.digest(&n.to_le_bytes());
         }
     }
 }
@@ -269,7 +249,7 @@ fn digests(all: &[One]) -> [u64; 2] {
     })
 }
 
-/// The sums of `VALUES`: they do not ask the entities' order.
+/// The sums of a line of `VALUES`: they do not ask the entities' order.
 fn values(all: &[One]) -> [Kept; 2] {
     [false, true].map(|physics| {
         let of = all.iter().filter(|o| o.physics == physics);
@@ -378,7 +358,8 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
 /// of every row that is not as recorded, one to a line: those of two builds, side by side, show
 /// which part is another. The digests are compared where they were recorded, on a macOS build on
 /// Apple silicon: another platform's mathematics may differ in the last bits of the car at rest.
-/// The values (`VALUES`, printed too) are compared on every system.
+/// The values (`VALUES`) are compared on every system; `M7_RECORD_DRAWN_VALUES=1` writes them,
+/// when the digests hold.
 #[test]
 fn what_each_car_draws() {
     // (It opens the roof and fits tyres.)
@@ -501,21 +482,43 @@ fn what_each_car_draws() {
         let [body, physics] = digests(all);
         println!("    ({car:?}, {state:?}, [{body:#018x}, {physics:#018x}]),");
     }
-    println!("];\nconst VALUES: [[Kept; 2]; {}] = [", got.len());
-    for (car, state, all) in &got {
-        println!("    {:?}, // {car}, {state}", values(all));
-    }
     println!("];");
+    let line = |(car, state, all): &(String, &str, Vec<One>)| {
+        let v = values(all).map(|(w, [a, b])| format!("{w:016x} {a:?} {b:?}"));
+        format!("{car}, {state} | {}", v.join(" "))
+    };
+    let lines: Vec<String> = got.iter().map(line).collect();
+    let write = std::env::var("M7_RECORD_DRAWN_VALUES").is_ok_and(|v| v == "1");
+    let was = std::fs::read_to_string(VALUES).unwrap_or_default();
     let mut beyond = Vec::new();
-    for ((car, state, all), was) in got.iter().zip(VALUES) {
-        for ((now, was), what) in values(all)
-            .into_iter()
-            .zip(was)
-            .zip(["body", "physics shown"])
-        {
-            let e = differs(now, was, NEAR);
-            beyond.extend(e.map(|e| format!("{car}, {state}, {what}: {e}")));
+    if !write {
+        if was.lines().count() != lines.len() {
+            let n = was.lines().count();
+            beyond.push(format!("{} rows, recorded {n}", lines.len()));
         }
+        let kept = |l: &str| -> [Kept; 2] {
+            let v: Vec<&str> = l.split_once(" | ").unwrap().1.split(' ').collect();
+            let n = |k: usize| v[k].parse::<f64>().unwrap();
+            let w = |k: usize| u64::from_str_radix(v[k], 16).unwrap();
+            [(w(0), [n(1), n(2)]), (w(3), [n(4), n(5)])]
+        };
+        let mut most = 0.0f64;
+        for ((car, state, all), l) in got.iter().zip(was.lines()) {
+            let row = format!("{car}, {state}");
+            if !l.starts_with(&format!("{row} | ")) {
+                beyond.push(format!("{row}: recorded in its place: {l}"));
+                continue;
+            }
+            let both = values(all).into_iter().zip(kept(l));
+            for ((now, was), what) in both.zip(["body", "physics shown"]) {
+                for (x, y) in now.1.iter().zip(&was.1) {
+                    most = most.max((x - y).abs());
+                }
+                let e = differs(now, was, NEAR);
+                beyond.extend(e.map(|e| format!("{row}, {what}: {e}")));
+            }
+        }
+        println!("the values: at most {most:.1e} apart, {NEAR:.0e} allowed");
     }
     let (mut missing, mut wrong) = (Vec::new(), Vec::new());
     for (car, state, all) in &got {
@@ -549,6 +552,7 @@ fn what_each_car_draws() {
     assert!(gone.is_empty(), "rows of no car: {gone:?}");
     assert!(beyond.is_empty(), "beyond the tolerance: {beyond:#?}");
     if !EXACT_HERE {
+        assert!(!write, "the values are written where the digests are of");
         return;
     }
     assert!(
@@ -559,4 +563,7 @@ fn what_each_car_draws() {
         missing.is_empty(),
         "to be recorded (the table is printed above): {missing:#?}"
     );
+    if write {
+        std::fs::write(VALUES, lines.join("\n") + "\n").unwrap();
+    }
 }

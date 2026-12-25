@@ -956,8 +956,8 @@ press no key, so it has no frozen copy).
 ### Records and maths libraries
 
 Some tests hold today's figures by a hash of their bits. Sines, powers and logarithms come
-from the system's maths library, whose last digits differ from one system to another, so those
-hashes hold only where they were made, on macOS with Apple silicon, and are compared there
+from the system's maths library, and the frame's matrix products run code chosen by the
+processor: their last digits differ from one system to another, so those hashes hold only where they were made, on macOS with Apple silicon, and are compared there
 alone. On every system the same tests also compare values, recorded in the same build, within
 a tolerance written beside them with its basis:
 
@@ -967,13 +967,13 @@ a tolerance written beside them with its basis:
 | `effects::`, `one_cars_marks_are_the_same_to_the_bit` | averages, in the test | 3e-12 |
 | `controls_parity` | averages, `controls_values.txt` | 1e-14 |
 | `lot_guard_tests`, `lot_brick` | averages, `NEAR` | 1e-12 |
-| `what_each_car_draws` | sums of averages, `VALUES` | 1e-5 |
+| `what_each_car_draws` | sums of averages, `car_view/drawn_values.txt` | 1e-5 |
 | `selftest_lines` | the saved lines themselves | one unit of a decimal's last digit |
 
 An average (`crates/m7-physics/tests/common/near.rs`) does not see a change smaller than its
 tolerance times the number of values in it: a change meant to change nothing is proven by the
 hashes, on a Mac. `a_small_change_is_outside_the_tolerance` changes five of la Scheggia's
-figures, each by a hundred-millionth or less, and sees every one. Her values are written, from
+figures one at a time, four by a hundred-millionth and a spring's perch by 1e-10 m, and sees each. Her values are written, from
 drives whose hashes hold, with
 `M7_REGRESSION_VALUES=1 cargo test --release -p m7-physics --test regression roadster`.
 
@@ -1006,8 +1006,9 @@ hidden, what casts a shadow), so it tells whether a change of the
 code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
 with a deliberate change to what it is drawn from: that car's file, its physics at rest (where the
 wheels, the links and the body on them stand), or the lot's start point, where it is put down. Then
-put zeros in it, run the test, and copy the two tables it prints. The digests are compared on a macOS
-build on Apple silicon, where they are recorded; the values in the second table on every system.
+put zeros in it, run the test, and copy the table it prints, then write the
+values with `M7_RECORD_DRAWN_VALUES=1`. The digests are compared on a macOS build on Apple silicon,
+where they are recorded; the values on every system.
 
 ```sh
 cargo test --release -p m7-app -- what_each_car_draws --nocapture

@@ -11,10 +11,11 @@
 //! Each manoeuvre stores the hash of the whole trace, a hash per simulated second (to
 //! find where a difference starts) and a few final values (bit patterns) for diagnosis.
 //!
-//! The hashes are of a macOS arm64 build and are compared there: another system's maths
-//! library differs in the last digits. On every system the same drives are also compared
-//! with values (`data/scheggia-values.txt`) within a tolerance (`STATE`, `ENDS`), which is
-//! about ten times what other maths libraries were measured to move them;
+//! The hashes are of a macOS arm64 build and are compared there: elsewhere the last digits
+//! differ, by the system's maths library and by the matrix products of the frame, whose code
+//! is chosen by the processor. On every system the same drives are also compared with values
+//! (`data/scheggia-values.txt`, written with `M7_REGRESSION_VALUES=1` after any change of
+//! `REFERENCE`) within a tolerance (`STATE`, `ENDS`);
 //! `a_small_change_is_outside_the_tolerance` shows how small a change it still sees.
 
 use m7_physics::engine::EngineParams;
@@ -248,12 +249,12 @@ struct Outcome {
 
 /// The parts of the car's state compared within a tolerance: name, place and number in the
 /// state vector (`Car::state`), and the tolerance (SI units). Measured at whole seconds over
-/// the 13 drives, the largest move from the recorded build with Linux's maths library and two
-/// portable ones (25 December 2026): places 5.6e-12 m, attitude 7.0e-14, speeds 2.2e-12 m/s,
+/// the 13 drives, the largest move from the recorded build on one Linux x86-64 machine, and on
+/// the Mac with two portable maths libraries (25 December 2026): places 5.6e-12 m, attitude 7.0e-14, speeds 2.2e-12 m/s,
 /// turning 5.1e-13 rad/s, springs 1.5e-14 m, rack 1.5e-16 m, wheels 3.4e-12 rad/s, engine
-/// 3.0e-11 rad/s, manifold 2.9e-14. The tolerance is ten times that (assumed margin: Windows'
-/// library is not among the three). The wheels' angles, the tyres' carcasses and the frame's
-/// bending are not here: they act on these.
+/// 3.0e-11 rad/s, manifold 2.9e-14. The tolerance is ten times that (assumed margin: Windows,
+/// Linux on ARM and older processors were not measured). The springs' rates, the wheels' angles, the tyres'
+/// carcasses and the frame's bending are not here: they act on these.
 const STATE: [(&str, std::ops::Range<usize>, f64); 9] = [
     ("place", 0..3, 6e-11),
     ("attitude", 3..7, 7e-13),
@@ -267,9 +268,10 @@ const STATE: [(&str, std::ops::Range<usize>, f64); 9] = [
 ];
 
 /// What the car says of itself at the end of a drive, as averages (`near.rs`), and their
-/// tolerances: the telemetry (forces in N among it: 2.7e-9 measured), the drawn links, wheels
-/// and frame with the energy, and the car's figures (both estimated, not measured).
-const ENDS: [(&str, f64); 3] = [("telemetry", 1e-9), ("geometry", 1e-9), ("figures", 1e-8)];
+/// tolerances: the telemetry (its averages moved by 2.0e-11 at most, measured as above; ten
+/// times that), the drawn links, wheels and frame with the energy, and the car's figures (both
+/// estimated, not measured: the test prints what it finds).
+const ENDS: [(&str, f64); 3] = [("telemetry", 2e-10), ("geometry", 1e-9), ("figures", 1e-8)];
 
 fn state_line(car: &Car) -> String {
     let s = car.state();
@@ -595,8 +597,9 @@ fn roadster_trace_is_bit_identical_to_reference() {
     }
 }
 
-/// The tolerance lets through a maths library's rounding and no change of the car: each of
-/// these figures made larger by one part in a hundred million fails a drive.
+/// How small a change the tolerance still sees, by five of them: four figures larger by one
+/// part in a hundred million and a spring's perch by 1e-10 m each take the slalom out of it,
+/// and the car as she is stays inside.
 #[test]
 fn a_small_change_is_outside_the_tolerance() {
     const MORE: f64 = 1.0 + 1e-8;
@@ -608,6 +611,8 @@ fn a_small_change_is_outside_the_tolerance() {
         ("the differential's preload", |p| p.driveline.lsd_preload *= MORE),
         ("the rear springs' perches", |p| p.rear_coilover.perch_offset += 1e-10),
     ];
+    let (share, what) = distance(&slalom(Car::new(params(Config::Base))).values, &recorded("slalom"));
+    assert!(share <= 1.0, "the car as she is: {share:.2} times the tolerance: {what}");
     let mut seen = Vec::new();
     for (what, change) in changes {
         let mut p = params(Config::Base);
@@ -615,7 +620,7 @@ fn a_small_change_is_outside_the_tolerance() {
         let out = slalom(Car::new(p));
         let (share, e) = distance(&out.values, &recorded("slalom"));
         println!("{what}: {share:.1} times the tolerance: {e}");
-        seen.push((what, share > 1.0));
+        seen.push((what, share > 1.0 && share.is_finite()));
     }
     assert!(seen.iter().all(|s| s.1), "changes the tolerance lets through: {seen:?}");
 }

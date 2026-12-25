@@ -28,7 +28,7 @@
 //!
 //! **On every system** the same traces are held within a tolerance too: `controls_values.txt`
 //! has, per car and case, the averages of every tick's `Controls` (`near.rs`), written with
-//! the record. `wheel_to_steer` is plain arithmetic: its hash holds everywhere.
+//! the record, or alone with `M7_RECORD_CONTROLS_VALUES=1`. `wheel_to_steer` is plain arithmetic: its hash holds everywhere.
 
 use crate::cars::CarKind;
 use crate::controls::settings::Settings;
@@ -51,8 +51,8 @@ const VALUES: &str = include_str!("controls_values.txt");
 const VALUES_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_values.txt");
 /// How far those averages may be, of values between -1 and 1. A portable maths library in
 /// place of macOS's moved 113 of the 518 hashes, no value by more than 3.3e-16 (measured on
-/// 25 December 2026); this is thirty times that (assumed margin). One tick of a case off by
-/// 0.0000000002 of full steer is seen.
+/// 25 December 2026); this is thirty times that (assumed margin). One tick of the longest
+/// case off by 5e-10 of full steer is seen.
 const TOLERANCE: f64 = 1e-14;
 
 /// Ticks [ms] whose values are kept beside the hash; every case is longer.
@@ -1116,6 +1116,7 @@ fn todays_shaping_is_reproduced() {
         return;
     }
     if std::env::var("M7_RECORD_CONTROLS_PARITY").is_ok_and(|v| v == "1") {
+        assert!(EXACT_HERE, "recorded on a macOS arm64 build only");
         std::fs::write(FILE, to_text(&all, wheel)).unwrap();
         std::fs::write(VALUES_FILE, values_text(&all)).unwrap();
         println!("recorded {} traces in {FILE}", all.len());
