@@ -1071,7 +1071,8 @@ pub fn go_refused(
         return Some(no_run_text(e));
     };
     if sim.world.is_some() || ground_here(sim).as_deref() == Some(e.ground.as_str()) {
-        let there = built(runs, place) || run_region(sim, place).is_some();
+        let there = built(runs, place)
+            || sim.world.as_ref().is_some_and(|w| region_of(w, place).is_some());
         return (!there).then(|| no_run_text(e));
     }
     if crate::scene::SceneId::parse(&e.ground).is_none() {
@@ -1080,11 +1081,14 @@ pub fn go_refused(
     (scene_of(place) != e.ground).then(|| no_run_text(e))
 }
 
-/// The region of the open world of bricks that holds `place`'s run, when it is another than
-/// the one open (the coast run's: `road_course::region`).
-fn run_region(sim: &crate::sim::Sim, place: Place) -> Option<String> {
-    let w = sim.world.as_ref().filter(|_| place == Place::Coast)?;
-    road_course::region(w).filter(|a| *a != w.area)
+/// The region of a world of bricks that holds `place`'s run, the open one before the others,
+/// its ground in memory or not: the coast run's (`road_course::region`), the lot's
+/// challenges' (`lot_brick::region`).
+fn region_of(w: &crate::world_store::World, place: Place) -> Option<String> {
+    match place.def().lot {
+        Some(_) => crate::lot_brick::region(w),
+        None => road_course::region(w),
+    }
 }
 
 /// The words of a Go to an entry whose ground is no scene of the game.
@@ -1135,7 +1139,7 @@ pub fn world_builds(e: &crate::challenge_list::Entry, w: Option<&crate::world_st
 /// when it is another scene file (as the next-scene key makes it: nothing changes if that
 /// scene cannot be had, or while a timed run holds the scene, `scene_held`). Refused,
 /// with nothing changed, where the challenge has no run (`go_refused`). In a world of bricks
-/// the region that holds the run is opened the same way (`run_region`). Nothing is
+/// the region that holds the run is opened the same way (`region_of`). Nothing is
 /// started: the start key in the box does that, as everywhere. A run under way ends (its
 /// visit summed up, the route hints taken in); the run where the car stands is a fresh
 /// one, as after any move. The cones are put back, as the restart key puts them.
@@ -1163,7 +1167,10 @@ pub fn go(
             ));
         }
     }
-    if let Some(region) = place_of(e).and_then(|p| run_region(sim, p)) {
+    let other = place_of(e).zip(sim.world.as_ref()).and_then(|(p, w)| {
+        region_of(w, p).filter(|a| *a != w.area)
+    });
+    if let Some(region) = other {
         if let Some(why) = scene_held(runs) {
             return Err(held_text(runs, why));
         }
@@ -1203,7 +1210,14 @@ pub fn marks_here(
     // the lot's on its deck, placed)
     if let Some(w) = &sim.world {
         if !e.on_earth() {
-            let at = sim.layout.lot_props?.at;
+            // (Its brick not read yet: where it will be.)
+            let at = match sim.layout.lot_props {
+                Some(l) => l.at,
+                None if crate::lot_brick::region(w).as_ref() == Some(&w.area) => {
+                    crate::lot_brick::placement_in(&w.frame)
+                }
+                None => return None,
+            };
             let m = e.marks(None)?;
             return Some(crate::challenge_list::Marks {
                 box_at: at.to_frame(m.box_at),

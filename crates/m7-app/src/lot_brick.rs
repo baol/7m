@@ -422,6 +422,14 @@ pub fn placement() -> Placement {
     placement_in(&frame())
 }
 
+/// The region of a world of bricks that holds the lot's brick, the open one before the
+/// others: whether or not it is in memory yet.
+pub fn region(w: &crate::world_store::World) -> Option<String> {
+    let at = m7_scene::s2cell::xyz_of_latlon(BRICK_AT[0], BRICK_AT[1]);
+    let holds = w.areas.iter().filter(|a| a.holds(at).is_some());
+    holds.min_by_key(|a| a.name != w.area).map(|a| a.name.clone())
+}
+
 /// `placement` in frame `f`.
 pub fn placement_in(f: &m7_scene::s2frame::S2Frame) -> Placement {
     let k = f.corners(brick());

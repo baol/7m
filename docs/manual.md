@@ -2005,8 +2005,8 @@ and says why under the table), and starts nothing; the start key in the box star
 Go is greyed where the challenge has no run on the ground you are on, its reason shown
 when you point at it and under the table if you press it, for example "LAMPARE - CEFALÙ:
 no run on this ground yet": a "box only" entry everywhere, and in the world scene every
-challenge whose run is not there (the coast run, for now; the Scrub Loop and the Test
-Yard are there when the bricks include the lot's deck). From the world scene Go never
+challenge whose run its bricks do not hold (the Scrub Loop and the Test Yard are there
+when they include the lot's deck, the coast run when they include the whole coast road). From the world scene Go never
 opens another scene. The
 row chosen at first is the challenge whose box is nearest you on the ground you are on,
 else the first. On its right, the chosen challenge's hall of fame: one line per car (or,

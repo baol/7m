@@ -20,11 +20,16 @@ struct Ground {
 
 /// The two grounds, or a note that one is not to be had.
 fn both() -> Option<[Ground; 2]> {
+    Some([file()?, bricks()?])
+}
+
+/// The scene file, the car in the coast run's start box.
+fn file() -> Option<Ground> {
     let mut file = Sim::new();
     file.set_scene(SceneId::TusaCefalu)
         .map_err(|e| eprintln!("no scene file, skipped: {e}"))
         .ok()?;
-    Some([Ground::of(file), bricks()?])
+    Some(Ground::of(file))
 }
 
 /// The bricks, the car in the coast run's start box.
@@ -182,10 +187,11 @@ fn one_drive_gives_the_same_times_on_the_scene_file_and_on_bricks() {
 
 /// The reset key's spot (`Resolved::on_course`: the street, the way, the lane) is the scene
 /// file's within a centimetre all along the run, every 50 m of it and every metre where the
-/// route crosses from one brick to the next.
+/// route crosses from one brick to the next. (On bricks cut from that file: the pack's can
+/// be of a later bake, whose streets are not the same to the centimetre.)
 #[test]
 fn the_reset_key_puts_the_car_on_the_same_spot_on_bricks() {
-    let Some([file, mut g]) = both() else { return };
+    let Some([file, mut g]) = file_and_cut() else { return };
     let road = file.sim.road.clone().unwrap();
     let (rf, rw) = (file.course(), g.course());
     let w = g.sim.world.clone().unwrap();
@@ -213,9 +219,10 @@ fn the_reset_key_puts_the_car_on_the_same_spot_on_bricks() {
                 if off > 0.01 || (yaw - turn).sin().abs() > 0.01 || (yaw - turn).cos() < 0.0 {
                     wrong.push(format!("{p:?}: {:?} against {:?}", a.lane, b.lane));
                 }
-                // (And the spot itself, whatever ground: close by, facing the run's way.)
+                // (And the spot itself, whatever ground: close by, facing the run's way. Past the
+                // finish line the street ends a few metres before the last point.)
                 let (near, way) = ((q[0] - p[0]).hypot(q[1] - p[1]), [yaw.cos(), -yaw.sin()]);
-                if near > 8.0 || way[0] * f[0] + way[1] * f[1] < 0.5 {
+                if near > 10.0 || way[0] * f[0] + way[1] * f[1] < 0.5 {
                     wrong.push(format!("{p:?} going {f:?}: put at {q:?}, facing {way:?}"));
                 }
             }
@@ -404,59 +411,72 @@ fn the_marks_and_cones_come_with_their_ground_where_the_scene_file_has_them() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A copy of the bricks, in the tests' own folder, with the lot's brick baked into the coast
-/// run's region (`lot_brick::bake_in`; the pack as it is keeps the lot in a region of its
-/// own), the car in the coast run's box. None for bricks that are no folder (a zip).
-fn with_the_lot(g: Ground) -> Option<(Ground, std::path::PathBuf)> {
-    fn copy(from: &std::path::Path, to: &std::path::Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for e in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
-            let to = to.join(e.file_name());
-            match e.path().is_dir() {
-                true => copy(&e.path(), &to),
-                false => drop(std::fs::copy(e.path(), to).unwrap()),
+/// Bricks cut from the scene file itself (`bake_road`): those the run goes over and those
+/// next to its line, into a folder of the tests' own.
+fn cut(file: &Ground) -> std::path::PathBuf {
+    let t0 = std::time::Instant::now();
+    let dir = std::env::temp_dir().join(format!("m7-coast-cut-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let root = dir.join(m7_scene::bricks::FOLDER);
+    let road = file.sim.road.clone().unwrap();
+    let f = m7_scene::world::s2frame(&road.scene).expect("a scene in its cell's frame");
+    let level = crate::world_bricks::BRICK_LEVEL;
+    let mut cells: Vec<m7_scene::s2cell::Cell> = Vec::new();
+    // (The street the car is put on may be read in the brick beside the line's: 60 m.)
+    for (p, _) in along(&whole(&file.course()), 20.0, 0.0) {
+        for d in [[0.0, 0.0], [60.0, 0.0], [-60.0, 0.0], [0.0, 60.0], [0.0, -60.0]] {
+            let c = f.cell(p[0] + d[0], p[1] + d[1], level);
+            if !cells.contains(&c) {
+                cells.push(c);
             }
         }
     }
-    let w = g.sim.world.clone().unwrap();
-    if !w.root.is_dir() {
-        eprintln!("the bricks are no folder, skipped");
-        return None;
-    }
-    let dir = std::env::temp_dir().join(format!("m7-coast-and-lot-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let root = dir.join(m7_scene::bricks::FOLDER);
-    copy(&w.root, &root);
-    crate::lot_brick::bake_in(&root, &w.frame, w.area.clone()).expect("the lot's brick baked");
-    Some((Ground::of(in_world(&root, Some(&w.area))), dir))
+    crate::world_bricks::bake_road(&road, &road.scene, &f, &root, Some(&cells)).unwrap();
+    println!("{} bricks cut in {:.0} s", cells.len(), t0.elapsed().as_secs_f64());
+    root
 }
 
-/// The lot's challenges join the coast run's when their brick is read, and end no coast run
-/// under way; there they are run in the lot's own metres.
+/// The scene file and the bricks cut from it (`cut`).
+fn file_and_cut() -> Option<[Ground; 2]> {
+    let file = file()?;
+    let bricks = Ground::of(in_world(&cut(&file), None));
+    Some([file, bricks])
+}
+
+/// The coast run and the lot's challenges in one world, each in its own region: a coast run
+/// under way holds Go; once it is left, Go to the yard opens the lot's region and puts the
+/// car in the yard's box, whose ground was never read, its courses the lot's alone and in the
+/// lot's own metres; and Go comes back to the coast run. Skipped with bricks without the lot.
 #[test]
-fn a_lot_read_on_the_way_ends_no_coast_run() {
-    let Some((mut g, dir)) = bricks().and_then(with_the_lot) else { return };
-    let r = g.course();
+fn go_leads_from_the_coast_run_to_the_lot_and_back() {
+    let Some(mut g) = bricks() else { return };
+    let (w, r) = (g.sim.world.clone().unwrap(), g.course());
+    let Some(lot) = crate::lot_brick::region(&w) else {
+        eprintln!("no lot in these bricks, skipped");
+        return;
+    };
+    let list = crate::challenge_list::list();
+    let of = |p: Place| list.iter().find(|e| e.id == p.key()).unwrap();
+    let places = |g: &Ground| g.runs.courses.iter().map(|c| c.place).collect::<Vec<_>>();
     course_run::arm_here(&mut g.runs, &mut g.sim);
     g.go(&along(&r.climb.pts, 1.0, 0.0), 0.05);
-    let t0 = g.runs.run.as_ref().unwrap().1.t0;
-    let at = g.at();
-    assert!(g.sim.layout.lot_props.is_none(), "the lot is far off");
-    let w = g.sim.world.clone().unwrap();
-    g.read(crate::lot_brick::placement_in(&w.frame).to_frame([0.0, 0.0]));
-    assert!(g.sim.layout.lot_props.is_some(), "the lot's brick read");
-    g.put(at, [1.0, 0.0], 0.05);
-    let places: Vec<Place> = g.runs.courses.iter().map(|c| c.place).collect();
-    assert_eq!(places, [Place::Coast, Place::Circuit, Place::Yard]);
-    let (k, run) = g.runs.run.as_ref().unwrap();
-    assert_eq!((*k, run.phase, run.t0), (0, Phase::Running, t0));
-    let list = crate::challenge_list::list();
-    let yard = list.iter().find(|e| e.id == Place::Yard.key()).unwrap();
-    course_run::go(&mut g.runs, &mut g.sim, yard).unwrap();
+    assert_eq!(g.phase(), Some(Phase::Running));
+    assert!(course_run::go(&mut g.runs, &mut g.sim, of(Place::Yard)).is_err());
+    assert_eq!(g.phase(), Some(Phase::Running), "a run under way holds the scene");
+    g.sim.reset_to_start(0);
     g.settle();
-    let (k, run) = g.runs.run.as_ref().unwrap();
-    assert_eq!(g.runs.courses[*k].place, Place::Yard);
-    assert_eq!(run.phase, Phase::Ready, "in the yard's box");
-    assert!(g.runs.placed().is_some(), "a ghost there is placed on the deck");
-    let _ = std::fs::remove_dir_all(dir);
+    for (p, built) in [
+        (Place::Yard, vec![Place::Circuit, Place::Yard]),
+        (Place::Coast, vec![Place::Coast]),
+        (Place::Circuit, vec![Place::Circuit, Place::Yard]),
+    ] {
+        assert_eq!(course_run::go_refused(&g.runs, &g.sim, of(p)), None, "{p:?}");
+        course_run::go(&mut g.runs, &mut g.sim, of(p)).unwrap();
+        g.settle();
+        assert_eq!(places(&g), built, "Go to {p:?}");
+        let (k, run) = g.runs.run.as_ref().unwrap();
+        assert_eq!((g.runs.courses[*k].place, run.phase), (p, Phase::Ready), "in its box");
+        assert_eq!(g.runs.placed().is_some(), p != Place::Coast, "the lot's own metres");
+        assert_eq!(g.sim.world.as_ref().unwrap().area == lot, p != Place::Coast);
+    }
 }
