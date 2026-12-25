@@ -7,6 +7,7 @@ use crate::bricks::{self, Kind, List, Object};
 use crate::format::Building;
 use crate::geo::{LocalFrame, Tangent};
 use crate::s2cell::Cell;
+use crate::s2frame::S2Frame;
 use crate::Scene;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -33,6 +34,32 @@ struct Row {
     drawn: usize,
     /// Drawn buildings of no mapped outline (from the lidar, landmarks' towers).
     others: usize,
+}
+
+/// How many buildings each scene brick of `folder` draws, by the brick's token: those whose
+/// middle is in it. Mapped or from the lidar, so houses the map does not have count too.
+pub fn drawn(folder: &Path) -> Result<BTreeMap<String, usize>, String> {
+    let root = match folder.join(bricks::FOLDER) {
+        r if r.is_dir() => r,
+        _ => folder.to_path_buf(),
+    };
+    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
+    let mut out = BTreeMap::new();
+    for cell in bricks::index_of(&read(bricks::INDEX)?)? {
+        let list = List::from_bytes(&read(&List::path(cell))?)?;
+        for r in list.rows.iter().filter(|r| r.kind == Kind::Brick) {
+            let object = Object::from_bytes(&read(&r.path())?)?;
+            let s = Scene::from_bytes(object.get(b"SCEN").ok_or(format!("{}: no scene", r.path()))?)?;
+            let f = s.world.frame.ok_or(format!("{}: no frame", r.path()))?;
+            let f = S2Frame::of(&Tangent::cells(f.lat0, f.lon0));
+            let here = |b: &&Building| {
+                let c = features::centroid(&b.pts);
+                f.cell(c[0], c[1], 11) == r.cell()
+            };
+            out.insert(r.cell().token(), s.buildings.iter().filter(here).count());
+        }
+    }
+    Ok(out)
 }
 
 /// What a folder of scene bricks draws of the buildings `dir` maps for `spec`; an error lists
