@@ -283,8 +283,8 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
 - `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
   folder or an address, read in its `v11/`), else `assets/world/v11/` (git ignores it),
   else the bucket's `v11/` with its cache in `scenes/world/v11/` of the user data folder
-  (`world_store`, `world_view`). One area at a time is open, on its own frame (the Busa
-  first, when the folder holds it); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
+  (`world_store`, `world_view`). One area at a time is open, on its own frame (the
+  index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in. `cargo test --release -p m7-app world_store` (with
   `M7_WORLD` and `M7_SCENES` set) drives the store through 6 km of the Busa and checks the
   ground felt against the whole area's, bit for bit.
@@ -451,6 +451,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
+| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places and licences |
 | `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |

@@ -168,8 +168,8 @@ another format keeps its own (an older game's `v10/` is left as it is, not delet
 - An older directory (fixed name) is asked for once a run, with the ETag it was last given
   (`If-None-Match`, kept beside it as `<name>.etag`). A 304 keeps the cached copy; a new
   one replaces it. Without an answer, or with an answer that fails its check, the cached
-  copy is used, a warning is logged and `world_fetch::out_of_date()` says so (for a line on
-  screen; nothing shows it yet). With no answer and no cached copy, `get` fails.
+  copy is used, a warning is logged and `world_fetch::out_of_date()` says so (for the
+  line on screen). With no answer and no cached copy, `get` fails.
 - The cache is kept under `CACHE_LIMIT` (4 GB, the owner's choice): after each
   object is stored, if the cache is over the limit, the files used longest ago are deleted
   until it is at 95 % of it. A file's modification time is set when it is used. Never
@@ -464,7 +464,8 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 - A world in the game is one area of the folder, on that area's own frame
   (`world_store::World::open(folder, area)`): its directories' parts of that area, its far
   objects, the ground round its start. `--scene world` opens the first area of
-  `m7_scene::bake::spec::WORLD` the folder holds (the Busa), else the first by name. A jump
+  `m7_scene::bake::spec::WORLD` the folder holds, else the first by name: of scene bricks,
+  whose regions are named by their cells, the index's first (Sicily before the Busa). A jump
   from the globe to a place of another area (the area whose frame's point is nearest,
   within the 16 km one frame reaches: `globe_jump::area_for`) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,

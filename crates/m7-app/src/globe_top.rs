@@ -486,6 +486,11 @@ mod tests {
             eprintln!("M7_WORLD is a folder of scene bricks: the pictures' test is skipped");
             return;
         }
+        let src = crate::world_bake::v10_root(&std::path::PathBuf::from(std::env::var_os("M7_WORLD").unwrap_or(src.into())));
+        if !src.join("5").is_dir() {
+            eprintln!("no baked world of format v10 (M7_WORLD): the pictures' test is skipped");
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("m7-globe-top-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         // Links to the world's objects, one by one (so that what is written goes here).

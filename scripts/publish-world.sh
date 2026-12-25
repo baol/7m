@@ -261,7 +261,19 @@ whole() {
   n=$(od -An -tu1 -j12 -N4 "$1" | awk '{ print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
   [ "$(size "$1")" = $((16 + $3 * n)) ]
 }
+# The cells an index names, by their tokens.
+cells() {
+  local id
+  for id in $(hex "$1" 16); do
+    echo "$id" | sed 's/\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)/\8\7\6\5\4\3\2\1/; s/0*$//'
+  done
+}
 if [ "$bricks" = 1 ]; then
+  # (the game reads the lists the index names, and no other: a region it forgets is lost)
+  whole "$root/index.m7i" M7BINDX 8 || die "$root/index.m7i is not a whole index"
+  cells "$root/index.m7i" | sort > "$work/index-cells"
+  for f in "$root"/osm/5/*.list; do f=${f##*/}; echo "${f%.list}"; done | sort | cmp -s - "$work/index-cells" ||
+    die "$root/index.m7i does not name the lists in osm/5, one for one: cut the bricks into one folder again"
   for f in "$root"/osm/5/*.list; do whole "$f" M7BLIST 17 || die "$f is not a whole list"; done
   for f in "$root"/osm/5/*.list; do rows "$f"; done > "$work/rows"
   while read -r cell kind sum; do
@@ -359,8 +371,7 @@ fetch() {
 if [ "$bricks" = 1 ] && awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held"; then
   fetch "$VF/index.m7i" "$work/index" || die "cannot fetch the bucket's index"
   whole "$work/index" M7BINDX 8 || die "the bucket's index is not whole"
-  for id in $(hex "$work/index" 16); do
-    cell=$(echo "$id" | sed 's/\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)/\8\7\6\5\4\3\2\1/; s/0*$//')
+  for cell in $(cells "$work/index"); do
     fetch "$VF/osm/5/$cell.list" "$work/list" || die "cannot fetch the bucket's list of $cell"
     whole "$work/list" M7BLIST 17 || die "the bucket's list of $cell is not whole"
     rows "$work/list"

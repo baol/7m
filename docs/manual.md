@@ -1188,9 +1188,9 @@ which also add it to the scenes G goes through and to the touch menu for that ru
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
 Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
-world` starts in the Busa (a folder or zip of scene bricks: in the first scene it holds), and a jump from the globe opens the area of the place you
-chose. The bricks are downloaded as you drive and kept on this computer (in
-`scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
+world` starts in the first of them its index names (in
+Sicily), and a jump from the globe opens the area of the place you chose. The bricks are downloaded as you drive and kept on this computer (in
+`scenes/world` of the data folder, 4 GB at most for each version of the bricks); `--baked-url` names another place to take
 them from, an address, a folder or a zip of scene bricks (the environment variable `M7_WORLD` does the same, and
 the option wins). If the car reaches ground not read yet, the game stands still until it
 is there, and after a second a line on the screen says it is reading the ground. A brick

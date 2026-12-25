@@ -1629,9 +1629,10 @@ fn piece_diff(a: Option<&MeshObject>, b: Option<&MeshObject>) -> String {
 
 /// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
 /// list names is there under its own checksum, kind and cell, each brick has its measured
-/// ground, the places read and both licences are there. Every fault is named.
+/// ground, the places read, both licences are there, and no list lies there that the index does
+/// not name. Every fault is named.
 pub fn check_whole(dir: &str) -> Result<String, String> {
-    let root = resolve(dir, bricks::FOLDER);
+    let root = crate::world_fetch::version_root(Path::new(dir));
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
     let cells = read(bricks::INDEX).and_then(|b| bricks::index_of(&b)).map_err(|e| format!("{}: {e}", root.display()))?;
     let (mut faults, mut rows, mut named) = (Vec::new(), Vec::new(), BTreeSet::new());
@@ -1649,6 +1650,10 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
             Err(e) => faults.push(format!("{}: {e}", c.token())),
         }
     }
+    // (a list the index does not name is never read: its bricks would be lost unsaid)
+    let on_disk = std::fs::read_dir(root.join(bricks::OSM).join(bricks::LIST_LEVEL.to_string())).into_iter().flatten().flatten();
+    let lost = on_disk.filter_map(|e| Cell::from_token(e.file_name().to_string_lossy().strip_suffix(".list")?)).filter(|c| !cells.contains(c));
+    faults.extend(lost.map(|c| format!("{}: not named by {}", List::path(c), bricks::INDEX)));
     let mut bytes = 0;
     for r in &rows {
         let one = read(&r.path()).and_then(|b| {
@@ -3536,6 +3541,22 @@ pub(crate) mod tests {
         std::fs::remove_file(root.join(row.path())).unwrap();
         assert!(check_whole(&folder).unwrap_err().contains(&row.path()));
         std::fs::write(root.join(row.path()), whole).unwrap();
+        let licence = root.join(bricks::OPEN).join("LICENCE.txt");
+        let text = std::fs::read(&licence).unwrap();
+        std::fs::remove_file(&licence).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("open/LICENCE.txt"));
+        std::fs::write(&licence, text).unwrap();
+        // (a cell the made-up scene does not lie in)
+        let other = ["1314", "4784", "477c"].iter().map(|t| root.join(List::path(Cell::from_token(t).unwrap()))).find(|p| !p.exists()).unwrap();
+        std::fs::copy(root.join(List::path(five)), &other).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("not named by"));
+        std::fs::remove_file(&other).unwrap();
+        check_whole(&folder).unwrap();
+        // (a folder of any name that holds the index is read as it is)
+        let named = base.join("any name");
+        std::fs::rename(&root, &named).unwrap();
+        check_whole(&named.to_string_lossy()).unwrap();
+        std::fs::rename(&named, &root).unwrap();
         // (`--bake-top` says the bricks' pictures are not baked)
         assert!(crate::globe_top::bake(&root).is_err_and(|e| e.contains("scene bricks")));
         // (a folder holding an older version beside them is read in its bricks)

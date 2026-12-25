@@ -685,7 +685,8 @@ mod native {
             } else if fixed {
                 if let Some(b) = std::fs::read(&file).ok().filter(|b| good(b)) {
                     bevy::log::warn!("world: {rel}: {last}; using the cached copy: the world may be out of date");
-                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date = true;
+                    // (places are tried once: one miss does not say the address is gone)
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !places;
                     return Ok(b);
                 }
             }

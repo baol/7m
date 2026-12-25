@@ -362,7 +362,7 @@ done
 n=$(puts)
 publish11 || { cat "$tmp/out"; fail "the bricks again"; }
 [ "$(puts)" = "$n" ] || fail "bricks uploaded again"
-M7_BIN=$(command -v true) scripts/publish-world.sh --dry-run --public "$set11" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "the dry run of what is online"; }
+M7_BIN=$(type -P true) scripts/publish-world.sh --dry-run --public "$set11" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "the dry run of what is online"; }
 grep -q "holds 11 of the folder's 11 files" "$tmp/out" && ! grep -q '^v11/' "$tmp/out" || { cat "$tmp/out"; fail "the dry run of what is online"; }
 set11="$tmp/half a set"
 bricks "$set11/v11" 4782114:brick:33 4782114:heights:18 47821:coarse:20 47821:coarseheights:21
@@ -376,6 +376,14 @@ rm "$tmp/a set/v11/osm/9/"*
 set11="$tmp/a set"
 if publish11; then fail "a listed object that is missing passed"; fi
 grep -q "is listed and not in" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing object"; }
+cp "$set11/v11/osm/5/4784.list" "$set11/v11/osm/5/1314.list"
+if publish11; then fail "a list the index does not name passed"; fi
+grep -q "does not name the lists" "$tmp/out" || { cat "$tmp/out"; fail "no word of the list the index does not name"; }
+rm "$set11/v11/osm/5/1314.list"
+# (the real check, on a folder of another name)
+mv "$set11/v11" "$set11/bricks"
+if scripts/publish-world.sh --dry-run --public "$set11/bricks" > "$tmp/out" 2>&1; then fail "made-up objects passed the check"; fi
+grep -q "$set11/bricks: .* faults" "$tmp/out" || { cat "$tmp/out"; fail "the check did not read the folder given"; }
 pass "scene bricks: what the lists name, then licences, places, lists, index; a dry run without keys; a set that would drop a brick refused"
 
 echo "PUBLISH TEST PASSED"
