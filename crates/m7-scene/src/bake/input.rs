@@ -200,7 +200,13 @@ pub fn check_tracked(dir: &Path, scene: &str) -> Result<String, String> {
     if dir.canonicalize().is_ok_and(|d| d == tracked) {
         return Ok(format!("inputs: the checkout's own folder, as it is now ({})", tracked.display()));
     }
-    let same = same_files(&tracked, dir)?;
+    let same = same_files(&tracked, dir).map_err(|e| {
+        // (the folder that was meant is mostly the one beside it)
+        let beside = dir.canonicalize().ok().and_then(|d| Some(std::fs::read_dir(d.parent()?).ok()?.flatten().map(|e| e.path()).collect::<Vec<_>>())).unwrap_or_default();
+        let right: Vec<String> = beside.iter().filter(|p| same_files(&tracked, p).is_ok_and(|s| !s.is_empty())).map(|p| p.display().to_string()).collect();
+        let bake_from = if right.is_empty() { format!("a folder with the files of {}", tracked.display()) } else { right.join(" or ") };
+        format!("{e}\n  expected: {bake_from}\n  (--own-inputs goes on with these)")
+    })?;
     check_osm_content(dir, &read_manifest(dir)?)?;
     Ok(format!("inputs: the same as in {} ({})", tracked.display(), same.join(", ")))
 }
@@ -222,7 +228,7 @@ fn same_files(tracked: &Path, dir: &Path) -> Result<Vec<String>, String> {
     if differ.is_empty() {
         return Ok(same);
     }
-    Err(format!("{}: not the inputs kept in {} ({}); give the scene's own data folder, or --own-inputs to go on with these", dir.display(), tracked.display(), differ.join(", ")))
+    Err(format!("{}: not the inputs kept in {} ({})", dir.display(), tracked.display(), differ.join(", ")))
 }
 
 /// Check the OSM files of a data folder against the checksums its `window.json` lists
