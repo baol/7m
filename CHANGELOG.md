@@ -7,6 +7,12 @@
   are no longer read, and an address or a folder of them is refused with a plain message. What
   an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
   game's data folder.
+- From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
+  the world scene where the coast road's bricks are in the same folder. Any scene whose far
+  view reaches the sea now has one.
+- In the world scene G puts the car on level road at Cefalù (29 m from where it stood) and
+  at Sarro on Etna, and no longer stops at Zafferana Etnea, where the road is steep right at
+  the end barrier.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
   open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
