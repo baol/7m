@@ -33,9 +33,22 @@ fn bricks() -> Option<Ground> {
         eprintln!("no bricks (M7_WORLD), skipped");
         return None;
     }
+    let root = crate::world_store::folder().expect("the bricks' folder");
+    Some(Ground::of(in_world(&root, None)))
+}
+
+/// A simulation in the world of bricks `root`, opened anew for it (a world reads round one
+/// car: tests side by side do not share one).
+fn in_world(root: &std::path::Path, area: Option<&str>) -> Sim {
+    let w = Arc::new(crate::world_store::World::open(root, area).expect("the bricks"));
     let mut sim = Sim::new();
-    sim.set_scene(SceneId::World).expect("the bricks");
-    Some(Ground::of(sim))
+    sim.layout = w.layout();
+    sim.terrain = w.terrain.clone();
+    sim.scene = SceneId::World;
+    sim.world = Some(w);
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
+    sim.reset_cones();
+    sim
 }
 
 impl Ground {
@@ -60,8 +73,11 @@ impl Ground {
             step(&mut self.runs, &mut self.sim, false);
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        self.sim.tick(&Default::default());
-        step(&mut self.runs, &mut self.sim, false);
+        // (And stopped there: it is put down from 12 cm up.)
+        for _ in 0..500 {
+            self.sim.tick(&Default::default());
+            step(&mut self.runs, &mut self.sim, false);
+        }
         self.t = self.sim.ticks as f64 * DT;
     }
 
@@ -363,9 +379,10 @@ fn the_marks_and_cones_come_with_their_ground_where_the_scene_file_has_them() {
                 assert!(w.read_round(p, &mut sim.0.layout));
             }
             app.run_system(draw).unwrap();
-            let n = app.query::<&CourseMark>().iter(&app).count();
-            assert!(n > seen || !in_world, "the mark at {p:?}");
-            seen = n;
+            let mut q = app.query::<&CourseMark>();
+            let at = |m: &CourseMark| (m.foot[0] - p[0]).hypot(m.foot[2] - p[1]) < 1.0;
+            assert!(q.iter(&app).any(at), "the mark at {p:?}");
+            seen = q.iter(&app).count();
         }
         assert_eq!(seen, lines.len(), "every mark once");
         let mut q = app.query::<&CourseMark>();
@@ -387,24 +404,47 @@ fn the_marks_and_cones_come_with_their_ground_where_the_scene_file_has_them() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A copy of the bricks, in the tests' own folder, with the lot's brick baked into the coast
+/// run's region (`lot_brick::bake_in`; the pack as it is keeps the lot in a region of its
+/// own), the car in the coast run's box. None for bricks that are no folder (a zip).
+fn with_the_lot(g: Ground) -> Option<(Ground, std::path::PathBuf)> {
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+            let to = to.join(e.file_name());
+            match e.path().is_dir() {
+                true => copy(&e.path(), &to),
+                false => drop(std::fs::copy(e.path(), to).unwrap()),
+            }
+        }
+    }
+    let w = g.sim.world.clone().unwrap();
+    if !w.root.is_dir() {
+        eprintln!("the bricks are no folder, skipped");
+        return None;
+    }
+    let dir = std::env::temp_dir().join(format!("m7-coast-and-lot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let root = dir.join(m7_scene::bricks::FOLDER);
+    copy(&w.root, &root);
+    crate::lot_brick::bake_in(&root, &w.frame, w.area.clone()).expect("the lot's brick baked");
+    Some((Ground::of(in_world(&root, Some(&w.area))), dir))
+}
+
 /// The lot's challenges join the coast run's when their brick is read, and end no coast run
 /// under way; there they are run in the lot's own metres.
 #[test]
 fn a_lot_read_on_the_way_ends_no_coast_run() {
-    let Some(mut g) = bricks() else { return };
+    let Some((mut g, dir)) = bricks().and_then(with_the_lot) else { return };
     let r = g.course();
     course_run::arm_here(&mut g.runs, &mut g.sim);
     g.go(&along(&r.climb.pts, 1.0, 0.0), 0.05);
     let t0 = g.runs.run.as_ref().unwrap().1.t0;
     let at = g.at();
-    if g.sim.layout.lot_props.is_none() {
-        let w = g.sim.world.clone().unwrap();
-        g.read(crate::lot_brick::placement_in(&w.frame).to_frame([0.0, 0.0]));
-    }
-    if g.sim.layout.lot_props.is_none() {
-        eprintln!("no lot in the region of these bricks, skipped");
-        return;
-    }
+    assert!(g.sim.layout.lot_props.is_none(), "the lot is far off");
+    let w = g.sim.world.clone().unwrap();
+    g.read(crate::lot_brick::placement_in(&w.frame).to_frame([0.0, 0.0]));
+    assert!(g.sim.layout.lot_props.is_some(), "the lot's brick read");
     g.put(at, [1.0, 0.0], 0.05);
     let places: Vec<Place> = g.runs.courses.iter().map(|c| c.place).collect();
     assert_eq!(places, [Place::Coast, Place::Circuit, Place::Yard]);
@@ -418,4 +458,5 @@ fn a_lot_read_on_the_way_ends_no_coast_run() {
     assert_eq!(g.runs.courses[*k].place, Place::Yard);
     assert_eq!(run.phase, Phase::Ready, "in the yard's box");
     assert!(g.runs.placed().is_some(), "a ghost there is placed on the deck");
+    let _ = std::fs::remove_dir_all(dir);
 }

@@ -1665,7 +1665,7 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_at_10_s() {
     let pose = g.sim.cars[0].car.chassis_pose();
     let p = [pose.translation.x, pose.translation.z];
     let on = c.on_course(&r, p).expect("on the course");
-    assert_eq!(on.road, 0, "on the route");
+    assert_eq!(on.road, t.piece(0).id, "on the route");
     let (s, d, _) = t.nearest_on(0, p[0], p[1]).unwrap();
     let a = c.along(s);
     println!(
@@ -2097,8 +2097,9 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
 /// The coast run's file (`assets/challenges/coast.json`, written by
 /// `challenge_fix::write_coast_file`) gives the course found by name in the scene: every
 /// line, the start box and its turn, the car's home within a centimetre, every station
-/// within a centimetre and every distance along the course within half a metre (the route
-/// is written within 5 cm of the centre line); and it names the version found in code as
+/// within a centimetre and every distance along the course within a metre and a half (the run
+/// is measured along the file's own line, written within 5 cm of the centre line: its corners
+/// cut, it is 1.0 m shorter over the 24.1 km); and it names the version found in code as
 /// the same course, so times saved under it stay current.
 #[test]
 fn the_file_is_the_course_found_in_code() {
@@ -2170,7 +2171,7 @@ fn the_file_is_the_course_found_in_code() {
         worst = worst.max((p.m - q.m).abs());
     }
     println!("along the course: {worst:.3} m apart at most");
-    assert!(worst <= 0.5, "{worst}");
+    assert!(worst <= 1.5, "{worst}");
     assert_eq!(file.finish_road, code.finish_road);
     assert_eq!(file.lead.roads, code.lead.roads);
     assert!((file.lead.join - code.lead.join).abs() <= CM);

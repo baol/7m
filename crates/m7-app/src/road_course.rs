@@ -273,7 +273,7 @@ pub struct Resolved {
     /// The course's version: the fingerprint of the file's course, or the earlier version
     /// it names as the same course (`challenge_file::Challenge::version`, `same_as`).
     pub version: String,
-    /// The ground's identity, kept with a time (`scene_id`; bricks', `bricks_id`).
+    /// The ground's identity, kept with a time (`scene_id`; bricks', their region).
     pub scene: String,
 }
 
@@ -322,7 +322,14 @@ impl Resolved {
             .into_iter()
             .chain(on(&self.climb, -self.at_line))
             .chain(ins)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            // (Where a way leaves the route both lie at the point, each within 5 cm of its
+            // street's centre line: the route, unless another is nearer by more than both.)
+            .enumerate()
+            .min_by(|(i, a), (j, b)| {
+                let key = |i: usize, d: f64| if i == 0 { d - 0.1 } else { d };
+                key(*i, a.1).total_cmp(&key(*j, b.1))
+            })
+            .map(|(_, found)| found)
     }
 
     /// The town the point `p` is in, if any: within its reach of the course's centre line,
@@ -754,40 +761,57 @@ pub fn region(w: &crate::world_store::World) -> Option<String> {
 
 fn in_world(w: &crate::world_store::World) -> Placed {
     let placed = || {
-        let r = from_file_in(w)?;
-        let lines = [r.start_line, r.finish_line];
-        let spots: Vec<[f64; 3]> = std::iter::once(r.box_at.0)
-            .chain(r.split_lines.iter().chain(&lines).map(|l| middle(l)))
-            .map(|p| w.frame.xyz(p[0], p[1]))
-            .collect();
-        let region = w
-            .areas
-            .iter()
-            .filter(|a| spots.iter().all(|&s| a.holds(s).is_some()))
-            .min_by_key(|a| a.name != w.area)
-            .map(|a| a.name.clone());
-        if region.is_none() && w.areas.iter().any(|a| a.holds(spots[0]).is_some()) {
-            bevy::log::warn!(
-                "the coast run is not offered: these bricks hold its start box and not all of \
-                 its lines"
-            );
-        }
+        let (r, region) = placed_in(w)?;
         let run = (region.as_ref() == Some(&w.area)).then(|| Arc::new(r));
         Ok(Placed { run, region })
     };
     once(w.terrain.clone(), placed)
 }
 
-/// The coast run's course in a world of bricks' metres, from its file (`from_file`; its
-/// roads are not asked: their ground may not be in memory).
-pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
+/// The coast run's course from its file in the metres of the region that holds it, with that
+/// region's name; with none that does, in the first region's its file fits. Each region is
+/// tried in its own metres (a frame is flat: hundreds of km from its middle its metres are no
+/// longer the ground's, and the file's lengths do not fit them), the open one first.
+fn placed_in(w: &crate::world_store::World) -> Result<(Resolved, Option<String>), String> {
     let (file, text) = crate::challenge_file::load(PLACE.key).ok_or("no coast.json")?;
-    place(&w.georef(), &file, &text, bricks_id(w)).map_err(|e| e.to_string())
+    let mut areas: Vec<_> = w.areas.iter().collect();
+    areas.sort_by_key(|a| a.name != w.area);
+    let (mut placed, mut refused) = (None, None);
+    for a in areas {
+        let g = m7_scene::geo::Georef::World(a.frame);
+        // (Its identity is the region a time is driven on.)
+        let r = match place(&g, &file, &text, format!("bricks {}", a.name)) {
+            Ok(r) => r,
+            Err(e) => {
+                refused.get_or_insert(e);
+                continue;
+            }
+        };
+        let holds = |p: [f64; 2]| a.holds(a.frame.xyz(p[0], p[1])).is_some();
+        let lines = [r.start_line, r.finish_line];
+        let whole = r.split_lines.iter().chain(&lines).all(|l| holds(middle(l)));
+        match (holds(r.box_at.0), whole) {
+            (true, true) => return Ok((r, Some(a.name.clone()))),
+            (true, false) => bevy::log::warn!(
+                "the coast run is not offered: the bricks of {} hold its start box and not all \
+                 of its lines",
+                a.name
+            ),
+            _ => {}
+        }
+        placed.get_or_insert(r);
+    }
+    match (placed, refused) {
+        (Some(r), _) => Ok((r, None)),
+        (None, Some(e)) => Err(e.to_string()),
+        (None, None) => Err("a world of no region".into()),
+    }
 }
 
-/// The identity of a world of bricks a time was driven on: its region.
-fn bricks_id(w: &crate::world_store::World) -> String {
-    format!("bricks {}", w.area)
+/// The coast run's course in a world of bricks' metres, from its file (its roads are not
+/// asked: their ground may not be in memory).
+pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
+    placed_in(w).map(|r| r.0)
 }
 
 /// The coast run's course on a scene file's ground, from its file (`challenge_file::load`:
