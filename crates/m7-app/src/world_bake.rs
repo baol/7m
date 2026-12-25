@@ -962,11 +962,22 @@ fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<
     }
 }
 
+/// The folder of the older picture objects a folder names (`--bake-world` without
+/// `--world-format v11`, `--check-world`, `--merge-world`, `--bake-top`): itself when it holds
+/// `5/` or its name is a version's, else its `v10/`. The game itself reads scene bricks only.
+pub fn v10_root(p: &std::path::Path) -> std::path::PathBuf {
+    let named = p.file_name().is_some_and(|n| m7_scene::world::is_version_folder(&n.to_string_lossy()));
+    match named || p.join("5").is_dir() {
+        true => p.to_path_buf(),
+        false => p.join(m7_scene::world::version_folder()),
+    }
+}
+
 /// Every object a folder's directories reach, down to the chunks, for every area in it:
 /// each under the checksum its parent lists, of its cell and kind; every directory's part
 /// of its own cell and area, every list of pictures beside a directory holding those
 /// areas; and no object there that none lists. `out`: a version folder, or a folder holding
-/// one (`world_fetch::version_root`). Returns what was counted.
+/// one (`v10_root`). Returns what was counted.
 /// The directories of a version folder that hold an area (an object of no areas, which an
 /// area left, is no directory any more).
 pub fn held_directories(root: &std::path::Path) -> Result<Vec<Cell>, String> {
@@ -1009,7 +1020,7 @@ pub fn prune_folder(out: &std::path::Path) -> Result<usize, String> {
 
 fn walk_folder(out: &std::path::Path, prune: bool) -> Result<(String, usize), String> {
     use m7_scene::world;
-    let base = crate::world_fetch::version_root(out);
+    let base = v10_root(out);
     let mut seen = std::collections::BTreeSet::new();
     let read = |rel: &str| std::fs::read(base.join(rel)).map_err(|e| format!("{rel}: listed but not there ({e})"));
     let mesh = |rel: &str, c: Cell, kind: Kind, sum: u64| -> Result<MeshObject, String> {
@@ -1402,7 +1413,7 @@ mod tests {
             eprintln!("M7_WORLD not set: skipped");
             return;
         };
-        let d = crate::world_fetch::version_root(std::path::Path::new(&dir)).join(CHUNK_LEVEL.to_string());
+        let d = v10_root(std::path::Path::new(&dir)).join(CHUNK_LEVEL.to_string());
         for kind in ["low", "full"] {
             let mut ms = Vec::new();
             let mut tris = Vec::new();

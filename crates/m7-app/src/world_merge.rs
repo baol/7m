@@ -119,15 +119,15 @@ fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Put the areas of `from` into `into` (each a version folder or a folder holding one,
-/// `world_fetch::version_root`; `into` may not exist yet). With `directories_only`, only
+/// `world_bake::v10_root`; `into` may not exist yet). With `directories_only`, only
 /// the level-5 files are merged (see the module's words).
 pub fn merge(from: &Path, into: &Path, directories_only: bool) -> Result<Merged, String> {
     // (a folder of the earlier layout, `f1/`, is read as one area's: see `LEGACY`)
-    let src = match from.join(LEGACY).join(DIR_LEVEL.to_string()).is_dir() && !crate::world_fetch::version_root(from).is_dir() {
+    let src = match from.join(LEGACY).join(DIR_LEVEL.to_string()).is_dir() && !crate::world_bake::v10_root(from).is_dir() {
         true => from.join(LEGACY),
-        false => crate::world_fetch::version_root(from),
+        false => crate::world_bake::v10_root(from),
     };
-    let dst = crate::world_fetch::version_root(into);
+    let dst = crate::world_bake::v10_root(into);
     if !src.join(DIR_LEVEL.to_string()).is_dir() {
         return Err(format!("{}: no directory ({DIR_LEVEL}/): not a baked world", src.display()));
     }
@@ -220,7 +220,7 @@ pub fn merge(from: &Path, into: &Path, directories_only: bool) -> Result<Merged,
 pub fn run(from: &str, into: &str, directories_only: bool) -> Result<String, String> {
     let t0 = std::time::Instant::now();
     let m = merge(Path::new(from), Path::new(into), directories_only)?;
-    let dst = crate::world_fetch::version_root(Path::new(into));
+    let dst = crate::world_bake::v10_root(Path::new(into));
     let mut said = format!(
         "{} put into {}: {} objects copied, {} there already, {} of an earlier bake deleted; {} directories and lists written ({} shared with other areas, {} no longer reached by {}), the index naming {} directories; the folder holds {}",
         m.areas.join(", "),

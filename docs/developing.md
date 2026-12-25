@@ -189,7 +189,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
-- Scene bricks, format v11 (on trial beside `v10`; design note
+- Scene bricks, format v11 (what the game reads; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --scene NAME` bakes
   the scene pack's file and, beside it, its ground as measured (`NAME.heights`); the two
   are what the bricks are cut from, so the pack and the bricks are one bake. To bake a few
@@ -234,7 +234,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   read back, each level-15 picture built from the bricks equal to the stored one, with
   the build times. `M7_WORLD=OUT_DIR/v11` drives one;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
-  `M7_WORLD=http://localhost:8000/v11`), downloaded into the cache as the bucket's `v10/`.
+  `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
   `cargo test --release -p m7-app -- --ignored why_pictures_differ` (with `M7_SCENES`
   holding the area, `M7_DIAG_V10` its reference bake, and `M7_DIAG_V11`
   its bricks) names, for each level-15 picture built from a brick that differs from the
@@ -281,8 +281,8 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   `M7_WORLD=DIR cargo test --release -p m7-app chunk_read_cost -- --ignored --nocapture`
   prints what reading and drawing every chunk costs on the machine it runs on.
 - `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
-  folder or an address, read in its `v10/`), else `assets/world/v10/` (git ignores it),
-  else the bucket with its cache in `scenes/world/v10/` of the user data folder
+  folder or an address, read in its `v11/`), else `assets/world/v11/` (git ignores it),
+  else the bucket's `v11/` with its cache in `scenes/world/v11/` of the user data folder
   (`world_store`, `world_view`). One area at a time is open, on its own frame (the Busa
   first, when the folder holds it); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in. `cargo test --release -p m7-app world_store` (with
@@ -326,7 +326,7 @@ colour where they are in the cloud and in another where they are on this machine
 - What exists is read in the background from the source the game drives the world scene
   from (`world_fetch`: `--baked-url` or `M7_WORLD`, a folder or an http(s) address; else a
   baked world in `assets/world`; else the bucket of `packaging/world.txt`, with its cache
-  in `scenes/world/v10` of the user data folder), every area of the folder. A tile is on this disk when it is in that folder
+  in `scenes/world/v11` of the user data folder), every area of the folder. A tile is on this disk when it is in that folder
   or cache; one that is not is fetched when it is driven to. With the folder `7m --bake-world` writes, the
   globe follows its directories down to the tiles (reading a few kilobytes: no geometry),
   shows every tile listed, in the disk's colour where its file is there and the cloud's
@@ -344,14 +344,17 @@ colour where they are in the cloud and in another where they are on this machine
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
 - Fetching and publishing ([world-publishing.md](world-publishing.md)): `world_fetch::get`
-  gives an object by its name under the folder of the map format (`v10/`), from
+  gives an object by its name under the scene bricks' folder (`v11/`), from
   `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), else from the bucket
-  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v10/`
+  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v11/`
   in the user data folder. `cargo test
   --release -p m7-app world_fetch` runs it against a local server;
   `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
   -- --ignored --nocapture` fetches every object of a baked folder through it.
-  `scripts/publish-world.sh [--dry-run] OUT_DIR` publishes one area's bake into the
+  `7m --check-bricks DIR` checks that a folder of scene bricks is whole.
+  `scripts/publish-world.sh [--dry-run [--public]] DIR` publishes it into the bucket's
+  `v11/` (DIR is the whole set to be online; `--dry-run --public` says what would go up
+  without any credentials). Given a bake of the older objects it publishes that area into the
   bucket's `v10/` beside the areas there (Cloudflare R2, `rattonero-gt`; its public access
   and CORS are set in Cloudflare's dashboard): the bucket's directories fetched and merged
   with the area's (`7m --merge-world ... --directories-only`), the objects it lacks
@@ -445,7 +448,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |

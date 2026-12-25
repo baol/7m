@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish a baked world to its bucket (docs/world-publishing.md).
 #
-#   scripts/publish-world.sh [--dry-run] [--no-check] DIR
+#   scripts/publish-world.sh [--dry-run [--public]] [--no-check] DIR
 #                                              publish the area baked in DIR (`7m --bake-world
 #                                              ... --bake-out DIR` writes DIR/v10/) into the
 #                                              bucket's folder of its map format, v10/
@@ -10,6 +10,12 @@
 # `auto`), read by players at https://bricks.gt.rattonero.com (packaging/world.txt). Its
 # public access (that address) and its CORS rules (GET and HEAD from any origin, ETag and
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
+#
+# Scene bricks (v11, what the game reads): DIR is the bricks' folder, or holds it as v11/, and
+# is the whole set to be online. What its lists name goes up, objects first, then each set's
+# licence (osm/, open/), the places, the lists and the index. A brick the bucket's lists hold
+# and DIR's do not stops the run: bake or copy it into DIR first. The rest below is said of
+# the older v10 objects; the reading back, the sizes and the order hold for both.
 #
 # One folder per version of the world's objects: DIR/vN/ goes to vN/ in the bucket, N the
 # game's m7_scene::world::WORLD_VERSION (10 now). Every area of a version is in that one
@@ -35,7 +41,8 @@
 # the directories as they were before the other's.
 #
 # --dry-run lists the bucket, fetches and merges the directories, and says what would be
-# uploaded; nothing is written to the bucket.
+# uploaded; nothing is written to the bucket. With --public (scene bricks only) it asks the
+# public address about each of DIR's files instead, and needs no credentials.
 #
 # Credentials: R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (an R2 API token's S3 key, with
 # write access to the bucket), or under the names S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY
@@ -62,16 +69,18 @@ ROOT=$PWD
 
 die() { echo "publish-world: $*" >&2; exit 1; }
 
-dry=0 check=1 dir=
+dry=0 check=1 public=0 dir=
 for a in "$@"; do
   case "$a" in
     --dry-run) dry=1 ;;
     --no-check) check=0 ;;
+    --public) public=1 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option $a" ;;
     *) [ -z "$dir" ] || die "one folder only"; dir=$a ;;
   esac
 done
+[ "$public" = 0 ] || [ "$dry" = 1 ] || die "--public goes with --dry-run: an upload needs the endpoint"
 
 export BUCKET=${M7_WORLD_BUCKET:-rattonero-gt}
 export REGION=${M7_WORLD_REGION:-auto}
@@ -88,7 +97,7 @@ key_from_file() { # NAME -> its value in the keys file, if any
 # (S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are taken too, where the R2_ names are absent)
 [ -n "${R2_ACCESS_KEY_ID:-}" ] || R2_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID:-}
 [ -n "${R2_SECRET_ACCESS_KEY:-}" ] || R2_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-}
-if [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
+if [ "$public" = 0 ] && { [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; }; then
   [ -f "$keys" ] || die "R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are not set, and there is no keys file $keys (set M7_WORLD_KEYS)"
   case "$(ls -l "$keys" | cut -c5-10)" in
     ------) ;;
@@ -100,12 +109,18 @@ if [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
   [ -n "${R2_SECRET_ACCESS_KEY:-}" ] || R2_SECRET_ACCESS_KEY=$(key_from_file S3_SECRET_ACCESS_KEY)
   [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] || die "$keys holds no R2_ACCESS_KEY_ID or no R2_SECRET_ACCESS_KEY line"
 fi
-export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+[ "$public" = 1 ] || export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
 
 [ -n "$dir" ] || die "which folder? (see --help)"
 dir=$(cd "$dir" && pwd)
-# The version folder: DIR itself when it is one (vN, holding 5/), else the one vN/ in it.
-if [ -d "$dir/5" ] && [[ "${dir##*/}" =~ ^v[0-9]+$ ]]; then
+# The version folder: the scene bricks' (its index at the top), DIR itself or its v11/; else
+# DIR itself when it is one of the older objects' (vN, holding 5/), else the one vN/ in it.
+bricks=0
+if [ -f "$dir/index.m7i" ] && [ -d "$dir/osm" ]; then
+  root=$dir bricks=1
+elif [ -f "$dir/v11/index.m7i" ]; then
+  root=$dir/v11 bricks=1
+elif [ -d "$dir/5" ] && [[ "${dir##*/}" =~ ^v[0-9]+$ ]]; then
   root=$dir
 else
   vs=()
@@ -114,9 +129,11 @@ else
   root=${vs[0]}
 fi
 VF=${root##*/}
+[ "$bricks" = 0 ] || VF=v11
 export VF
+[ "$public" = 0 ] || [ "$bricks" = 1 ] || die "--public is for scene bricks (v11)"
 bin=${M7_BIN:-$ROOT/target/release/7m}
-[ -x "$bin" ] || die "$bin not found: build it (cargo build --release) or set M7_BIN"
+[ "$bricks$check" = 10 ] || [ -x "$bin" ] || die "$bin not found: build it (cargo build --release) or set M7_BIN"
 
 if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -c1-64; }; else sha() { shasum -a 256 "$1" | cut -c1-64; }; fi
 if command -v md5sum >/dev/null; then md5() { md5sum "$1" | cut -c1-32; }; else md5() { command md5 -q "$1"; }; fi
@@ -158,6 +175,10 @@ export -f fixed_name
 # The bucket's Cache-Control of a key, through the S3 endpoint (empty when it has none):
 # its headers alone (HEAD), not its bytes.
 held_cache_control() {
+  if [ "$public" = 1 ]; then
+    curl -sSI --fail --connect-timeout 10 --max-time 60 "$PUBLIC/$1" | tr -d '\r' | sed -n 's/^[Cc]ache-[Cc]ontrol: //p' | tail -n 1
+    return
+  fi
   s3 HEAD "/$1" --head -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" |
     tr -d '\r' | sed -n 's/^[Cc]ache-[Cc]ontrol: //p' | tail -n 1
   [ "${PIPESTATUS[0]}" = 0 ]
@@ -207,15 +228,78 @@ export -f put
 
 if [ "$check" = 1 ]; then
   echo "checking $dir"
-  "$bin" --check-world "$dir" || die "the folder did not pass its check"
+  if [ "$bricks" = 1 ]; then how=--check-bricks; else how=--check-world; fi
+  "$bin" "$how" "$root" || die "the folder did not pass its check"
 fi
 
 # What the bucket holds: "key size etag" lines.
 held=$(mktemp)
 work=$(mktemp -d)
 trap 'rm -rf "$held" "$work"' EXIT
+
+# ---- Scene bricks: what DIR's lists name -------------------------------------------------
+# The rows of a list as "KEY-UNDER-THE-FOLDER-WITHOUT-LEVEL" parts: cell, kind, checksum. A
+# list is 16 bytes, then rows of 17: the cell's number, the kind's code, the checksum, the
+# numbers' low byte first (m7_scene::bricks::List). A cell's token is its number in
+# hexadecimal without the zeros at its end.
+hex() { od -An -v -tx1 -j16 "$1" | tr -d ' \n' | fold -w "$2"; echo; }
+rows() {
+  hex "$1" 34 | awk '
+    function swap(h,  k, o) { o = ""; for (k = 15; k >= 1; k -= 2) o = o substr(h, k, 2); return o }
+    length($0) == 34 {
+      t = swap(substr($0, 1, 16)); sub(/0+$/, "", t)
+      split("brick heights coarse coarseheights", kinds, " ")
+      print t, kinds[substr($0, 17, 2) + 0], swap(substr($0, 19, 16))
+    }'
+}
+# Whether a file is an index or a list: FILE MAGIC BYTES-A-ROW (its count fits its length).
+whole() {
+  local n
+  [ "$(head -c 7 "$1")" = "$2" ] || return 1
+  n=$(od -An -tu1 -j12 -N4 "$1" | awk '{ print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
+  [ "$(size "$1")" = $((16 + $3 * n)) ]
+}
+if [ "$bricks" = 1 ]; then
+  for f in "$root"/osm/5/*.list; do whole "$f" M7BLIST 17 || die "$f is not a whole list"; done
+  for f in "$root"/osm/5/*.list; do rows "$f"; done > "$work/rows"
+  while read -r cell kind sum; do
+    set=osm
+    case "$kind" in *heights) set=open ;; esac
+    found=
+    for level in 11 9; do
+      rel=$set/$level/$cell.$sum.$kind.m7z
+      [ ! -f "$root/$rel" ] || found=$rel
+    done
+    [ -n "$found" ] || die "$cell.$sum.$kind.m7z is listed and not in $root"
+    printf '%s\t%s\n' "$VF/$found" "$root/$found"
+  done < "$work/rows" > "$work/named"
+  [ -s "$work/named" ] || die "$root lists no brick"
+  { # the fixed names, in the order they go up
+    for set in osm open; do printf '%s\n' "$set/LICENCE.txt"; done
+    for f in "$root"/osm/5/*.places "$root"/osm/5/*.list; do [ ! -f "$f" ] || printf 'osm/5/%s\n' "${f##*/}"; done
+    echo index.m7i
+  } | while read -r rel; do
+    [ -f "$root/$rel" ] || die "$root has no $rel"
+    printf '%s\t%s\n' "$VF/$rel" "$root/$rel"
+  done > "$work/fixed-names"
+fi
+
+# The headers of a key at the public address as a "key size etag" line; nothing when it is
+# not there (404); any other answer fails.
+public_line() {
+  local h code
+  h=$(curl -sSI --retry 3 --connect-timeout 10 --max-time 60 "$PUBLIC/$1" | tr -d '\r') || return 1
+  code=$(printf '%s\n' "$h" | sed -n 's/^HTTP[^ ]* \([0-9]*\).*/\1/p' | tail -n 1)
+  case "$code" in
+    404) return 0 ;;
+    200) printf '%s\n' "$h" | awk -v k="$1" 'tolower($1) == "content-length:" { z = $2 } tolower($1) == "etag:" { e = $2 } END { gsub(/"|W\//, "", e); print k, z, e }' ;;
+    *) echo "publish-world: $PUBLIC/$1 answers $code" >&2; return 1 ;;
+  esac
+}
+export -f public_line
+
 token=
-while :; do
+while [ "$public" = 0 ]; do
   page=$(if [ -z "$token" ]; then
     s3 GET "" -G --data-urlencode "list-type=2" --data-urlencode "prefix=$VF/" \
       -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -239,11 +323,18 @@ while :; do
   token=$(printf '%s' "$flat" | sed -n 's/.*<NextContinuationToken>\([^<]*\)<\/NextContinuationToken>.*/\1/p')
   [ -n "$token" ] || break
 done
-echo "the bucket holds $(wc -l < "$held" | tr -d ' ') objects under $VF/"
+if [ "$public" = 1 ]; then
+  cat "$work/named" "$work/fixed-names" | cut -f1 | tr '\n' '\0' | xargs -0 -n 1 -P "${JOBS:-8}" bash -c 'public_line "$0"' > "$held" ||
+    die "the public address does not answer for every file"
+  echo "$PUBLIC holds $(wc -l < "$held" | tr -d ' ') of the folder's $(cat "$work/named" "$work/fixed-names" | wc -l | tr -d ' ') files (asked one by one, without credentials)"
+else
+  echo "the bucket holds $(wc -l < "$held" | tr -d ' ') objects under $VF/"
+fi
 
 # The bucket's directories and lists, fetched whole through the endpoint, and DIR's merged
 # into them (`7m --merge-world ... --directories-only`).
 stage=$work/stage
+if [ "$bricks" = 0 ]; then
 mkdir -p "$stage/$VF/5"
 awk -v p="^$VF/5/" '$1 ~ p { print $1 }' "$held" | while read -r key; do
   s3 GET "/$key" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
@@ -251,6 +342,31 @@ awk -v p="^$VF/5/" '$1 ~ p { print $1 }' "$held" | while read -r key; do
 done
 echo "fetched the bucket's $(ls "$stage/$VF/5" | wc -l | tr -d ' ') directories and lists"
 "$bin" --merge-world "$root" --merge-into "$stage" --directories-only || die "the directories could not be merged"
+fi
+
+# An object of the bucket, by its key, into a file.
+fetch() {
+  if [ "$public" = 1 ]; then
+    curl -sS --fail --retry 3 --connect-timeout 10 --max-time 120 -o "$2" "$PUBLIC/$1"
+  else
+    s3 GET "/$1" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" -o "$2"
+  fi
+}
+# Scene bricks: whatever the bucket's lists hold has to be in DIR's too (a brick of the same
+# cell and kind, of this bake or another), or the new lists would drop it.
+if [ "$bricks" = 1 ] && awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held"; then
+  fetch "$VF/index.m7i" "$work/index" || die "cannot fetch the bucket's index"
+  whole "$work/index" M7BINDX 8 || die "the bucket's index is not whole"
+  for id in $(hex "$work/index" 16); do
+    cell=$(echo "$id" | sed 's/\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)/\8\7\6\5\4\3\2\1/; s/0*$//')
+    fetch "$VF/osm/5/$cell.list" "$work/list" || die "cannot fetch the bucket's list of $cell"
+    whole "$work/list" M7BLIST 17 || die "the bucket's list of $cell is not whole"
+    rows "$work/list"
+  done | cut -d' ' -f1,2 | sort > "$work/online" || die "the bucket's lists could not be read"
+  cut -d' ' -f1,2 "$work/rows" | sort | comm -23 "$work/online" - > "$work/dropped"
+  [ ! -s "$work/dropped" ] ||
+    die "the bucket has $(wc -l < "$work/dropped" | tr -d ' ') objects of cells this folder does not hold ($(head -n 3 "$work/dropped" | tr '\n' ';') ...): the folder has to be the whole set"
+fi
 
 # The held line of a key, if any.
 held_line() { awk -v k="$1" '$1 == k { print; exit }' "$held"; }
@@ -285,7 +401,19 @@ fixed() { # KEY FILE
   printf '%s\t%s\n' "$1" "$2"
 }
 
-plan 15 13 11 9 > "$work/objects" || die "the bucket does not match the folder"
+levels="15 13 11 9"
+if [ "$bricks" = 1 ]; then
+  while IFS=$'\t' read -r key f; do
+    line=$(held_line "$key")
+    if [ -z "$line" ]; then
+      printf '%s\t%s\n' "$key" "$f"
+    elif [ "$(echo "$line" | cut -d' ' -f2)" != "$(size "$f")" ]; then
+      die "$key is in the bucket with another size: stopping"
+    fi
+  done < "$work/named" > "$work/objects"
+  while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" > "$work/fixed"
+else
+plan $levels > "$work/objects" || die "the bucket does not match the folder"
 # (the licence, the directories, then their lists: a list names a directory's areas)
 {
   fixed "$VF/LICENCE.txt" packaging/world/LICENCE.txt
@@ -294,6 +422,7 @@ plan 15 13 11 9 > "$work/objects" || die "the bucket does not match the folder"
   # the index of every directory, last: a game reads it first, then the directories it names
   fixed "$VF/index.m7i" "$stage/$VF/index.m7i"
 } > "$work/fixed"
+fi
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
@@ -305,8 +434,8 @@ if [ "$dry" = 1 ]; then
 fi
 
 # Children first, each level whole before its parents; then the fixed names.
-for level in 15 13 11 9; do
-  grep "^$VF/$level/" "$work/objects" > "$work/level" || continue
+for level in $levels; do
+  grep -E "^$VF/((osm|open)/)?$level/" "$work/objects" > "$work/level" || continue
   n=$(count "$work/level")
   tr '\t\n' '\0\0' < "$work/level" | xargs -0 -n 2 -P "${JOBS:-8}" bash -c 'put "$0" "$1"' > "$work/done" ||
     die "level $level: not every object went up and read back (see above); the directories were not touched"
@@ -315,7 +444,7 @@ for level in 15 13 11 9; do
 done
 if [ -s "$work/fixed" ]; then
   tr '\t\n' '\0\0' < "$work/fixed" | xargs -0 -n 2 -P 1 bash -c 'put "$0" "$1"' > "$work/done" ||
-    die "the licence or a directory did not go up (see above)"
-  echo "licence and directories: $(count "$work/done") up and read back"
+    die "the licence, a directory or a list did not go up (see above)"
+  echo "licence, directories or lists, index: $(count "$work/done") up and read back"
 fi
 echo "published $dir to $PUBLIC/$VF/"

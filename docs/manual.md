@@ -1218,8 +1218,8 @@ nearest road among those read, or onto the ground at the place; a station, or a 
 a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
-of another version of the bricks (`.../v9`) is refused at the start with the version this
-build reads (`v10`).
+of another version of the bricks (`.../v10`) is refused at the start with the version this
+build reads (`v11`).
 
 The globe for choosing where to drive: `7m --globe` opens it over the game. Drag (or the
 arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
@@ -1238,9 +1238,7 @@ the dent where you hit, the beam pushed back from the road and its posts with it
 out along the rail to both sides. Every car meets the rail where the last one left it, and
 a second hit in the same place pushes it further. Rails stay bent for the whole drive,
 through R, a reset, another car and the start of a run; they are straight again when you
-change scene. A replay shows them as they were at its moment: straight before the hit. In a
-world scene in the older format v10 (in the top right corner, "world" and "format v10") the rails bend for
-the car in the same way but are drawn straight until it is baked again.
+change scene. A replay shows them as they were at its moment: straight before the hit.
 
 ## Stone streets
 

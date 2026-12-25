@@ -95,9 +95,9 @@ pub struct Baked {
 /// Bake the pictures of everything `folder`'s directories reach that is in the folder, area
 /// by area: each area's pictures from its own objects, each directory's list holding one
 /// part per area (`m7_scene::world::AreaParts`). `folder`: a version folder, or a folder
-/// holding one (`world_fetch::version_root`).
+/// holding one (`world_bake::v10_root`).
 pub fn bake(folder: &Path) -> Result<Baked, String> {
-    let root = crate::world_fetch::version_root(folder);
+    let root = crate::world_bake::v10_root(folder);
     let all: Listing = crate::globe_world::list(&Folder(root.clone()));
     if all.bricks {
         return Err(format!(
@@ -481,6 +481,11 @@ mod tests {
             eprintln!("no baked world folder (M7_WORLD): the pictures' test is skipped");
             return;
         };
+        // (the older objects: a folder of scene bricks has no pictures baked)
+        if crate::world_fetch::holds_bricks(&src) {
+            eprintln!("M7_WORLD is a folder of scene bricks: the pictures' test is skipped");
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("m7-globe-top-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         // Links to the world's objects, one by one (so that what is written goes here).

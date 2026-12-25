@@ -566,7 +566,11 @@ fn run(args: Vec<String>) {
         // Scene bricks read back and their pictures built, against a v10 bake (`world_bricks`).
         let arg = |n: &str| args.iter().position(|a| a == n).map(|k| args[k + 1].as_str());
         let sample = arg("--sample").and_then(|v| v.parse().ok()).unwrap_or(0);
-        match world_bricks::check(&args[i + 1], arg("--against").unwrap_or_default(), sample, arg("--payloads")) {
+        let checked = match arg("--against") {
+            Some(v10) => world_bricks::check(&args[i + 1], v10, sample, arg("--payloads")),
+            None => world_bricks::check_whole(&args[i + 1]),
+        };
+        match checked {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");

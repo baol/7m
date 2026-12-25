@@ -1627,6 +1627,54 @@ fn piece_diff(a: Option<&MeshObject>, b: Option<&MeshObject>) -> String {
     if out.is_empty() { "same content, other bytes".into() } else { out.join(", ") }
 }
 
+/// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
+/// list names is there under its own checksum, kind and cell, each brick has its measured
+/// ground, the places read and both licences are there. Every fault is named.
+pub fn check_whole(dir: &str) -> Result<String, String> {
+    let root = resolve(dir, bricks::FOLDER);
+    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
+    let cells = read(bricks::INDEX).and_then(|b| bricks::index_of(&b)).map_err(|e| format!("{}: {e}", root.display()))?;
+    let (mut faults, mut rows, mut named) = (Vec::new(), Vec::new(), BTreeSet::new());
+    for set in [bricks::OSM, bricks::OPEN] {
+        faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b.is_empty() { Err(format!("{set}/LICENCE.txt: empty")) } else { Ok(()) }).err());
+    }
+    for c in &cells {
+        let places = m7_scene::places::List::path(*c);
+        if root.join(&places).is_file() {
+            faults.extend(read(&places).and_then(|b| m7_scene::places::List::from_bytes(&b).map_err(|e| format!("{places}: {e}"))).err());
+        }
+        match read(&List::path(*c)).and_then(|b| List::from_bytes(&b)) {
+            Ok(l) if l.rows.iter().all(|r| r.cell().parent(bricks::LIST_LEVEL) == *c) => rows.extend(l.rows),
+            Ok(_) => faults.push(format!("{}: a row of another cell", List::path(*c))),
+            Err(e) => faults.push(format!("{}: {e}", c.token())),
+        }
+    }
+    let mut bytes = 0;
+    for r in &rows {
+        let one = read(&r.path()).and_then(|b| {
+            bytes += b.len();
+            let o = bricks::Object::from_bytes(&b).map_err(|e| format!("{}: {e}", r.path()))?;
+            match bricks::Object::checksum(&b) == r.sum && o.kind == r.kind && o.cell == r.cell() {
+                true => Ok(()),
+                false => Err(format!("{}: another object's bytes", r.path())),
+            }
+        });
+        faults.extend(one.err());
+        named.insert((r.id, r.kind));
+    }
+    for (map, ground) in [(bricks::Kind::Brick, bricks::Kind::Heights), (bricks::Kind::Coarse, bricks::Kind::CoarseHeights)] {
+        faults.extend(rows.iter().filter(|r| r.kind == map && !named.contains(&(r.id, ground))).map(|r| format!("{}: no measured ground beside it", r.path())));
+    }
+    if rows.is_empty() {
+        faults.push("no brick listed".into());
+    }
+    let count = |k| rows.iter().filter(|r| r.kind == k).count();
+    match faults.is_empty() {
+        true => Ok(format!("{}: {} bricks and {} coarse cells in {} lists, {} objects whole, {:.1} MB", root.display(), count(bricks::Kind::Brick), count(bricks::Kind::Coarse), cells.len(), rows.len(), bytes as f64 / 1e6)),
+        false => Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  "))),
+    }
+}
+
 /// `--check-bricks DIR --against V10DIR`: the bricks of `v11` read back against the `v10`
 /// bake of the same area file: each felt tile's scene equal to the brick read back (the
 /// ground node for node), and each level-15 picture built from the bricks equal to the
@@ -3474,11 +3522,25 @@ pub(crate) mod tests {
             let opt = crate::cli::OPTIONS.iter().find(|o| o.name == "--baked-url").unwrap();
             assert_eq!((opt.check)(&v), Ok(()), "{v}");
         }
+        // (`--check-bricks`: whole; a byte changed in an object, or its file gone, is named)
+        let folder = base.to_string_lossy().to_string();
+        check_whole(&folder).unwrap();
+        let brick = Bricks::open_uncached(&root).unwrap().brick_cells()[0];
+        let five = Cell::from_id(brick).unwrap().parent(bricks::LIST_LEVEL);
+        let row = List::from_bytes(&std::fs::read(root.join(List::path(five))).unwrap()).unwrap().rows.into_iter().find(|r| r.id == brick).unwrap();
+        let whole = std::fs::read(root.join(row.path())).unwrap();
+        let mut bad = whole.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        std::fs::write(root.join(row.path()), bad).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains(&row.path()));
+        std::fs::remove_file(root.join(row.path())).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains(&row.path()));
+        std::fs::write(root.join(row.path()), whole).unwrap();
         // (`--bake-top` says the bricks' pictures are not baked)
         assert!(crate::globe_top::bake(&root).is_err_and(|e| e.contains("scene bricks")));
-        // (a folder holding both formats is read in this build's, v10)
+        // (a folder holding an older version beside them is read in its bricks)
         std::fs::create_dir_all(base.join(m7_scene::world::version_folder()).join("5")).unwrap();
-        assert_eq!(crate::world_fetch::version_root(&base), base.join(m7_scene::world::version_folder()));
+        assert_eq!(crate::world_fetch::version_root(&base), root);
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -14,7 +14,7 @@
 # wrong key refused, the keys read from a keys file when they are not in the environment
 # (and never printed); two areas published in turn into one folder, their shared directory
 # merged (each area's part kept when the other is published again, an area's part leaving a
-# directory it no longer reaches). Needs bash, curl with --aws-sigv4, python3, and the 7m
+# directory it no longer reaches); scene bricks (v11/). Needs bash, curl with --aws-sigv4, python3, and the 7m
 # binary for the merge (M7_BIN, default target/release/7m).
 set -euo pipefail
 
@@ -317,5 +317,65 @@ if publish2; then fail "a damaged directory in the bucket passed"; fi
 grep -q "could not be merged" "$tmp/out" || { cat "$tmp/out"; fail "no word of the damaged directory"; }
 [ "$(puts)" = "$n" ] || fail "uploaded after a damaged directory"
 pass "a damaged directory in the bucket stops the run before any upload"
+
+# 15. Scene bricks (v11): what the lists name, the licences, the places, the lists and the
+# index, in that order; an object no list names stays behind; the dry run through the public
+# address needs no keys; a set without a brick the bucket holds is refused.
+set11="$tmp/a set"
+bricks() { # FOLDER CELL:KIND:SUM... of the level-5 cell 4784
+  python3 -I - "$@" <<'PY'
+import os, struct, sys
+root, rows = sys.argv[1], []
+for a in sys.argv[2:]:
+    t, kind, s = a.split(":")
+    code = ["brick", "heights", "coarse", "coarseheights"].index(kind) + 1
+    level = 9 if len(t) == 5 else 11
+    d = os.path.join(root, "open" if "heights" in kind else "osm", str(level))
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "%s.%016x.%s.m7z" % (t, int(s), kind)), "wb").write((a * 40).encode())
+    rows.append((int(t.ljust(16, "0"), 16), code, int(s)))
+os.makedirs(os.path.join(root, "osm", "5"), exist_ok=True)
+open(os.path.join(root, "osm/5/4784.list"), "wb").write(b"M7BLIST\0" + struct.pack("<II", 1, len(rows)) + b"".join(struct.pack("<QBQ", *r) for r in sorted(rows)))
+open(os.path.join(root, "osm/5/4784.places"), "w").write("[]")
+open(os.path.join(root, "index.m7i"), "wb").write(b"M7BINDX\0" + struct.pack("<IIQ", 1, 1, int("4784".ljust(16, "0"), 16)))
+for s in ("osm", "open"):
+    open(os.path.join(root, s, "LICENCE.txt"), "w").write(s + " licence")
+PY
+}
+bricks "$set11/v11" 4782114:brick:17 4782114:heights:18 478210c:brick:19 478210c:heights:18 47821:coarse:20 47821:coarseheights:21
+echo stray > "$set11/v11/osm/11/4782114.00000000000000ff.brick.m7z"
+publish11() { scripts/publish-world.sh --no-check "$@" "$set11" > "$tmp/out" 2>&1; }
+n=$(puts)
+env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY scripts/publish-world.sh --no-check --dry-run --public "$set11" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "the bricks' dry run"; }
+[ "$(puts)" = "$n" ] || fail "the bricks' dry run wrote"
+grep -q "holds 0 of the folder's 11 files" "$tmp/out" || { cat "$tmp/out"; fail "the bricks' dry run: what is held"; }
+[ "$(grep -c '^v11/' "$tmp/out")" = 11 ] || { cat "$tmp/out"; fail "the bricks' dry run: what would go up"; }
+if scripts/publish-world.sh --no-check --public "$set11" > "$tmp/out" 2>&1; then fail "--public without --dry-run passed"; fi
+publish11 || { cat "$tmp/out"; fail "the bricks' publication"; }
+new=$(tail -n +$((n + 1)) "$store/put.log")
+[ "$(echo "$new" | sed -E 's#^v11/(osm|open)/(11|9)/.*#\2#' | uniq | tr '\n' ' ')" = "11 9 v11/osm/LICENCE.txt v11/open/LICENCE.txt v11/osm/5/4784.places v11/osm/5/4784.list v11/index.m7i " ] || fail "the bricks' order: $new"
+echo "$new" | grep -q 00000000000000ff && fail "an object no list names went up"
+for k in osm/5/4784.list osm/5/4784.places osm/LICENCE.txt open/LICENCE.txt index.m7i; do
+  [ "$(cc v11/$k)" = "public, max-age=300" ] || fail "$k Cache-Control: $(cc v11/$k)"
+done
+[ "$(cc v11/open/11/478210c.0000000000000012.heights.m7z)" = "public, max-age=31536000, immutable" ] || fail "heights Cache-Control"
+n=$(puts)
+publish11 || { cat "$tmp/out"; fail "the bricks again"; }
+[ "$(puts)" = "$n" ] || fail "bricks uploaded again"
+M7_BIN=$(command -v true) scripts/publish-world.sh --dry-run --public "$set11" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "the dry run of what is online"; }
+grep -q "holds 11 of the folder's 11 files" "$tmp/out" && ! grep -q '^v11/' "$tmp/out" || { cat "$tmp/out"; fail "the dry run of what is online"; }
+set11="$tmp/half a set"
+bricks "$set11/v11" 4782114:brick:33 4782114:heights:18 47821:coarse:20 47821:coarseheights:21
+for how in "" "--dry-run --public"; do
+  # shellcheck disable=SC2086
+  if publish11 $how; then fail "a set without a brick the bucket holds passed"; fi
+  grep -q "the bucket has 2 objects of cells this folder does not hold" "$tmp/out" || { cat "$tmp/out"; fail "no word of the bricks that would go"; }
+done
+[ "$(puts)" = "$n" ] || fail "uploaded before the refusal"
+rm "$tmp/a set/v11/osm/9/"*
+set11="$tmp/a set"
+if publish11; then fail "a listed object that is missing passed"; fi
+grep -q "is listed and not in" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing object"; }
+pass "scene bricks: what the lists name, then licences, places, lists, index; a dry run without keys; a set that would drop a brick refused"
 
 echo "PUBLISH TEST PASSED"

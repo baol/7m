@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The world scene (beta) reads the new scene bricks (v11) online: `--scene world`, `--globe`
+  and `--baked-url` with a bucket's address open the bucket's `v11/`. The older bricks (v10)
+  are no longer read, and an address or a folder of them is refused with a plain message. What
+  an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
+  game's data folder.
 - In the world scene (bricks from a folder, a zip or a download) the challenges' start
   boxes and flags stand where they stand on the scene files, and the records pane opens on
   the challenge whose box is nearest the car. Bricks baked from now on carry no painted
@@ -17,8 +22,7 @@
   other the screen names the place and says its ground is being loaded.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
-  drew it straight. Nothing changes in the driving. (In a world scene in the
-  older format v10 the rails are drawn straight until it is baked again.)
+  drew it straight. Nothing changes in the driving.
 - A replay shows the place as it was at that moment: guard rails straight before the hit that
   bent them, of the tyre marks still kept only those laid by then, and knocked cones where they last lay still.
 - In scenes baked from now on, signs, guard rails, barriers, lamps and trees stand on the
