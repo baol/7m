@@ -7,12 +7,12 @@
 #
 #   (cd assets/models && shasum -a 256 cars/*.glb parked/*.glb people/*.glb)
 #
-7de2f3af2ae5c8cded96f37078cfbf123f6f921ebf6d806fe82e459177ee5cce  cars/bus.glb
-65b70bfcaf326c60074e737f9fee8f03d2745fb7e9817e9f3e8fde3189e1d23c  cars/camoscio.glb
-d2341f96895566e4706859c101187d0e9b3855a0f3ab110c5c22cd1067e81f56  cars/paciosa.glb
-1d4f8b4fe172df61ba7ff62aa6ba5904763556208ef69e2e7a095b7eb992f7f3  cars/peperina.glb
-9950463897e741a388e1d3bd1ff6ef83f244bb522fc3ad0c901846c4aa46261b  cars/piera.glb
-8537ed5c79037211e4c83f1ec27029fbe31a5814fd2a7b457353046a7f438da9  cars/scheggia.glb
+c155c7fbd10e4bde906c039ad04b20505aa111b120d597d3295e443c592a3176  cars/bus.glb
+6af207bdcecc2659af23ce4c1f260fb52a44e7394842fa395de6345bc02f0b13  cars/camoscio.glb
+02bd7ea4adf758d6d00bf37e7b512b437aed0d614942b377ca945ebd6dd51d70  cars/paciosa.glb
+2409adc423dda76824d0092e1b07ab3f8ad70b17c7bc3dfdc2289840686770dd  cars/peperina.glb
+864471e0aa0049b99f7039185d95e28409e280fe3dad54afc66dd8572d499728  cars/piera.glb
+6feef9742ea9f71d1f404e690b77ff4e16598d8fad65f5e280415cfcca9eadc5  cars/scheggia.glb
 89fbcb2c974f1146fb9c1f7b372132c8e61413f7730e357aa83b510c51b8e484  parked/berta.glb
 a9e61fcd91ded80479b9bcbf42e08d729abb9c3c8c48944a6d66e1fcb7a700f2  parked/codamozza.glb
 0f2f8cb16450e00ccc19cb417b092fd62db57e99d0be92deacef730edafb5a86  parked/lepre.glb

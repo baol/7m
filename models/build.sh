@@ -80,26 +80,27 @@ build() {
     case $CAR in
         scheggia)
             b --python $K/build/001-build.py -- $K/start.glb $T
-            b $T/scheggia.blend --python $K/build/002-game-export.py -- $T/game.glb ;;
+            cp $T/scheggia.glb $T/game.glb ;;
         camoscio)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/before-lever.blend --python $K/build/002-gear-lever.py -- $T/camoscio.blend $T/camoscio.glb -
-            cp $T/camoscio.glb $T/game.glb ;;
+            b $T/camoscio.blend --python $K/build/003-people.py -- $T/game.glb ;;
         piera)
             b --python $K/build/001-rebuild-clean.py -- $K/start.glb $T/1.blend
             b $T/1.blend --python $K/build/002-folded-cloth.py -- $T/2.blend
             b $T/2.blend --python $K/build/003-trim.py -- $T/piera.blend
             b $T/piera.blend --python $K/build/004-export.py -- $T/piera.glb
-            b $T/piera.blend --python $K/build/005-game-export.py -- $T/game.glb ;;
+            b $T/piera.blend --python $K/build/006-people.py -- $T/people.glb $T/people.blend
+            b $T/people.blend --python $K/build/005-game-export.py -- $T/game.glb ;;
         peperina)
             b --python $K/build/001-build.py -- $K/start.glb $T -
-            cp $T/peperina.glb $T/game.glb ;;
+            b $T/peperina.blend --python $K/build/002-people.py -- $T/game.glb ;;
         paciosa)
             b --python $K/build/001-build.py -- $K/start.glb $T
-            cp $T/paciosa.glb $T/game.glb ;;
+            b $T/paciosa.blend --python $K/build/002-people.py -- $T/game.glb ;;
         bus)
             b --python $K/build/001-build.py -- $K/start.glb $T/bus.blend
-            cp $T/bus.glb $T/game.glb ;;
+            b $T/bus.blend --python $K/build/002-people.py -- $T/game.glb ;;
         codamozza)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/codamozza.blend --python $K/build/002-parked-export.py -- $T/game.glb ;;
