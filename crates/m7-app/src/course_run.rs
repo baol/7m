@@ -251,6 +251,10 @@ pub struct Runs {
     last_tick: Option<(u64, u32, u32, u32, u32)>,
     /// Where the car was at the last tick seen (the scene's x, z).
     last_pos: Option<[f64; 2]>,
+    /// Where the run put the car (the scene's x, z) while the ground there was not read yet
+    /// (`Sim::world_place`): put down elsewhere, the car was moved on the way there
+    /// (`LANDED`).
+    landing: Option<[f64; 2]>,
     /// The line the car was last on in a place (`Course::line_at`; R from the land puts
     /// it back on that one), with the car's resets, car and scene counts then: any
     /// teleport, reset, new car or scene since forgets it.
@@ -374,6 +378,7 @@ impl Runs {
             persist: false,
             last_tick: None,
             last_pos: None,
+            landing: None,
             was_on: None,
             out_since: None,
             cones: Vec::new(),
@@ -427,6 +432,13 @@ impl Runs {
             Some((k, _)) => self.courses[*k].place == Place::Coast,
             None => self.coast.is_some(),
         }
+    }
+
+    /// The middle of the coast run's start line, where that is the run followed: where its
+    /// ghosts set out (a lot course's are kept in its own metres, the same on any ground).
+    pub fn sets_out(&self) -> Option<[f64; 2]> {
+        let [a, b] = self.coast.as_ref().filter(|_| self.on_coast())?.start_line;
+        Some([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])])
     }
 
     /// Where the followed run's course is placed in the scene: the lot's on its deck.
@@ -1107,11 +1119,15 @@ fn builds(sim: &crate::sim::Sim, place: Place) -> bool {
 const WORLD_EARTH: &[Place] = &[Place::Coast];
 
 /// Whether a world of bricks builds the course of a list entry on the earth
-/// (`WORLD_EARTH`). A globe's dive, a G stop and an `--at` with a challenge's name always
-/// land in the world scene, so its rings and its challenge stops are judged by what the
-/// world builds, not by the ground open now (from a road scene too).
-pub fn world_builds(e: &crate::challenge_list::Entry) -> bool {
-    e.on_earth() && place_of(e).is_some_and(|p| WORLD_EARTH.contains(&p))
+/// (`WORLD_EARTH`), and, where a world is open (`w`), whether one of its regions holds the
+/// whole run (`road_course::region`: bricks of its start alone do not). A globe's dive, a G
+/// stop and an `--at` with a challenge's name always land in the world scene, so its rings
+/// and its challenge stops are judged by what the world builds, not by the ground open now
+/// (from a road scene too).
+pub fn world_builds(e: &crate::challenge_list::Entry, w: Option<&crate::world_store::World>) -> bool {
+    e.on_earth()
+        && place_of(e).is_some_and(|p| WORLD_EARTH.contains(&p))
+        && w.is_none_or(|w| road_course::region(w).is_some())
 }
 
 /// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
@@ -1169,6 +1185,7 @@ pub fn go(
     runs.live = None;
     runs.note = None;
     runs.split_gap = None;
+    runs.landing = None;
     sim.take_in_hint_cones();
     sim.put_in_box(0, m.box_at, m.box_yaw)?;
     sim.reset_cones();
@@ -1232,6 +1249,10 @@ fn built_key(sim: &crate::sim::Sim) -> Built {
     (sim.scene_gen, sim.layout.lot_props.is_some(), files)
 }
 
+/// A car put down this far from where the run put it was moved on the way [m]: half a car's
+/// length and a frame's settling, less than the start box's half side (a choice).
+const LANDED: f64 = 2.5;
+
 fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
     if runs.built != Some(built_key(sim)) {
         build_courses(runs, sim);
@@ -1250,7 +1271,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     }
     // (The car waits for the ground it is put on, scene bricks being read: nothing to see
     // yet, and the place it was at is no part of the run.)
-    if sim.world_place.is_some() && !restart && !frame.reset {
+    if sim.world_place.is_some() && !restart {
         return;
     }
     let o = observe(sim);
@@ -1321,6 +1342,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
             };
             runs.last_tick = None;
             runs.last_pos = None;
+            runs.landing = sim.world_place.as_ref().map(|_| runs.scene(p));
             runs.out_since = None;
             // The cones back at once, no fade: out and standing for a run armed again,
             // away for one nobody started. (The other place's go as for any run left.)
@@ -1358,7 +1380,9 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     // (`back_on_course`).
     let prev = runs.last_tick.replace(key);
     let last_pos = runs.last_pos.replace(o.pos);
-    let moved = prev.is_some_and(|l| l.1 != key.1 || l.2 != key.2 || l.3 != key.3);
+    let landing = runs.landing.take();
+    let moved = prev.is_some_and(|l| l.1 != key.1 || l.2 != key.2 || l.3 != key.3)
+        || landing.is_some_and(|p| (o.pos[0] - p[0]).hypot(o.pos[1] - p[1]) > LANDED);
     runs.now = o.t;
     if runs.note.as_ref().is_some_and(|n| o.t > n.1) {
         runs.note = None;
@@ -1761,6 +1785,7 @@ fn back_on_course(
     // Not a jump: the run goes on from here (from where it is put, once the ground there is
     // read).
     runs.last_pos = Some(p);
+    runs.landing = sim.world_place.as_ref().map(|_| p);
     runs.last_tick = sim.world_place.is_none().then_some((
         sim.ticks,
         sim.cars[0].resets,

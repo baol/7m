@@ -1212,7 +1212,8 @@ hold the coast road. The [coast run](#the-coast-road-lampare-to-cefalù) is the 
 scene, with the same start box, splits, finish, best times and ghosts; its marks and the
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
-and the clock of a run under way goes on. The road and kilometre readout and
+and the game with it, the clock of a run under way too; the reset key does nothing until the
+car is there. The road and kilometre readout and
 `--at` with a place's name or a station are there with bricks baked from now on (older
 ones do not list the roads' stations: there a name goes to the road nearest the place).
 Bricks that list their places also take the names of the challenges whose run is in the

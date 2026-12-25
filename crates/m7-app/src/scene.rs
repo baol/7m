@@ -154,7 +154,7 @@ fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
     let list = crate::challenge_list::list();
     v.extend(
         list.iter()
-            .filter(|e| e.on_earth() && crate::course_run::world_builds(e))
+            .filter(|e| e.on_earth() && crate::course_run::world_builds(e, Some(w)))
             .map(|e| Place::new(&e.name, "challenge", e.start.at, Some(e.start.deg))),
     );
     v.retain(|p| w.area_of(p.brick).is_some());

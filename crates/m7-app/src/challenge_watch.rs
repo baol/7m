@@ -4,8 +4,8 @@
 //!
 //! Once a second the two files' modification times are compared with those last seen (a
 //! copy made or removed is a change too: then the game's own is read). A change waits
-//! while a coast run is under way (its start pressed, armed or running): the run is not
-//! changed. Then the list is read again (`challenge_list::reload`) and the coast run's file
+//! while a timed run is under way, on any ground (its start pressed, armed or running): what is
+//! read builds the courses again, and the run is not changed. Then the list is read again (`challenge_list::reload`) and the coast run's file
 //! checked against the coast road's scene when that is the one driven
 //! (`road_course::from_file`); what read is taken in (`challenge_list::file_moved`), and
 //! the road scene is rebuilt round the car, which stays where it is, stopped
@@ -18,7 +18,7 @@
 //! file changed off its scene is checked when that scene is next driven.
 
 use crate::course_run::Runs;
-use crate::courses::{Phase, Place};
+use crate::courses::Phase;
 use crate::SimRes;
 use bevy::prelude::*;
 use std::time::SystemTime;
@@ -50,12 +50,11 @@ fn modified(id: &str) -> Option<SystemTime> {
         .ok()
 }
 
-/// Whether a coast run is under way: its start pressed (the course coming out), armed or
+/// Whether a timed run is under way: its start pressed (the course coming out), armed or
 /// running. A finished one, or one not started, is not.
-fn coast_under_way(runs: &Runs) -> bool {
-    runs.run.as_ref().is_some_and(|(k, r)| {
-        runs.courses.get(*k).is_some_and(|c| c.place == Place::Coast)
-            && (r.arming.is_some() || matches!(r.phase, Phase::Armed | Phase::Running))
+fn under_way(runs: &Runs) -> bool {
+    runs.run.as_ref().is_some_and(|(_, r)| {
+        r.arming.is_some() || matches!(r.phase, Phase::Armed | Phase::Running)
     })
 }
 
@@ -83,7 +82,7 @@ fn watch(
     if !w.waiting.iter().any(|&x| x) {
         return;
     }
-    if runs.as_deref().is_some_and(coast_under_way) {
+    if runs.as_deref().is_some_and(under_way) {
         if !std::mem::replace(&mut w.told, true) {
             info!("--watch-challenges: a file changed; taken in once the run is over");
         }

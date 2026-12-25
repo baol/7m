@@ -237,7 +237,9 @@ impl Sim {
     fn other_area(&self, at: &str) -> Option<String> {
         let w = self.world.as_ref().filter(|w| w.areas.len() > 1)?;
         if crate::road_course::start_name().is_some_and(|n| place_name(&n) == place_name(at)) {
-            return crate::road_course::region(w).filter(|a| *a != w.area);
+            if let Some(a) = crate::road_course::region(w) {
+                return (a != w.area).then_some(a);
+            }
         }
         let list = crate::scene::places(w)?;
         let a = w.area_of(listed(w, &list, at)?.brick)?;
@@ -558,7 +560,12 @@ impl Sim {
     /// Put car `i` back on its wheels where it is, same heading, stopped. On a road scene:
     /// at the nearest road point instead, in the right-hand lane for the direction the car
     /// was facing (on that road's own level: a bridge deck, a tunnel floor).
+    /// Nothing while player 1's car waits for its ground (`world_place`): it is on its way
+    /// to a place already, and where it still stands is the place it left.
     pub fn reset_in_place(&mut self, i: usize) {
+        if i == 0 && self.world_place.is_some() {
+            return;
+        }
         let pose = self.cars[i].car.chassis_pose();
         let fwd = pose.rotation * Vector3::x();
         let yaw = (-fwd.z).atan2(fwd.x);

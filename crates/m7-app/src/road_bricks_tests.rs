@@ -183,7 +183,7 @@ fn the_reset_key_puts_the_car_on_the_same_spot_on_bricks() {
         points.extend(&route[i.saturating_sub(15)..(i + 15).min(route.len())]);
     }
     let (mut wrong, mut met, mut worst) = (Vec::new(), 0, 0.0f64);
-    for &(p, _) in &points {
+    for &(p, f) in &points {
         g.read(p);
         let a = rf.on_course(&road, p);
         let b = rw.on_course(w.as_ref(), p);
@@ -196,6 +196,11 @@ fn the_reset_key_puts_the_car_on_the_same_spot_on_bricks() {
                 worst = worst.max(off);
                 if off > 0.01 || (yaw - turn).sin().abs() > 0.01 || (yaw - turn).cos() < 0.0 {
                     wrong.push(format!("{p:?}: {:?} against {:?}", a.lane, b.lane));
+                }
+                // (And the spot itself, whatever ground: close by, facing the run's way.)
+                let (near, way) = ((q[0] - p[0]).hypot(q[1] - p[1]), [yaw.cos(), -yaw.sin()]);
+                if near > 8.0 || way[0] * f[0] + way[1] * f[1] < 0.5 {
+                    wrong.push(format!("{p:?} going {f:?}: put at {q:?}, facing {way:?}"));
                 }
             }
             _ => wrong.push(format!("{p:?}: {a:?} against {b:?}")),
@@ -233,6 +238,7 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     assert_eq!(g.phase(), Some(Phase::Running));
     g.read(far.0);
     step(&mut g.runs, &mut g.sim, true);
+    assert!(g.sim.world_place.is_some(), "the box's ground had gone");
     g.settle();
     assert!(off(&g, r.box_at.0) < 0.2, "back in the box");
     assert_eq!(g.phase(), Some(Phase::Armed), "armed again");
@@ -252,11 +258,28 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     g.t += 0.05;
     g.sim.ticks = (g.t / DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
+    assert!(g.sim.world_place.is_some(), "the road's ground had gone");
+    // (R again while the car waits: nothing.)
+    g.sim.reset_in_place(0);
+    step(&mut g.runs, &mut g.sim, false);
     g.settle();
     let run = &g.runs.run.as_ref().unwrap().1;
     assert_eq!((run.phase, run.t0), (Phase::Running, t0), "the run goes on");
     assert_eq!(run.penalties(), ROAD_RESET_S);
     assert!(off(&g, lane.0) < 0.2, "{:?} for {:?}", g.at(), lane.0);
+
+    // Back to the start while the car waits after R: it is moved, and the run ends.
+    g.go(&along(&[left.0, away], 5.0, 0.0), 0.05);
+    g.sim.advance(0.0, &Default::default());
+    g.sim.reset_in_place(0);
+    g.t += 0.05;
+    g.sim.ticks = (g.t / DT).round() as u64;
+    step(&mut g.runs, &mut g.sim, false);
+    assert!(g.sim.world_place.is_some(), "the road's ground had gone");
+    g.sim.reset_to_start(0);
+    g.settle();
+    assert!(off(&g, r.box_at.0) < 0.2, "at the start");
+    assert_ne!(g.phase(), Some(Phase::Running), "the run is over");
 }
 
 /// A road's roughness other than as baked (`--road-roughness`, given to every tile as it is
@@ -288,7 +311,7 @@ fn go_reaches_the_run_from_another_region() {
         g.sim.set_world_area(area).unwrap();
         g.settle();
         assert!(road_course::here(&g.sim).is_none(), "{area} has no coast run");
-        assert!(course_run::world_builds(entry), "a ring from {area}");
+        assert!(course_run::world_builds(entry, Some(g.sim.world.as_ref().unwrap())), "a ring from {area}");
         assert_eq!(course_run::go_refused(&g.runs, &g.sim, entry), None, "{area}");
         course_run::go(&mut g.runs, &mut g.sim, entry).unwrap();
         g.settle();

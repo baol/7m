@@ -748,11 +748,11 @@ pub fn for_world(w: &Arc<crate::world_store::World>) -> Option<Arc<Resolved>> {
 /// The region of a world of bricks that holds the coast run: a brick under its start box
 /// and under every line of it, so that a run started there can be finished. The open region
 /// before the others.
-pub fn region(w: &Arc<crate::world_store::World>) -> Option<String> {
+pub fn region(w: &crate::world_store::World) -> Option<String> {
     in_world(w).region
 }
 
-fn in_world(w: &Arc<crate::world_store::World>) -> Placed {
+fn in_world(w: &crate::world_store::World) -> Placed {
     let placed = || {
         let r = from_file_in(w)?;
         let lines = [r.start_line, r.finish_line];
@@ -766,6 +766,12 @@ fn in_world(w: &Arc<crate::world_store::World>) -> Placed {
             .filter(|a| spots.iter().all(|&s| a.holds(s).is_some()))
             .min_by_key(|a| a.name != w.area)
             .map(|a| a.name.clone());
+        if region.is_none() && w.areas.iter().any(|a| a.holds(spots[0]).is_some()) {
+            bevy::log::warn!(
+                "the coast run is not offered: these bricks hold its start box and not all of \
+                 its lines"
+            );
+        }
         let run = (region.as_ref() == Some(&w.area)).then(|| Arc::new(r));
         Ok(Placed { run, region })
     };
