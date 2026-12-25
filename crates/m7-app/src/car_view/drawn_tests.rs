@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cars::{options, CarKind};
+use crate::near::{differs, Kept, Near, EXACT_HERE};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::DAffine3;
@@ -52,12 +53,23 @@ const RECORDED: [Row; 28] = [
 const PLACE: f64 = 1e-5;
 const COLOUR: f64 = 1e-4;
 
-/// FNV-1a, 64 bits.
-struct Fold(u64);
+/// The same rows as values, the body and the physics shown: per row the sum over its entities
+/// of the averages of each one's place, mesh and material (`near.rs`), in the order of
+/// `RECORDED`. Compared on every system.
+#[rustfmt::skip]
+const VALUES: [[Kept; 2]; 28] = [[(0, [0.0, 0.0]); 2]; 28];
+
+/// How far a row's sums may be. The figures are f32, whose last digit is 2.4e-7 m a few metres
+/// from the middle of the lot's start and 7.6e-6 m past 64 m, where the cars stand (an estimate
+/// from the format, not measured on another system).
+const NEAR: f64 = 1e-5;
+
+/// FNV-1a, 64 bits, and the numbers unrounded.
+struct Fold(u64, Near);
 
 impl Fold {
     fn new() -> Fold {
-        Fold(0xcbf2_9ce4_8422_2325)
+        Fold(0xcbf2_9ce4_8422_2325, Near::default())
     }
 
     fn bytes(&mut self, bytes: &[u8]) {
@@ -68,6 +80,7 @@ impl Fold {
 
     fn numbers(&mut self, numbers: impl IntoIterator<Item = f64>, step: f64) {
         for x in numbers {
+            self.1.f(x);
             // (No number at all is a figure of its own.)
             let n = if x.is_finite() {
                 (x / step).round() as i64
@@ -83,6 +96,7 @@ impl Fold {
 struct One {
     physics: bool,
     digest: u64,
+    near: [Kept; 2],
     says: String,
 }
 
@@ -115,6 +129,7 @@ fn one(w: &World, entity: Entity) -> One {
         up = x.get::<ChildOf>().map(|p| p.parent());
     }
     fold.numbers(at.to_cols_array(), PLACE);
+    let place = std::mem::take(&mut fold.1).kept();
 
     let mesh = w
         .resource::<Assets<Mesh>>()
@@ -197,6 +212,7 @@ fn one(w: &World, entity: Entity) -> One {
     One {
         physics: physics.iter().any(|(is, _)| *is),
         digest: fold.0,
+        near: [place, fold.1.kept()],
         says: format!(
             "{is}, {} corners at ({:.5}, {:.5}, {:.5}), colour {base:.4?} rough {} reflect {} {says}, \
              {casts}, metallic {} emissive {:.4?} depth bias {}",
@@ -221,6 +237,17 @@ fn digests(all: &[One]) -> [u64; 2] {
             fold.bytes(&o.digest.to_le_bytes());
         }
         fold.0
+    })
+}
+
+/// The sums of `VALUES`: they do not ask the entities' order.
+fn values(all: &[One]) -> [Kept; 2] {
+    [false, true].map(|physics| {
+        let of = all.iter().filter(|o| o.physics == physics);
+        of.flat_map(|o| o.near)
+            .fold((0, [0.0; 2]), |(w, [a, b]), (v, [x, y])| {
+                (w.wrapping_add(v), [a + x, b + y])
+            })
     })
 }
 
@@ -320,8 +347,9 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
 ///
 /// To record: put zeros in the row, run it, and copy the table it prints. It prints the parts
 /// of every row that is not as recorded, one to a line: those of two builds, side by side, show
-/// which part is another. Compared only where it was recorded, on a macOS build on Apple
-/// silicon: another platform's mathematics may differ in the last bits of the car at rest.
+/// which part is another. The digests are compared where they were recorded, on a macOS build on
+/// Apple silicon: another platform's mathematics may differ in the last bits of the car at rest.
+/// The values (`VALUES`, printed too) are compared on every system.
 #[test]
 fn what_each_car_draws() {
     // (It opens the roof and fits tyres.)
@@ -444,7 +472,22 @@ fn what_each_car_draws() {
         let [body, physics] = digests(all);
         println!("    ({car:?}, {state:?}, [{body:#018x}, {physics:#018x}]),");
     }
+    println!("];\nconst VALUES: [[Kept; 2]; {}] = [", got.len());
+    for (car, state, all) in &got {
+        println!("    {:?}, // {car}, {state}", values(all));
+    }
     println!("];");
+    let mut beyond = Vec::new();
+    for ((car, state, all), was) in got.iter().zip(VALUES) {
+        for ((now, was), what) in values(all)
+            .into_iter()
+            .zip(was)
+            .zip(["body", "physics shown"])
+        {
+            let e = differs(now, was, NEAR);
+            beyond.extend(e.map(|e| format!("{car}, {state}, {what}: {e}")));
+        }
+    }
     let (mut missing, mut wrong) = (Vec::new(), Vec::new());
     for (car, state, all) in &got {
         let (now, was) = (digests(all), recorded(car, state));
@@ -475,12 +518,8 @@ fn what_each_car_draws() {
     };
     let gone: Vec<&Row> = RECORDED.iter().filter(gone).collect();
     assert!(gone.is_empty(), "rows of no car: {gone:?}");
-    let here = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-    if !here {
-        println!(
-            "NOT COMPARED: the table is recorded on macOS arm64 and this is another platform, so \
-             nothing was checked here; what is printed above is this build's own"
-        );
+    assert!(beyond.is_empty(), "beyond the tolerance: {beyond:#?}");
+    if !EXACT_HERE {
         return;
     }
     assert!(

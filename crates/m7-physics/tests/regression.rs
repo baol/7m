@@ -10,11 +10,21 @@
 //!
 //! Each manoeuvre stores the hash of the whole trace, a hash per simulated second (to
 //! find where a difference starts) and a few final values (bit patterns) for diagnosis.
+//!
+//! The hashes are of a macOS arm64 build and are compared there: another system's maths
+//! library differs in the last digits. On every system the same drives are also compared
+//! with values (`data/scheggia-values.txt`) within a tolerance (`STATE`, `ENDS`), which is
+//! about ten times what other maths libraries were measured to move them;
+//! `a_small_change_is_outside_the_tolerance` shows how small a change it still sees.
 
 use m7_physics::engine::EngineParams;
 use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
 use m7_physics::{BumpProfile, Car, CarParams, Composite, Controls, Edge, Feature, Telemetry, Terrain};
 use std::sync::Arc;
+
+#[path = "common/near.rs"]
+mod near;
+use near::{Near, EXACT_HERE};
 
 const DT: f64 = 0.001;
 
@@ -26,15 +36,12 @@ impl Hash {
     fn new() -> Hash {
         Hash(0xcbf2_9ce4_8422_2325)
     }
-    fn word(&mut self, w: u64) {
-        for b in w.to_le_bytes() {
-            self.0 ^= b as u64;
-            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-    fn f(&mut self, v: f64) {
-        self.word(v.to_bits());
-    }
+}
+
+/// What the trace is written to: the hash, or the values compared within a tolerance.
+trait Sink {
+    fn word(&mut self, w: u64);
+    fn f(&mut self, v: f64);
     fn v3(&mut self, v: &Vector3<f64>) {
         self.f(v.x);
         self.f(v.y);
@@ -50,7 +57,28 @@ impl Hash {
     }
 }
 
-fn hash_telemetry(h: &mut Hash, t: &Telemetry) {
+impl Sink for Hash {
+    fn word(&mut self, w: u64) {
+        for b in w.to_le_bytes() {
+            self.0 ^= b as u64;
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    fn f(&mut self, v: f64) {
+        self.word(v.to_bits());
+    }
+}
+
+impl Sink for Near {
+    fn word(&mut self, w: u64) {
+        Near::word(self, w);
+    }
+    fn f(&mut self, v: f64) {
+        Near::f(self, v);
+    }
+}
+
+fn hash_telemetry(h: &mut impl Sink, t: &Telemetry) {
     for v in [
         t.time,
         t.speed,
@@ -90,7 +118,7 @@ fn hash_telemetry(h: &mut Hash, t: &Telemetry) {
 }
 
 /// One step's worth of trace.
-fn hash_step(h: &mut Hash, car: &Car) {
+fn hash_step(h: &mut impl Sink, car: &Car) {
     for &v in car.state().iter() {
         h.f(v);
     }
@@ -101,7 +129,7 @@ fn hash_step(h: &mut Hash, car: &Car) {
 }
 
 /// Geometry outputs (links, wheel poses, deformed nodes) and energy: hashed less often.
-fn hash_geometry(h: &mut Hash, car: &Car) {
+fn hash_geometry(h: &mut impl Sink, car: &Car) {
     let mut links = Vec::new();
     car.links(&mut links);
     for (a, b) in &links {
@@ -131,7 +159,7 @@ fn hash_geometry(h: &mut Hash, car: &Car) {
     h.v3(&c.translation.vector);
 }
 
-fn hash_info(h: &mut Hash, car: &Car) {
+fn hash_info(h: &mut impl Sink, car: &Car) {
     let i = car.info();
     for v in [i.total_mass, i.sprung_mass, i.unsprung_mass, i.frame_tube_mass, i.frame_panel_mass, i.torsional_stiffness, i.full_lock_deg] {
         h.f(v);
@@ -158,11 +186,12 @@ struct Rec {
     second: Hash,
     seconds: Vec<u64>,
     steps: usize,
+    values: Vec<String>,
 }
 
 impl Rec {
     fn new(car: &Car) -> Rec {
-        let mut r = Rec { all: Hash::new(), second: Hash::new(), seconds: Vec::new(), steps: 0 };
+        let mut r = Rec { all: Hash::new(), second: Hash::new(), seconds: Vec::new(), steps: 0, values: Vec::new() };
         hash_info(&mut r.all, car);
         hash_step(&mut r.all, car);
         hash_geometry(&mut r.all, car);
@@ -180,6 +209,7 @@ impl Rec {
         if self.steps % 1000 == 0 {
             self.seconds.push(self.second.0);
             self.second = Hash::new();
+            self.values.push(state_line(car));
         }
     }
 
@@ -188,11 +218,21 @@ impl Rec {
         if self.steps % 1000 != 0 {
             self.seconds.push(self.second.0);
         }
+        let mut ends = [Near::default(), Near::default(), Near::default()];
+        hash_telemetry(&mut ends[0], car.telemetry());
+        hash_geometry(&mut ends[1], car);
+        hash_info(&mut ends[2], car);
+        self.values.push(state_line(car));
+        self.values.extend(ENDS.iter().zip(&ends).map(|((name, _), e)| {
+            let (words, [a, b]) = e.kept();
+            format!("{name} {words:016x} {a:?} {b:?}")
+        }));
         let t = car.telemetry();
         let p = car.cg_position();
         Outcome {
             hash: self.all.0,
             seconds: self.seconds,
+            values: self.values,
             finals: [t.speed.to_bits(), p.x.to_bits(), p.z.to_bits(), car.engine_speed().to_bits()],
         }
     }
@@ -202,6 +242,74 @@ struct Outcome {
     hash: u64,
     seconds: Vec<u64>,
     finals: [u64; 4],
+    /// The state after each second and at the end, then the lines of `ENDS`.
+    values: Vec<String>,
+}
+
+/// The parts of the car's state compared within a tolerance: name, place and number in the
+/// state vector (`Car::state`), and the tolerance (SI units). Measured at whole seconds over
+/// the 13 drives, the largest move from the recorded build with Linux's maths library and two
+/// portable ones (25 December 2026): places 5.6e-12 m, attitude 7.0e-14, speeds 2.2e-12 m/s,
+/// turning 5.1e-13 rad/s, springs 1.5e-14 m, rack 1.5e-16 m, wheels 3.4e-12 rad/s, engine
+/// 3.0e-11 rad/s, manifold 2.9e-14. The tolerance is ten times that (assumed margin: Windows'
+/// library is not among the three). The wheels' angles, the tyres' carcasses and the frame's
+/// bending are not here: they act on these.
+const STATE: [(&str, std::ops::Range<usize>, f64); 9] = [
+    ("place", 0..3, 6e-11),
+    ("attitude", 3..7, 7e-13),
+    ("speed", 7..10, 2e-11),
+    ("turning", 10..13, 5e-12),
+    ("springs", 13..17, 1.5e-13),
+    ("rack", 21..22, 1.5e-15),
+    ("wheels", 22..26, 3.5e-11),
+    ("engine", 38..39, 3e-10),
+    ("manifold", 39..40, 3e-13),
+];
+
+/// What the car says of itself at the end of a drive, as averages (`near.rs`), and their
+/// tolerances: the telemetry (forces in N among it: 2.7e-9 measured), the drawn links, wheels
+/// and frame with the energy, and the car's figures (both estimated, not measured).
+const ENDS: [(&str, f64); 3] = [("telemetry", 1e-9), ("geometry", 1e-9), ("figures", 1e-8)];
+
+fn state_line(car: &Car) -> String {
+    let s = car.state();
+    let v: Vec<String> = STATE.iter().flat_map(|(_, r, _)| r.clone()).map(|i| format!("{:?}", s[i])).collect();
+    // (gear and fault: no spaces, compared as they are)
+    format!("state {}/{} {}", car.gear(), format!("{:?}", car.fault()).replace(' ', "_"), v.join(" "))
+}
+
+/// The first way in which `now` is not `was`, within the tolerances, if there is one.
+fn beyond_tolerance(now: &[String], was: &[&str]) -> Option<String> {
+    if now.len() != was.len() {
+        return Some(format!("{} lines, recorded {}", now.len(), was.len()));
+    }
+    let numbers = |l: &str| l.split(' ').skip(2).map(|v| v.parse::<f64>().expect("a number")).collect::<Vec<_>>();
+    for (k, (n, w)) in now.iter().zip(was).enumerate() {
+        let head = |l: &str| l.split(' ').take(2).map(str::to_string).collect::<Vec<_>>();
+        if head(n) != head(w) {
+            return Some(format!("line {k}: {:?}, recorded {:?}", head(n), head(w)));
+        }
+        let (a, b) = (numbers(n), numbers(w));
+        let parts: Vec<(&str, f64)> = match ENDS.iter().find(|e| e.0 == head(w)[0]) {
+            Some(&e) => vec![e; 2],
+            None => STATE.iter().flat_map(|(name, r, tol)| r.clone().map(move |_| (*name, *tol))).collect(),
+        };
+        assert!(a.len() == parts.len() && b.len() == parts.len(), "line {k}: {} and {} numbers, {} parts", a.len(), b.len(), parts.len());
+        for ((x, y), (name, tol)) in a.iter().zip(&b).zip(parts) {
+            let off = (x - y).abs();
+            if off.is_nan() || off > tol {
+                return Some(format!("line {k} (one a second): {name} {x:?}, recorded {y:?}: {off:.2e} apart, {tol:.0e} allowed"));
+            }
+        }
+    }
+    None
+}
+
+const VALUES: &str = include_str!("data/scheggia-values.txt");
+
+/// The recorded lines of a drive.
+fn recorded(name: &str) -> Vec<&'static str> {
+    VALUES.lines().filter_map(|l| l.split_once(": ")).filter(|l| l.0 == name).map(|l| l.1).collect()
 }
 
 #[derive(Clone, Copy)]
@@ -435,11 +543,15 @@ const REFERENCE: &[Ref] = &[
     ("tumble_rigid", 0x15ad8ee7ed2bd7ac, &[0x6cd237e414f757c6, 0xd170fed3046ebac1, 0xb1533da4d6825043, 0xf2e5012bdc272903, 0x13583cfa563aee52, 0x3a0b5dcff85b8249, 0x3378541387efe490], [0xc02902eceba1eac6, 0xc0319e1f6a4a8000, 0xc00c0c6fdd96039a, 0x4086d710c1be7a28]),
 ];
 
+/// La Scheggia drives as recorded: to the last bit on the system the hashes are of, within
+/// the tolerance on every system. `M7_REGRESSION_VALUES=1` writes the values' file anew, on
+/// that system and from drives whose hashes hold.
 #[test]
 fn roadster_trace_is_bit_identical_to_reference() {
     let print = std::env::var_os("M7_REGRESSION_PRINT").is_some();
+    let write = std::env::var_os("M7_REGRESSION_VALUES").is_some();
     let mut failures = Vec::new();
-    let mut table = String::new();
+    let (mut table, mut values) = (String::new(), String::new());
     for (name, cfg, run) in cases() {
         let out = run(Car::new(params(cfg)));
         table += &format!(
@@ -448,11 +560,15 @@ fn roadster_trace_is_bit_identical_to_reference() {
             out.seconds.iter().map(|h| format!("0x{h:016x}")).collect::<Vec<_>>().join(", "),
             out.finals.iter().map(|h| format!("0x{h:016x}")).collect::<Vec<_>>().join(", ")
         );
+        values.extend(out.values.iter().map(|l| format!("{name}: {l}\n")));
+        if !write {
+            failures.extend(beyond_tolerance(&out.values, &recorded(name)).map(|e| format!("{name}: beyond the tolerance: {e}")));
+        }
         let Some(&(_, hash, seconds, finals)) = REFERENCE.iter().find(|r| r.0 == name) else {
             failures.push(format!("{name}: no reference"));
             continue;
         };
-        if hash != out.hash {
+        if hash != out.hash && EXACT_HERE {
             let first = seconds.iter().zip(&out.seconds).position(|(a, b)| a != b);
             let f = |b: &[u64; 4]| b.map(f64::from_bits);
             failures.push(format!(
@@ -466,4 +582,33 @@ fn roadster_trace_is_bit_identical_to_reference() {
         println!("const REFERENCE: &[Ref] = &[\n{table}];");
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    if write {
+        assert!(EXACT_HERE, "the values are written where the hashes are of: a macOS arm64 build");
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/scheggia-values.txt"), values).unwrap();
+    }
+}
+
+/// The tolerance lets through a maths library's rounding and no change of the car: each of
+/// these figures made larger by one part in a hundred million fails a drive.
+#[test]
+fn a_small_change_is_outside_the_tolerance() {
+    const MORE: f64 = 1.0 + 1e-8;
+    type Change = (&'static str, fn(&mut CarParams));
+    let changes: [Change; 5] = [
+        ("the front tyres' grip", |p| p.tyre_front.mux *= MORE),
+        ("the front anti-roll bar", |p| p.front_arb *= MORE),
+        ("the front camber", |p| p.front.static_camber_deg *= MORE),
+        ("the differential's preload", |p| p.driveline.lsd_preload *= MORE),
+        ("the rear springs' perches", |p| p.rear_coilover.perch_offset += 1e-10),
+    ];
+    let mut seen = Vec::new();
+    for (what, change) in changes {
+        let mut p = params(Config::Base);
+        change(&mut p);
+        let out = slalom(Car::new(p));
+        let e = beyond_tolerance(&out.values, &recorded("slalom"));
+        println!("{what}: {}", e.as_deref().unwrap_or("NOT SEEN"));
+        seen.push((what, e.is_some()));
+    }
+    assert!(seen.iter().all(|s| s.1), "changes the tolerance lets through: {seen:?}");
 }

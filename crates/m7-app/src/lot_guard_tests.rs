@@ -27,8 +27,8 @@
 //!
 //! The figures come from the platform's maths library (sines and cosines of the cones'
 //! circle, the bumps, the arcs), whose last bits differ between macOS and Linux
-//! (`docs/developing.md`), so the hashes are of a macOS arm64 build, checked there and
-//! printed elsewhere, as the earth's hash in `m7-scene/tests/ground.rs`.
+//! (`docs/developing.md`), so the hashes are of a macOS arm64 build and checked there. On
+//! every system the same values are held within a tolerance too (`NEAR`, `near.rs`).
 //!
 //! A hash that changes is judged by its values: `M7_LOT_DUMP=DIR cargo test --release -p
 //! m7-app lot_guard` writes every part but the grid as text (`DIR/<part>.txt`), at the old
@@ -37,19 +37,24 @@
 //! such, a changed figure as a changed number. Meant for `--release`.
 
 use crate::layout::{place_bounds, Layout, ObstacleKind, Shape};
+use crate::near::{differs, Kept, Near, EXACT_HERE};
 use crate::training::{self, Area, LotTerrain};
 use m7_physics::terrain::{Ground, Terrain};
 
 /// FNV-1a over 64-bit words, and with `M7_LOT_DUMP` set the same values written out as
 /// text (one a line), to be compared with a diff.
-pub(crate) struct Hash(pub(crate) u64, Option<String>);
+pub(crate) struct Hash(pub(crate) u64, Option<String>, Near);
 
 impl Hash {
     fn new() -> Hash {
         Hash::with_text(std::env::var_os("M7_LOT_DUMP").is_some())
     }
     fn with_text(text: bool) -> Hash {
-        Hash(0xcbf2_9ce4_8422_2325, text.then(String::new))
+        Hash(
+            0xcbf2_9ce4_8422_2325,
+            text.then(String::new),
+            Near::default(),
+        )
     }
     fn mix(&mut self, w: u64) {
         for b in w.to_le_bytes() {
@@ -59,12 +64,16 @@ impl Hash {
     }
     fn word(&mut self, w: u64) {
         self.mix(w);
+        self.2.word(w);
         if let Some(t) = &mut self.1 {
             t.push_str(&format!("{w}\n"));
         }
     }
     fn f(&mut self, v: f64) {
         self.mix(v.to_bits());
+        // (The soils' stiffnesses, millions of Pa, are counted in MPa: beside them the
+        // averages would lose the metres' last digits.)
+        self.2.f(if v.abs() > 1e4 { v * 1e-6 } else { v });
         if let Some(t) = &mut self.1 {
             t.push_str(&format!("{v:?}\n"));
         }
@@ -81,6 +90,7 @@ impl Hash {
         for b in s.bytes() {
             self.mix(b as u64);
         }
+        self.2.text(s);
         if let Some(t) = &mut self.1 {
             t.push_str(s);
             t.push('\n');
@@ -329,6 +339,40 @@ pub(crate) const GOLDEN: [(&str, u64); 9] = [
     ("ground", 0x36b8d176c5776d05),
 ];
 
+/// The same parts as averages, for every system (`near.rs`), of the build whose hashes hold.
+const NEAR: [(&str, Kept); 9] = [
+    ("obstacles", (0, [0.0, 0.0])),
+    ("cones", (0, [0.0, 0.0])),
+    ("parked", (0, [0.0, 0.0])),
+    ("starts", (0, [0.0, 0.0])),
+    ("drawn", (0, [0.0, 0.0])),
+    ("features", (0, [0.0, 0.0])),
+    ("places", (0, [0.0, 0.0])),
+    ("courses", (0, [0.0, 0.0])),
+    ("ground", (0, [0.0, 0.0])),
+];
+/// How far the averages may be [m, mostly]: the last digit of a place 500 m out is 1.1e-13 m,
+/// and this is about ten of them (assumed margin; with a portable maths library in place of
+/// macOS's no value of the lot moved at all).
+const NEAR_TOLERANCE: f64 = 1e-12;
+
+/// What of `part` is not today's: its values on every system, its hash where that is of.
+pub(crate) fn not_todays(part: &str, have: &Hash) -> Option<String> {
+    let was = NEAR.iter().find(|x| x.0 == part).unwrap().1;
+    let want = GOLDEN.iter().find(|x| x.0 == part).unwrap().1;
+    let now = have.2.kept();
+    println!(
+        "    (\"{part}\", 0x{:016x}), (\"{part}\", {now:?}),",
+        have.0
+    );
+    differs(now, was, NEAR_TOLERANCE)
+        .map(|e| format!("{part}: {e}"))
+        .or_else(|| {
+            (EXACT_HERE && want != have.0)
+                .then(|| format!("{part}: 0x{:016x}, held 0x{want:016x}", have.0))
+        })
+}
+
 #[test]
 fn the_lot_is_the_lot_of_today_to_the_bit() {
     let l = Layout::parking_lot();
@@ -346,29 +390,29 @@ fn the_lot_is_the_lot_of_today_to_the_bit() {
     ];
     let dump = std::env::var_os("M7_LOT_DUMP").map(std::path::PathBuf::from);
     let mut wrong = Vec::new();
-    for ((name, want), (named, part)) in GOLDEN.iter().zip(got.iter()) {
+    for ((name, _), (named, part)) in GOLDEN.iter().zip(got.iter()) {
         assert_eq!(name, named, "the golden table and the parts in one order");
-        let have = &part.0;
         if let (Some(dir), Some(t)) = (&dump, &part.1) {
             std::fs::create_dir_all(dir).unwrap();
             std::fs::write(dir.join(format!("{name}.txt")), t).unwrap();
         }
-        println!("    (\"{name}\", 0x{have:016x}),");
-        if want != have {
-            wrong.push(format!("{name}: 0x{have:016x}, held 0x{want:016x}"));
-        }
+        wrong.extend(not_todays(name, part));
     }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     assert!(
         wrong.is_empty(),
         "the lot differs from today's in: {}",
         wrong.join("; ")
     );
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    println!(
-        "the hashes are of a macOS arm64 build; here they are printed, not checked ({} differ)",
-        wrong.len()
-    );
+}
+
+/// One cone of 56 moved by a millionth of a millimetre is outside the tolerance.
+#[test]
+fn a_moved_cone_is_outside_the_tolerance() {
+    let mut l = Layout::parking_lot();
+    l.cones[40][1] += 1e-9;
+    let e = differs(cones(&l).2.kept(), NEAR[1].1, NEAR_TOLERANCE);
+    println!("{e:?}");
+    assert!(e.is_some_and(|e| e.contains("apart")));
 }
 
 /// The counts the design note gives, so a hash that changes with them says why.
