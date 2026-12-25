@@ -9,7 +9,6 @@
 //! the screen. It stands in for the PC's telemetry panel, which stays closed there.
 
 use crate::cars::CarKind;
-use crate::controls::Function;
 use crate::drawer::{ACCENT, DIM, PANEL, TEXT, WIDGET, YELLOW};
 use crate::scene::SceneId;
 use crate::sim::Sim;
