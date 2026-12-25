@@ -542,7 +542,9 @@ Points that hold the design together:
   With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
   the coast run's file again when they change, moves `challenge_list`'s generation on (by
   which `course_view::marks` and `road_course::for_scene` build again) and hands the same
-  scene to `Sim::reload_scene`, once no coast run is under way. A place's own pieces the map lacks are code in the baker, one module per place
+  scene to `Sim::reload_scene`, once no coast run is under way. The lot's two starts
+  (`world::lot_start`) are drawn once, when the lot is spawned, and follow the files at the
+  next launch. A place's own pieces the map lacks are code in the baker, one module per place
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
