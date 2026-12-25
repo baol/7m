@@ -151,7 +151,7 @@ pub static DEF: CarDef = CarDef {
                 names: |_| options::palette_names(crate::vehicles::PALETTE.len()),
                 help: FlagHelp {
                     about: "La Peperina's livery this run: a palette colour by name or number\n\
-                            (0 to 15; a larger number goes round again), two-tone with white.",
+                            (0 to 15; a larger number goes round again), the colour of the body.",
                     default: "the livery last chosen in the drawer (red)",
                     example: "--car peperina --livery sea-blue",
                 },

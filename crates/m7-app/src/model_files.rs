@@ -1,6 +1,6 @@
 //! The car models that are in the game: the files of `assets/models`, compiled in, on every
-//! platform and in the web build. `models` reads them as it reads a folder's
-//! (what every run draws: `models::install`).
+//! platform and in the web build. They are what every run draws (`models::install`), read by
+//! the code that reads a folder's.
 //!
 //! They are the cars as modelled, built from their sources in `models/` (`models/README.md`):
 //! one file for each car, from which its kind is parked too, and a parked file for each kind
@@ -414,6 +414,12 @@ mod tests {
         // held here so that it does not grow and no other joins it.
         let kinds: Vec<VehicleKind> = over.iter().map(|o| o.0).collect();
         assert_eq!(kinds, [VehicleKind::Piera], "over their budget: {over:?}");
+        // The lot on `low` draws its parked cars with these models: what they cost over the
+        // ones built in code fits the room the lot had (the tests of the lot's budget count
+        // the cars built in code).
+        let (_, now, code) = crate::models::lot_triangles(&files);
+        let more = now.saturating_sub(code);
+        assert!(more <= crate::models::LOT_ROOM, "the lot's parked cars: {more} more");
         for (_, tris) in over {
             assert!(tris <= 3486, "{tris}");
         }

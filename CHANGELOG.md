@@ -6,7 +6,9 @@
   steering wheel, seats, dials and lever, and the bodies their modelled shapes. The models
   are files in the game, built from their sources in the repository (`models/build.sh`;
   each car's `built.txt` ties its file to its scripts). A run no longer builds a car in
-  code: a model file that is refused stops the start and says which. For developers:
+  code: a model file that is refused stops the start and says which. With the models, la
+  Scheggia shows no driver figure from the seat, la Paciosa's paints no longer come with a
+  black vinyl roof, and la Peperina's livery is one colour with a white panel on each door. For developers:
   `--models DIR` now tries a folder's files over the game's own, `--models builtin` and
   `?models=builtin` are gone, and a parked car of a kind the game drives comes from its
   car's file.
@@ -193,9 +195,7 @@
   placed from a list of challenges, not from the scene, so a challenge can be added
   without a new scene pack, and the parked cars keep clear of every start in the list.
 - For developers: the car models' files are in the repository (`assets/models/`, checksums in
-  `packaging/models.txt`) and in the game: `7m --models builtin` draws every vehicle from
-  them, `?models=builtin` in the browser. Without the option the models are built in code as
-  before. In the files mirrors, wipers, tailpipes and la Scheggia's hoop are nodes of their
+  `packaging/models.txt`) and in the game. In the files mirrors, wipers, tailpipes and la Scheggia's hoop are nodes of their
   own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known
   too): they are drawn with the body and are no part of the vehicle's size. What a trim
   adds (`trim_...`: added lamps, a stripe) is a node of its own as well, measured with the

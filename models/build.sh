@@ -75,6 +75,8 @@ build() {
     case $1 in codamozza | scatoletta) camoscio_first ;; esac
     CAR=$1; K=models/cars/$CAR; T=target/models/$CAR; LOG=$T/build.log
     rm -rf "$T"; mkdir -p "$T"; : >"$LOG"
+    # (The sources as they are when the build begins: a script changed while it runs shows.)
+    for f in $(sources "$CAR"); do h=$(sum "$f"); echo "in   $h  $f" >>"$T/sources.txt"; done
     case $CAR in
         scheggia)
             b --python $K/build/001-build.py -- $K/start.glb $T
@@ -121,7 +123,7 @@ keep() {
     CAR=$1; OUT=$(out_of "$CAR"); [ -n "$OUT" ] || return 0
     NEW=target/models/$CAR/built.txt
     echo "blender $HAVE" >"$NEW"
-    for f in $(sources "$CAR"); do h=$(sum "$f"); echo "in   $h  $f" >>"$NEW"; done
+    cat "target/models/$CAR/sources.txt" >>"$NEW"
     h=$(sum "target/models/$CAR/game.glb"); echo "out  $h  assets/models/$OUT" >>"$NEW"
     cp "target/models/$CAR/game.glb" "assets/models/$OUT.new"
     mv "assets/models/$OUT.new" "assets/models/$OUT"

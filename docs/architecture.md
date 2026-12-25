@@ -279,8 +279,7 @@ Points that hold the design together:
   and `build_body`, asks it first, so those who draw parked vehicles do not know where one
   came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
-  the parked one, whose wheels are then checked against the car's physics. Without the option
-  every kind is built in code; the tests hold the two equal.
+  the parked one, whose wheels are then checked against the car's physics.
 - **The model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
   in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
   Every run hands their bytes to the same reader as a folder's (`models::registry`),

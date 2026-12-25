@@ -727,7 +727,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--models target/models/game --show-vehicle paciosa,mustard --orbit 30,15,8",
+        example: "--models my-models --show-vehicle paciosa,mustard --orbit 30,15,8",
     },
     // --- controllers, wheel, tuning
     Opt {

@@ -811,7 +811,7 @@ const RIM: f32 = 0.02;
 /// The triangles that the lot could still take on `low` when it was last written down
 /// (`AGENTS.md`, "Adding a challenge": 376,825 of `bench::BUDGET_TRIS_TARGET` on 19 December
 /// 2026). For the line printed at the start only.
-const LOT_ROOM: usize = 23_175;
+pub(crate) const LOT_ROOM: usize = 23_175;
 
 /// The body's corners without its door mirrors' (`MIRROR`), for a car `height` high. (A kind's
 /// own file has them left out by a height known for the kind: `vehicles::size_faults`.)
@@ -1067,7 +1067,7 @@ impl Parked {
 
 /// The parked cars of the lot with these models: how many, their triangles, and those they
 /// have when all are built in code.
-fn lot_triangles(files: &Registry) -> (usize, usize, usize) {
+pub(crate) fn lot_triangles(files: &Registry) -> (usize, usize, usize) {
     let parked = crate::layout::Layout::parking_lot().parked;
     let count = |files: Option<&Registry>| {
         let mut known = HashMap::new();
@@ -1267,9 +1267,25 @@ fn load_each<T: Send>(
     out
 }
 
+/// Whether the lines of the files read are left out (the self-test, whose lines are its own).
+static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The game's own models read and checked as a run reads them, nothing printed: how many
+/// cars and parked kinds, or everything that is wrong with a file (`selftest`).
+pub fn check_built_in() -> Result<(usize, usize), String> {
+    QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
+    let read = built_in();
+    QUIET.store(false, std::sync::atomic::Ordering::Relaxed);
+    let models = read?;
+    Ok((models.cars.len(), models.parked.len()))
+}
+
 /// Print a line. (In the browser, where standard output goes nowhere, to its console: the
 /// models are read before the app is made, and its log with it.)
 fn say(line: &str) {
+    if QUIET.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     #[cfg(target_arch = "wasm32")]
     web_sys::console::log_1(&format!("7m: {line}").into());
     #[cfg(not(target_arch = "wasm32"))]
@@ -1301,11 +1317,12 @@ fn parked_from(
     Ok((p, said))
 }
 
-/// Read `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` for every kind and every car that has
+/// A folder's models alone, as the tests read one (a run reads it over the game's own,
+/// `load_over`): `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` for every kind and every car that has
 /// one, a line printed for each. A kind without a file is drawn from its car's, if that is
 /// there (`VehicleKind::car`). Any other `.glb` there, or in `DIR` itself, is an error: it
 /// would be left out unnoticed.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub fn load(dir: &Path) -> Result<Registry, String> {
     let (parked, cars) = (dir.join("parked"), dir.join("cars"));
     let folders = format!("{} and {}", parked.display(), cars.display());

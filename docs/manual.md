@@ -171,13 +171,12 @@ pressures. La Piera's setups live in a `piera` folder inside the setups folder.
 
 ### La Peperina
 
-A club racer built from a small family hatchback: the interior is bare painted metal in
-the livery's colour, a welded cage runs round the cabin and the roof's inside is pale
-primer, and the one seat is on the left. The cockpit view is from a seated driver's eyes
+A club racer built from a small family hatchback: the interior is bare metal in pale
+primer, a welded cage runs round the cabin, and the one seat is on the left. The cockpit view is from a seated driver's eyes
 (0.75 m over the race seat's base, the helmet just under the roof): the road shows over
 the scuttle and over the rim of a small, low deep-dish wheel (330 mm; it turns with the
 steering, three turns lock to lock), and through the wheel's upper half you read a plain
-black pod on the dash with one large rev counter: 0 to 8000 rpm, red from 6900, and a row of five shift lights
+black pod on the dash with one large rev counter (0 to 8000 rpm, red from 6900), a small speedometer beside it, and a row of five shift lights
 above it that come on from the left, green, amber, then red 400 rpm below the limiter
 (6800 rpm with the cup engine's 7200). The tall gear lever goes where the gearbox is. The HUD's dials match:
 speedometer to 240 km/h, rev counter to 8000, five gears.
@@ -217,8 +216,8 @@ speedometer to 240 km/h, rev counter to 8000, five gears.
   as one-make rules keep them) or the free intake (168 bhp, individual throttles on tuned
   runners, a 7500 rpm limit). L swaps them too, as on la Scheggia; `--engine 1.6f` for
   one run; `set_engine` on the control channel (saved like the drawer's choice).
-- **Livery**: any of the palette's colours, two-tone with white (the pale colours with
-  anthracite) split across the doors, the cabin's bare metal in the same colour.
+- **Livery**: any of the palette's colours for the body, with a white number panel on
+  each door.
   `--livery sea-blue` (or a palette number) for one run.
 
 **Setup.** The drawer has what a race car is set up with: tyre pressures front and
@@ -279,9 +278,8 @@ Peperina, with its short nose, shows the road from about 6 m ahead of its driver
   about 31 m. The nose dips a lot: nearly 4 degrees in a hard stop.
 
 **The Car row** has one thing for this car: **Paint**, any of the palette's sixteen
-colours (mustard unless you choose another). Every second colour in the row (ivory,
-mint, sea blue, bronze, ...) comes with a black vinyl roof, as on the parked saloons along
-the road. The choice is remembered in `car.json`; `--paint bronze` sets it for one run
+colours (mustard unless you choose another), as on the parked saloons along the road.
+The choice is remembered in `car.json`; `--paint bronze` sets it for one run
 when la Paciosa is the car driven (with the bus driven it is the bus's, with any other
 car la Piera's).
 

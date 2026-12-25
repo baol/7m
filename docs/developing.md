@@ -1198,17 +1198,20 @@ from `DIR/parked/KIND.glb` when that file is there, else from the full file of t
 the kind is parked: the lot and the roadsides, the merged mesh of `low`, `--show-vehicle`.
 What the folder does not have is the game's own. A folder that is not there, or has no model
 in it, stops the run, as a file that breaks the rules does: no run builds a model in code in
-a file's place. `--export-models DIR` writes the models built in code as such a folder:
+a file's place:
 
 ```sh
-7m --export-models my-models       # then edit my-models/parked/paciosa.glb in Blender
+mkdir -p my-models/parked && cp assets/models/parked/lepre.glb my-models/parked/   # then edit it in Blender
 7m --models my-models --show-vehicle paciosa,mustard --orbit 30,15,8
 ```
 
 The export options write the models built in code (`--models` with one of them is refused;
-`M7_MODELS` is not read there). `--selftest`, `--replay`, `--where`, `--check-world`,
-`--merge-world`, the `--bake-*` tools, `--ffb-test` and `--ffb-trace` draw nothing and do
-not read the folder either. The colliders and the wheels' places come from the kind's
+`M7_MODELS` is not read there). `--replay`, `--where`, `--check-world`,
+`--merge-world`, `--ffb-test` and `--ffb-trace` draw nothing and do not read the models.
+`--selftest` draws nothing either, and before its verdict reads the game's own model files
+as a start does (its `models:` line), so a package whose files are refused fails it.
+`--bake-world` and `--check-bricks` build pictures with parked cars in them and read the
+models as a run does. The colliders and the wheels' places come from the kind's
 figures (`vehicles::spec`), not from the file. The code is `crates/m7-app/src/models.rs`;
 the names are `model_contract.rs`'s, which the export uses too.
 
@@ -1357,22 +1360,23 @@ counts in the width. Height and length are then the whole car's, mirrors and all
 
 `DIR/cars/CAR.glb` of the same folder, named as `--car` names it (`paciosa.glb`,
 `piera.glb`), is what that car is drawn from when it is driven: from the start, after a
-change of car, and after a change of its paint or tyres. A car without a file is built in
-code. All six cars can come from a file. The code is `crates/m7-app/src/model_car.rs`.
+change of car, and after a change of its paint or tyres. A car without a file there is
+drawn from the game's own. All six cars can come from a file. The code is `crates/m7-app/src/model_car.rs`.
 
 To try an edit made in Blender:
 
-1. `7m --export-models my-models` (or `--export-car paciosa my-models/cars/paciosa.glb`).
+1. `mkdir -p my-models/cars && cp assets/models/cars/paciosa.glb my-models/cars/` (the
+   game's own file; or the whole car as built, `target/models/paciosa/paciosa.glb` after
+   `models/build.sh paciosa`). What is to stay goes into the car's script in `models/`.
 2. Open `my-models/cars/paciosa.glb` in Blender (File, Import, glTF 2.0) and edit it. Keep the
    names of the nodes and the materials, and a part's origin where it should turn.
 3. File, Export, glTF 2.0: format glTF Binary, **Include: Cameras** and **Custom
    Properties** on (the game keeps its own cameras; the properties carry a lever's gate,
    `m7_gate_deg`), +Y Up on and, if you used modifiers,
    Apply Modifiers on, to the same file. Files not edited can be deleted from the folder.
-   What is then drawn: a car without its file in `cars/` comes from code; a parked kind
-   without its file in `parked/` comes from its car's file in `cars/`, and from code only when
-   that is not there either. `--export-models` writes `parked/` too, and those files win: an
-   edited `cars/paciosa.glb` is seen parked only once `parked/paciosa.glb` is removed.
+   What is then drawn: a car without its file in `cars/` is the game's own; a parked kind
+   without its file in `parked/` comes from its car's file in `cars/`, the folder's before
+   the game's. A file in `parked/` wins over the car's for that kind.
 4. `7m --models my-models --car paciosa`. The file is read at the start: start again to see the
    next edit.
 

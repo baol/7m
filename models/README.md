@@ -39,8 +39,8 @@ build also puts the file the game reads into `assets/models/` and writes the car
 the Blender that ran, every file the build read and the game's file, each with its SHA-256. A
 test holds those lines to the files (`cargo test -p m7-app built_txt`), so the game's file and
 the scripts cannot drift apart. Each car's README lists its steps one by one. La Codamozza
-and la Scatoletta read il Camoscio's finished file, which the script builds first when it is
-not there.
+and la Scatoletta read il Camoscio's finished file, which the script builds first in the same
+run.
 
 A folder's name is the car's key, and so are the name of the finished file and of its root node:
 the game looks for a car it drives as `cars/<key>.glb` and for a parked kind that is no car of
