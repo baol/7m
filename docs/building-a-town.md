@@ -32,7 +32,7 @@ measuring references only: never copied into the repository or a scene, never tr
    Add each entry at the end of its list, in a block of its own: several places are built
    on separate branches at once.
 2. **Edit with the loop** ([real-roads.md](real-roads.md#the-edit-loop)):
-   `m7-bake --region NAME --watch` and `7m --scene <its scene> --watch-scene`.
+   `m7-bake --region NAME --watch`, then its bricks in the game.
 3. **Features the map lacks** (squares, car parks, quays, walls, parking rows) go into
    `crates/m7-scene/features/<scene>.ron`, in a commented section per place.
 4. **Drives**: headless street drives beside the village ones (`cargo test --release -p
@@ -59,7 +59,7 @@ loop. A branch made before them meets them as merge conflicts in `spec.rs` and
   dropped and another read in its place during a run, so a cache of anything worked out
   from a scene must not key on its address alone (as `parking::for_road` did; it keeps a
   `Weak` of the scene's physics surface now) and should follow `Sim::scene_gen`.
-- **New options**: `m7-bake --watch`, `7m --watch-scene`. Nothing to change for them.
+- **New option**: `m7-bake --watch`. Nothing to change for them.
 
 Then rebake the region and the full scene from the branch's feature file and compare
 them with bakes made before the update. The tools themselves change no bytes (checked on

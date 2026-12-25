@@ -1242,7 +1242,7 @@ pub fn load_rows(road: &RoadScene) {
 }
 
 /// The parked vehicles of a road scene (computed once per loaded scene: a scene read
-/// again, `--watch-scene`, or a list of challenges read again, `--watch-challenges`, is
+/// again, `--watch-challenges`, is
 /// placed again).
 pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
     let generation = crate::challenge_list::generation();

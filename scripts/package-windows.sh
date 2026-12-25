@@ -11,7 +11,7 @@
 # `rustup target add x86_64-pc-windows-gnu`). That build cannot be run here; the release
 # package is the one the workflow makes and self-tests on Windows.
 #
-# The scene pack comes from scripts/fetch-scenes.sh (packaging/scenes.txt).
+# The world's scene bricks come from assets/world/v11.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,15 +45,13 @@ cargo build --release --locked --target "$TRIPLE" -p m7-app -p m7-mcp
 BIN="$CARGO_TARGET_DIR/$TRIPLE/release"
 
 echo "== scenes"
-scripts/fetch-scenes.sh
+[ -f assets/world/v11/index.m7i ] || { echo "assets/world/v11: no scene bricks to pack (docs/world-publishing.md)" >&2; exit 1; }
 
 echo "== stage"
 rm -rf "$OUT" "$ZIP"
-mkdir -p "$STAGE/assets/scenes"
+mkdir -p "$STAGE/assets/world"
 cp "$BIN/7m.exe" "$BIN/m7-mcp.exe" "$STAGE/"
-grep -E '^[0-9a-f]{64}  ' packaging/scenes.txt | while read -r _ name; do
-  cp "assets/scenes/$name" "$STAGE/assets/scenes/"
-done
+cp -R assets/world/v11 "$STAGE/assets/world/"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$STAGE/"
 # The launchers and the how-to for people who just want to play (packaging/windows/, kept
 # with LF in the repository; Windows line endings in the package).

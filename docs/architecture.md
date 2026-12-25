@@ -106,7 +106,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -554,11 +554,9 @@ Points that hold the design together:
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
   bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
-  `cefalu-town`, Cefalù's streets): made locally with `m7-bake --region`, never shipped, and
-  skipped by the scene key when their file is missing. With `--watch-scene`,
-  `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
-  reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
-  car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
+  `cefalu-town`, Cefalù's streets): made locally with `m7-bake --region`, never shipped. A
+  player's scenes are the lot and the world (`SceneId::PLAYED`); a scene file is entered by
+  the tests alone (`scene::FILE_SCENES`), which hold the bricks to it. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
   (`course_view::course_marks`, on a scene file and on bricks alike: each line, sign, flag
   and post once its own ground is in memory; in a world scene of bricks, the start boxes by
   `course_view::world_starts` through

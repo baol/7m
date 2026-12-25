@@ -711,7 +711,7 @@ mod tests {
             "car yaw deg: 101.25\n",
             "camera target: -1215.50,12.25,442.75\n",
             "command: echo 'shot-20261214-153012-repro.png ",
-            "7m --scene tusa-cefalu --size 1600x900 --time 2026-12-17T16:46 --shots \
+            "7m --scene world --size 1600x900 --time 2026-12-17T16:46 --shots \
              shot-20261214-153012.shots\n",
         ] {
             assert!(s.contains(want), "{want:?} not in\n{s}");

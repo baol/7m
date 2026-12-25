@@ -1,14 +1,11 @@
 //! The web build's start (wasm32 only; see `web/` and `web/build.sh`).
 //!
-//! The page's address gives what the command line gives natively: `?scene=tusa-cefalu`
+//! The page's address gives what the command line gives natively: `?scene=lot`
 //! (default the parking lot), `?quality=low|medium|high|auto` (default auto, with the
 //! governor), and `?car=camoscio`, `?car=piera`, `?car=peperina`, `?car=paciosa` or `?car=bus`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
 //! `--at` (without `?car=` the car last chosen in the game, kept in the browser). The cars are
-//! drawn from the model files in the game (`models`). A road scene's file is
-//! downloaded from `assets/scenes/<name>.m7scene` next to the page first, with its progress
-//! on the page's loading line, and handed to `scene` as bytes; then the game starts as
-//! natively with those options; a scene that does not come, or the world scene, which is not
-//! in the web build, leaves the start in the lot. User files go to the browser's storage (`store`).
+//! drawn from the model files in the game (`models`). The world scene is not in
+//! the web build yet: asked for, the start is in the lot, and the page says so. User files go to the browser's storage (`store`).
 
 use bevy::prelude::*;
 use wasm_bindgen::JsCast;
@@ -93,58 +90,6 @@ fn js_err(v: wasm_bindgen::JsValue) -> String {
         .unwrap_or_else(|| format!("{v:?}"))
 }
 
-/// Download `url` with the progress on the loading line.
-async fn fetch_bytes(url: &str, what: &str) -> Result<Vec<u8>, String> {
-    let window = web_sys::window().ok_or("no window")?;
-    let resp = JsFuture::from(window.fetch_with_str(url))
-        .await
-        .map_err(js_err)?;
-    let resp: web_sys::Response = resp.dyn_into().map_err(js_err)?;
-    if !resp.ok() {
-        return Err(format!("HTTP {} for {url}", resp.status()));
-    }
-    let total = resp
-        .headers()
-        .get("content-length")
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse::<f64>().ok());
-    let body = resp.body().ok_or("empty response")?;
-    let reader: web_sys::ReadableStreamDefaultReader =
-        body.get_reader().dyn_into().map_err(|e| js_err(e.into()))?;
-    let mut buf: Vec<u8> = Vec::with_capacity(total.unwrap_or(0.0) as usize);
-    let mut shown = 0usize;
-    loop {
-        let r = JsFuture::from(reader.read()).await.map_err(js_err)?;
-        let done = js_sys::Reflect::get(&r, &"done".into())
-            .ok()
-            .and_then(|d| d.as_bool())
-            .unwrap_or(true);
-        if done {
-            break;
-        }
-        let value = js_sys::Reflect::get(&r, &"value".into()).map_err(js_err)?;
-        let chunk = js_sys::Uint8Array::new(&value);
-        let at = buf.len();
-        buf.resize(at + chunk.length() as usize, 0);
-        chunk.copy_to(&mut buf[at..]);
-        // (every 256 kB)
-        if buf.len() - shown >= 1 << 18 {
-            shown = buf.len();
-            let mb = buf.len() as f64 / 1e6;
-            status(&match total {
-                Some(t) if t > 0.0 => format!(
-                    "loading {what}: {mb:.1} of {:.1} MB ({:.0} %)",
-                    t / 1e6,
-                    (100.0 * buf.len() as f64 / t).min(100.0)
-                ),
-                _ => format!("loading {what}: {mb:.1} MB"),
-            });
-        }
-    }
-    Ok(buf)
-}
-
 /// Let the page repaint (the loading line) before the next long synchronous step.
 async fn repaint() {
     let promise = js_sys::Promise::new(&mut |resolve, _| {
@@ -155,7 +100,7 @@ async fn repaint() {
     let _ = JsFuture::from(promise).await;
 }
 
-/// Entry point in the browser: read the options, download the scene, start the game.
+/// Entry point in the browser: read the options, start the game.
 pub fn start() {
     set_panic_hook();
     let query = web_sys::window()
@@ -163,39 +108,19 @@ pub fn start() {
         .unwrap_or_default();
     let mut args = args_from_query(&query);
     wasm_bindgen_futures::spawn_local(async move {
-        let scene = args
-            .iter()
-            .position(|a| a == "--scene")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|n| crate::scene::SceneId::parse(n))
-            .filter(|id| *id != crate::scene::SceneId::Lot);
-        if let Some(id) = scene {
-            status(&format!("loading {}...", id.label()));
-            let got = match id.file() {
-                Some(file) => fetch_bytes(&format!("assets/scenes/{file}"), id.label()).await,
-                // (the world scene: `world_fetch`'s `no_store`)
-                None => Err("not in the web build yet".into()),
-            };
-            match got {
-                Ok(bytes) => {
-                    crate::scene::web_bytes::provide(id, bytes);
-                    status(&format!("building {}...", id.label()));
-                }
-                Err(e) => {
-                    status(&format!(
-                        "could not load {} ({e}); starting in the parking lot",
-                        id.label()
-                    ));
-                    // (and `--at`: a place on that road is no place in the lot)
-                    for opt in ["--scene", "--at"] {
-                        while let Some(i) = args.iter().position(|a| a == opt) {
-                            args.drain(i..(i + 2).min(args.len()));
-                        }
+        // (the world scene's bricks are not read in the browser yet: `world_fetch`'s `no_store`)
+        let scene = args.iter().position(|a| a == "--scene").and_then(|i| args.get(i + 1)).filter(|n| *n != crate::scene::SceneId::Lot.key()).cloned();
+        match scene {
+            Some(name) => {
+                status(&format!("{name} is not in the web build yet; starting in the parking lot"));
+                // (and `--at`: a place on that road is no place in the lot)
+                for opt in ["--scene", "--at"] {
+                    while let Some(i) = args.iter().position(|a| a == opt) {
+                        args.drain(i..(i + 2).min(args.len()));
                     }
                 }
             }
-        } else {
-            status("starting...");
+            None => status("starting..."),
         }
         repaint().await;
         crate::run(args);

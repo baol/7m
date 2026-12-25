@@ -9,7 +9,7 @@
 //! checked against the coast road's scene when that is the one driven
 //! (`road_course::from_file`); what read is taken in (`challenge_list::file_moved`), and
 //! the road scene is rebuilt round the car, which stays where it is, stopped
-//! (`Sim::reload_scene`, as `--watch-scene` does): its streamed chunks, with the painted
+//! (`Sim::reload_scene`): its streamed chunks, with the painted
 //! start boxes, its flags and the course's marks are drawn again from the new figures,
 //! and the run's course is placed again. A file that does not read keeps what is there,
 //! is reported once (its name, the line and the field) and is tried again when it changes

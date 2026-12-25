@@ -27,21 +27,33 @@ pub enum SceneId {
     World,
 }
 
-/// Whether this run asked for the world scene (a beta): see `SceneId::offered`.
-static WORLD_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether a road baked into a file of its own (`SceneId::file`) can be entered: in the
+/// tests, which hold the bricks to them. The game's roads are the world's bricks.
+pub const FILE_SCENES: bool = cfg!(test);
 
-/// The world scene offered with the others this run (`--scene world`, `--globe`,
-/// `--baked-url`, a dive from the globe).
-pub fn ask_for_world() {
-    WORLD_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
+/// Why such a road is not entered.
+pub fn no_file_scene(id: SceneId) -> String {
+    format!("{} is driven in the world scene: --scene world, or a place chosen on the globe", id.short())
 }
 
 impl SceneId {
-    /// Every scene, in the order the N key cycles through them.
+    /// The scenes a player drives in, in the order of the next-scene key: the lot, and the
+    /// world of scene bricks.
+    pub const PLAYED: [SceneId; 2] = [SceneId::Lot, SceneId::World];
+    /// Every scene the code knows, the roads baked into a file of their own among them
+    /// (`FILE_SCENES`).
     pub const ALL: [SceneId; 6] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::CefaluTown, SceneId::Busa, SceneId::World];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
+    }
+    /// Whether it is one of `PLAYED`.
+    pub fn played(self) -> bool {
+        SceneId::PLAYED.contains(&self)
+    }
+    /// The scene a player names (`--scene`, the page's address): one of `PLAYED`.
+    pub fn parse_played(s: &str) -> Option<SceneId> {
+        SceneId::parse(s).filter(|id| id.played())
     }
     pub fn key(self) -> &'static str {
         match self {
@@ -84,31 +96,22 @@ impl SceneId {
             #[cfg(target_arch = "wasm32")]
             return false;
             #[allow(unreachable_code)]
-            // (a baked folder; or the bucket, once its index and a list are in the cache: the
-            // scene key does not wait for the network; or the world open last)
+            // (this machine's bricks, an address given to the run, or the world open last: the
+            // online bricks are not looked for before they are chosen)
             return crate::world_store::is_open() || crate::world_fetch::ready();
         }
         match self.file() {
             None => true,
-            #[cfg(target_arch = "wasm32")]
-            Some(_) => web_bytes::has(self),
-            #[cfg(not(target_arch = "wasm32"))]
             Some(f) => candidates(&f).iter().any(|p| p.is_file()),
         }
     }
-    /// Whether the scene is offered (the next-scene key, the touch menu): the world scene,
-    /// a beta, only when this run asked for it (`--scene world`, `--globe`, `--baked-url`, a
-    /// place driven to from the globe: `ask_for_world`); every other scene always.
-    pub fn offered(self) -> bool {
-        self != SceneId::World || WORLD_ASKED.load(std::sync::atomic::Ordering::Relaxed)
-    }
-    /// The next available scene after this one that is offered (next-scene key, G by
-    /// default).
+    /// The next available scene after this one (next-scene key, G by default).
     pub fn next(self) -> SceneId {
-        let i = SceneId::ALL.iter().position(|&s| s == self).unwrap_or(0);
-        (1..=SceneId::ALL.len())
-            .map(|k| SceneId::ALL[(i + k) % SceneId::ALL.len()])
-            .find(|s| s.offered() && s.available())
+        let all = SceneId::PLAYED;
+        let i = all.iter().position(|&s| s == self).unwrap_or(0);
+        (1..=all.len())
+            .map(|k| all[(i + k) % all.len()])
+            .find(|s| s.available())
             .unwrap_or(SceneId::Lot)
     }
 }
@@ -180,9 +183,6 @@ pub struct RoadScene {
     pub scene: Scene,
     pub terrain: Arc<SceneTerrain>,
     pub path: PathBuf,
-    /// The file's modification time when it was read (`--watch-scene` reads a newer one;
-    /// none in the browser).
-    pub modified: Option<std::time::SystemTime>,
     /// The file's format version and checksum (`FileId`), for the HUD's scene readout.
     pub file: FileId,
 }
@@ -331,28 +331,23 @@ pub(crate) fn town_look(scene: &Scene) -> bool {
     scene.drawing >= m7_scene::format::DRAWING_TOWN
 }
 
-/// The loaded road scenes, one slot per scene: filled on first use, replaced by `replace`
-/// (`--watch-scene`).
+/// The loaded road scenes, one slot per scene, filled on first use.
 fn cache(id: SceneId) -> &'static Mutex<Option<Result<Arc<RoadScene>, String>>> {
     static CACHE: OnceLock<[Mutex<Option<Result<Arc<RoadScene>, String>>>; SceneId::ALL.len()]> = OnceLock::new();
     let caches = CACHE.get_or_init(Default::default);
     &caches[SceneId::ALL.iter().position(|&s| s == id).unwrap_or(0)]
 }
 
-/// A road scene, loaded once (later calls return the same result, until `replace`).
+/// A road scene, loaded once (later calls return the same result).
 pub fn road(id: SceneId) -> Result<Arc<RoadScene>, String> {
     // (held while loading: two callers never read the file twice)
     let mut slot = cache(id).lock().unwrap_or_else(|e| e.into_inner());
     slot.get_or_insert_with(|| read(id)).clone()
 }
 
-/// Read a road scene from its file now and build its physics surface (not cached: see
-/// `replace`).
-pub fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
+/// Read a road scene from its file and build its physics surface.
+fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     let Some(file) = id.file() else { return Err("the parking lot is not a road scene".into()) };
-    #[cfg(target_arch = "wasm32")]
-    return web_bytes::load(id, &file);
-    #[allow(unreachable_code)]
     let cands = candidates(&file);
     let Some(path) = cands.iter().find(|p| p.is_file()) else {
         // A file of the scene pack missing in a test fails it, naming where it was
@@ -371,8 +366,6 @@ pub fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
         ));
     };
     let t0 = bevy::platform::time::Instant::now();
-    // (taken before the read: a file replaced while it is read is read again)
-    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let scene = Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let file = FileId::of_bytes(&bytes);
@@ -381,54 +374,7 @@ pub fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     let terrain = Arc::new(SceneTerrain::new(&scene));
     terrain.warm();
     eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
-    Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), modified, file }))
-}
-
-/// Make `road` the scene `id` from now on (a scene read again after its file changed:
-/// `--watch-scene`). Whoever holds the old one keeps it until they ask again.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub fn replace(id: SceneId, road: Arc<RoadScene>) {
-    *cache(id).lock().unwrap_or_else(|e| e.into_inner()) = Some(Ok(road));
-}
-
-/// The web build: scene files are downloaded by the page before the game starts
-/// (`web::start`) and handed over here as bytes; a road scene is available when its bytes
-/// came (no file system to look in).
-#[cfg(target_arch = "wasm32")]
-pub mod web_bytes {
-    use super::*;
-    use std::sync::Mutex;
-
-    /// (scene, its file's bytes until `road` has read them)
-    static GIVEN: Mutex<Vec<(SceneId, Option<Vec<u8>>)>> = Mutex::new(Vec::new());
-
-    pub fn provide(id: SceneId, bytes: Vec<u8>) {
-        GIVEN.lock().unwrap().push((id, Some(bytes)));
-    }
-
-    pub fn has(id: SceneId) -> bool {
-        GIVEN.lock().unwrap().iter().any(|(s, _)| *s == id)
-    }
-
-    pub(super) fn load(id: SceneId, file: &str) -> Result<Arc<RoadScene>, String> {
-        let bytes = GIVEN
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .find(|(s, _)| *s == id)
-            .and_then(|(_, b)| b.take())
-            .ok_or_else(|| format!("{} scene not loaded by the page (add ?scene={} to the address)", id.key(), id.key()))?;
-        let path = PathBuf::from("assets/scenes").join(file);
-        let t0 = bevy::platform::time::Instant::now();
-        let scene = Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        let file = FileId::of_bytes(&bytes);
-        drop(bytes);
-        let t1 = t0.elapsed().as_secs_f64();
-        let terrain = Arc::new(SceneTerrain::new(&scene));
-        terrain.warm();
-        bevy::log::info!("scene {}: read in {:.2} s, physics surface built in {:.2} s", id.key(), t1, t0.elapsed().as_secs_f64() - t1);
-        Ok(Arc::new(RoadScene { scene, terrain, path, modified: None, file }))
-    }
+    Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), file }))
 }
 
 /// Right-hand lane centre offset of a cross-section (see the baker).
@@ -437,18 +383,20 @@ pub fn lane_offset(s: &m7_scene::RoadSample) -> f64 {
 }
 
 #[cfg(test)]
-mod offered_tests {
+mod played_tests {
     use super::*;
 
-    /// The world scene, a beta, is not among the scenes G and the touch menu offer unless
-    /// the run asked for it; the others always are.
+    /// The scenes a player reaches are the lot and the world scene: by name, by the next-scene
+    /// key, and by a list of what is here. A road's own baked file is read by the tests alone.
     #[test]
-    fn the_world_scene_is_offered_only_when_asked_for() {
-        // (no test asks for it: `ask_for_world` is only called from `main`)
-        assert!(!SceneId::World.offered());
-        assert!(SceneId::ALL.iter().filter(|&&s| s != SceneId::World).all(|s| s.offered()));
+    fn a_player_s_scenes_are_the_lot_and_the_world() {
         for s in SceneId::ALL {
-            assert_ne!(s.next(), SceneId::World);
+            assert_eq!(s.played(), s.file().is_none(), "{}", s.key());
+            assert_eq!(SceneId::parse_played(s.key()), s.played().then_some(s));
+            assert!(s.next().played());
         }
+        assert!(FILE_SCENES, "the tests read them");
+        let e = no_file_scene(SceneId::Busa);
+        assert!(e.contains("--scene world") && !e.contains("v10"), "{e}");
     }
 }

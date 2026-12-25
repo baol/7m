@@ -708,7 +708,7 @@ struct Placed {
 /// that needs it: the run (`course_run`), the marks on the road (`course_view`), the scene's
 /// first spawn (`layout`) and `--at`. A file that does not fit is reported here, once, and
 /// then no part has the run: none can show a run another has not got. (Kept while the
-/// ground's terrain lives; a rebuilt scene, as `--watch-scene` makes, is placed again, and
+/// ground's terrain lives; a rebuilt scene, as `--watch-challenges` makes, is placed again, and
 /// so is the file read again by `--watch-challenges`.)
 fn once(
     terrain: Arc<dyn Any + Send + Sync>,

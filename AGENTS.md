@@ -324,7 +324,7 @@ entry and its course; none of them is edited for a new challenge.
 - The parking lot is built in code. Real-road scenes are baked from map and elevation
   data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
   credits, the baking steps and how to edit the map or rebake one village. Edit a place
-  with the edit loop there (`m7-bake --region ... --watch` and `7m --watch-scene`), and
+  with the edit loop there (`m7-bake --region ... --watch`), and
   read `docs/scene-data-sites.md` before fetching any data.
   `docs/building-a-town.md` says how a place is made drivable and how a branch with a map
   in progress is brought up to date with these tools.

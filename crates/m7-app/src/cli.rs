@@ -175,7 +175,7 @@ pub fn car_names() -> Vec<String> {
     CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
 }
 pub fn scene_names() -> Vec<String> {
-    SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
+    SceneId::PLAYED.iter().map(|s| s.key().to_string()).collect()
 }
 fn reverse_view_names() -> Vec<String> {
     crate::camera::ReverseView::ALL
@@ -299,7 +299,7 @@ fn at_values() -> String {
          NAME: one of the scene's names below (case, - and _ as spaces do not matter; on a\n\
          road scene the start of a name will do: castel, finale)",
     );
-    for id in SceneId::ALL {
+    for id in SceneId::PLAYED {
         let line = match crate::sim::start_names(id) {
             Ok(names) if names.is_empty() => "(no named start points)".to_string(),
             Ok(names) => names.join(", "),
@@ -331,7 +331,7 @@ fn setup_values() -> String {
 }
 
 fn scene_values() -> String {
-    SceneId::ALL
+    SceneId::PLAYED
         .iter()
         .map(|s| {
             format!(
@@ -341,7 +341,7 @@ fn scene_values() -> String {
                 if s.available() {
                     ""
                 } else {
-                    " (its baked file is not here)"
+                    " (no bricks on this machine)"
                 }
             )
         })
@@ -371,29 +371,18 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("NAME"),
         group: Group::Start,
-        about: "Start in this world. A road scene needs its baked file (scripts/fetch-scenes.sh,\n\
-                docs/real-roads.md); without it 7m stops with an error. world, the baked bricks\n\
-                read over the network, is a beta: offered (G) only when asked for, by this,\n\
-                --globe or --baked-url, or a place driven to from the globe.",
+        about: "Start in this scene: the parking lot, or the world, the roads baked in bricks.\n\
+                The world is read from this machine (--baked-url, M7_WORLD, assets/world/v11);\n\
+                without bricks there 7m stops with an error. The online bricks are chosen on\n\
+                the globe (M, then Space), or by giving their address with --baked-url.",
         values: scene_values,
         default: "lot",
         needs: None,
-        check: |v| one_of(v, &scene_names(), SceneId::parse(v).is_some()),
-        example: "--scene tusa-cefalu",
-    },
-    Opt {
-        name: "--watch-scene",
-        short: None,
-        takes: Takes::Nothing,
-        group: Group::Start,
-        about: "Read the road scene again whenever its file changes (a map edit baked by\n\
-                `m7-bake --region ... --watch`): the world is rebuilt round the car, which stays\n\
-                where it is, stopped. Not in the browser.",
-        values: none,
-        default: "off",
-        needs: Some("--scene"),
-        check: any,
-        example: "--scene tusa-village --watch-scene",
+        check: |v| match SceneId::parse(v).filter(|id| !id.played()) {
+            Some(id) => Err(crate::scene::no_file_scene(id)),
+            None => one_of(v, &scene_names(), SceneId::parse_played(v).is_some()),
+        },
+        example: "--scene world",
     },
     Opt {
         name: "--watch-challenges",
@@ -409,7 +398,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "off",
         needs: None,
         check: any,
-        example: "--scene tusa-cefalu --watch-challenges",
+        example: "--scene world --watch-challenges",
     },
     Opt {
         name: "--at",
@@ -425,7 +414,7 @@ pub static OPTIONS: &[Opt] = &[
             Some(r) => r.map(|_| ()),
             None => not_empty(v),
         },
-        example: "--scene tusa-cefalu --at finale",
+        example: "--scene world --at finale",
     },
     Opt {
         name: "--setup",
@@ -451,7 +440,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "the name last set in the records pane, else Player",
         needs: None,
         check: not_empty,
-        example: "--scene tusa-cefalu --at lampare --driver Mia",
+        example: "--scene world --at lampare --driver Mia",
     },
     Opt {
         name: "--road-roughness",
@@ -463,7 +452,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "1",
         needs: None,
         check: not_negative,
-        example: "--scene tusa-cefalu --road-roughness 0.5",
+        example: "--scene world --road-roughness 0.5",
     },
     // --- window, graphics and panels
     Opt {
@@ -908,7 +897,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--shots shots.txt --scene tusa-cefalu",
+        example: "--shots shots.txt --scene world",
     },
     Opt {
         name: "--frames",
@@ -987,7 +976,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "30 seconds",
         needs: None,
         check: positive,
-        example: "--bench 20 --scene tusa-cefalu --quality low",
+        example: "--bench 20 --scene world --quality low",
     },
     Opt {
         name: "--bench-speed",
@@ -999,7 +988,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "50",
         needs: None,
         check: positive,
-        example: "--bench --scene tusa-cefalu --bench-speed 80",
+        example: "--bench --scene world --bench-speed 80",
     },
     Opt {
         name: "--bench-road",
@@ -1019,7 +1008,7 @@ pub static OPTIONS: &[Opt] = &[
                 Ok(())
             }
         },
-        example: "--bench 20 --scene tusa-cefalu --bench-road Ruggero --bench-speed 20",
+        example: "--bench 20 --scene world --bench-road Ruggero --bench-speed 20",
     },
     Opt {
         name: "--bench-off",

@@ -97,7 +97,7 @@ its line in the report says what it replaced.
 - **Reproducible**: listed inputs and checksums, a deterministic baker (two full bakes
   compared byte for byte) and the byte-check list.
 - **Incremental today**: `m7-bake --region ... --watch` rebakes a place in 11-18 s on each
-  save, and `7m --watch-scene` shows it in the running game.
+  save.
 - **Incremental later**: the tiled scene format (`docs/scene-tiles.md`, still to be
   written) lets a bake rebuild only the tiles and layers an edit touched. The game reads
   old single-file scenes and tiles alike during the change-over, and `m7-bake` converts an

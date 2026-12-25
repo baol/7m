@@ -144,14 +144,13 @@ Workspace:
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
   drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
-  one region again after every save of its map files; with `7m --watch-scene` the game
-  shows each pass (the edit loop: [real-roads.md](real-roads.md#the-edit-loop)).
+  one region again after every save of its map files; see the edit loop ( [real-roads.md](real-roads.md#the-edit-loop)).
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).
 
-The world scene (a beta, offered only when a run asks for it with `--scene world`,
-`--globe` or `--baked-url`: `scene::ask_for_world`; design in
+The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::PLAYED`: a road
+baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`; design in
 `docs/superpowers/specs/2026-12-19-world-scene-design.md`, plan in
 `docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
 (`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
@@ -281,8 +280,8 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   `M7_WORLD=DIR cargo test --release -p m7-app chunk_read_cost -- --ignored --nocapture`
   prints what reading and drawing every chunk costs on the machine it runs on.
 - `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
-  folder or an address, read in its `v11/`), else `assets/world/v11/` (git ignores it),
-  else the bucket's `v11/` with its cache in `scenes/world/v11/` of the user data folder
+  folder or an address, read in its `v11/`), else `assets/world/v11/` (git ignores it);
+  or, once online is chosen on the globe, the bucket's `v11/` with its cache in `scenes/world/v11/` of the user data folder
   (`world_store`, `world_view`). One area at a time is open, on its own frame (the
   index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in. `cargo test --release -p m7-app world_store` (with
@@ -328,10 +327,13 @@ colour where they are in the cloud and in another where they are on this machine
 - What exists is read in the background from one of two sources, every area of it. The
   globe starts on the one the game drives the world scene
   from (`world_fetch`: `--baked-url` or `M7_WORLD`, a folder or an http(s) address; else a
-  baked world in `assets/world`; else the bucket of `packaging/world.txt`, with its cache
-  in `scenes/world/v11` of the user data folder). Its switch (Space, or a click) goes to the other
+  baked world in `assets/world`; with none it says so). No host is asked for anything before
+  the switch is set to online or an address is given: a reader of an address is made by
+  that choice alone (`world_fetch::side`), and every request goes out in one place
+  (`Fetcher::call`), which the tests refuse and count. Its switch (Space, or a click) goes to the other
   side (`world_fetch::Side`, `side`): this machine's is the folder or zip given, else
-  `assets/world`; the online one the address given, else the bucket. `M7_GLOBE_SOURCE=local`
+  `assets/world`; the online one the address given, else the bucket of
+  `packaging/world.txt`, with its cache in `scenes/world/v11` of the user data folder. `M7_GLOBE_SOURCE=local`
   or `online` starts it on that side, for a picture. A side is read once in a run (again
   when it could not be read whole): bricks baked while the game runs show at the next start. An open world reads from the folder it
   was opened at for as long as it is held (`world_store::open_at`, `world_fetch::fetched_at`),
@@ -355,7 +357,7 @@ colour where they are in the cloud and in another where they are on this machine
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
 - Fetching and publishing ([world-publishing.md](world-publishing.md)): `Fetcher::get`
   gives an object by its name under the scene bricks' folder (`v11/`), from
-  `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), else from the bucket
+  `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), or, chosen on the globe, from the bucket
   named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v11/`
   in the user data folder. `cargo test
   --release -p m7-app world_fetch` runs it against a local server;
@@ -443,9 +445,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
-| `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
+| `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v11`) |
 | `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
-| `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
@@ -458,7 +459,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
 | `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)); an empty folder makes a pack of its own, a world folder takes it as one more region (area `lot`), or as one more brick of the region that already holds bricks in its level-5 cell, in that region's frame (the coast-and-Busa pack: the Busa's; see [world-publishing.md](world-publishing.md#5-the-game-and-the-bucket)). Bake it last of the bricks, and the globe's pictures after it (`--bake-top`): a scene whose far field reaches the lot's level-5 cell is refused in a folder where the lot is already a region of its own. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
@@ -1724,7 +1725,7 @@ line and field, and the game's own list is used. With `7m --watch-challenges` th
 reads the copies of the list and of `coast.json` again a second after they are saved
 (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
 is checked against the coast road's scene when that is the one driven, and the scene is
-rebuilt round the car (`Sim::reload_scene`, as `--watch-scene` does), so the painted
+rebuilt round the car (`Sim::reload_scene`), so the painted
 boxes, the flags and the course's marks move to where the files now put them. The boxes of the Scrub Loop and the Test Yard, on the lot and on its deck in the
 bricks, keep the place they were drawn at until the next launch. What is
 built from the list and the files is kept per reading of them
@@ -1758,7 +1759,7 @@ by its path), the line and the field, and the scene has no timed run.
 
 A copy in the user's folder, `challenges/coast.json` in the data folder (`M7_HOME` when
 set), is read before the built-in one: edit a copy there and start the game again to try
-a change, or run `7m --scene tusa-cefalu --watch-challenges` and see it a second after
+a change, or run `7m --scene world --watch-challenges` and see it a second after
 each save. A split moved, added or taken away shows in the split list and on the road;
 the finish line moved changes the length (its gate's `posts` and the `board` are points
 of their own: move them with it). The file's rules are read too (`off_route_m`, the
@@ -1927,11 +1928,11 @@ force feedback) is built by hand with a script, not in CI:
     web/build.sh
     python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
 
-`web/dist/` holds the page, the JS and wasm, and `assets/scenes/tusa-cefalu.m7scene` (69 MB, copied from
-`$M7_SCENES` or `assets/scenes/`; `SCENES="" web/build.sh` leaves it out). wasm-opt is used when it is installed
+`web/dist/` holds the page, the JS and wasm. It drives the parking lot: the world scene's
+bricks are not read in the browser yet, and `?scene=world` says so. wasm-opt is used when it is installed
 (`WASM_OPT=0` skips it). Serve the folder from any static web server.
 
-Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?quality=low|medium|high`
+Options go in the address: `?quality=low|medium|high`
 (default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.

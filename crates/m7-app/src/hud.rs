@@ -1118,27 +1118,15 @@ pub enum SceneFrom {
     /// A baked scene file: its format version and the release's scene pack it is (None:
     /// not the pack's file, a bake of one's own).
     File { format: u32, pack: Option<u32> },
-    /// The world scene's bricks: their format's folder ("v10"), where they come from and
-    /// whether a list of them was taken from the cache because the network did not answer.
+    /// The world scene's bricks: where they come from and whether a list of them was taken from the cache because the network did not answer.
     World {
-        format: String,
         source: WorldSource,
         stale: bool,
     },
 }
 
-/// The world scene's format in the readout: its version folder ("v10"), or the scene
-/// bricks' ("v11 (scene bricks)") when the area open is a folder of them.
-pub fn world_format(bricks: bool) -> String {
-    match bricks {
-        true => format!("{} (scene bricks)", m7_scene::bricks::FOLDER),
-        false => m7_scene::world::version_folder(),
-    }
-}
-
 /// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
-/// | format v10", "world | online | format v10", "world | from a folder | format v11
-/// (scene bricks)".
+/// | format v10", "world | from a folder | format v11 (scene bricks)".
 pub fn scene_label(key: &str, from: &SceneFrom) -> String {
     match from {
         SceneFrom::File { format, pack } => format!(
@@ -1148,14 +1136,15 @@ pub fn scene_label(key: &str, from: &SceneFrom) -> String {
                 None => "own bake".to_string(),
             }
         ),
-        SceneFrom::World { format, source, stale } => format!(
-            "{key} | {} | format {format}",
+        SceneFrom::World { source, stale } => format!(
+            "{key} | {} | format {} (scene bricks)",
             match (source, stale) {
                 (WorldSource::Online, false) => "online",
                 (WorldSource::Online, true) => "offline: cached copy",
                 (WorldSource::Folder, _) => "from a folder",
                 (WorldSource::Zip, _) => "from a zip",
-            }
+            },
+            m7_scene::bricks::FOLDER,
         ),
     }
 }
@@ -1183,7 +1172,6 @@ impl SceneLine {
                 (SceneId::World, _) => s.world.as_ref().map(|w| {
                     let (source, stale) = world_source(&w.root);
                     SceneFrom::World {
-                        format: world_format(w.areas.iter().find(|a| a.name == w.area).is_some_and(|a| a.bricks.is_some())),
                         source,
                         stale,
                     }
@@ -1921,16 +1909,11 @@ mod tests {
         assert_eq!(scene_label("tusa-cefalu", &pack), "tusa-cefalu | pack 5 | format v9");
         let own = SceneFrom::File { format: 10, pack: None };
         assert_eq!(scene_label("busa", &own), "busa | own bake | format v10");
-        let w = |source, stale| SceneFrom::World { format: "v10".into(), source, stale };
-        assert_eq!(scene_label("world", &w(WorldSource::Online, false)), "world | online | format v10");
-        assert_eq!(scene_label("world", &w(WorldSource::Online, true)), "world | offline: cached copy | format v10");
-        assert_eq!(scene_label("world", &w(WorldSource::Folder, false)), "world | from a folder | format v10");
-        // (the world's format as the readout names it: the version folder, or the bricks')
-        assert_eq!(world_format(false), m7_scene::world::version_folder());
-        let bricks = SceneFrom::World { format: world_format(true), source: WorldSource::Folder, stale: false };
-        assert_eq!(scene_label("world", &bricks), "world | from a folder | format v11 (scene bricks)");
-        let zip = SceneFrom::World { format: world_format(true), source: WorldSource::Zip, stale: false };
-        assert_eq!(scene_label("world", &zip), "world | from a zip | format v11 (scene bricks)");
+        let w = |source, stale| scene_label("world", &SceneFrom::World { source, stale });
+        assert_eq!(w(WorldSource::Online, false), "world | online | format v11 (scene bricks)");
+        assert_eq!(w(WorldSource::Online, true), "world | offline: cached copy | format v11 (scene bricks)");
+        assert_eq!(w(WorldSource::Folder, false), "world | from a folder | format v11 (scene bricks)");
+        assert_eq!(w(WorldSource::Zip, false), "world | from a zip | format v11 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps

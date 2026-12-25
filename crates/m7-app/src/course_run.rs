@@ -1163,9 +1163,15 @@ pub fn go(
     let mut switched = None;
     if sim.world.is_none() && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
         let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| no_scene_text(e))?;
+        // (a road's ground is the world's bricks)
+        let id = if id.played() || crate::scene::FILE_SCENES { id } else { crate::scene::SceneId::World };
         crate::input::choose_scene(sim, runs, id)?;
         switched = Some(id);
-        if !place_of(e).is_some_and(|p| builds(sim, p)) {
+        // (in the world: whether its folder holds the run's region)
+        if let Some(why) = go_refused(runs, sim, e).filter(|_| sim.world.is_some()) {
+            return Err(why);
+        }
+        if sim.world.is_none() && !place_of(e).is_some_and(|p| builds(sim, p)) {
             return Err(format!(
                 "{}: {} loaded, but no run on its ground yet: the car is at its start",
                 e.name,

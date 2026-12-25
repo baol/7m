@@ -45,7 +45,7 @@
 //! `--watch` keeps running after the bake and bakes again whenever the feature file or the
 //! data folder's `osm.json`, `osm_extra.json` or `window.json` change, reading the lidar and
 //! the OSM again only when those changed (`bake::InputCache`); every file is written whole
-//! through a temporary file, so a game watching it (`7m --watch-scene`) never reads half.
+//! through a temporary file, so a program reading it never reads half.
 //! `--compare-sitr` (comparison only) also compares the lidar terrain model with the old
 //! regional model `dem_2m.tif` if it is in the data folder (with `--views`, also a map of
 //! the differences).
@@ -320,7 +320,7 @@ fn bake_and_write(
         std::fs::remove_file(out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
     // The parking rows beside the scene, for the game (`feature_file::sidecar`): first, so a
-    // game reading the new scene (`7m --watch-scene`) finds its rows. Written even when
+    // reader of the new scene finds its rows. Written even when
     // there are none, so an edit that removes every row does not leave the old file behind.
     // (the rows as baked: in a world-frame bake carried into its frame)
     let p = m7_scene::bake::feature_file::write_sidecar(out, &baked.parking)?;

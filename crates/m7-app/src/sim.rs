@@ -265,6 +265,9 @@ impl Sim {
                 self.world = None;
             }
             SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => {
+                if !crate::scene::FILE_SCENES {
+                    return Err(crate::scene::no_file_scene(id));
+                }
                 let road = crate::scene::road(id)?;
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();
@@ -302,7 +305,7 @@ impl Sim {
         Ok(())
     }
 
-    /// The current road scene read again (`--watch-scene`: its file was baked anew). The
+    /// The current road scene read again (`--watch-challenges`: its marks moved). The
     /// world is rebuilt as on a scene switch (a new `scene_gen`), each car stays where it
     /// is, stopped, on the new ground at the level nearest its own (a street under a
     /// bridge stays under it), even if the edit put something there. Nothing happens on the

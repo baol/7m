@@ -87,10 +87,15 @@ pub fn zip(root: &std::path::Path) -> Option<Result<std::sync::Arc<Zip>, String>
 }
 
 /// The source of this run: `--baked-url`, else `M7_WORLD`, else a baked world in
-/// `assets/world`, else the bucket `packaging/world.txt` names.
+/// `assets/world`. The online bricks are not among them unless their address was given: they
+/// are read once the player chooses them on the globe (`side`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn source() -> Option<Source> {
-    choose_source(given().as_deref(), local_world(), LIST)
+    own_source(given().as_deref(), local_world())
+}
+
+fn own_source(given: Option<&str>, local: Option<PathBuf>) -> Option<Source> {
+    choose_source(given, local, "")
 }
 
 /// The source given for this run: `--baked-url`, else `M7_WORLD`.
@@ -134,8 +139,9 @@ pub fn wrong_version(given: &str) -> Option<String> {
     Some(format!("{given} holds the world's {}/ and no {FOLDER}/: this build reads {FOLDER}/", others.join("/, ")))
 }
 
-/// A baked world beside the game: `assets/world` here, or next to (or above) the program,
-/// the first holding `v11/index.m7i`; its `v11`.
+/// A baked world beside the game: `assets/world` here, or next to (or above) the program, or
+/// a package's (`Contents/Resources/world` of the app, `usr/share/7m/world`); the first holding
+/// `v11/index.m7i`; its `v11`.
 #[cfg(not(target_arch = "wasm32"))]
 fn local_world() -> Option<PathBuf> {
     let mut c = vec![PathBuf::from("assets/world")];
@@ -146,6 +152,8 @@ fn local_world() -> Option<PathBuf> {
                 .take(5)
                 .map(|d| d.join("assets/world")),
         );
+        c.extend(exe.ancestors().nth(2).map(|d| d.join("Resources/world")));
+        c.extend(exe.ancestors().nth(2).map(|d| d.join("share/7m/world")));
     }
     baked_in(c)
 }
@@ -209,8 +217,8 @@ pub fn own_side() -> Side {
 
 fn side_of(source: Option<&Source>) -> Side {
     match source {
-        Some(Source::Folder(_) | Source::Zip(_)) => Side::Local,
-        _ => Side::Online,
+        Some(Source::Http(_)) => Side::Online,
+        _ => Side::Local,
     }
 }
 
@@ -228,10 +236,12 @@ fn source_of_side(side: Side, own: Option<Source>, local: Option<PathBuf>, list:
 #[cfg(not(target_arch = "wasm32"))]
 static BESIDE: std::sync::Mutex<Vec<std::sync::Arc<Fetcher>>> = std::sync::Mutex::new(Vec::new());
 
-/// What reads `side`; making it asks nothing of the network.
+/// What reads `side`; making it asks nothing of the network. The online side's is made when
+/// the player chooses it: before that, a run with no address given has no reader of an
+/// address at all, and so asks no host.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn side(side: Side) -> Result<std::sync::Arc<Fetcher>, String> {
-    if own_side() == side {
+    if source().is_some_and(|s| side_of(Some(&s)) == side) {
         return fetcher();
     }
     let source = source_of_side(side, source(), local_world(), LIST).ok_or(match side {
@@ -290,16 +300,14 @@ pub fn download_at(folder: &std::path::Path) -> Option<bool> {
     fetched_at(folder).map(|f| f.out_of_date())
 }
 
-/// Whether the world can be opened without waiting for the network: a folder with its
-/// index, a zip that opens, an address given for the run, or a download whose index and one
-/// of the lists it names are in the cache.
+/// Whether this run's own source has a world to open: a folder with its index, a zip that
+/// opens, or an address given for the run.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn ready() -> bool {
     fetcher().is_ok_and(|f| match f.source() {
         Source::Zip(file) => zip(file).is_some_and(|z| z.is_ok()),
-        Source::Http(_) if given().is_some() => true,
+        Source::Http(_) => true,
         Source::Folder(root) => holds_bricks(root),
-        Source::Http(_) => f.at_hand(),
     })
 }
 
@@ -330,7 +338,7 @@ fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
         if let Some(e) = given().as_deref().and_then(wrong_version) {
             return Err(e);
         }
-        let source = source().ok_or("no world: set M7_WORLD to a baked folder, a zip of scene bricks or an http(s) address, or put a baked world in assets/world (packaging/world.txt names no bucket)")?;
+        let source = source().ok_or("no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (M, then Space)")?;
         Ok(std::sync::Arc::new(Fetcher::new(source, cache_folder(), CACHE_LIMIT)))
     })
     .clone()
@@ -556,6 +564,28 @@ pub fn choose_source(given: Option<&str>, local: Option<PathBuf>, list: &str) ->
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::Fetcher;
 
+/// The tests' own guard on the one place a host is asked: every address is noted, and one
+/// outside this machine is refused, so that no test reaches a host.
+#[cfg(test)]
+pub mod asked {
+    use std::sync::Mutex;
+
+    static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    pub(super) fn allow(url: &str) -> Result<(), String> {
+        if url.starts_with("http://127.0.0.1:") {
+            return Ok(());
+        }
+        ASKED.lock().unwrap().push(url.into());
+        Err(format!("{url}: no test asks a host"))
+    }
+
+    /// The addresses of other machines asked for so far, in order.
+    pub fn hosts() -> Vec<String> {
+        ASKED.lock().unwrap().clone()
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::*;
@@ -770,12 +800,6 @@ mod native {
             &self.source
         }
 
-        /// Whether the cache holds the scene bricks' index and a list it names.
-        pub fn at_hand(&self) -> bool {
-            let index = std::fs::read(self.cache.join(INDEX)).ok().and_then(|b| m7_scene::bricks::index_of(&b).ok());
-            index.is_some_and(|cells| cells.iter().any(|c| self.cache.join(m7_scene::bricks::List::path(*c)).is_file()))
-        }
-
         /// The version folder this reads: the source's, or the cache's.
         pub fn home(&self) -> PathBuf {
             match &self.source {
@@ -835,12 +859,7 @@ mod native {
         }
 
         fn ask_tail(&self, url: &str, n: usize) -> Result<Vec<u8>, Fail> {
-            let mut resp = self
-                .agent
-                .get(url)
-                .header("Range", format!("bytes=-{n}"))
-                .call()
-                .map_err(|e| Fail::Again(e.to_string()))?;
+            let mut resp = self.call(url, Some(("Range", &format!("bytes=-{n}"))))?;
             match resp.status().as_u16() {
                 // (206: the range; 200: a server that sends the whole object anyway)
                 200 | 206 => {
@@ -1074,12 +1093,20 @@ mod native {
             Err(format!("{rel}: {last} ({} tries)", self.waits.len() + 1))
         }
 
+        /// The one place the game asks a host for anything.
+        fn call(&self, url: &str, header: Option<(&str, &str)>) -> Result<ureq::http::Response<ureq::Body>, Fail> {
+            #[cfg(test)]
+            asked::allow(url).map_err(Fail::Final)?;
+            let req = self.agent.get(url);
+            let req = match header {
+                Some((name, value)) => req.header(name, value),
+                None => req,
+            };
+            req.call().map_err(|e| Fail::Again(e.to_string()))
+        }
+
         fn ask(&self, url: &str, tag: Option<&str>) -> Result<Got, Fail> {
-            let mut req = self.agent.get(url);
-            if let Some(t) = tag {
-                req = req.header("If-None-Match", t);
-            }
-            let mut resp = req.call().map_err(|e| Fail::Again(e.to_string()))?;
+            let mut resp = self.call(url, tag.map(|t| ("If-None-Match", t)))?;
             match resp.status().as_u16() {
                 200 => {
                     let tag = resp
@@ -2115,9 +2142,8 @@ mod tests {
         };
         let f = open(&server, 0);
         assert_eq!(f.get(INDEX).unwrap(), index);
-        assert!(!f.at_hand(), "the index alone");
         assert_eq!(f.get(&rel).unwrap(), list);
-        assert!(f.at_hand() && !f.out_of_date());
+        assert!(!f.out_of_date());
         let asked = || server.log.lock().unwrap().hits.values().sum::<usize>();
         let n = asked();
         assert!(f.get(INDEX).is_ok() && f.get(&rel).is_ok() && asked() == n, "asked once a run");
@@ -2244,6 +2270,16 @@ mod tests {
         assert_eq!(source_of_side(Side::Online, Some(address.clone()), beside.clone(), list), Some(address.clone()));
         assert_eq!(source_of_side(Side::Local, Some(address.clone()), beside.clone(), list), beside.map(Source::Folder));
         assert_eq!(source_of_side(Side::Local, Some(address), None, list), None, "no bricks on this machine");
+    }
+
+    /// With no address given, the run's own source is this machine's bricks or none, never
+    /// the online ones.
+    #[test]
+    fn a_run_s_own_source_is_this_machine() {
+        assert_eq!(own_source(None, None), None);
+        assert_eq!(side_of(None), Side::Local);
+        assert_eq!(own_source(None, Some("/x/v11".into())), Some(Source::Folder("/x/v11".into())));
+        assert_eq!(own_source(Some("http://b.example"), None), Some(Source::Http("http://b.example/v11".into())));
     }
 
     /// A download read beside the run's own source is known by its cache's folder: a world

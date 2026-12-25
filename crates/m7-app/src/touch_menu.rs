@@ -60,7 +60,7 @@ pub fn menu_items(
 ) -> Vec<MenuItem> {
     let mut v: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
     v.extend(
-        SceneId::ALL
+        SceneId::PLAYED
             .into_iter()
             .filter(|s| available(*s))
             .map(MenuItem::Scene),
@@ -450,8 +450,8 @@ pub fn touch_menu_ui(
             menu.close(&mut flags);
         } else {
             menu.open(&mut flags);
-            // The baked scenes, looked up once per opening (a file check each).
-            *scenes = SceneId::ALL.into_iter().filter(|s| s.offered() && s.available()).collect();
+            // The scenes that are here, looked up once per opening (a file check).
+            *scenes = SceneId::PLAYED.into_iter().filter(|s| s.available()).collect();
             let items = menu_items(sim.0.cars[0].kind, |s| scenes.contains(&s), can_start);
             menu.sel = start_row(&items, sim.0.cars[0].kind);
         }

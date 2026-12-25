@@ -13,14 +13,12 @@ A second scene, still in the making, is in the scene pack and the packages too: 
 the plain at the head of Lake Garda between Riva del Garda and Arco (see
 [The Busa](#the-busa-in-the-making)).
 
-It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
-(about 70 MB); the game only ever reads that file. Start with
-`7m --scene tusa-cefalu`, or press N in the game to switch between the parking lot and
-the road. `--at STATION|TOWN` starts at a station (metres along the route) or at a
+It is built from map data by a baker and driven as scene bricks, in the world scene:
+`7m --scene world --baked-url DIR`, or `7m --scene world` with the bricks in
+`assets/world/v11`. `--at STATION|TOWN` starts at a station (metres along the route) or at a
 place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
 shows the scene, the kilometre along the route, the distance to the town at the end of
-the route ahead and the next place. Without the file the game stays in the parking lot
-and N says how to bake it.
+the route ahead and the next place.
 
 **Getting the scene data.** A clone has the small inputs (`window.json`, `ortho.json`, the
 OpenStreetMap extracts, the feature files and the orthophoto measurements); the elevation
@@ -352,8 +350,7 @@ Torbole to the roundabout where the east shore road leaves it, 4.0 km. From ther
 SS240 goes on up the ramp above the lake (Pontera nuova) to the roundabout at Nago, 2.1 km,
 and the SS240dir runs from that roundabout north to Arco, 4.9 km, where it meets the
 bypass: a round trip Riva, Torbole, Nago, Arco, Riva of about 17 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
-club on the lake shore, facing north. `7m --scene busa` starts there; the scene is in the
-scene pack and in every release package.
+club on the lake shore, facing north. `7m --scene world --at arco` starts in it.
 
 **Data** (`data/busa/`, 9 x 9 km, ETRS89 / UTM 32N, origin at 45.885 N, 10.842 E):
 
@@ -785,26 +782,20 @@ M7_SCENES=/tmp/scenes cargo test --release -p m7-scene --test tusa baked_things_
 
 ### The edit loop
 
-Two terminals: the baker watching the map files, the game watching the scene file.
+The baker watches the map files and writes the region again after every save:
 
 ```sh
-# 1: bake the region, then again after every save of the feature file or of
-#    data/tusa-cefalu/{osm,osm_extra,window}.json
 cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village --watch
-# 2: drive it; the scene is read again whenever the baker replaces it
-M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --watch-scene
 ```
 
-The baker reads the lidar and the map extracts once and keeps them, so a pass after an
-edit skips that part. Each pass writes the scene to a temporary file and renames it into
-place, so the game never reads half a file; a pass that fails (a bad entry in the feature
-file) prints why and leaves the last good scene where it is. A watched pass gives the same
-bytes as a one-shot bake. The game looks at the file once a second; after a change it reads
-the file and builds its physics surface off the frame, then rebuilds the world round the
-car, which stays where it is, stopped (inside a wall or a parked car if the edit put one
-there: Backspace puts it back at the start). A scene left and driven again later shows the
-latest bake. From the save to the new picture takes the bake's time plus a second or two
-(Castel di Tusa: 12 s on the test machine). `--watch-scene` is not in the browser build.
+It reads the lidar and the map extracts once and keeps them, so a pass after an edit skips
+that part. Each pass writes the scene to a temporary file and renames it into place; a pass
+that fails (a bad entry in the feature file) prints why and leaves the last good scene where
+it is. A watched pass gives the same bytes as a one-shot bake.
+
+The game drives bricks, so the edited place is driven from the few bricks it touches: bake
+them as above (`--bricks`), cut them with `7m --bake-world FILE --bake-out DIR
+--world-format v11`, and start `7m --scene world --baked-url DIR`.
 
 How a new place is declared, built and checked, and how a branch with a map in progress
 is brought up to date: [building-a-town.md](building-a-town.md).

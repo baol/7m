@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The game contacts no other computer until you choose the online bricks: with the switch on
+  the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
+  this machine's bricks, and without any the parking lot is the one scene.
+- The real roads are driven in the world scene only, from scene bricks: `--scene world`, with
+  `--at castel`, `--at arco` and the other places. `--scene tusa-cefalu`, `--scene busa`, the
+  region scenes and `--watch-scene` are gone, G goes between the parking lot and the world,
+  and the packages carry the bricks in place of the scene files. The web version has the
+  parking lot alone until it reads bricks.
 - The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
   box, the climb, every split, the finish, the hint cones, R at 10 s, the same best times
   and ghosts. The records pane's Go and the globe's ring at Lampare reach it from anywhere
@@ -56,8 +64,8 @@
 - Ground no map covers has the same colours beyond a scene's edge as inside it, and all
   ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
   straight line and grey beyond it.
-- The world scene (beta) reads the new scene bricks (v11) online: `--scene world`, `--globe`
-  and `--baked-url` with a bucket's address open the bucket's `v11/`. The older bricks (v10)
+- The world scene (beta) reads the new scene bricks (v11) online, chosen on the
+  globe or with `--baked-url` and a bucket's address (its `v11/`). The older bricks (v10)
   are no longer read, and an address or a folder of them is refused with a plain message. What
   an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
   game's data folder.

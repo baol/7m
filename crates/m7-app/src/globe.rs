@@ -1724,8 +1724,6 @@ fn drive_there(
         // (the globe stays open, and the game still, until the shot has come down to the
         // car: `shot`)
         Ok(()) => {
-            // (the world scene is one of this run's from now on: G, the touch menu)
-            crate::scene::ask_for_world();
             // (a jump ends a replay: the shot comes down to the live car)
             if let Some(mut r) = rewind {
                 r.to_live();
@@ -3232,5 +3230,54 @@ mod tests {
         }
         assert_eq!(readings.load(std::sync::atomic::Ordering::Relaxed), 1);
         std::fs::remove_dir_all(base).ok();
+    }
+
+    /// A run on this machine's bricks, or with none, asks no host for anything: the scenes
+    /// looked up and gone through, the world opened where there is one, the globe opened and
+    /// read, a zip and a folder read. The first address asked for is the online bricks' index,
+    /// once the switch is set to online; there is no other place a host is asked
+    /// (`world_fetch`'s `call`, refused in the tests).
+    #[test]
+    fn no_host_is_asked_before_the_switch_is_set_to_online() {
+        use crate::scene::SceneId;
+        use crate::world_fetch::asked::hosts;
+        assert_eq!(crate::world_fetch::own_side(), Side::Local, "M7_WORLD is a folder or a zip, or not set");
+        let mut sim = crate::sim::Sim::new();
+        for id in SceneId::PLAYED {
+            if id.available() {
+                sim.set_scene(id).unwrap();
+            }
+            sim.start_names();
+            for _ in 0..30 {
+                sim.advance(1.0 / 60.0, &Default::default());
+            }
+        }
+        let _ = SceneId::Lot.next();
+        let mut w = globe_world_of(start_side());
+        w.init_resource::<ButtonInput<KeyCode>>();
+        w.init_resource::<crate::globe_jump::Jump>();
+        w.init_resource::<crate::notes::NoteMode>();
+        w.init_resource::<Left>();
+        w.insert_resource(Sides(Box::new(crate::globe_world::reader_of)));
+        w.run_system_once(first_read).unwrap();
+        let wait = |w: &mut World| {
+            let t0 = std::time::Instant::now();
+            while !w.resource::<Globe>().loaded {
+                assert!(t0.elapsed().as_secs() < 120, "the globe's reading");
+                w.run_system_once(receive).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        wait(&mut w);
+        assert_eq!(hosts(), Vec::<String>::new(), "a host asked in a local run");
+        // The switch.
+        w.resource_mut::<Globe>().tap = Some(Tap::On(Plate::Source));
+        w.run_system_once(switch_side).unwrap();
+        assert_eq!(w.resource::<Globe>().side, Side::Online);
+        wait(&mut w);
+        let asked = hosts();
+        let index = format!("/{}/{}", m7_scene::bricks::FOLDER, m7_scene::bricks::INDEX);
+        assert!(asked.first().is_some_and(|a| a.starts_with("https://") && a.ends_with(&index)), "{asked:?}");
+        assert!(w.resource::<Globe>().said.is_some(), "the globe says they could not be read");
     }
 }
