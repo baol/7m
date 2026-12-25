@@ -643,6 +643,7 @@ fn impact_fuzz_random_high_energy() {
     let wall_s = t0.elapsed().as_secs_f64();
     let (mut worst_f, mut worst_g, mut worst_e, mut touched, mut rest_or_left) =
         ((0.0f64, 0), (0.0f64, 0), (f64::NEG_INFINITY, 0), 0, 0);
+    let mut pushed = Vec::new();
     for (k, name, r) in &results {
         assert!(r.finite && r.nan_resets == 0, "{name}: non-finite state");
         assert_eq!(r.faults, 0, "{name}: physics fault: {r:?}");
@@ -665,12 +666,11 @@ fn impact_fuzz_random_high_energy() {
             touched += 1;
             // At the end (4 s at most): no longer pushed by the obstacle (left it, or
             // rests or slides along it), or at rest.
-            assert!(
-                r.end_kmh < 2.0 || r.since_contact > 0.0,
-                "{name}: still pushed at {:.1} km/h",
-                r.end_kmh
-            );
-            rest_or_left += 1;
+            if r.end_kmh < 2.0 || r.since_contact > 0.0 {
+                rest_or_left += 1;
+            } else {
+                pushed.push(format!("{name}: still pushed at {:.1} km/h", r.end_kmh));
+            }
         }
         if r.peak_force > worst_f.0 {
             worst_f = (r.peak_force, *k);
@@ -682,6 +682,12 @@ fn impact_fuzz_random_high_energy() {
             worst_e = (r.energy_gain, *k);
         }
     }
+    assert!(
+        pushed.is_empty(),
+        "{} cases:\n{}",
+        pushed.len(),
+        pushed.join("\n")
+    );
     let name = |k: usize| {
         results
             .iter()

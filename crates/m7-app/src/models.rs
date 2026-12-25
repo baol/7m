@@ -2529,7 +2529,10 @@ pub(crate) mod tests {
                 for wheels in [true, false] {
                     let got = p.vehicle(colour, wheels);
                     let mut want = [MeshBuilder::new(), MeshBuilder::new()];
-                    for n in &f.nodes {
+                    // (What stands on the body comes last, as in `Parked::vehicle`.)
+                    let (on_body, own): (Vec<_>, Vec<_>) =
+                        f.nodes.iter().partition(|n| contract::attachment(&n.name));
+                    for n in own.into_iter().chain(on_body) {
                         if !wheels && n.name.starts_with("wheel_") {
                             continue;
                         }
