@@ -436,8 +436,8 @@ pub fn bake_road_with(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Pat
     for (rel, b) in payload.iter().chain(&place_lists) {
         write(&root, rel, b)?;
     }
-    write(&root, &format!("{}/LICENCE.txt", bricks::OSM), include_bytes!("../../../packaging/world/v11/LICENCE-osm.txt"))?;
-    write(&root, &format!("{}/LICENCE.txt", bricks::OPEN), include_bytes!("../../../packaging/world/v11/LICENCE-open.txt"))?;
+    write(&root, &format!("{}/LICENCE.txt", bricks::OSM), LICENCES[0].1)?;
+    write(&root, &format!("{}/LICENCE.txt", bricks::OPEN), LICENCES[1].1)?;
     let mut held: Vec<Cell> = match std::fs::read(root.join(bricks::INDEX)) {
         Ok(b) => bricks::index_of(&b)?,
         Err(_) => Vec::new(),
@@ -1759,9 +1759,15 @@ fn piece_diff(a: Option<&MeshObject>, b: Option<&MeshObject>) -> String {
     if out.is_empty() { "same content, other bytes".into() } else { out.join(", ") }
 }
 
+/// The licence written beside each set of scene bricks.
+const LICENCES: [(&str, &[u8]); 2] = [
+    (bricks::OSM, include_bytes!("../../../packaging/world/v11/LICENCE-osm.txt")),
+    (bricks::OPEN, include_bytes!("../../../packaging/world/v11/LICENCE-open.txt")),
+];
+
 /// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
 /// list names is there under its own checksum, kind and cell, each brick has its measured
-/// ground, the places read, both licences are there, and no list lies there that the index does
+/// ground, the places read, both licences are there as this version writes them, and no list lies there that the index does
 /// not name. Where the globe's pictures are baked (`5/<token>.top.m7l`), they are of these
 /// bricks, and every picture listed is there, whole. Every fault is named.
 pub fn check_whole(dir: &str) -> Result<String, String> {
@@ -1770,8 +1776,9 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
     let cells = read(bricks::INDEX).and_then(|b| bricks::index_of(&b)).map_err(|e| format!("{}: {e}", root.display()))?;
     let (mut faults, mut rows, mut named) = (Vec::new(), Vec::new(), BTreeSet::new());
     let (mut pictures, mut picture_bytes) = (0, 0);
-    for set in [bricks::OSM, bricks::OPEN] {
-        faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b.is_empty() { Err(format!("{set}/LICENCE.txt: empty")) } else { Ok(()) }).err());
+    for (set, text) in LICENCES {
+        let fault = || Err(format!("{set}/LICENCE.txt: not this version's text (packaging/world/v11/LICENCE-{set}.txt)"));
+        faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b == text { Ok(()) } else { fault() }).err());
     }
     for c in &cells {
         let places = m7_scene::places::List::path(*c);
@@ -3719,6 +3726,8 @@ pub(crate) mod tests {
         let text = std::fs::read(&licence).unwrap();
         std::fs::remove_file(&licence).unwrap();
         assert!(check_whole(&folder).unwrap_err().contains("open/LICENCE.txt"));
+        std::fs::write(&licence, "an older text").unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("open/LICENCE.txt: not this version's text"));
         std::fs::write(&licence, text).unwrap();
         // (a cell the made-up scene does not lie in)
         let other = ["1314", "4784", "477c"].iter().map(|t| root.join(List::path(Cell::from_token(t).unwrap()))).find(|p| !p.exists()).unwrap();

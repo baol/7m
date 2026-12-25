@@ -225,14 +225,19 @@ fn same_inputs(tracked: &Path, dir: &Path) -> Result<Vec<String>, String> {
     Ok(same)
 }
 
-/// Every one of `TRACKED` that `tracked` has is in `dir` with the same bytes. A map file whose
-/// content `window.json` gives a checksum of is left to that (`check_osm_content`): two fetches
+/// Every one of `TRACKED` that `tracked` has is in `dir` with the same bytes, and `dir` has no
+/// other: the bake would read it. A map file whose content `window.json` gives a checksum of is left to that (`check_osm_content`): two fetches
 /// of one map differ in their bytes.
 fn same_files(tracked: &Path, dir: &Path) -> Result<Vec<String>, String> {
     let summed: Vec<String> = read_manifest(tracked)?.osm_content.into_iter().map(|c| c.0).collect();
     let (mut same, mut differ) = (Vec::new(), Vec::new());
     for name in TRACKED.iter().filter(|n| !summed.iter().any(|s| s == *n)) {
-        let Ok(want) = std::fs::read(tracked.join(name)) else { continue };
+        let Ok(want) = std::fs::read(tracked.join(name)) else {
+            if dir.join(name).exists() {
+                differ.push(format!("{name} is there, and not in the other"));
+            }
+            continue;
+        };
         match std::fs::read(dir.join(name)) {
             Ok(b) if b == want => same.push(name.to_string()),
             Ok(_) => differ.push(format!("{name} differs")),
@@ -919,12 +924,17 @@ mod tracked_tests {
         std::fs::write(kept.join("osm.json"), "one fetch").unwrap();
         std::fs::write(other.join("osm.json"), "another fetch").unwrap();
         assert_eq!(same_files(&kept, &other).unwrap(), ["window.json", "ortho.json"]);
+        // (a map file only the given folder has would be read by the bake)
+        std::fs::write(other.join("osm_water.json"), "{}").unwrap();
+        assert!(same_files(&kept, &other).unwrap_err().contains("osm_water.json is there"));
+        std::fs::remove_file(other.join("osm_water.json")).unwrap();
         std::fs::write(other.join("window.json"), window.replacen('1', "2", 1)).unwrap();
         std::fs::remove_file(other.join("ortho.json")).unwrap();
         let e = same_files(&kept, &other).unwrap_err();
         assert!(e.contains("window.json differs") && e.contains("ortho.json is missing"), "{e}");
         std::fs::remove_dir_all(&at).unwrap();
     }
+
     /// The refusal names the folder beside the wrong one that has the same inputs, the map's
     /// content with them; not one with the same window and another map.
     #[test]

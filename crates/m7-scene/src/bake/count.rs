@@ -79,6 +79,7 @@ pub fn drawn(folder: &Path) -> Result<BTreeMap<String, usize>, String> {
 /// those missing without a reason. `but` names ways known to have nothing left beside a road.
 pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<String, String> {
     let m = input::read_manifest(dir)?;
+    input::check_osm_content(dir, &m)?;
     let home = Cell::of_latlon(m.origin_latlon[0], m.origin_latlon[1], bricks::LIST_LEVEL);
     let t = Tangent::cells(m.origin_latlon[0], m.origin_latlon[1]);
     let frame = LocalFrame::of_tangent(t, m.zone);
@@ -105,10 +106,7 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
         ));
     }
     let (ways, _) = input::read_osm_all(dir, &frame)?;
-    let ways: Vec<&input::Way> = ways
-        .iter()
-        .filter(|w| w.tag("building").is_some_and(|b| b != "no"))
-        .collect();
+    let ways = mapped_buildings(&ways, dir)?;
     let replaced = feature_file::for_bake(spec.name, None)?
         .0
         .replaced_buildings;
@@ -210,6 +208,19 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
     }
 }
 
+/// The buildings among the map's `ways`; none at all is an error: a folder without its
+/// `osm_extra.json`, which holds them, has nothing to count.
+fn mapped_buildings<'a>(ways: &'a [input::Way], dir: &Path) -> Result<Vec<&'a input::Way>, String> {
+    let found: Vec<&input::Way> = ways
+        .iter()
+        .filter(|w| w.tag("building").is_some_and(|b| b != "no"))
+        .collect();
+    if found.is_empty() {
+        return Err(format!("{}: no building in its map (osm_extra.json holds them), nothing to count", dir.display()));
+    }
+    Ok(found)
+}
+
 /// Which of the mapped `outlines` (closed) have a building among `pieces`, and which pieces are
 /// of an outline. The baker only takes away from an outline, so a piece is of the outline that
 /// holds it whole, with a wall on it; of the smallest, where a mapped building stands in
@@ -301,6 +312,24 @@ mod tests {
             &o.iter().map(|r| r.as_slice()).collect::<Vec<_>>(),
             &p.iter().map(|r| r.as_slice()).collect::<Vec<_>>(),
         )
+    }
+
+    /// A map without its buildings is an error, not a count of none missing.
+    #[test]
+    fn a_map_without_buildings_is_not_counted() {
+        let dir = std::env::temp_dir().join(format!("m7-count-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let way = |id: u64, tag: &str| {
+            format!(r#"{{"elements":[{{"type":"way","id":{id},"tags":{{"{tag}":"yes"}},"geometry":[{{"lat":45.9,"lon":10.8}},{{"lat":45.901,"lon":10.8}}]}}]}}"#)
+        };
+        let frame = LocalFrame::of_tangent(Tangent::cells(45.9, 10.8), 32);
+        std::fs::write(dir.join("osm.json"), way(1, "highway")).unwrap();
+        let (ways, _) = input::read_osm_all(&dir, &frame).unwrap();
+        assert!(mapped_buildings(&ways, &dir).err().unwrap().contains("no building in its map"));
+        std::fs::write(dir.join("osm_extra.json"), way(2, "building")).unwrap();
+        let (ways, _) = input::read_osm_all(&dir, &frame).unwrap();
+        assert_eq!(mapped_buildings(&ways, &dir).unwrap().len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
