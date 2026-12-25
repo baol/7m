@@ -49,11 +49,11 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu|busa|etna] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--bricks CELL,CELL] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE] [--watch]\n       m7-bake --info FILE.m7scene | --osm-content DATA_DIR | --count-buildings BRICKS_DIR [--scene NAME] [DATA_DIR] [--but WAY,WAY]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --scene: written with the ground as measured beside it (NAME.heights): the scene pack's file, and what the scene bricks are cut from (`7m --bake-world NAME.m7scene`); in metres of the frame of its level-5 cell\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box, in the scene's metres -> tusa-village)\n  --bricks: bake only the ground round these scene bricks (S2 cells of level 11 by token, such as 478210c), written as NAME-bricks.m7scene for `7m --bake-world` to cut them from\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)\n  --own-inputs: bake from a data folder whose window, photo list or map differ from the repository's data/NAME (refused without it; with --watch asked at the start only); a map file with a checksum in the folder's window.json is held to that too\n  --count-buildings: the map's buildings against those of a folder of scene bricks, brick by brick; ends with an error naming those missing and counting those whose brick is not in the folder (--but: ways known to lie on a road)\n  --watch: keep running and bake again whenever the feature file or the OSM extracts or window.json change (the file is replaced whole)");
+        println!("usage: m7-bake [--scene tusa-cefalu|busa|etna] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--bricks CELL,CELL] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE] [--map-out DIR] [--watch]\n       m7-bake --info FILE.m7scene | --osm-content DATA_DIR | --count-buildings BRICKS_DIR [--scene NAME] [DATA_DIR] [--but WAY,WAY]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --scene: written with the ground as measured beside it (NAME.heights): the scene pack's file, and what the scene bricks are cut from (`7m --bake-world NAME.m7scene`); in metres of the frame of its level-5 cell\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box, in the scene's metres -> tusa-village)\n  --bricks: bake only the ground round these scene bricks (S2 cells of level 11 by token, such as 478210c), written as NAME-bricks.m7scene for `7m --bake-world` to cut them from\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)\n  --own-inputs: bake from a data folder whose window, photo list or map differ from the repository's data/NAME (refused without it; with --watch asked at the start only); a map file with a checksum in the folder's window.json is held to that too\n  --map-out: after the bake, write the map's own folder of the scene bricks too (DIR/osm/, as `m7-osm DIR DATA_DIR` does from the map's files alone; DIR/osm must not be there yet; with --watch, after the first bake only)\n  --count-buildings: the map's buildings against those of a folder of scene bricks, brick by brick; ends with an error naming those missing and counting those whose brick is not in the folder (--but: ways known to lie on a road)\n  --watch: keep running and bake again whenever the feature file or the OSM extracts or window.json change (the file is replaced whole)");
         return;
     }
-    const OPTIONS: [&str; 20] = [
-        "--bricks", "--but", "--compare-sitr", "--count-buildings", "--features", "--info", "--lidar", "--no-ortho", "--ortho-cache", "--ortho-cache-nearest",
+    const OPTIONS: [&str; 21] = [
+        "--bricks", "--but", "--compare-sitr", "--count-buildings", "--features", "--info", "--lidar", "--map-out", "--no-ortho", "--ortho-cache", "--ortho-cache-nearest",
         "--osm-content", "--own-inputs", "--reference", "--region", "--scene", "--views", "--views-of", "--watch", "--write-ortho-cache", "--help",
     ];
     if let Some(a) = args.iter().find(|a| a.starts_with("--") && !OPTIONS.contains(&a.as_str())) {
@@ -131,10 +131,23 @@ fn main() {
     let pos: Vec<&String> = args
         .iter()
         .enumerate()
-        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache" | "--bricks" | "--count-buildings" | "--but")))
+        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache" | "--bricks" | "--count-buildings" | "--but" | "--map-out")))
         .map(|(_, a)| a)
         .collect();
     let by_dir = pos.first().and_then(|d| std::path::Path::new(d.as_str()).file_name()).and_then(|n| m7_scene::bake::spec::by_name(&n.to_string_lossy()));
+    if args.iter().any(|a| a == "--map-out") {
+        match opt("--map-out") {
+            Some(o) if !o.starts_with("--") && !std::path::Path::new(&o).join("osm").exists() => {}
+            Some(o) if !o.starts_with("--") => {
+                eprintln!("m7-bake: --map-out: {o}/osm is there already; it is written whole, into a new folder");
+                std::process::exit(2);
+            }
+            _ => {
+                eprintln!("m7-bake: --map-out DIR");
+                std::process::exit(2);
+            }
+        }
+    }
     let spec = match opt("--scene") {
         Some(n) => match m7_scene::bake::spec::by_name(&n) {
             Some(s) => s,
@@ -243,6 +256,15 @@ fn main() {
         eprintln!("m7-bake: {e}");
         if !watch {
             std::process::exit(1);
+        }
+    }
+    if let Some(o) = opt("--map-out") {
+        match m7_osm::write(&[&dir], std::path::Path::new(&o)) {
+            Ok(w) => println!("{o}/osm: {} bricks of {} map elements, {:.2} MB", w.bricks, w.elements, w.bytes as f64 / 1e6),
+            Err(e) => {
+                eprintln!("m7-bake: {e}");
+                std::process::exit(1);
+            }
         }
     }
     if !watch {

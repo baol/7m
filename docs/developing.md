@@ -144,6 +144,11 @@ Workspace:
 - `crates/m7-physics`: the vehicle model, a plain library (nalgebra only, no Bevy, no I/O).
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
+- `crates/m7-osm`: the map's own folder of the scene bricks (`osm/` of format v12), from the
+  map's files and nothing else: `cargo run --release -p m7-osm -- OUT_DIR DATA_DIR...`. Its
+  tests hold it to that: `cargo test --release -p m7-osm`. A new dependency there fails one.
+- `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists, and
+  the form roads and areas are kept in (`features`): what every folder's writer shares.
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
   drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
   one region again after every save of its map files (the edit loop:
@@ -317,7 +322,7 @@ colour where they are in the cloud and in another where they are on this machine
   leaves it out.
   They must be equal (`s2frame::tests::same_numbers_everywhere` holds the native one).
 - `tools/s2-reference/main.go` made the S2 tests' reference values
-  (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
+  (`crates/m7-cells/tests/data/s2_reference.txt`) with Google's S2 library for Go.
 - Fetching and publishing ([world-publishing.md](world-publishing.md)): `Fetcher::get`
   gives an object by its name under the scene bricks' folder (`v11/`), from
   `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), or, chosen on the globe, from the bucket
