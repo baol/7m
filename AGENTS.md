@@ -172,6 +172,8 @@ tests first and follow them.
    model files in the game", same page). A driven car's file needs the driver's markers
    (seat, feet, hands), described in `models/README.md`, "The driver's place"; the figure that
    sits there is one file, shared by every car.
+   `models/check-seating.py` checks the seating beyond the game's tests; its list of cars
+   is written by hand: add the new car to it.
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
