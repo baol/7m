@@ -463,7 +463,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); no window |
-| `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)); the rest are the game's; desktop only |
+| `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
@@ -1096,9 +1096,34 @@ Conventions:
 | `trim_fogs`, ... (`trim_` and a word) | all, where the model has it (no built-in model has one now) | an attachment: what a trim adds on the body (added lamps, a stripe, a strip along the side) |
 | `camera_forward` | driven | the driver's view ahead: the cockpit camera's eye, direction and field of view (75 degrees vertical, at 16:9) |
 | `camera_back` | driven | the driver's view over the shoulder, where the cockpit camera ends its turn when reversing (`camera::cockpit_seat`, from the car's `CarCamera::look_back`) |
+| `seat_driver`, `seat_passenger`, ... (`seat_` and a word) | driven; `seat_driver` in every car's file, the others where the file has them | a marker: where a [figure](#figures) sits, its hip point, turned as its trunk leans |
+| `foot_l`, `foot_r`; for another seat `foot_l_passenger`, ... | the same | a marker: where that figure's soles rest |
+| `hand_l`, `hand_r`; for another seat `hand_l_passenger`, ... | the same | a marker: where its hands hold, with the wheel straight. The driver's hang on `steering_wheel` |
 | `part_1`, ... | none now | a drawn part the exporter has no name for |
 
 A name that comes again takes `_2`, `_3` (`cabin_trim_2`: la Paciosa's instruments).
+
+**Markers** say where figures go in a car. Each is a node without faces, and left and right are
+the figure's own. The file of a driven car must have `seat_driver` with `foot_l` and `foot_r`,
+or it is refused; `hand_l` and `hand_r` belong with them, and a test asks for them in the
+game's own files. What the export writes from the cars built in code has no markers: add them
+before trying it in `DIR/cars` (la Scheggia built in code also has a driver of its own in
+`body`: take it out, or two sit in it).
+
+- They hang on the root. A hand's may hang on `steering_wheel`, and the driver's must; one that
+  stands on the root and has `m7_parent` = `steering_wheel` counts as hanging there from its
+  place in the file.
+- `seat_*` is the hip point, and its turn is the trunk's: unturned, the figure sits upright and
+  faces the car's nose; turned about the car's left-right axis it leans back. A seat with its
+  left to the car's right, or its up downwards, is refused. The turn of a foot's or a hand's
+  marker is not used, only its place.
+- A seat needs both its feet; hands without a marker lie idle.
+
+The names after the side, which limbs there are and what the driver holds come from the
+figures' table (`figure_contract::mark`). In the driver's seat the game draws a figure
+([below](#figures)); the other seats are read, checked and left empty for now, and a parked car
+has none. How the game's own files are held to their seats is
+[below](#figures) too.
 
 **Attachments** are what is fixed on the body and gives way before the body touches anything,
 and what a trim adds on its surface (`trim_`: added lamps, a stripe).
@@ -1162,6 +1187,8 @@ daylight when it draws the file. (Files written before had it in their colours, 
 | `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m] |
 | `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the unlit shift lamps) |
 | `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. Without it the lever leans by the car's gate in code, where it has one |
+| `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
+| `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |
 
 Left out, as the game draws them from the physics each frame: the suspension links, the
 rods tied to a rigid axle, la Scheggia's de Dion tube, the strain-coloured frame and the
@@ -1420,7 +1447,8 @@ shadow, la Piera's cloth roof (built as it moves; the file's `roof_fabric` and
 lining), what is shown when (the roof's cabins, the
 lamps), and how clear the glass is in each body mode (`GlassTint`: the opacity in the file
 is for the look in Blender and changes nothing in the game). The start prints that in one
-line, and one line for each file: nodes, triangles, the eyes' distances, what it is parked as,
+line, and one line for each file: nodes, triangles, the eyes' distances, the seats that have a
+marker (`seats: driver, passenger`), what it is parked as,
 and the time taken, nearly all of it building the car's physics to check the wheels against:
 0.1 to 0.2 s a car,
 and 0.2 s for all six, which are read side by side (on an Apple laptop).
@@ -1443,12 +1471,19 @@ assumption (`model_car::MANY`), not a measured cost. Besides:
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
 | no faces on `camera_forward` or `camera_back` | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
 | a lever with a gate: its own `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1; or the car's gate in code | `node "gear_lever" has no `m7_gate_deg`, and the game has no gate of its own for this car: ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
+| a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |
+| a figure and an outfit that are there | `node "seat_driver": there is no figure "tall" (the figures: figure)`, `node "seat_driver": the figure "figure" has no outfit "smart" (its outfits: racer, suit)` |
+| no faces on a figure's marker | `node "seat_driver" has faces: a figure's marker is a place only, and nothing on it is drawn` |
+| a marker on the root, a hand's on the root or the steering wheel, the driver's on the wheel | `node "hand_r" hangs on "body": a figure's marker like it hangs on the root or "steering_wheel"`; `node "hand_r" does not hang on "steering_wheel", which the driver holds` |
+| both feet for each seat | `no node "foot_l", for "seat_driver"` |
 | `glass` on the `glass` node and nowhere else | `node "body" has faces of glass: they belong in the node "glass"` |
 
-The extras are not needed, but for a lever's gate (Blender drops them when Custom Properties
-is off: a lever then leans by the car's gate in code, and is refused on a car that has none).
-Where the others are there and disagree with what the game finds, the file's line says so and
-the run goes on:
+Two kinds of extras matter, and Blender drops all of them when Custom Properties is off:
+`m7_gate_deg` (a lever then leans by the car's gate in code, and is refused on a car that has
+none), and those of the figures' markers. Without `m7_figure` the figure every
+car shares sits there, without `m7_outfit` in its first outfit, and a driver's hand
+marker that stands on the root is refused without its `m7_parent`. Where the others are there
+and disagree with what the game finds, the file's line says so and the run goes on:
 `m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
 "cabin_open" is not what the game does`.
 
@@ -1472,13 +1507,14 @@ black trim out by its colour; from a file it keeps the gloss it was written with
 `models/` holds the sources of the cars modelled in Blender: the build scripts, the files they
 start from and the style rules. `models/build.sh` builds them (below) and each car's README
 lists its steps; the results go to `target/models/`, as `KEY/KEY.glb` with the car's
-key on the root node. The game reads the whole file of il Camoscio, la Peperina, la Paciosa
-and the bus. For la Scheggia, la Piera, la Codamozza and la Lepre a last script of the car's
-writes the file as the game reads it today (la Scheggia without the figure's markers, la
-Piera's roof states joined, the two parked cars their outside only); these go when the reader
-takes the whole files. La Zeppa and la Scatoletta are not in the game. A test
-(`cargo test -p m7-app --test model_sources`) holds `models/` and `assets/models/` free of
-`.blend` files and of paths of the machine a file was made on.
+key on the root node. The game reads the whole file of la Scheggia, and of il Camoscio, la
+Peperina, la Paciosa and the bus with the driver's markers their `people` script adds
+(`models/shared/people.py`). For la Piera, la Codamozza and la Lepre a last script of the
+car's writes the file as the game reads it today (la Piera's roof states joined, the two
+parked cars their outside only); these go when the reader takes the whole files. La Zeppa and
+la Scatoletta are not in the game. A test (`cargo test -p m7-app --test model_sources`) holds
+`models/` and `assets/models/` free of `.blend` files and of paths of the machine a file was
+made on.
 
 ### The model files in the game
 
@@ -1513,18 +1549,134 @@ new build fails, and so does a file changed by hand. `packaging/models.txt` list
 checksums of all the files compiled in, and a test holds it to them:
 
 ```sh
-(cd assets/models && shasum -a 256 cars/*.glb parked/*.glb)   # its lines into packaging/models.txt
+(cd assets/models && shasum -a 256 cars/*.glb parked/*.glb people/*.glb)   # its lines into packaging/models.txt
 ```
 
 Build the game again after either, as the files are compiled in. A new car or kind needs its
 file here: `model_files.rs` does not compile without it. After a change of the van's builder
 or of the export, `7m --export-models` into a scratch folder gives its new `parked/berta.glb`.
+The figures' files (`people/*.glb`, [below](#figures)) are made in Blender and not exported.
 
-They add 1.31 MB to every build (nine files, 25 December 2026). The web build's size has
+They add 1.34 MB to every build (ten files, the figure's among them, 25 December 2026). The web build's size has
 not been measured with these files; with the thirteen written from the builders before
 them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB
 (after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
 2026 without `wasm-opt`.
+
+### Figures
+
+A figure is the driver or a passenger of a driven car: one file, `people/NAME.glb`, for every
+car. Every driven car has a driver, whose place is in the car's file (the plan is
+`docs/superpowers/specs/2026-12-23-car-figures-design.md`). The code is
+`crates/m7-app/src/figure.rs`, and what a figure must have and may measure is one table,
+`figure_contract::CONTRACT`.
+
+The game's figures are in `assets/models/people/` and compiled in with the cars' files
+(`model_files::PEOPLE`): a new one is a file put there, its line in that list and its line in
+`packaging/models.txt`. With `--models DIR`, `DIR/people/NAME.glb` takes the place of the
+game's figure of that name, or is one more beside them; the rest are the game's. A figure's
+file that breaks the contract stops the run, as a car's does.
+
+There is one figure now, `figure`, with two outfits: `racer` (racing overalls, an open helmet
+with a comb) and `suit` (a dark suit and tie, a hat and glasses).
+
+**Who sits there** is what the seat's marker says (`m7_figure`, `m7_outfit`); where it says
+nothing, the figure every car shares, which is the one named `figure`
+(`figure_contract::SHARED`), in its first outfit in name order. One more file in the folder
+changes no car: it sits where a marker names it. A name that is not there is
+refused. Only the driver's seat is taken for now (`model_car::OCCUPIED`). The run prints who
+sits where: `scheggia: "seat_driver": NAME (OUTFIT), N triangles`.
+
+**How it sits** (`Figure::posed`), the same for every figure and car:
+
+- The trunk's pivot is on the seat's marker, turned as the marker. The head is at the trunk's
+  top, level in the car.
+- A leg goes from its hip joint to `foot_*`, then an arm from its shoulder to `hand_*`, or to
+  the figure's `rest_*` on the thigh where the car has no such marker. Both parts keep their
+  length: the knee goes up and the elbow down, square to the limb, turned outwards by the
+  figure's degrees. A part's side axis is the car's right made square to its length.
+- A limb that is too short for its marker is drawn straight towards it, and the run says by how
+  much; so it does for one too long to fold to it.
+- Each hand goes round with the steering wheel, on the place its marker has on the rim, for the
+  figure's first degrees each way (`m7_hands_fixed_deg`: 35), and holds there beyond while the
+  rim slides through it. The arm follows it every frame (`car_view::update_arms`), by the
+  wheel's own angle.
+
+The figure is part of the body in every body mode. The driver's head, with what it wears, is
+not drawn in the view from the driver's own eyes (`car_view::hide_heads`, by render layers, so
+that another player's view and the minimap still have it); its shadow in the scene's sun stays.
+A ghost keeps its head.
+
+**Where the game's own cars seat it** is held by a test
+(`model_car::tests::every_car_seats_its_driver`), in every car's own file:
+
+- Each hand's place is at most 2 cm from the steering wheel's rim, on its own side of the
+  wheel. The rim is every triangle of `steering_wheel` whose corners all lie beyond 0.75 of
+  the mesh's largest radius about the node's axis (an assumption that parts rim from spokes
+  in the six files).
+- Straight under the hip point the first face of the body or the cabin that looks up is 3 to
+  12 cm down: the cushion. (An assumption: the six files have 3.4 to 9.8 cm, 25 December 2026,
+  and the floor at the feet is 21 cm down and more.)
+- The hip point is at most 2 cm to a side of the steering wheel's centre. (An assumption.)
+- The lowest point of each shoe, on the posed figure, is between 0.2 cm in and 2 cm over the
+  first face under it that looks up: the floor or a pedal. (An assumption; the six files have
+  0.35 to 0.5 cm.)
+- Legs and arms are long enough for their places, the wheel straight and turned as far as the
+  hands go with it, each way.
+- No thigh and no shin is in the steering wheel, the wheel straight. Each is taken as a round bar
+  about the line from joint to joint, as thick as its mesh is wide, and the wheel as a full
+  plate of its largest radius, as thick as its rim. (An assumption, on the strict side: a
+  knee between two spokes counts as in the wheel.)
+- The middle line of a thigh or a shin, from joint to joint, goes through no face of the body or
+  the cabin. This is the line alone: up to half the limb's width can be in the body unseen.
+
+It does not check the head against the roof, the arms against the doors, the trunk and the legs,
+or the legs in their full thickness: `models/check-seating.py` measures those (`models/README.md`,
+"The driver's place").
+
+The figure stands in its file, arms down, facing the nose of the car (glTF's +Z), its origin at
+the hip point. The nodes, with `_l` and `_r` for the figure's own left and right:
+
+| Node | What it is |
+|---|---|
+| `figure` | the one root |
+| `torso` | the trunk, its pivot at the hip point; it ends at the head's pivot |
+| `head` | the bare head, its pivot at the neck's top |
+| `upper_arm_*`, `forearm_*` | an arm, pivots at the shoulder and the elbow; the glove is the forearm's |
+| `thigh_*`, `shin_*` | a leg, pivots at the hip joint and the knee; the shoe is the shin's |
+| `grip_*`, `sole_*` | places without faces, under `forearm_*` and `shin_*`: where the arm ends in the hand and the leg on the floor |
+| `rest_*` | a place without faces under `thigh_*`: where an idle hand lies |
+| `eye` | a place without faces under `head`; not needed and not used |
+| any other | a part of an outfit, with `m7_follows` |
+
+The pieces hang on the root, or each on the one before it. Material names are the figure's
+own: an outfit colours them by name.
+
+| Extra | On | What it is |
+|---|---|---|
+| `m7_follows` | a part of an outfit | what it moves with: `torso` or `head` |
+| `m7_outfits` | the root | the outfits, a table (as text, or as it is): `{NAME: {"nodes": [parts it puts on], "hide": [pieces it covers], "colours": {MATERIAL: "RRGGBB"}}}`. Where nobody says which, the first in name order. Without it the figure is its body alone |
+| `m7_elbow_out_deg`, `m7_knee_out_deg` | the root | how far elbows and knees are turned outwards |
+| `m7_hands_fixed_deg` | the root | how far the hands go round with the steering wheel, each way: 10 to 90 (an assumption) |
+
+(`m7_hands_reach_deg` and `m7_hand_lift` on the root of the game's figure are for the hands'
+shuffle, the plan's step 5; the game does not read them.)
+
+What is measured: a piece's length from pivot to pivot, or to the place it ends in (the
+head's is its own height); its width and depth, the whole extent of its mesh across that line,
+with what an outfit puts on it, in the outfit where that is most; the distance between the
+shoulders and between the hip joints, and their height over the hip point; the seated height,
+from the hip point to the top of what is on the head with the trunk upright. Each has a least
+and a most in the table. **They are first ranges, an assumption**: the one figure there is with
+15 % either way, until they are measured in the cars. A file outside them is refused with
+everything that is wrong with it. So is one whose mesh lies away from its joint (it starts at
+its pivot, stops at its end and lies about the line between them, within a few centimetres:
+`figure_contract::OVER`, `ASIDE`), or has see-through faces. More than 512 triangles in an outfit
+get a `WARNING`:
+
+```
+people/tall.glb: thigh_l is 0.520 m long, the contract allows 0.366 to 0.494
+```
 
 ## Challenges
 

@@ -31,7 +31,7 @@ With Blender 5.3.1:
 models/build.sh                 # every car
 models/build.sh piera lepre     # these cars only
 models/build.sh --check         # build all, and say which of the game's files differs
-models/build.sh --open paciosa  # build one and open its .blend
+models/build.sh --open paciosa  # build one and open its .blend, the driver's markers in it
 ```
 
 What is built goes to `target/models/<car>/`, which git ignores. For a car the game has, a
@@ -46,9 +46,9 @@ A folder's name is the car's key, and so are the name of the finished file and o
 the game looks for a car it drives as `cars/<key>.glb` and for a parked kind that is no car of
 its own as `parked/<key>.glb`, and asks for the key on the root. The game draws
 the cars from `assets/models/` ("Car models as GLB files" in
-[docs/developing.md](../docs/developing.md)). The game reads the whole file of il Camoscio, la
-Peperina, la Paciosa and the bus; for la Scheggia, la Piera, la Codamozza and la Lepre the
-car's last script writes the file as the reader takes it today. The game does not have la Zeppa
+[docs/developing.md](../docs/developing.md)). The game reads the whole file of la Scheggia, il
+Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; for la Piera,
+la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
 and la Scatoletta yet.
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
@@ -64,6 +64,61 @@ blender -b target/models/zeppa/zeppa.blend --python models/shared/check.py -- ch
 No file here names a folder of the machine it was made on, and no `.blend` is kept, as Blender
 writes such names into it; a test holds both
 (`crates/m7-app/tests/model_sources.rs`).
+
+## The driver's place
+
+Every car the game drives has a driver, and the car's file says where: empties (nodes without
+faces), which the car's build script makes. A file without `seat_driver` is refused. The
+figure itself is `assets/models/people/figure.glb`, the same for every car.
+
+`shared/people.py` places them in a finished car: each car's `people` script in its `build/`
+holds its figures (the hip point, the feet, the outfit, the lean and `hands`), the hands are
+put on the rim, both `hands` degrees up it from its middle (0 for most, il Camoscio 22, il Bus
+-38, which is below the middle), and `build.sh` runs it as the car's last step before the
+game's file is written, and leaves the car with its markers in `target/models/<car>/people.blend`,
+which is what `--open` shows. La Scheggia's own script places hers, in her own .blend.
+The figure's file is kept as it was built; its script comes into `models/` with stage 4 of
+[the models' plan](../docs/superpowers/specs/2026-12-24-models-in-the-repository-design.md).
+
+| Node | Parent | Where |
+|---|---|---|
+| `seat_driver` | the root | the hip point, about 3 to 10 cm above the cushion's drawn top |
+| `foot_l`, `foot_r` | the root | where the soles rest, at the pedals |
+| `hand_l`, `hand_r` | `steering_wheel` | on the rim, the wheel straight ahead; at most 2 cm from it |
+
+- Left and right are the driver's own, which are the car's: in Blender, where the car's nose
+  points to -Y and up is +Z, left is the larger X. That holds for the hands too, although
+  `steering_wheel` is turned and its own X may point the other way: look at the place in the
+  scene, not on the node.
+- `seat_driver` unturned is a driver sitting upright, facing the nose. To lean back by `a`
+  degrees, turn it by `-a` about Blender's X. The turn of the others is not used.
+- Scale 1 on every one of them. Set `matrix_world` after the parent, so that the place is the
+  one in the scene.
+- `seat_driver` has the custom property `m7_outfit`, a text: `racer` (overalls and helmet) or
+  `suit` (suit and hat). `m7_figure` may name another figure's file; without it the
+  one every car shares sits there, `figure`, whatever other files there are.
+- Export with Custom Properties on (`export_extras=True`), and keep the empties in the export.
+- A passenger's place has the same names with the seat's at the end: `seat_passenger`,
+  `foot_l_passenger`, `hand_l_passenger`. The game reads and checks them, and leaves the seat
+  empty for now.
+
+A test holds the game's own files to this (`cargo test -p m7-app every_car_seats_its_driver`),
+and to a seat behind the wheel, limbs that reach, soles on the floor and legs clear of the
+wheel; "Figures" in [docs/developing.md](../docs/developing.md) has the rest.
+
+`check-seating.py` measures what that test does not see, on the files in `assets/models/`: the
+arms against the trunk and the legs over the wheel angles the hands go with, the head against
+the roof, and the legs in their full thickness against the wheel and the car.
+
+```sh
+python3 models/check-seating.py          # every driven car
+python3 models/check-seating.py paciosa  # this one
+```
+
+It needs numpy, and takes Blender's own Python where the system's has none. It prints every gap
+and ends with 1 if one is out of bounds. Three small ones are accepted and still said as `FAIL`:
+il Camoscio's upper arm in the jacket (0.7 cm) and forearm on the thigh (0.1 cm), and il Bus's
+upper arm in the jacket (1 cm), all near the end of the hands' way.
 
 ## Licence
 

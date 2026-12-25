@@ -721,9 +721,11 @@ pub static OPTIONS: &[Opt] = &[
         about: "Try car models of one's own: DIR/cars/CAR.glb or DIR/parked/KIND.glb, where\n\
                 there is one, takes the place of the game's own file of that car or parked\n\
                 kind, in every paint; the rest are the game's. A car's file also gives the same\n\
-                car parked, where DIR/parked has none. A file that breaks the rules stops the\n\
-                run and says why, as does a folder with no model in it. The environment\n\
-                variable M7_MODELS=DIR does the same. Desktop only.",
+                car parked, where DIR/parked has none. DIR/people/NAME.glb is a figure for the\n\
+                seats in the cars' files, over the game's of that name or beside them. A file\n\
+                that breaks the rules stops the run and says why, as does a folder with no\n\
+                model in it. The environment variable M7_MODELS=DIR does the same. Desktop\n\
+                only.",
         values: || {
             let cars = crate::cars::CarKind::ALL.map(|k| k.key()).join(", ");
             format!("KIND: {}; CAR: {cars}", vehicle_names().join(", "))

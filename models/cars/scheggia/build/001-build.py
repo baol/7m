@@ -397,8 +397,8 @@ def main():
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
     for name, side in (("wing_fl", 1), ("wing_fr", -1)): put(name, made(wing(side)))
-    # Where the people sit: markers without a mesh, read by the seating (people/build/checks/002-seat-figure.py, and the game once
-    # its reader takes them). A seat marker is the hip point, 9 cm above the cushion and 13 cm ahead of the seat
+    # Where the people sit: markers without a mesh, read by the game, which seats the figure of assets/models/people/
+    # at the driver's (models/README.md, "The driver's place"). A seat marker is the hip point, 9 cm above the cushion and 13 cm ahead of the seat
     # back, turned as the trunk leans; `m7_outfit` names the figure's outfit. The hand markers are children of the
     # steering wheel, on its rim, so they turn with it; the foot markers are on the floor ahead of each seat.
     def mark(name, at, parent=None, lean=0, **props):
@@ -407,9 +407,9 @@ def main():
         e.empty_display_size = .06; e.parent = parent or root; bpy.context.view_layer.update()
         e.matrix_world = Matrix.Translation(V(at)) @ Matrix.Rotation(-math.radians(lean), 4, "X")
         for k, v in props.items(): e[k] = v
-    mark("seat_driver", (-.24, .46, .375), lean=3, m7_outfit="racer")
+    mark("seat_driver", (-.24, .48, .376), lean=11, m7_outfit="racer")
     mark("seat_passenger", (.24, .46, .375), lean=3, m7_outfit="suit")
-    mark("foot_l", (-.15, -.34, .22)); mark("foot_r", (-.31, -.34, .22))
+    mark("foot_l", (-.157, -.334, .224)); mark("foot_r", (-.312, -.337, .224))
     mark("foot_l_passenger", (.31, -.34, .22)); mark("foot_r_passenger", (.17, -.34, .22))
     sw = ob["steering_wheel"]; bpy.context.view_layer.update(); r = .93 * max(abs(v.co.x) for v in sw.data.vertices)
     rim = sorted((sw.matrix_world @ V((s * r, 0, 0)) for s in (1, -1)), key=lambda p: -p.x)      # the car's left first

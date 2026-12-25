@@ -6,7 +6,8 @@
 //! A run of the game draws every car and every parked kind from its file: the files compiled
 //! into the game (`model_files`), read once at the start (`install`), and over them those of
 //! a folder given with `--models DIR` or `M7_MODELS`, the modeller's way to try a file before
-//! a build. The driven cars' files are read here too and drawn by `model_car`.
+//! a build. The driven cars' files are read here too and drawn by `model_car`, and with them
+//! the figures' (`figure`), which are seated in the cars (`DrivenCar::seat`).
 //! `vehicles::build` and `build_body` ask here first, so whoever uses them draws the file.
 //! A file with something wrong stops the run and says everything that is wrong with it; no
 //! run falls back to a model built in code. (The builders in `vehicles` are still what the
@@ -16,6 +17,8 @@
 //! and the checks need the triangles.
 
 use crate::cars::CarKind;
+use crate::figure;
+use crate::figure_contract;
 use crate::glb::axes;
 use crate::meshes::MeshBuilder;
 use crate::model_car::DrivenCar;
@@ -60,13 +63,15 @@ pub struct Node {
     pub name: String,
     /// In the model frame, the game's axes (its parents' places included).
     pub at: Transform,
+    /// The node it hangs on (None: the root).
+    pub parent: Option<String>,
     pub mesh: Triangles,
     /// As `ModelFile::extras`.
     pub extras: Option<serde_json::Value>,
 }
 
 /// A node's triangles, three corners each, in its own frame and the game's axes.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Triangles {
     pub pos: Vec<[f32; 3]>,
     pub nor: Vec<[f32; 3]>,
@@ -78,7 +83,9 @@ pub struct Triangles {
     pub material: Vec<usize>,
 }
 
+#[derive(Clone)]
 pub struct Material {
+    pub name: String,
     pub is: MaterialIs,
     /// Linear.
     pub colour: [f32; 4],
@@ -119,11 +126,12 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
         .materials()
         .map(|m| {
             let name = m.name().unwrap_or_default().to_string();
-            let is = contract::material(&name).unwrap_or_else(|e| {
+            let is = (contract.materials)(&name).unwrap_or_else(|e| {
                 bad.push(e);
                 MaterialIs::Fixed
             });
             Material {
+                name,
                 is,
                 colour: m.pbr_metallic_roughness().base_color_factor(),
                 roughness: m.pbr_metallic_roughness().roughness_factor(),
@@ -229,6 +237,7 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
         nodes.push(Node {
             name: name.clone(),
             at,
+            parent: (parent[i].map(|p| names[p].clone())).filter(|p| p != contract.root),
             mesh: triangles(&n, bin, &materials, &mut corners, &mut bad),
             extras: extras(&n),
         });
@@ -1156,7 +1165,7 @@ pub fn source(args: &[String]) -> Option<String> {
 /// The names in a folder that end in `.glb`, sorted (a broken link's too; none if there is no
 /// such folder).
 #[cfg(not(target_arch = "wasm32"))]
-fn glb_names(dir: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn glb_names(dir: &Path) -> Result<Vec<String>, String> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -1321,7 +1330,7 @@ fn parked_from(
 /// `load_over`): `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` for every kind and every car that has
 /// one, a line printed for each. A kind without a file is drawn from its car's, if that is
 /// there (`VehicleKind::car`). Any other `.glb` there, or in `DIR` itself, is an error: it
-/// would be left out unnoticed.
+/// would be left out unnoticed. `DIR/people` as in a run (`people_over`).
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub fn load(dir: &Path) -> Result<Registry, String> {
     let (parked, cars) = (dir.join("parked"), dir.join("cars"));
@@ -1341,11 +1350,12 @@ pub fn load(dir: &Path) -> Result<Registry, String> {
             keys.join(", ")
         ));
     }
-    registry(parked, cars, wrong)
+    let (people, _) = people_over(dir, &mut wrong);
+    registry(parked, cars, people, wrong)
 }
 
-/// The files compiled into the game: the parked kinds' own, and the cars'.
-fn game_files() -> (Vec<Found>, Vec<Found>) {
+/// The files compiled into the game: the parked kinds' own, the cars' and the figures'.
+fn game_files() -> (Vec<Found>, Vec<Found>, Vec<Found>) {
     let here = |index: usize, name: String, bytes: &'static [u8]| Found {
         index,
         name: format!("{BUILT_IN}/{name}"),
@@ -1361,19 +1371,45 @@ fn game_files() -> (Vec<Found>, Vec<Found>) {
         ))
     });
     let cars = cars.map(|(i, k)| here(i, format!("cars/{}.glb", k.key()), model_files::car(k)));
-    (parked.collect(), cars.collect())
+    let people = (model_files::PEOPLE.into_iter())
+        .map(|(name, bytes)| here(0, format!("{}/{name}", figure_contract::FOLDER), bytes));
+    (parked.collect(), cars.collect(), people.collect())
 }
 
 /// The models compiled into the game, every kind and every car.
 pub fn built_in() -> Result<Registry, String> {
-    let (parked, cars) = game_files();
-    registry(parked, cars, Vec::new())
+    let (parked, cars, people) = game_files();
+    registry(parked, cars, people, Vec::new())
+}
+
+/// The figures of a run with the folder `dir`: every `DIR/people/NAME.glb`, over the game's own
+/// of that name or beside them; and how many are the folder's. (Any name is a figure's: a
+/// seat's marker calls it.)
+#[cfg(not(target_arch = "wasm32"))]
+fn people_over(dir: &Path, wrong: &mut Vec<String>) -> (Vec<Found>, usize) {
+    let files = figure::files(dir).unwrap_or_else(|e| {
+        wrong.push(e);
+        Vec::new()
+    });
+    let own = files.into_iter().map(|path| Found {
+        index: 0,
+        name: path.display().to_string(),
+        bytes: Bytes::In(path),
+    });
+    let mut people: Vec<Found> = own.collect();
+    let count = people.len();
+    let (_, _, game) = game_files();
+    let called = |f: &Found| figure::stem(&f.name).to_string();
+    let names: Vec<String> = people.iter().map(called).collect();
+    people.extend(game.into_iter().filter(|g| !names.contains(&called(g))));
+    (people, count)
 }
 
 /// The game's models with those of the folder `dir` in their place: `DIR/cars/CAR.glb` for a
 /// car's, `DIR/parked/KIND.glb` for a parked kind's (which wins over the car's file for that
-/// kind, the game's car file too). Every other model is the game's. A folder that is not
-/// there or holds no model, and any `.glb` in it that is no model's name, stop the run.
+/// kind, the game's car file too), and its figures (`people_over`). Every other model is the
+/// game's. A folder that is not there or holds no model, and any `.glb` in it that is no
+/// model's name, stop the run.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_over(dir: &Path) -> Result<Registry, String> {
     if !dir.is_dir() {
@@ -1389,14 +1425,15 @@ pub fn load_over(dir: &Path) -> Result<Registry, String> {
     let keys = CarKind::ALL.map(|k| k.key());
     let mut parked = found_in(&parked, &kinds, &mut wrong);
     let mut cars = found_in(&cars, &keys, &mut wrong);
-    if wrong.is_empty() && parked.is_empty() && cars.is_empty() {
+    let (people, own) = people_over(dir, &mut wrong);
+    if wrong.is_empty() && parked.is_empty() && cars.is_empty() && own == 0 {
         return Err(format!(
-            "no model in {folders} (parked: {}; cars: {})",
+            "no model in {folders} (parked: {}; cars: {}), and no figure in people",
             kinds.join(", "),
             keys.join(", ")
         ));
     }
-    let (game_parked, game_cars) = game_files();
+    let (game_parked, game_cars, _) = game_files();
     // (A kind whose car's file is the folder's is parked from that file, as in the game.)
     let tried = |k: usize| {
         let car = VehicleKind::ALL[k].car();
@@ -1412,13 +1449,35 @@ pub fn load_over(dir: &Path) -> Result<Registry, String> {
         .filter(|g| !cars.iter().any(|f| f.index == g.index))
         .collect();
     cars.extend(more);
-    registry(parked, cars, wrong)
+    registry(parked, cars, people, wrong)
 }
 
-/// The models of these files; `wrong`: what was wrong with where they are.
+/// A driven car's file, `f`. It says where its driver sits: a car is never drawn with nobody at
+/// the wheel. (Asked here and not in `DrivenCar::new`: a car built in code and exported has no
+/// such marker until it gets one in Blender.)
+fn driven_from(kind: CarKind, f: &ModelFile) -> Result<(DrivenCar, String), ModelError> {
+    let made = DrivenCar::new(kind, f);
+    let seat = figure_contract::seat(figure_contract::DRIVER);
+    if f.node(&seat).is_some() {
+        return made;
+    }
+    let mut refused = made.err().unwrap_or_else(|| ModelError {
+        file: f.file.clone(),
+        problems: Vec::new(),
+    });
+    refused.problems.push(format!(
+        "no node \"{seat}\": a driven car's file says where its driver sits (a node without \
+         faces, see models/README.md)"
+    ));
+    Err(refused)
+}
+
+/// The models of these files, a figure in every car; `wrong`: what was wrong with where they
+/// are.
 fn registry(
     parked: Vec<Found>,
     cars: Vec<Found>,
+    people: Vec<Found>,
     mut wrong: Vec<String>,
 ) -> Result<Registry, String> {
     let mut out = Registry {
@@ -1433,7 +1492,7 @@ fn registry(
     let both = load_each(cars, &mut wrong, |i, name, bytes| {
         let car = CarKind::ALL[i];
         let f = read(name, bytes, &contract::driven(car))?;
-        let (driven, mut said) = DrivenCar::new(car, &f)?;
+        let (driven, mut said) = driven_from(car, &f)?;
         let mut as_parked = Vec::new();
         let is_it = |k: &VehicleKind| k.car() == Some(car) && !own.contains(k);
         for kind in VehicleKind::ALL.into_iter().filter(is_it) {
@@ -1443,6 +1502,9 @@ fn registry(
         }
         Ok(((driven, as_parked), said))
     });
+    let read = |_: usize, name: &str, bytes: &[u8]| figure::read(name, bytes);
+    let mut people = load_each(people, &mut wrong, read);
+    people.sort_by(|a, b| a.name.cmp(&b.name));
     for (driven, as_parked) in both {
         out.cars.push(driven);
         out.parked.extend(as_parked);
@@ -1452,6 +1514,19 @@ fn registry(
     }
     if !out.cars.is_empty() {
         say(crate::model_car::STAYS_CODE);
+    }
+    for car in &mut out.cars {
+        match car.seat(&people) {
+            Ok(lines) => {
+                for line in lines {
+                    say(&format!("{}: {line}", car.kind.key()));
+                }
+            }
+            Err(e) => wrong.push(e.to_string()),
+        }
+    }
+    if !wrong.is_empty() {
+        return Err(wrong.join("\n"));
     }
     if let Some(line) = lot_said(&out) {
         say(&line);
@@ -2815,7 +2890,7 @@ pub(crate) mod tests {
         for d in ["parked", "cars"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
-        let bus = glb::write(&driven_scene(CarKind::Bus));
+        let bus = glb::write(&with_a_driver(driven_scene(CarKind::Bus)));
         std::fs::write(dir.join("cars/bus.glb"), &bus).unwrap();
         let berta = |dir: &Path| {
             let got = load(dir).unwrap_or_else(|e| panic!("{e}"));
@@ -2835,6 +2910,21 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A car's scene with the fewest markers a driven car's file has: the driver's seat and
+    /// the places of the feet, somewhere in it.
+    fn with_a_driver(mut s: glb::Scene) -> glb::Scene {
+        for (name, at) in [
+            ("seat_driver", [0.3, 0.6, 0.0]),
+            ("foot_l", [0.38, 0.3, 0.5]),
+            ("foot_r", [0.22, 0.3, 0.5]),
+        ] {
+            let mut n = glb::Node::new(name, Some(0));
+            n.translation = at;
+            s.nodes.push(n);
+        }
+        s
+    }
+
     /// The driven cars' side of the folder: a car's file is found by its name, any other name
     /// is refused, and a file with something wrong stops the run beside the good ones.
     #[test]
@@ -2845,7 +2935,7 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("7m-cars-{}", std::process::id()));
         let cars = dir.join("cars");
         std::fs::create_dir_all(&cars).unwrap();
-        let good = glb::write(&driven_scene(CarKind::Paciosa));
+        let good = glb::write(&with_a_driver(driven_scene(CarKind::Paciosa)));
         std::fs::write(cars.join("paciosa.glb"), &good).unwrap();
         let got = load(&dir).unwrap();
         for kind in CarKind::ALL {

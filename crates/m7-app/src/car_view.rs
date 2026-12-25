@@ -7,11 +7,15 @@
 //! poses, a plain cabin inside for the cockpit view; its "frame" is the unibody's
 //! equivalent beam frame, strain coloured like the roadster's spaceframe.
 
+use crate::camera::{CamState, MainCamera};
+use crate::figure::LimbRule;
 use crate::meshes::{arc_into, ball, cylinder, section, unit_rod, MeshBuilder};
 use crate::rewind::{ch, Pose, View};
 use crate::sim::Sim;
 use crate::sim_car::SimCar;
+use crate::views::{Follows, ViewId};
 use crate::SimRes;
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use m7_physics::nalgebra::{Isometry3, Point3};
@@ -26,7 +30,7 @@ impl Plugin for CarViewPlugin {
             .add_systems(Startup, (spawn_car, spawn_blob))
             .add_systems(
                 Update,
-                (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode)
+                (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode, hide_heads)
                     .chain()
                     .in_set(crate::Stage::View),
             )
@@ -111,13 +115,7 @@ fn spawn_blob(
 #[allow(clippy::type_complexity)]
 fn place_blob(
     sim: Res<SimRes>,
-    suns: Query<
-        &DirectionalLight,
-        (
-            Without<crate::world::SkyFill>,
-            Without<bevy::camera::visibility::RenderLayers>,
-        ),
-    >,
+    suns: Query<&DirectionalLight, With<crate::views::SceneSun>>,
     // (the wheels have no parent: their `Transform` is this frame's place, the global one
     // is last frame's until propagation)
     wheels: Query<(&WheelVis, &CarVisual, &Transform), Without<ContactBlob>>,
@@ -213,6 +211,13 @@ pub struct Shown {
     pub live: bool,
 }
 
+impl Shown {
+    /// How far the steering wheel is turned to the right [deg], past a full turn too.
+    pub(crate) fn wheel_deg(&self) -> f32 {
+        self.view.ch[ch::STEER].clamp(-1.0, 1.0) * self.lock_deg
+    }
+}
+
 /// How a car is fitted as far as it shows: its paint (`cars::CarKind::paint`) and its tyres'
 /// radius and width [m], where they are drawn as fitted (`cars::CarDef::drawn_tyre`).
 #[derive(Component, Clone, Copy, PartialEq, Debug, Default)]
@@ -235,6 +240,10 @@ impl Look {
 pub struct SimCarOf(pub usize);
 #[derive(Component)]
 pub(crate) struct BodyPart;
+/// The head of the figure in the driver's seat, with what it wears (a car from its file,
+/// `model_car`): not drawn in the view from its own eyes (`hide_heads`).
+#[derive(Component)]
+pub(crate) struct DriversHead;
 #[derive(Component)]
 pub(crate) struct WheelVis(pub(crate) usize);
 #[derive(Component)]
@@ -264,6 +273,32 @@ pub(crate) struct SteeringWheelVis {
     pub(crate) axis: Vec3,
     /// The wheel's frame at rest (its mesh's X along `axis`, +Y up the rim).
     pub(crate) base: Quat,
+}
+
+impl SteeringWheelVis {
+    /// The wheel turned `deg` to the right. (That is clockwise as the driver sees it: negative
+    /// about the column's axis, which points at the driver.)
+    pub(crate) fn turned(&self, deg: f32) -> Transform {
+        Transform::from_translation(self.centre)
+            .with_rotation(Quat::from_axis_angle(self.axis, -deg.to_radians()) * self.base)
+    }
+}
+
+/// A part of an arm whose hand holds the steering wheel (a car from its file, `model_car`): the
+/// hand goes with its place on the rim as far as the figure's hands go, and holds there while
+/// the wheel turns on (`update_arms`).
+#[derive(Component, Clone, Copy)]
+pub(crate) struct ArmVis {
+    pub(crate) rule: LimbRule,
+    /// Which of the arm's two parts this is, from the shoulder.
+    pub(crate) part: usize,
+    /// The shoulder's joint, which stays where it is (chassis frame).
+    pub(crate) shoulder: Vec3,
+    /// Where the hand holds, in the steering wheel's own frame.
+    pub(crate) hand: Vec3,
+    /// How far the hand goes round with the wheel, each way [deg]
+    /// (`figure::Figure::hands_fixed_deg`: never less than nought).
+    pub(crate) fixed_deg: f32,
 }
 
 /// The city car's speedometer needle: turns about the dial's normal (`axis`, through
@@ -826,7 +861,9 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
     app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
-        .init_resource::<ViewSettings>()
+        // (What the game's visibility plugin gives every mesh: the body modes act on it.)
+        .register_required_components::<Mesh3d, Visibility>();
+    app.init_resource::<ViewSettings>()
         .init_resource::<crate::telemetry::Rewind>()
         // (Sixty frames a second whatever the machine does: what eases is the same each run.)
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -836,7 +873,7 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
         .add_systems(Startup, spawn_car)
         .add_systems(
             Update,
-            (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain(),
+            (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode, hide_heads).chain(),
         );
     let values = crate::cars::options::all_from_args(&[], true, kind);
     for (k, v) in crate::cars::CarKind::ALL.into_iter().zip(&values) {
@@ -2001,11 +2038,27 @@ fn update_car(
         let Ok((shown, _)) = cars.get(of.parent()) else {
             continue;
         };
-        // (Steering right turns the rim clockwise as the driver sees it: negative about the
-        // column's axis, which points at the driver.)
-        let turned = shown.view.ch[ch::STEER].clamp(-1.0, 1.0) * shown.lock_deg;
-        *t = Transform::from_translation(sw.centre)
-            .with_rotation(Quat::from_axis_angle(sw.axis, -turned.to_radians()) * sw.base);
+        *t = sw.turned(shown.wheel_deg());
+    }
+}
+
+/// The driver's arms on the steering wheel: each hand goes round with the place it holds for the
+/// first degrees each way (`ArmVis::fixed_deg`) and stays there beyond, the rim sliding through
+/// it. (By the wheel's turn as `update_car` has it, from what is shown: in a replay and on a ghost
+/// as in the car. A wheel's drawn turn would not say which time round it is.)
+fn update_arms(
+    cars: Query<&Shown>,
+    wheels: Query<(&ChildOf, &SteeringWheelVis)>,
+    mut arms: Query<(&ArmVis, &ChildOf, &mut Transform)>,
+) {
+    for (arm, of, mut t) in &mut arms {
+        let wheel = wheels.iter().find(|(w, _)| w.parent() == of.parent());
+        let (Some((_, wheel)), Ok(shown)) = (wheel, cars.get(of.parent())) else {
+            continue;
+        };
+        let deg = shown.wheel_deg().clamp(-arm.fixed_deg, arm.fixed_deg);
+        let hand = wheel.turned(deg).transform_point(arm.hand);
+        t.set_if_neq(arm.rule.posed(arm.shoulder, hand).0[arm.part]);
     }
 }
 
@@ -2174,6 +2227,30 @@ fn update_sunroof(
                 }
             }
         }
+    }
+}
+
+/// A driver's head is not drawn in a view from that driver's own eyes, and is in every other:
+/// another player's, the minimap, the cameras outside. (By the views' layers: the body modes
+/// have the parts' visibility. It keeps its shadow, `views::SHADOW_LAYER`.) A ghost's is
+/// always drawn: no view sits in it.
+fn hide_heads(
+    views: Query<(&ViewId, &Follows, &CamState), With<MainCamera>>,
+    cars: Query<&SimCarOf>,
+    mut heads: Query<(&ChildOf, &mut RenderLayers), With<DriversHead>>,
+) {
+    // (What nearly every head has, made once.)
+    let everyone = crate::views::world_layers();
+    for (of, mut layers) in &mut heads {
+        let car = cars.get(of.parent()).ok().map(|c| c.0);
+        let inside = |f: &Follows, st: &CamState| Some(f.car) == car && st.from_the_seat();
+        let want = if views.iter().any(|(_, f, st)| inside(f, st)) {
+            let outside = views.iter().filter(|(_, f, st)| !inside(f, st));
+            crate::views::layers_of(outside.map(|(id, ..)| *id))
+        } else {
+            everyone.clone()
+        };
+        layers.set_if_neq(want);
     }
 }
 
@@ -2426,7 +2503,7 @@ mod tests {
             .init_resource::<DrawnAs>()
             .init_resource::<crate::telemetry::Rewind>()
             .add_systems(Startup, spawn_car)
-            .add_systems(Update, (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
+            .add_systems(Update, (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
         let mut sim = Sim::new();
         sim.set_car(0, kind);
         app.insert_resource(SimRes(sim));

@@ -16,3 +16,5 @@ blender -b --python-exit-code 1 $T/piera.blend --python $K/build/004-export.py -
 ```sh
 blender -b --python-exit-code 1 $T/piera.blend --python $K/build/005-game-export.py -- OUT.glb
 ```
+
+`build/006-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place"); `models/build.sh piera` runs it before the game's file is written.

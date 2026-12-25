@@ -125,7 +125,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -292,8 +292,26 @@ Points that hold the design together:
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The
   game does not read the folder: `models/build.sh` puts what it reads into `assets/models/`,
-  the whole file of il Camoscio, la Peperina, la Paciosa and the bus, and for la Scheggia, la
-  Piera, la Codamozza and la Lepre the file a last script of the car's writes for the reader.
+  the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
+  driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
+  of the car's writes for the reader.
+- **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
+  pieces and the least and most of each measure. `figure` reads any file of `people/` against
+  it and knows none by name, nor any car; a test reads the two sources for such names, and
+  `figure` for a place or an angle written as a number. The figures' files are compiled in by
+  `model_files` beside the cars' and come in by the same path (`models::registry`), a folder's
+  over the game's by name.
+  Where one sits, rests its feet and holds the wheel is in the car's file, as nodes without
+  faces whose names the same table gives: `model_car` keeps them (`DrivenCar::markers`), and
+  `models` refuses a driven car's file that does not say where its driver sits.
+  `figure` holds the one rule that brings a figure to such places (`Figure::posed`, and
+  `LimbRule` for one limb of it). When the files are read, `models` has each car seat the
+  figures it names (`DrivenCar::seat`), so what does not fit is said once; the spawn draws them
+  as parts of the body. Each frame `car_view::update_arms` asks the same rule again for the
+  arms that hold the steering wheel, from the angle the wheel is drawn at, held to the degrees
+  the figure's hands go with it, so a replay and a ghost need nothing recorded for them. The
+  driver's head is taken out of the view from its own eyes by render layers
+  (`car_view::hide_heads`), view by view.
 - **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, la
   Scheggia's hoop and what a trim adds (`trim_`) are nodes of their own
   (`model_contract::ATTACHMENTS`), split from the builders' one mesh by the export. The
