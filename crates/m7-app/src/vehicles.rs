@@ -4363,6 +4363,7 @@ fn paciosa_shell_driven() -> Body {
 /// car's) with a light green tint in the material, about a quarter opaque (0.42 of the
 /// dark glass' 0.62 and 0.15, an estimate by eye), clearer than the parked cars' dark
 /// panes, so the cabin and the far windows show through.
+#[cfg(test)]
 pub const PACIOSA_GLASS_TINT: GlassTint = GlassTint {
     solid: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.62),
     see_through: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.15),
@@ -4732,58 +4733,25 @@ fn paciosa_trim(b: &mut MeshBuilder, body: &Body) {
     }
 }
 
-/// The saloon's shell for its cabin (`cars::paciosa::cabin`): points of the body as built,
-/// in the model's frame.
-pub struct PaciosaShell(Body);
-
-impl PaciosaShell {
-    /// The screen's foot and its top edge, the rear window's top and foot, the centre
-    /// pillar (front, back) along the length [m].
-    pub const SCREEN: (f32, f32) = (0.80, 0.33);
-    pub const REAR_WINDOW: (f32, f32) = (-0.76, -1.33);
-    pub const B_PILLAR: (f32, f32) = PACIOSA_B_PILLAR;
-    /// The window sills' height [m].
-    pub const SILL: f32 = 0.875;
-
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> PaciosaShell {
-        PaciosaShell(paciosa_shell_driven())
-    }
-
-    /// A point on the body's side at (x, y), side +1 right / -1 left.
-    pub fn side(&self, x: f32, y: f32, side: f32) -> Vec3 {
-        self.0.side_pt(x, y, side)
-    }
-
-    /// A point on the top (bonnet, screen, roof, rear window, boot) at (x, z).
-    pub fn top(&self, x: f32, z: f32) -> Vec3 {
-        self.0.top_pt(x, z)
-    }
-
-    /// The roof's edge at `x` on side `side`: the top of the side glass, where the screen
-    /// or the rear window begins beside its pillar, and where the roof panel begins
-    /// beside its rail.
-    pub fn roof_edge(&self, x: f32, side: f32) -> [Vec3; 3] {
-        let r = ring(&self.0.at(x));
-        [r[BELT + 1], r[BELT + 2], r[CROWN - 1]].map(|p| Vec3::new(p.x, p.y, p.z * side))
-    }
-}
-
-/// The driven saloon (`cars::paciosa`): the parked saloon's shell as a four-door on the
-/// physics' wheels, with its rigid rear axle and differential housing as a part of its
-/// own (`VehicleMesh::axle`), the propeller shaft tied to it, a floor and the exhaust
-/// under it. The roof covering follows the colour as on the parked ones (`vinyl_roof`).
+/// The driven saloon as built in code, for the tests alone: the game draws her
+/// (`cars::paciosa`) from her model file, and the physics' skin points were measured on this
+/// body. It goes with the other builders and their hashes (stage 4 of the cars from files), and
+/// with it the `driven` half of `paciosa_with`, which only this asks for; `PACIOSA_SILL` is the
+/// contact outline's too, and stays.
+///
+/// The parked saloon's shell as a four-door on the physics' wheels, with its rigid rear axle
+/// and differential housing as a part of its own (`VehicleMesh::axle`), the propeller shaft
+/// tied to it, a floor and the exhaust under it. The roof covering follows the colour as on
+/// the parked ones (`vinyl_roof`).
 /// The parked saloons are untouched.
+#[cfg(test)]
 pub fn build_driven_paciosa(colour: usize) -> VehicleMesh {
     let mut vm = new_mesh(false);
     vm.axle = Some(MeshBuilder::new());
     // (The physics' front springs act at the ball joints, as rates at the arms' ends,
     // from pickups 0.9 m up: rods along them would stand through the wings. The real
     // springs sit on the arms inside the towers, out of sight. They are links 14 and 15
-    // of the saloon's physics, the first two spring units after the two axles' links:
-    // `car_view`'s test `paciosa_drawn_where_physics_says` finds them by what they are
-    // and holds these indices to it. They are not drawn in any body mode, the frame-only
-    // view included.)
+    // of the saloon's physics, the first two spring units after the two axles' links.)
     vm.hidden_links = &[14, 15];
     vm.glass.colour = PIERA_CLEAR_GLASS;
     vm.tint = PACIOSA_GLASS_TINT;

@@ -270,9 +270,9 @@ Points that hold the design together:
   new part of a car is in the file by being drawn, and a new marker gets its name in
   `model_export::what_is`. `glb` writes the file and holds the one step between the game's
   axes and glTF's (`glb::axes`). A car that only its file has (`car_view::Body::File`: la
-  Scheggia, il Camoscio) is written as that file, byte for byte. The names are a contract with whoever edits the files,
-  listed in [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the
-  one table of them.
+  Scheggia, il Camoscio, la Paciosa, il Bus) is written as that file, byte for byte. The names
+  are a contract with whoever edits the files, listed in
+  [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the one table of them.
 - **Every run draws the cars from their files.** `models` reads the game's own files once
   at the start (and a folder's over them, `--models DIR` or `M7_MODELS`, to try a model),
   checks each against the contract and the kind's `VehicleSpec`, and keeps them for the run;
@@ -330,8 +330,9 @@ Points that hold the design together:
   dials take their tops from the same scales (`CarKind::dials`).
   The links, the frame and la Piera's cloth roof are built in code in both cases.
 - **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for la
-  Scheggia, il Camoscio and il Bus: the file has all that is drawn, and the table has the last
-  two's `VehicleKind`, for their dimensions and their parked selves. La Scheggia is no parked kind (`None`):
+  Scheggia, il Camoscio, la Paciosa and il Bus: the file has all that is drawn, and the table has
+  the last three's `VehicleKind`, for their dimensions and their parked selves. La Scheggia is no
+  parked kind (`None`):
   her file says where her model sits on the chassis (`m7_chassis_origin`), and what colour her
   paint is. Where a run has no files installed (the tests, the export)
   `car_view::spawn_kind` draws such a car from the game's own (`models::own_car`), and a test holds

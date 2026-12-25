@@ -428,7 +428,7 @@ fn wheel_as_drawn(whole: &MeshBuilder, wheel: MeshBuilder, centre: Vec3) -> Mesh
 /// A parked vehicle in palette colour `colour`.
 fn parked(kind: VehicleKind, colour: usize) -> Model {
     let mut model = parked_whole(kind, colour);
-    split(&mut model, &attachments(Some(kind), false));
+    split(&mut model, &attachments(Some(kind)));
     model
 }
 
@@ -503,7 +503,7 @@ struct Cut {
 /// attachment's. The boxes are measured on the models, about a centimetre round each part;
 /// how much each must find is in the tests. A model that has none of these parts, or has one
 /// in one piece with something else, has no row: the van and the sports saloon.
-fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
+fn attachments(vehicle: Option<VehicleKind>) -> Vec<Cut> {
     let mut out = Vec::new();
     let mut one = |name, lo: [f32; 3], hi: [f32; 3]| out.push(Cut { name, lo, hi });
     // (Given for the right side, z > 0; the left one's is its mirror image.)
@@ -525,11 +525,6 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
         }
         Some(VehicleKind::Paciosa) => {
             pair(&mut one, MIRRORS, [0.65, 0.88, 0.68], [0.75, 0.96, 0.78]);
-            if driven {
-                one("wiper_l", [0.74, 0.88, -0.59], [0.81, 0.98, -0.09]);
-                one("wiper_r", [0.74, 0.91, 0.01], [0.81, 0.955, 0.51]);
-                one("tailpipe", [-2.11, 0.21, -0.42], [-2.02, 0.29, -0.34]);
-            }
         }
         Some(VehicleKind::Codamozza) => {
             pair(&mut one, MIRRORS, [0.715, 0.92, 0.55], [0.805, 1.02, 0.63]);
@@ -767,7 +762,7 @@ fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
 /// colours are paint.
 fn driven(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
     let mut model = driven_whole(kind, paint)?;
-    split(&mut model, &attachments(kind.def().body.vehicle(), true));
+    split(&mut model, &attachments(kind.def().body.vehicle()));
     Ok(model)
 }
 
@@ -1491,10 +1486,6 @@ mod tests {
                 CarKind::Peperina,
                 "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
             ),
-            (
-                CarKind::Paciosa,
-                "mirror_l 12, mirror_r 12, wiper_l 8, wiper_r 8, tailpipe 8",
-            ),
         ] {
             let m = driven(kind, None).unwrap();
             assert_eq!(found(&m), want, "{}", kind.key());
@@ -1626,7 +1617,6 @@ mod tests {
         for (kind, paint, engine, tyres) in [
             (CarKind::Piera, Some("red"), "", None),
             (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
-            (CarKind::Paciosa, Some("mustard"), "", None),
         ] {
             let n = kind.key();
             let app = car_view::windowless(kind);

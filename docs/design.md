@@ -1632,9 +1632,10 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   tyres from the ground) up, except ahead of the front wheels, where the body's lower
   edge is its front lower edge (the fifth figure of the piece: the drawn body's lowest
   point there across the middle 0.8 m of its width, measured on each car's mesh, from
-  0.12 m on la Scheggia to 0.40 m on la Paciosa; three are off their modelled bodies: il
-  Camoscio's, 0.285 m, is 45 mm under it and la Scheggia's 9 mm, and il Bus's, 0.386 m, is
-  86 mm over it, whose floor reaches forward to the bumper). It meets the cone with a face (a rim
+  0.12 m on la Scheggia to 0.40 m on la Paciosa; four are off their modelled bodies: il
+  Camoscio's, 0.285 m, is 45 mm under it and la Scheggia's 9 mm; la Paciosa's, 0.399 m, is
+  50 mm over it, whose number plate hangs lower, and il Bus's, 0.386 m, 86 mm, whose floor
+  reaches forward to the bumper). It meets the cone with a face (a rim
   point or the tip inside the box, pushed out through the nearest side or the
   underside) or with a lower edge on the flank (the flank's normal at the edge's
   deepest point). A bumper edge above the base therefore presses the cone away and
@@ -2602,52 +2603,44 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 `cars/paciosa.rs` is la Paciosa's game side; its limits:
 
-- The body has the parked saloon's size (4.27 m long, 1.70 m wide, 1.36 m high) and is
-  built as a four-door, where the physics uses the published 4.34 m. The 70 mm are in
-  the overhangs: the model's wheelbase and tracks (2.58 m, 1.42 m) are within 2 mm of the
-  physics' (2.579 m, 1.422 m). The contact outline follows what is drawn, so it is 70 mm
-  shorter than the published car. The driven shell (`vehicles::paciosa_shell_driven`) is
-  the parked one's with the sills 25 mm higher, the valances turned under the bumpers
-  and one section less in the rear pillar; the parked two-door saloons are unchanged (a
-  hash test holds every colour's mesh).
+- She is drawn from her file (`assets/models/cars/paciosa.glb`): a four-door, 4.28 m long,
+  1.70 m wide (her one door mirror, on the left, apart) and 1.36 m high, where the physics uses
+  the published 4.34 m. The 60 mm are in the overhangs: the model's wheelbase and tracks
+  (2.58 m, 1.42 m) are within 2 mm of the physics' (2.579 m, 1.422 m).
+- The contact outline is the box of the parked saloon's shell built in code, 4.27 m long, with
+  the front lower edge measured on the driven body built in code. Where the drawn body is off
+  it, tests hold how far: the front bumper ends 15 mm inside the outline and the rear one stands
+  27 mm out of it; the sills are drawn 55 mm higher; the front lower edge, at the number plate,
+  is 50 mm lower.
 - Ground clearance: no figure was found for this car. The physics' lowest point is the
   crossmember under the engine, 144 mm off the road at rest, an estimate from the
-  suspension's pivots. The sills are assumed level with it: the driven shell's sills are
-  drawn there (0.165 m in the model's frame, which stands 21 mm lower on the loaded
-  tyres) and the physics' three sill contact points a side were moved from the sill
-  sections' centres (0.22 to 0.24 m) down to their undersides (0.145 m). Drawing, contact
-  outline and contact points now agree on 0.14 m; before, the body was drawn 0.12 m off
-  the road and touched down at 0.14 m in front and 0.22 m along the sills.
+  suspension's pivots. The sills are assumed level with it: the contact outline's sills are
+  there (0.165 m in the model's frame, which stands 21 mm lower on the loaded tyres), and so are
+  the physics' three sill contact points a side. The drawn sills are 0.20 m off the road, so
+  her sides touch down 55 mm before the drawing does.
 - The glass of the driven car is the driven cars' one-sided blended glass (`car_view`):
   clear from inside, each pane seen only from outside, so no pane is sorted against
-  another. It is tinted the way la Piera's clear glass is when driven: the panes are
-  plain white in the model built in code, which carries the tint of its glass material
-  (`vehicles::GlassTint`: a light green, a quarter opaque, fainter in the see-through
-  body modes), and the car's file has the same colour and opacity in its material `glass`, so the cabin and the far side show through; each pane has a thin dark
-  rubber surround.
+  another. Its tint is the file's material `glass`: a light green, a quarter opaque,
+  fainter in the see-through body modes, so the cabin and the far side show through.
 - The model's frame is put on the physics' wheel centres at spawn, as for la
   Peperina. The physics' loaded wheel centres sit 21 mm lower than the model's 0.295 m
   (the tyres' deflection under the car), so the driven body stands 21 mm lower than a
   parked one.
 - The rear axle is drawn as a tube with a differential housing of 105 mm radius (an
   estimate: no dimension was used) between the physics' rear wheel centres, and the
-  propeller shaft's rear half as a rod tied to it. The boot floor's underside is drawn
-  0.53 m over the model's ground. It clears the housing by 38 mm with the axle 92 mm up,
-  which is where three times the rear springs' load at rest puts it by the physics' own
-  force laws: 79 mm to where the bump rubbers are met and 13 mm on (springs 14.7 kN/m at
-  the lower arms' axle ends; the rubbers are in the damper units, which shorten 1.016 mm
-  for each millimetre of wheel travel, start at 100 kN/m and stiffen as they are
-  pressed); the body test solves this with the physics' functions. Three times the load
-  is assumed, a round figure for a hard bump. The housing would reach the drawn floor
-  130 mm up, at about sixteen times the springs'
-  load at rest: the drawing does not limit the axle, the physics does. The physics' links
+  propeller shaft's rear half as a rod tied to it. The floor is drawn 0.22 m over the model's
+  ground and passes under the axle: from outside, the housing's lowest 27 mm show below it, and
+  the axle rises inside the body. Three times the rear springs' load at rest (assumed, a round
+  figure for a hard bump) puts the axle 92 mm up by the physics' own force laws: 79 mm to where
+  the bump rubbers are met and 13 mm on (springs 14.7 kN/m at the lower arms' axle ends; the
+  rubbers are in the damper units, which shorten 1.016 mm for each millimetre of wheel travel,
+  start at 100 kN/m and stiffen as they are pressed). The housing's top is then 0.50 m up, under
+  the back of the cabin, whose faces over it are 0.66 m up. The physics' links
   are drawn as dark rods, as on every car (the front arms and tie bars, the rear axle's
   four links, the rear springs and dampers), except the two front springs: the physics has
   them as rates at the ball joints with pickups 0.9 m up, and rods along them would stand
-  through the wings (`vehicles::VehicleMesh::hidden_links`; in no body mode, the
-  frame-only view included). From the chase camera the
-  axle and the exhaust are hidden by the tail; they show from low behind and when the car
-  is on its side.
+  through the wings (the file's `m7_springs_hidden`; in no body mode, the frame-only view
+  included).
 - The contact outline (`contact::CarShape`) has five pieces, the body and four wheel
   corners. Against walls, rails and other cars that leaves no gap under the tail: the
   body's box spans the whole footprint from the sills (0.14 m) up, below the axle. The
@@ -2655,15 +2648,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   as il Camoscio's), and the physics' underbody points are a few on the body, so
   a rock or a kerb's edge between the wheels that would catch the differential housing
   (about 0.17 m off the road) is not felt.
-- The cabin (`cars/paciosa/cabin.rs`) is an original interior. Estimates, none from a
-  drawing: seat base 0.16 m over a floor 0.20 m over the model's ground, the eyes 0.75 m
-  over the seat base (as la Peperina's cabin derives them), the wheel's diameter
-  (400 mm), the dials' sizes and places. The speedometer's and the rev counter's needles
+- The cabin, in her file, is an original interior. Estimates, none from a drawing: the
+  eyes 1.11 m over the model's ground (a floor 0.20 m up, a seat base 0.16 m over it and the
+  eyes 0.75 m over that, as la Peperina's cabin derives them), the wheel's diameter (406 mm),
+  the dials' sizes and places. The speedometer's and the rev counter's needles
   follow the sim; the fuel and temperature gauges are fixed (the sim has neither).
-  `the_road_shows_over_the_dashboard` measures where level road first shows from the
-  eyes, straight ahead: 7.9 m ahead for la Paciosa, limited by the bonnet's front edge
-  (the cabin's parts alone would allow 5.7 m), and 5.8 m for la Peperina, limited
-  by its scuttle.
+  `driver_view_tests` measures where level road first shows from the eyes, straight ahead:
+  8.3 m ahead, limited by the bonnet's front edge (the cabin's parts alone would allow 5.9 m).
 - Tyre pressures: `paciosa::k_radial` is the only thing in this car's tyre data that
   follows the pressure, and the tunable says so. The spring tunables hold the rates at
   the springs; `front_coilover.rate` and `rear_coilover.rate` are those times the lever

@@ -62,6 +62,29 @@ impl Seat {
         }
     }
 
+    /// How far a part reaches from its axis: a steering wheel's radius.
+    fn radius(&self, name: &str) -> f32 {
+        let turns = self.pivot(name);
+        let corners = self.faces(&[name]).into_iter().flat_map(|(_, t)| t);
+        corners.fold(0.0, |r, p| r.max(turns.along_and_off(p).1))
+    }
+
+    /// The knob of the gear lever: its highest point.
+    fn knob(&self) -> Vec3 {
+        let corners = self.faces(&["gear_lever"]).into_iter().flat_map(|(_, t)| t);
+        corners.fold(Vec3::ZERO, |a, p| if p.y > a.y { p } else { a })
+    }
+
+    /// The lever's lean in reverse and in the four gears, as the file has it: (forwards, to the
+    /// right) [degrees].
+    fn gate(&self) -> [(f64, f64); 5] {
+        let says = self.node("gear_lever").extras.as_ref().unwrap();
+        let gate = says[crate::model_extras::GATE].as_array().unwrap();
+        assert_eq!(gate.len(), 10);
+        let at = |i: usize| gate[i].as_f64().unwrap();
+        [0, 1, 2, 3, 4].map(|g| (at(2 * g), at(2 * g + 1)))
+    }
+
     fn faces(&self, names: &[&str]) -> Vec<Face> {
         for name in names {
             self.node(name);
@@ -276,12 +299,7 @@ fn the_buss_driver_fits() {
     assert!((0.20..0.36).contains(&roof), "{roof}");
 
     let wheel = seat.pivot("steering_wheel");
-    let mut radius = 0.0f32;
-    for (_, t) in seat.faces(&["steering_wheel"]) {
-        radius = t
-            .iter()
-            .fold(radius, |r, p| r.max(wheel.along_and_off(*p).1));
-    }
+    let radius = seat.radius("steering_wheel");
     assert!((wheel.at.z - eye.z).abs() < 1e-6 && wheel.axis.x < 0.0);
     // (Near flat: the column within 25 degrees of upright.)
     assert!(wheel.axis.y > 25f32.to_radians().cos(), "{}", wheel.axis);
@@ -299,9 +317,7 @@ fn the_buss_driver_fits() {
     println!("bus: roof {roof:.3} m over the eyes, rim {near:.3} m, cushion {cushion:.3} m up");
     assert!(near - cushion > 0.12, "{near} over {cushion}");
 
-    let lever = seat.faces(&["gear_lever"]);
-    let knob =
-        (lever.iter().flat_map(|(_, t)| *t)).fold(Vec3::ZERO, |a, p| if p.y > a.y { p } else { a });
+    let knob = seat.knob();
     assert!(
         knob.z > wheel.at.z + radius && knob.distance(eye) < 0.95,
         "{knob}"
@@ -460,14 +476,80 @@ fn nothing_flickers_in_the_bus() {
 /// second, back.
 #[test]
 fn the_buss_lever_leans_into_its_gears() {
-    let seat = Seat::of(CarKind::Bus);
-    let says = seat.node("gear_lever").extras.as_ref().unwrap();
-    let gate = says[crate::model_extras::GATE].as_array().unwrap();
-    let gate: Vec<f64> = gate.iter().map(|v| v.as_f64().unwrap()).collect();
-    let [reverse, first, second, third, fourth] =
-        [0, 1, 2, 3, 4].map(|g| (gate[2 * g], gate[2 * g + 1]));
-    assert_eq!(gate.len(), 10);
+    let [reverse, first, second, third, fourth] = Seat::of(CarKind::Bus).gate();
     assert!(first.0 > 0.0 && second.0 < 0.0 && third.0 > 0.0 && fourth.0 < 0.0);
     assert!(first.1 < 0.0 && second.1 < 0.0 && third.1 > 0.0 && fourth.1 > 0.0);
     assert!(reverse.0 < 0.0 && reverse.1 < second.1);
+}
+
+/// La Paciosa's road is well in view over the dashboard and the bonnet: from the driver's eyes,
+/// straight ahead, a level road shows from 8.3 m ahead of the eyes on (6.1 m ahead of the front
+/// bumper), and what hides the nearer road is the bonnet's front edge. The dashboard, the dials
+/// and the steering wheel stay under that line with room: alone they would show the road from
+/// 5.9 m, over the wheel's rim. The test prints the figures.
+#[test]
+fn la_paciosas_road_shows_over_the_dashboard() {
+    let seat = Seat::of(CarKind::Paciosa);
+    let body = seat.faces(&["body"]);
+    let inside = [
+        "cabin",
+        "cabin_trim",
+        "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+    ];
+    let cabin = seat.faces(&inside);
+    let (d, p) = seat.road_first_seen(&[&body[..], &cabin[..]].concat());
+    let nose = (body.iter().flat_map(|(_, t)| t)).fold(f32::MIN, |a, q| a.max(q.x));
+    println!(
+        "la Paciosa: road first seen {d:.2} m ahead of the eyes ({:.2} m ahead of the front bumper), over {p:?}",
+        d - (nose - seat.eye.x)
+    );
+    assert!((7.0..9.0).contains(&d), "{d}");
+    assert!(p.x > 1.9, "{p:?}");
+    let (d_cabin, q) = seat.road_first_seen(&cabin);
+    println!("la Paciosa: the cabin alone {d_cabin:.2} m, over {q:?}");
+    assert!(d_cabin < d - 1.5, "{d_cabin} against {d}, at {q:?}");
+}
+
+/// La Paciosa's driver has room: the eyes on the left, under the roof with a head's height to
+/// spare; the wheel within reach in front of the chest, its rim's top under the eyes; the lever's
+/// knob within reach, right of the wheel; both dials facing the eyes.
+#[test]
+fn la_paciosas_driver_fits() {
+    let seat = Seat::of(CarKind::Paciosa);
+    let eye = seat.eye;
+    assert!(eye.z < 0.0, "left-hand drive");
+    for part in ["body", "cabin"] {
+        let roof = nearest(eye, Vec3::Y, &seat.faces(&[part]), false);
+        println!("la Paciosa: {part} {roof:.3} m over the eyes");
+        assert!((0.17..0.30).contains(&roof), "{part}: {roof}");
+    }
+    let wheel = seat.pivot("steering_wheel");
+    let radius = seat.radius("steering_wheel");
+    assert!((wheel.at.z - eye.z).abs() < 1e-6 && wheel.axis.x < 0.0 && wheel.axis.y > 0.0);
+    let reach = wheel.at.distance(eye);
+    assert!((0.45..0.65).contains(&reach), "{reach}");
+    assert!(wheel.at.y + radius < eye.y - 0.08);
+    let knob = seat.knob();
+    assert!(
+        knob.z > wheel.at.z + radius && knob.distance(eye) < 0.80,
+        "{knob}"
+    );
+    for needle in ["needle_speed", "needle_revs"] {
+        let dial = seat.pivot(needle);
+        let faces = dial.axis.dot((eye - dial.at).normalize());
+        assert!(faces > 0.98, "{needle}: {faces}");
+    }
+}
+
+/// La Paciosa's lever leans the right way in each of the four gears and in reverse: first and
+/// second on the driver's side, third and fourth beside them, the odd gears forwards; reverse out
+/// beyond fourth.
+#[test]
+fn la_paciosas_lever_leans_into_its_gears() {
+    let [reverse, first, second, third, fourth] = Seat::of(CarKind::Paciosa).gate();
+    assert!(first.0 > 0.0 && second.0 < 0.0 && third.0 > 0.0 && fourth.0 < 0.0);
+    assert!(first.1 < 0.0 && second.1 < 0.0 && third.1 > 0.0 && fourth.1 > 0.0);
+    assert!(reverse.1 > fourth.1);
 }

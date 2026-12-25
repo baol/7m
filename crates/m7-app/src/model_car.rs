@@ -1310,6 +1310,13 @@ mod tests {
         DrivenCar::new(kind, &f)
     }
 
+    /// A car's file without its markers (`Marker`), for the tests that put their own in.
+    fn unseated(kind: CarKind) -> glb::Scene {
+        let mut s = driven_scene(kind);
+        glb::take_out(&mut s, &figures::is_mark);
+        s
+    }
+
     /// The car drawn from `s`, in palette colour `paint` (None: its own option's).
     fn from_file(kind: CarKind, s: &glb::Scene, paint: Option<usize>) -> App {
         drawn_from(made(kind, s).unwrap_or_else(|e| panic!("{e}")).0, paint)
@@ -1769,14 +1776,14 @@ mod tests {
             let mut q = w.query::<&SteeringWheelVis>();
             q.single(w).unwrap().centre
         };
-        let mut code = windowless_as(kind, DrawnAs::default());
+        let mut whole = from_file(kind, &driven_scene(kind), None);
         let mut s = driven_scene(kind);
         for says in s.nodes.iter_mut().filter_map(|n| n.extras.as_mut()) {
             let says = says.as_object_mut().unwrap();
             says.retain(|k, _| k != "m7_chassis_origin" && k != "m7_hidden");
         }
         let mut file = from_file(kind, &s, None);
-        same_car(&mut code, &mut file, true, "fewer extras");
+        same_car(&mut whole, &mut file, true, "fewer extras");
         for (name, key) in [
             ("needle_speed", DIAL_VALUES),
             ("needle_revs", DIAL_VALUES),
@@ -1791,7 +1798,7 @@ mod tests {
         let up = axes::vector([0.0, 0.05, 0.0]);
         let at = &mut node(&mut s, "steering_wheel").translation;
         *at = std::array::from_fn(|k| at[k] + up[k]);
-        let moved = steering(&mut from_file(kind, &s, None)) - steering(&mut code);
+        let moved = steering(&mut from_file(kind, &s, None)) - steering(&mut whole);
         assert!((moved - 0.05 * Vec3::Y).length() < 1e-5, "{moved}");
 
         // The node turned about all three axes (no symmetry of the wheel's), its mesh back.
@@ -1814,7 +1821,7 @@ mod tests {
                 .unwrap();
             v.into_iter().next().unwrap().mesh.unwrap()
         };
-        let (a, b) = (wheel(&mut code), wheel(&mut file));
+        let (a, b) = (wheel(&mut whole), wheel(&mut file));
         assert_eq!(corners_apart(&a, &b, 1e-5), 0);
         // (And the check can tell: the same wheel turned the wrong way.)
         let mut wrong = b;
@@ -2355,7 +2362,10 @@ mod tests {
     fn changing_cars_between_code_and_file() {
         let _lock = alone();
         let paciosa = made(CarKind::Paciosa, &driven_scene(CarKind::Paciosa));
-        let files = Registry::of(paciosa.unwrap_or_else(|e| panic!("{e}")).0);
+        let mut paciosa = paciosa.unwrap_or_else(|e| panic!("{e}")).0;
+        // (With her driver, as the game's own file is drawn where no other is given.)
+        paciosa.seat(&people()).unwrap_or_else(|e| panic!("{e}"));
+        let files = Registry::of(paciosa);
         let files = Some(&*Box::leak(Box::new(files)));
         let start = CarKind::Piera;
         let mut code = windowless_as(start, DrawnAs::default());
@@ -2390,8 +2400,7 @@ mod tests {
             said
         };
         let said = refused(&|s| {
-            let i = s.nodes.iter().position(|n| n.name == "wheel_rl").unwrap();
-            s.nodes.remove(i);
+            glb::take_out(s, &|n| n == "wheel_rl");
         });
         assert!(said.contains("wheel_rl"), "{said}");
 
@@ -2442,6 +2451,7 @@ mod tests {
         assert!(said.contains("\"camera_forward\" has faces"), "{said}");
         let said = refused(&|s| {
             let mesh = node(s, "body").mesh;
+            empty(s, "camera_back", kind.key(), [0.0; 3]);
             node(s, "camera_back").mesh = mesh;
         });
         assert!(said.contains("\"camera_back\" has faces"), "{said}");
@@ -2481,7 +2491,7 @@ mod tests {
     fn markers_are_read_and_not_drawn() {
         let _lock = lock();
         let kind = CarKind::Paciosa;
-        let plain = driven_scene(kind);
+        let plain = unseated(kind);
         let mut s = plain.clone();
         seat(&mut s, DRIVER);
         seat(&mut s, "passenger");
@@ -2556,7 +2566,7 @@ mod tests {
         let kind = CarKind::Paciosa;
         let root = kind.key();
         let tried = |edit: &dyn Fn(&mut glb::Scene)| {
-            let mut s = driven_scene(kind);
+            let mut s = unseated(kind);
             seat(&mut s, DRIVER);
             edit(&mut s);
             made(kind, &s)
@@ -2883,7 +2893,7 @@ mod tests {
     fn every_figure_sits_in_a_cars_file() {
         let _lock = lock();
         let kind = CarKind::Paciosa;
-        let mut s = driven_scene(kind);
+        let mut s = unseated(kind);
         SEATINGS
             .iter()
             .find(|s| s.car == "paciosa")
@@ -2937,7 +2947,7 @@ mod tests {
         let place = SEATINGS.iter().find(|s| s.car == "paciosa").unwrap();
         let people = people();
         let with = |data: serde_json::Value| {
-            let mut s = driven_scene(kind);
+            let mut s = unseated(kind);
             place.put_in(&mut s);
             seat(&mut s, "passenger");
             node(&mut s, &figures::seat(DRIVER)).extras = Some(data);
@@ -2981,7 +2991,7 @@ mod tests {
             assert!(said.contains(&o.name), "{said}");
         }
         refused(serde_json::json!({}), &[]);
-        let mut bare = made(kind, &driven_scene(kind)).unwrap().0;
+        let mut bare = made(kind, &unseated(kind)).unwrap().0;
         assert!(bare.seat(&people).unwrap().is_empty() && bare.sitting.is_empty());
     }
 
@@ -2997,7 +3007,7 @@ mod tests {
         std::fs::create_dir_all(&cars).unwrap();
         std::fs::create_dir_all(&folder).unwrap();
         let kind = CarKind::Paciosa;
-        let mut s = driven_scene(kind);
+        let mut s = unseated(kind);
         let file = cars.join("paciosa.glb");
         std::fs::write(&file, glb::write(&s)).unwrap();
         let refused = || crate::models::load(&dir).err().expect("taken");
@@ -3604,7 +3614,7 @@ mod tests {
     fn a_driver_is_drawn_and_its_head_hidden_from_its_eyes() {
         let _lock = lock();
         let kind = CarKind::Paciosa;
-        let plain = driven_scene(kind);
+        let plain = unseated(kind);
         let mut s = plain.clone();
         SEATINGS
             .iter()

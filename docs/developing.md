@@ -453,7 +453,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
-| `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); la Scheggia's, il Camoscio's and il Bus's are the game's own files, byte for byte; no window |
+| `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); la Scheggia's, il Camoscio's, la Paciosa's and il Bus's are the game's own files, byte for byte; no window |
 | `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
@@ -1051,8 +1051,8 @@ Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
 `--export-car` write one. The files hold what the game draws, so they are written again
 after a model changes; the same build writes the same bytes. Each file gets one printed
 line: nodes, materials, triangles, bytes, bounds, and what was left out. La Scheggia, and il
-Camoscio and il Bus driven, are only in their files (`car_view::Body::File`): the export writes such a file
-as it is in the game, the driver's markers with it, and its line says so. The code is
+Camoscio, la Paciosa and il Bus driven, are only in their files (`car_view::Body::File`): the
+export writes such a file as it is in the game, the driver's markers with it, and its line says so. The code is
 `crates/m7-app/src/model_export.rs` (what is written) and `glb.rs` (the file format).
 
 - **Parked vehicles** (`parked/KIND.glb`) are the seven kinds of `vehicles.rs`, in one palette
@@ -1109,7 +1109,7 @@ Conventions:
 | `rod_shaft`, ... (`rod_` and a word; the export's are `rod_a`, `rod_b`, ...) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
 | `part_1`, ... | none now | a drawn part the exporter has no name for |
 
-A name that comes again takes `_2`, `_3` (`cabin_trim_2`: la Paciosa's instruments).
+A name that comes again takes `_2`, `_3` (`cabin_2`: the second glossy part of the bus's cabin).
 
 **Markers** say where figures go in a car. Each is a node without faces, and left and right are
 the figure's own. The file of a driven car must have `seat_driver` with `foot_l` and `foot_r`,
@@ -1156,7 +1156,7 @@ each must find. What the models have:
 | Model | Attachments |
 |---|---|
 | la Piera | `mirror_l`, two wipers |
-| la Paciosa | two mirrors; driven, two wipers and a `tailpipe` too |
+| la Paciosa parked | two mirrors (driven, from her file, she has none: her mirror is in the `body`) |
 | la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` |
 | la Peperina | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` |
 | bus | none (its mirrors are in the `body`; la Berta parked, built in code, has none either) |
@@ -1265,7 +1265,8 @@ mkdir -p my-models/parked && cp assets/models/parked/lepre.glb my-models/parked/
 7m --models my-models --show-vehicle paciosa,mustard --orbit 30,15,8
 ```
 
-The export options write the models built in code, and la Scheggia's, il Camoscio's and il Bus's files as the game has them (`--models` with one of them is refused;
+The export options write the models built in code, and la Scheggia's, il Camoscio's,
+la Paciosa's and il Bus's files as the game has them (`--models` with one of them is refused;
 `M7_MODELS` is not read there). `--replay`, `--where`, `--check-world`,
 `--merge-world`, `--ffb-test` and `--ffb-trace` draw nothing and do not read the models.
 `--selftest` draws nothing either, and before its verdict reads the game's own model files
@@ -1517,7 +1518,8 @@ Paint is put on by the materials' names, as on the parked kinds, and what else a
 with its colour's number stays as written: la Paciosa's vinyl roof, la Peperina's
 livery. In anthracite a cabin built in code has its painted metal dull, as it sorts the
 black trim out by its colour; from a file it keeps the gloss it was written with.
-`--export-car` writes the colour of a tool run, or the file's own for la Scheggia, il Camoscio and il Bus.
+`--export-car` writes the colour of a tool run, or the file's own for la Scheggia,
+il Camoscio, la Paciosa and il Bus.
 
 ### The cars made in Blender
 

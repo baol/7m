@@ -3,8 +3,8 @@
 //! strain-coloured frame from `deformed_nodes` / `tube_strain` (the roadster's spaceframe, the
 //! others' unibody as its equivalent beam frame).
 //!
-//! The roadster, the hatchback 4x4 and the bus are drawn from their model files alone
-//! (`Body::File`, `model_car`); the other cars have a body and a cabin in code too (`Body::Vehicle`).
+//! The roadster, the hatchback 4x4, the saloon and the bus are drawn from their model files
+//! alone (`Body::File`, `model_car`); the other cars have a body and a cabin in code too (`Body::Vehicle`).
 
 use crate::camera::{CamState, MainCamera};
 use crate::figure::LimbRule;
@@ -1508,9 +1508,9 @@ mod tests {
     /// meets nothing drawn at all, the outside shows through the metal. (A housing of the
     /// body's that stands a little into the cabin in front of a lining is crossed from
     /// behind too, and is no hole.) Every ray of a 1600 x 900 picture's 10 pixel grid, for
-    /// every car drawn from a vehicle model, and il Camoscio from its file (the roadster is its
-    /// frame and panels; the bus's cabin has its own test in every direction, the turned eye
-    /// among its eyes).
+    /// every car drawn from a vehicle model, and il Camoscio and la Paciosa from their files
+    /// (the roadster is its frame and panels; the bus's cabin has its own test in every
+    /// direction, the turned eye among its eyes).
     #[test]
     fn looking_back_no_cabin_is_see_through() {
         use crate::cars::CarKind;
@@ -1550,26 +1550,25 @@ mod tests {
             let metal = body.iter().zip(bright).filter(|(_, b)| !b).map(|(t, _)| *t).collect();
             [body, metal, tris(&vm.glass), tris(cab)]
         };
-        // (From a car's file: the same, by the names of its nodes and materials.)
+        // (From a car's file: the same, by the names of its nodes and materials, and the eyes.)
         let filed = |kind: CarKind| {
             let s = crate::glb::read(crate::model_files::car(kind));
+            let eye = s.nodes.iter().find(|n| n.name == "camera_forward").unwrap();
+            let eye = Vec3::from(crate::glb::axes::vector_back(eye.translation));
             let of = |which: &dyn Fn(&str) -> bool| crate::glb::faces(&s, which);
             let all = |v: Vec<(usize, [Vec3; 3])>| v.into_iter().map(|(_, t)| t).collect::<Vec<_>>();
             let body = of(&|n| n.starts_with("body") || crate::model_contract::attachment(n));
             let bright = |m: usize| s.materials[m].name.starts_with("chrome");
             let metal = body.iter().filter(|(m, _)| !bright(*m)).map(|(_, t)| *t).collect();
-            [all(body), metal, all(of(&|n| n.starts_with("glass"))), all(of(&|n| n.starts_with("cabin")))]
+            let [glass, cab] = ["glass", "cabin"].map(|part| all(of(&|n| n.starts_with(part))));
+            (kind, [all(body), metal, glass, cab], eye)
         };
         // (the car, its body, its metal, its glass and its cabin, the eyes in the model's frame)
         let (piera, _) = vehicles::build_driven_piera(0);
         let (peperina, peperina_cab) = vehicles::build_driven_peperina(0);
-        let paciosa = vehicles::build_driven_paciosa(0);
         let cars = [
-            (
-                CarKind::Camoscio,
-                filed(CarKind::Camoscio),
-                Vec3::from_array(CarKind::Camoscio.camera().eye),
-            ),
+            filed(CarKind::Camoscio),
+            filed(CarKind::Paciosa),
             (
                 CarKind::Piera,
                 built(&piera, &crate::piera_cabin::cabin(paint)),
@@ -1579,11 +1578,6 @@ mod tests {
                 CarKind::Peperina,
                 built(&peperina, &peperina_cab),
                 crate::peperina_cabin::EYE_MODEL,
-            ),
-            (
-                CarKind::Paciosa,
-                built(&paciosa, &crate::cars::paciosa::cabin::cabin()),
-                crate::cars::paciosa::cabin::EYE_MODEL,
             ),
         ];
         // A lining may lie a little beyond the skin it lines (the 4x4's trims lean out
@@ -1641,24 +1635,21 @@ mod tests {
                 worst.push((kind, e, open.len()));
             }
         }
-        // What is left, as ceilings (rays of 14,400; measured on 22 December 2026, each
-        // with a little room). The 4x4, from its file, is closed all the way round. The cup keeps 11
-        // rays: thin seams where its rear pillars' linings meet and along the glass's
-        // foot. The saloon keeps 23: seams where the door linings end at the rear arch
-        // and along the door tops. The city car keeps 129, along the edges of its
-        // windows, most at the wide rear one: its panes stand off the shell (10 mm at
-        // the back) and the eye sees past a pane's edge between it and the shell. Half-way
-        // through the turn the eye passes the front cabins' own seams (pillar feet, door
-        // tops), which the forward view never shows: 234, 29 and 81 rays, in
-        // passing. A lining that comes apart shows as hundreds more (the cup's tail
-        // alone was 495, the city car's shelf 1240).
+        // What is left, as ceilings (rays of 14,400; measured in December 2026, each with a
+        // little room). The 4x4 and the saloon, from their files, are closed all the way
+        // round. The cup keeps 11 rays: thin seams where its rear pillars' linings meet and
+        // along the glass's foot. The city car keeps 129, along the edges of its windows, most
+        // at the wide rear one: its panes stand off the shell (10 mm at the back) and the eye
+        // sees past a pane's edge between it and the shell. Half-way through the turn the eye
+        // passes the front cabins' own seams (pillar feet, door tops), which the forward view
+        // never shows: 234 rays in the city car and 29 in the cup, in passing. A lining that
+        // comes apart shows as hundreds more (the cup's tail alone was 495, the city car's
+        // shelf 1240).
         let ceiling = |kind: CarKind, e: f32| match (kind, e == 1.0) {
-            (CarKind::Camoscio, _) => 2,
+            (CarKind::Camoscio | CarKind::Paciosa, _) => 2,
             (CarKind::Peperina, true) => 16,
-            (CarKind::Paciosa, true) => 28,
             (CarKind::Piera, true) => 138,
             (CarKind::Peperina, false) => 36,
-            (CarKind::Paciosa, false) => 90,
             _ => 245,
         };
         for (kind, e, n) in worst {
@@ -2456,18 +2447,22 @@ mod tests {
         assert!(camber[1] - camber[0] > 1.0, "{camber:?}");
     }
 
-    /// The saloon as drawn: four wheels at the physics' poses in every frame of a drive
-    /// (pulling away, up through its gears, a turn, a stop), the rigid axle with its
+    /// The saloon as drawn from its file: four wheels at the physics' poses in every frame of
+    /// a drive (pulling away, up through its gears, a turn, a stop), the rigid axle with its
     /// differential housing between the rear wheel centres, its body on the chassis at
     /// the physics' ride height (the model's frame on the physics' wheel centres), the
-    /// cabin's eye where `paciosa_cabin::eye` says; the thin-rimmed wheel turns with the
+    /// cockpit camera's eye where the file has it; the thin-rimmed wheel turns with the
     /// steering (lock to lock what the steering gear gives: 4 turns), its two dials'
     /// needles (`DialNeedle`) show the engine speed to 7000 rpm and the road speed to
     /// 200 km/h.
     #[test]
     fn paciosa_drawn_where_physics_says() {
-        use crate::cars::paciosa_cabin as sc;
         let mut app = app(CarKind::Paciosa);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Paciosa));
+        let place = |name: &str| {
+            let n = file.nodes.iter().find(|n| n.name == name).unwrap();
+            Vec3::from(crate::glb::axes::vector_back(n.translation))
+        };
         {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -2484,24 +2479,20 @@ mod tests {
             assert_eq!(q.iter(w).count(), 1);
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
-            let off = sw.centre - sc::wheel_place().0;
+            let off = sw.centre - place("steering_wheel");
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Paciosa).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = sc::model_offset();
-            assert!((off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0, "{off:?} {o:?}");
-            assert!((o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004, "{o:?} {want:?}");
+            let o = assets_of(w).offset;
+            assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
+            assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
             // The body's height: the model's ground within 25 mm of the road under the
             // settled car (the physics' loaded wheel centres against the model's 0.295 m).
-            let ground = pose.translation.vector.y as f32 + o[1];
+            let ground = pose.translation.vector.y as f32 + o.y;
             println!("la Paciosa: model offset {o:?}, the model's ground {:.1} mm over the lot", ground * 1000.0);
             assert!(ground.abs() < 0.025, "{ground}");
-            let eye = Vec3::from_array(sc::eye()) - Vec3::new(o[0], o[1], 0.0);
-            assert!((eye - sc::EYE_MODEL).length() < 1e-6);
-            // The camera's eye is the cabin's.
-            assert_eq!(CarKind::Paciosa.camera().eye, sc::eye());
             // The links not drawn are the front springs, found by what they are: the
             // only links from pickups high in the wings (over 0.8 m, ahead of the
             // cabin), one a side.
@@ -2514,8 +2505,19 @@ mod tests {
             let springs: Vec<usize> = (0..links.len())
                 .filter(|&k| ends(k).iter().any(|p| p.y > 0.8 && p.x > 1.0))
                 .collect();
-            assert_eq!(springs, crate::vehicles::build_driven_paciosa(0).hidden_links);
+            assert_eq!(springs.len(), 2);
             assert!(ends(springs[0])[0].z * ends(springs[1])[0].z < 0.0, "one a side");
+            let all = links.len();
+            let mut q = w.query::<&LinkRod>();
+            let drawn: Vec<usize> = q.iter(w).map(|l| l.0).collect();
+            let missing: Vec<usize> = (0..all).filter(|k| !drawn.contains(k)).collect();
+            assert_eq!(springs, missing);
+            // (The car table's eye, which stands in where no car is drawn, is the file's.)
+            let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
+            let eye = q.single(w).unwrap().at;
+            assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
+            let table = Vec3::from_array(CarKind::Paciosa.camera().eye);
+            assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut turned, mut max_rpm, mut max_kmh) = (0.0f32, 0.0f32, 0.0f32);
         let (mut travel, mut gears) = ([f32::INFINITY, f32::NEG_INFINITY], Vec::new());

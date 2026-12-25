@@ -36,8 +36,6 @@ pub use peperina::livery_by_name;
 // The full lock the input shaping is calibrated on, for every car.
 pub use scheggia::keys_base_lock_deg;
 #[cfg(test)]
-pub use paciosa::cabin as paciosa_cabin;
-#[cfg(test)]
 pub use test_views::{
     piera_colour, piera_options_now, piera_sunroof_open, peperina_options_from_args, peperina_options_now,
     load_peperina_options_from, load_options_from, options_from_args, save_peperina_options_to,
