@@ -302,6 +302,14 @@ pub(crate) fn bits(o: &Obstacle) -> Vec<u64> {
 }
 
 
+/// The obstacles appended to `layout`, put in its grid.
+fn index(layout: &mut Layout) {
+    match &mut layout.grid {
+        Some(g) => g.add(&layout.obstacles),
+        None => layout.grid = Some(ObstacleGrid::build(&layout.obstacles)),
+    }
+}
+
 /// A tile's obstacles: its walls, buildings, rails and barriers (`Layout::road`) and its
 /// parked vehicles.
 fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
@@ -507,7 +515,7 @@ impl World {
         out
     }
 
-    /// The obstacles (with their bits) not yet in `layout`, added; the grid rebuilt.
+    /// The obstacles (with their bits) not yet in `layout`, added, to its grid too.
     /// Returns how many were added.
     fn add_obstacles(&self, layout: &mut Layout, obstacles: Vec<(Vec<u64>, Obstacle)>) -> usize {
         let mut idx = self.index.lock().unwrap();
@@ -518,9 +526,7 @@ impl World {
                 n += 1;
             }
         }
-        if n > 0 || layout.grid.is_none() {
-            layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
-        }
+        index(layout);
         n
     }
 
@@ -596,9 +602,7 @@ impl World {
                 }
             }
         }
-        if n > 0 {
-            layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
-        }
+        index(layout);
         n
     }
 
