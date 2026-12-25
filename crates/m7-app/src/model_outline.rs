@@ -20,7 +20,8 @@
 //! has put together in f32: a corner of a node that is turned (or moved with its parent) and
 //! lies within the last bits of a half millimetre could go either way.
 
-use crate::contact::CarShape;
+use crate::cones::CONE_BASE;
+use crate::contact::{CarShape, MAX_REACH};
 use crate::model_contract::{without_count, WHEELS};
 use crate::models::{ModelError, ModelFile, Node};
 use serde_json::Value;
@@ -198,10 +199,13 @@ fn front_edge(body: &[Tri], ahead: f64, left: f64, right: f64) -> Option<f64> {
 ///   underside, so that no place is in two boxes. A wheel that stands beside the body, or has a
 ///   marked node that reaches out of the body's box, keeps its height, as nothing else would
 ///   meet it; there the two boxes overlap by what is behind the body's flank.
-/// - The front lower edge is the lowest point of the contact body ahead of both front tyres
-///   and between their inner faces, faces cut there. (The cones use it ahead of the wheel
-///   corners, whose wings may reach further ahead than the tyres.) A body
-///   with nothing there has its underside for it.
+/// - The front lower edge is the lowest point of the contact body at the nose: no further behind
+///   its foremost point than a cone's base reaches from the cone's middle (`cones::CONE_BASE`),
+///   ahead of both front tyres and between their inner faces, faces cut there. The cones, which
+///   alone read it, have the nose's edge at the foremost point. A standing cone's flank leans in
+///   by no more than its base's radius from the ground to its tip, so what is further behind than
+///   that comes to the cone after the edge, however low it is. A body with nothing there has its
+///   underside for it.
 ///
 /// The error says everything that keeps the file from giving one.
 pub fn outline(f: &ModelFile, tyres: Option<[Tyre; 2]>) -> Result<CarShape, ModelError> {
@@ -338,13 +342,11 @@ pub fn outline(f: &ModelFile, tyres: Option<[Tyre; 2]>) -> Result<CarShape, Mode
     if !bad.is_empty() {
         return Err(refused(f, bad));
     }
-    let ahead = tyre[0].hi[0].max(tyre[1].hi[0]);
+    let ahead = (tyre[0].hi[0].max(tyre[1].hi[0])).max(mm(hull.hi[0] - CONE_BASE));
     let edge = front_edge(&body, ahead, tyre[0].hi[2], tyre[1].lo[2]).map_or(hull.lo[1], mm);
 
-    let mut shape = CarShape {
-        pieces: [(hull.lo[0], hull.hi[0], hull.lo[2], hull.hi[2], edge); 5],
-        piece_y: [(hull.lo[1], hull.hi[1]); 5],
-    };
+    let mut pieces = [(hull.lo[0], hull.hi[0], hull.lo[2], hull.hi[2], edge); 5];
+    let mut piece_y = [(hull.lo[1], hull.hi[1]); 5];
     for (i, b) in corner.into_iter().enumerate() {
         let b = b.rounded();
         let top = match hull.is_over(&tyre[i]) && !wing_out[i] {
@@ -358,8 +360,16 @@ pub fn outline(f: &ModelFile, tyres: Option<[Tyre; 2]>) -> Result<CarShape, Mode
                 hull.lo[1], WHEELS[i], b.lo[1]
             ));
         }
-        shape.pieces[i + 1] = (b.lo[0], b.hi[0], b.lo[2], b.hi[2], b.lo[1]);
-        shape.piece_y[i + 1] = (b.lo[1], top);
+        pieces[i + 1] = (b.lo[0], b.hi[0], b.lo[2], b.hi[2], b.lo[1]);
+        piece_y[i + 1] = (b.lo[1], top);
+    }
+    let shape = CarShape::new(pieces, piece_y);
+    if shape.reach > MAX_REACH {
+        bad.push(format!(
+            "a corner of its contact outline is {:.3} m from the chassis' origin: the contact \
+             search covers {MAX_REACH} m",
+            shape.reach
+        ));
     }
     match bad.is_empty() {
         true => Ok(shape),
@@ -446,23 +456,25 @@ mod tests {
     /// A body and four wheels, no marks: every figure, by hand.
     #[test]
     fn a_plain_file_gives_its_outline() {
-        let want = CarShape {
-            pieces: [
+        let want = CarShape::new(
+            [
                 (-1.5, 1.5, -0.75, 0.75, 0.125),
                 (0.75, 1.25, -0.563, -0.438, 0.0),
                 (0.75, 1.25, 0.438, 0.563, 0.0),
                 (-1.25, -0.75, -0.563, -0.438, 0.0),
                 (-1.25, -0.75, 0.438, 0.563, 0.0),
             ],
-            piece_y: [
+            [
                 (0.125, 1.25),
                 (0.0, 0.125),
                 (0.0, 0.125),
                 (0.0, 0.125),
                 (0.0, 0.125),
             ],
-        };
+        );
         assert_eq!(of(vec![a_body()]), want);
+        // (Its farthest corner: the body's, at the roof.)
+        assert_eq!(want.reach, (2.25f64 + 1.5625 + 0.5625).sqrt());
         // (Glass, a cabin and the like do not count; a body in two nodes does.)
         let others = vec![
             boxed("glass", [-9.0; 3], [9.0; 3]),
@@ -521,6 +533,7 @@ mod tests {
             let z = f64::from(z);
             want.pieces[i + 1] = (mm(x - 0.375), mm(x + 0.3125), z - 0.125, z + 0.125, 0.0);
             want.piece_y[i + 1] = (0.0, 0.625);
+            let want = CarShape::new(want.pieces, want.piece_y);
             assert_eq!(with, want, "wheel {i}");
         }
         // A body that is over the wheels' middle and not over the wing leaves it its height.
@@ -554,7 +567,7 @@ mod tests {
     /// One triangle from behind the tyres to the nose, falling to the outside: the edge is
     /// where the planes cut it, not at its corners.
     #[test]
-    fn the_front_edge_is_cut_at_the_tyres() {
+    fn the_front_edge_is_cut_at_the_nose_and_the_tyres() {
         let one = |t: [[f32; 3]; 3]| {
             let mut n = boxed("body_2", [0.0; 3], [1.0; 3]);
             n.mesh.pos = t.to_vec();
@@ -565,9 +578,15 @@ mod tests {
             .pieces[0]
                 .4
         };
-        // Rising 1 in 1 to the front from (1, 0.25): 0.5 at the tyres' front, 1.25.
+        // Rising 1 in 1 to the front from (1, 0.25) to a nose at 1.5: 0.58 a cone's radius,
+        // 0.17, behind it.
         assert_eq!(
             one([[1.0, 0.25, 0.0], [1.5, 0.75, 0.0], [1.5, 0.75, 0.25]]),
+            0.58
+        );
+        // To a nose at 1.375, nearer to the tyres than that: 0.5 at their front, 1.25.
+        assert_eq!(
+            one([[1.0, 0.25, 0.0], [1.375, 0.625, 0.0], [1.375, 0.625, 0.25]]),
             0.5
         );
         // Falling 1 in 1 to the right from (z 0, 0.75): 0.3125 at the tyre's inner face.
@@ -590,6 +609,37 @@ mod tests {
             one([[1.25, 0.25, 0.5], [1.5, 0.25, 0.5], [1.5, 0.75, 0.75]]),
             0.125
         );
+    }
+
+    /// A floor lower than the bumper is the front edge where a cone's radius from the nose reaches
+    /// it, and not where it stays further behind.
+    #[test]
+    fn a_floor_behind_the_nose_is_not_its_edge() {
+        let front = |floor_to: f32| {
+            of(vec![
+                boxed("body", [-1.5, 0.375, -0.75], [1.5, 1.25, 0.75]),
+                boxed("body_2", [-1.5, 0.125, -0.75], [floor_to, 0.375, 0.75]),
+            ])
+            .pieces[0]
+                .4
+        };
+        assert_eq!(front(1.3125), 0.375);
+        assert_eq!(front(1.34375), 0.125);
+    }
+
+    /// The contact search covers so much and no more: a larger car is refused.
+    #[test]
+    fn an_outline_beyond_the_contact_search_is_refused() {
+        let long = |half: f32| {
+            file(vec![boxed(
+                "body",
+                [-1.5, 0.125, -0.75],
+                [half, 1.25, 0.75],
+            )])
+        };
+        assert!(outline(&long(2.9375), None).unwrap().reach <= MAX_REACH);
+        let e = refusal(&long(3.0));
+        assert!(e.contains("the contact search covers 3.3 m"), "{e}");
     }
 
     /// The chassis' origin is taken off, in the file's axes (left, up, ahead), and a node's
@@ -765,9 +815,97 @@ mod tests {
         }
     }
 
+    /// What a car's file says of its outline, read another way (`glb::read`).
+    struct Measured {
+        /// The corners of the contact body's faces.
+        body: Vec<P>,
+        /// The box of each wheel with the wing marked for it.
+        corners: [Bounds; 4],
+        /// The front wheels alone, left and right.
+        front: [Bounds; 2],
+    }
+
+    impl Measured {
+        fn of(bytes: &[u8]) -> Measured {
+            let s = crate::glb::read(bytes);
+            let from = &s.nodes[0].extras.as_ref().unwrap()[ORIGIN];
+            let from = [0, 1, 2].map(|i| from[i].as_f64().unwrap() as f32);
+            let from = Vec3::from(crate::glb::axes::vector_back(from));
+            let points = |which: &dyn Fn(&str) -> bool| -> Vec<P> {
+                let all = crate::glb::faces(&s, which);
+                let at = |p: Vec3| (p - from).to_array().map(f64::from);
+                all.into_iter().flat_map(|(_, t)| t).map(at).collect()
+            };
+            let mark = |name: &str| {
+                let n = s.nodes.iter().find(|n| n.name == name).unwrap();
+                n.extras.as_ref().and_then(|e| e.get(CONTACT)?.as_str())
+            };
+            let around = |points: Vec<P>| {
+                (points.iter()).fold(Bounds::NONE, |b, p| b.and(Bounds { lo: *p, hi: *p }))
+            };
+            let corner = |i: usize| {
+                let wing = WHEELS[i].replace("wheel", "wing");
+                let its = |n: &str| n == WHEELS[i] || (n == wing && mark(n) == Some("corner"));
+                around(points(&its))
+            };
+            Measured {
+                body: points(&|n| match mark(n) {
+                    Some(m) => m == "body",
+                    None => n == "body" || n.starts_with("body_"),
+                }),
+                corners: std::array::from_fn(corner),
+                front: [0, 1].map(|i| around(points(&|n| n == WHEELS[i]))),
+            }
+        }
+
+        /// Whether `s` is it; its wheel corners too if they are `as_drawn`.
+        fn is(&self, s: &CarShape, as_drawn: bool, on: &str) {
+            // (Half a millimetre of rounding, and what an f32 leaves.)
+            let near = |a: f64, b: f64, what: &str| {
+                assert!(
+                    (a - b).abs() < 0.000_51,
+                    "{on}: {what} at {a}, drawn at {b}"
+                );
+            };
+            let (b, y) = (s.pieces[0], s.piece_y[0]);
+            let most = |k: usize, sign: f64| {
+                let along = self.body.iter().map(|p| sign * p[k]);
+                sign * along.fold(f64::MIN, f64::max)
+            };
+            near(b.0, most(0, -1.0), "the rear");
+            near(b.1, most(0, 1.0), "the nose");
+            near(b.2, most(2, -1.0), "the left side");
+            near(b.3, most(2, 1.0), "the right side");
+            near(y.0, most(1, -1.0), "the underside");
+            near(y.1, most(1, 1.0), "the top");
+            // (No corner of a face at the nose is under its edge.)
+            if as_drawn {
+                let [l, r] = &self.front;
+                let ahead = l.hi[0].max(r.hi[0]).max(b.1 - CONE_BASE) + 0.001;
+                let at_nose = |p: &&P| p[0] > ahead && p[2] > l.hi[2] && p[2] < r.lo[2];
+                for p in self.body.iter().filter(at_nose) {
+                    assert!(p[1] > b.4 - 0.000_51, "{on}: under the front edge at {p:?}");
+                }
+                for (i, c) in self.corners.iter().enumerate() {
+                    let (b, y) = (s.pieces[i + 1], s.piece_y[i + 1]);
+                    near(b.0, c.lo[0], WHEELS[i]);
+                    near(b.1, c.hi[0], WHEELS[i]);
+                    near(b.2, c.lo[2], WHEELS[i]);
+                    near(b.3, c.hi[2], WHEELS[i]);
+                    // (Or it ends at the body's underside.)
+                    if y.1 != s.piece_y[0].0 {
+                        near(y.1, c.hi[1], WHEELS[i]);
+                    }
+                }
+            }
+        }
+    }
+
     /// The game's own cars, on every tyre set they have: the outline that the game uses is what
-    /// the rule gives for the file, and it goes round what is drawn. Printed (`--nocapture`), the
-    /// table of the six cars.
+    /// the rule gives for the file, and it goes round what counts of what is drawn (la Piera's
+    /// cloth roof does not: closed, it stands 27 mm over her box). It is the file's also as
+    /// `glb::read` reads it, whose step from glTF's axes is not this module's. Printed
+    /// (`--nocapture`), the table of the six cars.
     #[test]
     fn the_games_cars_have_their_files_outlines() {
         eprintln!(
@@ -778,6 +916,7 @@ mod tests {
             let contract = crate::model_contract::driven(k);
             let f = crate::models::read(k.key(), crate::model_files::car(k), &contract).unwrap();
             let from = origin(&f).unwrap();
+            let again = Measured::of(crate::model_files::car(k));
             let sets = k.def().tyre_sets.as_ref();
             for set in 0..sets.map_or(1, |s| s.keys.len()) {
                 let mut p = k.params();
@@ -827,6 +966,7 @@ mod tests {
                 // Each corner's box holds its tyre: as fitted where the car is drawn so by sets,
                 // else as drawn.
                 let fitted = sets.and(k.def().drawn_tyre).map(|t| t(&p));
+                again.is(s, fitted.is_none(), &on);
                 if fitted.is_none() {
                     assert_eq!(*s, outline(&f, None).unwrap(), "{on}");
                 }

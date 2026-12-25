@@ -459,8 +459,8 @@ struct Touch {
 /// piece's lower edges inside the cone's flank. Pieces are boxes in the chassis frame with
 /// vertical sides, up to their top (`piece_y.1`); their lower edge is `piece_y.0`, and
 /// ahead of the front wheels' front (the front wheel pieces' `x1`) the front lower edge,
-/// the fifth figure (`contact::CarShape::pieces`): a front apron above the sills, with a step
-/// down to the sills' level behind it.
+/// the fifth figure (`contact::CarShape::pieces`, the drawn nose's): a front apron above the
+/// sills, with a step down to the sills' level behind it.
 fn car_touches(
     car: &CarKin,
     base: Vector3<f64>,

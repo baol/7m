@@ -16,7 +16,7 @@
 //! gives back no more work than it took in (see `resolve`). The physics owns the ground.
 
 use crate::changes::{At, Changes, Id, RailId, What};
-use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
+use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape};
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::Car;
 
@@ -27,18 +27,44 @@ use m7_physics::Car;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarShape {
     /// Each box from above, `(x0, x1, z0, z1, front)`. `front` is the front lower edge
-    /// (height): the lower edge of the part of the box ahead of the front wheels' front,
-    /// where a cone met nose-on touches (`cones`); the rest of the box reaches down to its
-    /// lower edge in `piece_y`, as for the world contacts, which use the vertical extents
-    /// only. On a wheel corner it is its own lower edge.
+    /// (height), drawn at the nose: the lower edge of the part of the box ahead of the front
+    /// wheels' front, where a cone met nose-on touches (`cones`, which alone read it); the rest
+    /// of the box reaches down to its lower edge in `piece_y`, as for the world contacts, which
+    /// use the vertical extents only. On a wheel corner it is its own lower edge.
     pub pieces: [(f64, f64, f64, f64, f64); 5],
     /// Each box's lower and upper edge. 0 is the ground under the tyres that the car's file is
     /// drawn with. A larger tyre lifts the car, and this frame with it, so its corner reaches
     /// below 0, down to the ground that it stands on.
     pub piece_y: [(f64, f64); 5],
+    /// How far the farthest corner of the boxes is from the chassis' origin [m]: whatever way
+    /// the car lies, nothing of it is farther out (`new`).
+    pub reach: f64,
 }
 
+/// The largest `CarShape::reach` that the contact search covers [m]; a car's file whose outline
+/// is larger is refused (`model_outline`). The grid lists what is within its margin of the
+/// origin (`ObstacleGrid::MARGIN`), and a contact in progress needs a little more than the
+/// reach: a guard rail gives about 1 m (`RAIL`), and a corner that far past the rail's line has
+/// the line at most the hypotenuse of the two from the origin.
+pub const MAX_REACH: f64 = 3.3;
+const _: () = assert!(
+    MAX_REACH * MAX_REACH + 1.0 <= ObstacleGrid::MARGIN * ObstacleGrid::MARGIN,
+    "the grid's margin is too small for the largest outline"
+);
+
 impl CarShape {
+    pub fn new(pieces: [(f64, f64, f64, f64, f64); 5], piece_y: [(f64, f64); 5]) -> CarShape {
+        let far = |a: f64, b: f64| (a * a).max(b * b);
+        let reach = (pieces.iter().zip(&piece_y))
+            .map(|(p, y)| (far(p.0, p.1) + far(y.0, y.1) + far(p.2, p.3)).sqrt())
+            .fold(0.0, f64::max);
+        CarShape {
+            pieces,
+            piece_y,
+            reach,
+        }
+    }
+
     /// How far ahead of the chassis' origin its foremost face is [m].
     pub fn nose(&self) -> f64 {
         self.pieces.iter().map(|p| p.1).fold(f64::MIN, f64::max)
@@ -935,26 +961,31 @@ fn obstacle_hits(
     sticks: &mut Vec<((u8, u32, u8), Stick)>,
     out: &mut Vec<Hit>,
 ) {
+    // Broad phase: a new contact is within the outline's reach of the origin. One in progress
+    // is followed as far as the grid lists obstacles (`MAX_REACH`).
+    let within = match old.iter().any(|e| e.0 .1 == oi) {
+        true => ObstacleGrid::MARGIN,
+        false => kin.shape.reach,
+    };
     let mut caps: [([f64; 2], [f64; 2], f64); 4] = [([0.0; 2], [0.0; 2], 0.0); 4];
     let (n, y) = match ob.shape {
         Shape::Circle { c, r } => {
-            if (c[0] - car_pos[0]).hypot(c[1] - car_pos[1]) > r + 3.0 {
+            if (c[0] - car_pos[0]).hypot(c[1] - car_pos[1]) > r + within {
                 return;
             }
             caps[0] = (c, c, r);
             (1, crate::layout::UNBOUNDED)
         }
         Shape::Segment { a, b, r, y } => {
-            // Broad phase: the car fits in a 2.2 m sphere around its origin.
-            if seg_dist(a, b, car_pos).0 > r + 2.5 {
+            if seg_dist(a, b, car_pos).0 > r + within {
                 return;
             }
             caps[0] = (a, b, r);
             (1, y)
         }
         Shape::Aabb { c, half } => {
-            if (car_pos[0] - c[0]).abs() > half[0] + 2.5
-                || (car_pos[1] - c[1]).abs() > half[1] + 2.5
+            if (car_pos[0] - c[0]).abs() > half[0] + within
+                || (car_pos[1] - c[1]).abs() > half[1] + within
             {
                 return;
             }
@@ -1450,7 +1481,6 @@ pub fn static_contacts(kin: &CarKin, layout: &Layout, out: &mut Vec<ContactForce
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::ObstacleGrid;
     use crate::layout::UNBOUNDED;
     use m7_physics::CarParams;
 
@@ -1709,6 +1739,87 @@ mod tests {
             touched > 100,
             "too few configurations with contacts: {touched}"
         );
+    }
+
+    /// Every car lying on either side touches a wall and a post where its outline is, all the way
+    /// round: with 1 cm of its farthest corner in that way in them, and not 1 cm short of them.
+    #[test]
+    fn a_car_on_its_side_touches_where_its_outline_is() {
+        use m7_physics::nalgebra::UnitQuaternion;
+        let quarter = std::f64::consts::FRAC_PI_2;
+        for kind in crate::cars::CarKind::ALL {
+            let shape = kind.shape();
+            let mut farthest = 0.0f64;
+            for turn in [-quarter, quarter] {
+                let pose = Isometry3::from_parts(
+                    Vector3::new(0.0, 1.0, 0.0).into(),
+                    UnitQuaternion::from_axis_angle(&Vector3::x_axis(), turn),
+                );
+                let kin = CarKin {
+                    pose,
+                    cg: pose * Point3::origin(),
+                    v: Vector3::zeros(),
+                    w: Vector3::zeros(),
+                    shape,
+                };
+                let corners: Vec<[f64; 2]> = (0..5)
+                    .flat_map(|i| piece_box(&kin, i))
+                    .map(|p| [p.x, p.z])
+                    .collect();
+                for deg in (0..360).step_by(5) {
+                    let (s, c) = f64::from(deg).to_radians().sin_cos();
+                    let out = |p: &[f64; 2]| p[0] * c + p[1] * s;
+                    let corner = (corners.iter())
+                        .max_by(|a, b| out(a).total_cmp(&out(b)))
+                        .unwrap();
+                    let far = out(corner);
+                    farthest = farthest.max(far);
+                    let r = 0.1;
+                    for (into, touches) in [(0.01, true), (-0.01, false)] {
+                        // (The wall's middle line, across the way; the post before the corner.)
+                        let d = far - into + r;
+                        let end = |t: f64| [d * c - t * s, d * s + t * c];
+                        let by = r - into;
+                        let wall = Shape::Segment {
+                            a: end(-10.0),
+                            b: end(10.0),
+                            r,
+                            y: UNBOUNDED,
+                        };
+                        let post = Shape::Circle {
+                            c: [corner[0] + by * c, corner[1] + by * s],
+                            r,
+                        };
+                        for shape in [wall, post] {
+                            let obstacles = vec![Obstacle {
+                                shape,
+                                kind: ObstacleKind::Wall,
+                            }];
+                            let layout = Layout {
+                                grid: Some(ObstacleGrid::build(&obstacles)),
+                                obstacles,
+                                ..Default::default()
+                            };
+                            let mut hits = Vec::new();
+                            static_contacts(&kin, &layout, &mut hits);
+                            assert_eq!(
+                                !hits.is_empty(),
+                                touches,
+                                "{kind:?} turned {turn:.2}, {deg} deg, its corner {far:.3} m out, \
+                                 {into} m into {shape:?}"
+                            );
+                        }
+                    }
+                }
+            }
+            eprintln!(
+                "{}: on its side it reaches {farthest:.3} m from the origin; its outline's reach \
+                 is {:.3} m",
+                kind.key(),
+                shape.reach
+            );
+            assert!(farthest <= shape.reach + 1e-9 && shape.reach <= MAX_REACH);
+        }
     }
 
     /// A body coming down onto a rail of 1 m pieces rests on its beam even while another

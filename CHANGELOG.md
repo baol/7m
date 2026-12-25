@@ -35,7 +35,7 @@
   a parked car of a kind the game drives comes from its car's file.
 - What a car touches walls, poles, guard rails, parked cars and cones with is now measured from
   its model: the bumpers, the sides and the nose's lower edge are where they are drawn, on
-  every car. For car modellers: a mark on a node (`m7_contact`) says whether a part counts as
+  every car, and a car on its side or its roof meets a wall as far out as it reaches. For car modellers: a mark on a node (`m7_contact`) says whether a part counts as
   the body, belongs to a wheel's corner or gives way, and a car's file must say where the
   chassis' origin is (`m7_chassis_origin`). Mirrors, number plates and mudflaps are nodes of their
   own and touch nothing; la Scheggia's rear wings are nodes too and belong to their wheels.

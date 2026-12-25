@@ -1630,8 +1630,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   flank leans back 18.8 degrees from the vertical. Each piece of the car's outline is a box
   from its lower edge (`CarShape::piece_y`: the body's sills or floor, the tyres from the
   ground) up, except ahead of the front wheels, where the body's lower edge is its front lower
-  edge (the fifth figure of the piece: the drawn body's lowest point there between the front
-  tyres' inner faces). The outline is measured from the car's model file ("The contact
+  edge (the fifth figure of the piece: the drawn body's lowest point within
+  0.17 m of the nose, the radius of the cone's base, between the front tyres' inner faces). The outline is measured from the car's model file ("The contact
   outline" below). It meets the cone with a face (a rim point or the tip inside the box,
   pushed out through the nearest side or the underside) or with a lower edge on the flank (the
   flank's normal at the edge's deepest point). A bumper edge above the base therefore presses
@@ -4759,6 +4759,12 @@ reach of the side roads).
     narrower or lower than its widest and highest parts (a roof narrower than the waist, la
     Scheggia's roll hoop over an open cockpit) is met as if it filled the box. A mirror or a
     number plate that is a node of its own gives way: it touches nothing.
+  - *The search.* An obstacle is looked at when it is within the outline's reach of the
+    chassis' origin: the distance of the farthest corner of the five boxes, in three
+    dimensions, so that a car on its side or its roof meets a wall where its boxes do. A
+    contact in progress is followed for the whole margin of the obstacles' grid (3.5 m), as a
+    rail that has given way is further off than it was. An outline that reaches further than
+    the grid allows for (3.3 m) is refused with its file.
   - *Force law.* Each contact is a car piece face (`CarShape`, faces front / rear /
     sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
     crush + permanent rail deflection + elastic part; normal force = stiffness x elastic
