@@ -867,14 +867,12 @@ fn first_opened(globe: Res<Globe>, made: Option<Res<GlobeImage>>) -> bool {
     globe.open && made.is_none()
 }
 
-/// A side's name on the switch, with the format of the bricks its source holds (none with
-/// no bricks there): "online (v10)".
-fn side_name(side: Side, format: Option<&str>) -> String {
-    let name = match side {
+/// A side's name on the switch.
+fn side_name(side: Side) -> &'static str {
+    match side {
         Side::Local => "this machine",
         Side::Online => "online",
-    };
-    format.map_or(name.into(), |f| format!("{name} ({f})"))
+    }
 }
 
 /// The first reading of the side the globe starts on.
@@ -1306,11 +1304,9 @@ fn setup(
                 .with_children(|l| {
                     l.spawn(words("bricks:"));
                     for side in [Side::Local, Side::Online] {
-                        // (making a side's reader asks nothing of the network)
-                        let format = crate::globe_world::reader_of(side).ok().and_then(|r| r.format());
                         l.spawn((
                             SideWord(side),
-                            words(&side_name(side, format.as_deref())),
+                            words(side_name(side)),
                             Node {
                                 padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
                                 border_radius: BorderRadius::all(Val::Px(4.0)),
@@ -2955,23 +2951,6 @@ mod tests {
         Arc::new(crate::globe_world::Fetched(Arc::new(f)))
     }
 
-    /// The switch names each side with the format its source holds: an address's by its
-    /// version folder, a zip's as scene bricks, and none where there are no bricks. (A folder
-    /// of scene bricks: `a_jump_lands_on_the_ground_of_the_side_shown`.)
-    #[test]
-    fn the_switch_names_each_side_s_format() {
-        use crate::world_fetch::Source;
-        let dir = std::env::temp_dir().join(format!("m7-globe-format-{}", std::process::id()));
-        let of = |s: Source| side_name(Side::Online, reader(s, &dir).format().as_deref());
-        assert_eq!(of(Source::Http("http://127.0.0.1:9/world/v10".into())), "online (v10)");
-        assert_eq!(of(Source::Http("http://127.0.0.1:9/world/v11/".into())), "online (v11)");
-        assert_eq!(of(Source::Zip(dir.join("pack.zip"))), "online (v11)");
-        std::fs::create_dir_all(dir.join("v10")).unwrap();
-        assert_eq!(of(Source::Folder(dir.join("v10"))), "online (v10)");
-        assert_eq!(side_name(Side::Local, None), "this machine");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// The globe's camera sees nothing of the world: the ground, the sea and everything else
     /// spawned as a mesh, the painted skies and what the views draw are on other layers, the
     /// globe open or closed, on either side.
@@ -3017,8 +2996,6 @@ mod tests {
             assert!(w.resource::<GlobeTiles>().disk.contains(&Cell::of_latlon(at[0], at[1], TILE)));
             let home = w.resource::<Source>().reader.as_ref().unwrap().home().unwrap();
             assert_eq!(home, roots[k]);
-            let format = w.resource::<Source>().reader.as_ref().unwrap().format();
-            assert_eq!(format.as_deref(), Some(m7_scene::bricks::FOLDER), "by the bricks in it");
             start(&mut sim, &home, at).unwrap();
             assert!(apart(standing(&mut sim).unwrap(), at) < ROAD_REACH);
             let open = sim.world.clone().unwrap();

@@ -38,18 +38,35 @@
 - The globe opens while you drive: Cmd-G (Ctrl-G on Windows and Linux; you can change the
   key), or **Globe** in the touch menu. During a timed run it stays shut, as the scene does.
   A plate on it, this machine | online, or Space, switches between the bricks on this
-  computer and the online ones, each named with its format (v10, v11); the car moves to the
+  computer and the online ones; the car moves to the
   other ground when you drive to a place there. The challenges' rings are those the side
   shown has a run for. On a touch screen it is dragged, zoomed and tapped, with buttons for
   Drive there and Close. Known limits: with no network, scene bricks read from the cache are
   not said to be possibly out of date; with `--watch-challenges` the rings follow an edited
   file at the next start.
-- A folder of scene bricks in `assets/world/v11` is found as this machine's world, as
-  `assets/world/v10` is.
+- A folder of scene bricks in `assets/world/v11` is found as this machine's world.
 - The globe is drawn alone: over a road scene the driven ground and the sea no longer lie across
   it.
 - Esc closes the globe again (it did nothing), and notes taken over the globe leave the game
   held still under it.
+- The globe shows the ground of the new scene bricks close in: pictures from straight above
+  with the fields, roads, roofs, lakes and the sea, out to the edge of every brick, and the
+  lot's deck. `7m --bake-top DIR` makes them for a folder of bricks (`--top-picture` says how
+  they are written); a folder without them still opens, its bricks plain.
+- Ground no map covers has the same colours beyond a scene's edge as inside it, and all
+  ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
+  straight line and grey beyond it.
+- The world scene (beta) reads the new scene bricks (v11) online: `--scene world`, `--globe`
+  and `--baked-url` with a bucket's address open the bucket's `v11/`. The older bricks (v10)
+  are no longer read, and an address or a folder of them is refused with a plain message. What
+  an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
+  game's data folder.
+- From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
+  the world scene where the coast road's bricks are in the same folder. Any scene whose far
+  view reaches the sea now has one.
+- In the world scene G puts the car on level road at Cefalù (29 m from where it stood) and
+  at Sarro on Etna, and no longer stops at Zafferana Etnea, where the road is steep right at
+  the end barrier.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
   open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
@@ -78,8 +95,7 @@
   other the screen names the place and says its ground is being loaded.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
-  drew it straight. Nothing changes in the driving. (In a world scene in the
-  older format v10 the rails are drawn straight until it is baked again.)
+  drew it straight. Nothing changes in the driving.
 - A replay shows the place as it was at that moment: guard rails straight before the hit that
   bent them, of the tyre marks still kept only those laid by then, and knocked cones where they last lay still.
 - In scenes baked from now on, signs, guard rails, barriers, lamps and trees stand on the

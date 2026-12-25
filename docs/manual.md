@@ -1193,9 +1193,9 @@ of the scenes of G and of the touch menu for that run. It is
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
 Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
-world` starts in the Busa (a folder or zip of scene bricks: in the first scene it holds), and a jump from the globe opens the area of the place you
-chose. The bricks are downloaded as you drive and kept on this computer (in
-`scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
+world` starts in the first of them its index names (in
+Sicily), and a jump from the globe opens the area of the place you chose. The bricks are downloaded as you drive and kept on this computer (in
+`scenes/world` of the data folder, 4 GB at most for each version of the bricks); `--baked-url` names another place to take
 them from, an address, a folder or a zip of scene bricks (the environment variable `M7_WORLD` does the same, and
 the option wins). If the car reaches ground not read yet, the game stands still until it
 is there, and after a second a line on the screen says it is reading the ground. A brick
@@ -1243,8 +1243,8 @@ nearest road among those read, or onto the ground at the place; a station, or a 
 a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
-of another version of the bricks (`.../v9`) is refused at the start with the version this
-build reads (`v10`).
+of another version of the bricks (`.../v10`) is refused at the start with the version this
+build reads (`v11`).
 
 The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
 the touch menu opens it over the game, which waits under it, and the same key closes it;
@@ -1252,16 +1252,16 @@ the touch menu opens it over the game, which waits under it, and the same key cl
 the screen says why. Drag (or the
 arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
-it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
+it shows a map of the bricks, pictures of the ground from straight above (where the pack or
+the download has them; its bricks are plain squares otherwise); click a place on it and press Enter, and the view dives onto
 the place and comes down behind the car on the nearest road. Every challenge on the earth
 whose run is in the world has a gold ring at its start box, named beside it close in;
 click inside the ring and press Enter, and the car lands in the box itself, facing the
 way the run goes. The help
 card (H) lists these keys under GLOBE (BETA).
 
-The plate at the top left, **this machine | online**, says which bricks the globe shows,
-each with its format (`online (v10)`); a click on it or Space shows the other ones. **This machine** is the folder or zip the game
-was given, or a baked world put in `assets/world`; with neither it says "no bricks on this
+The plate at the top left, **this machine | online**, says which bricks the globe shows;
+a click on it or Space shows the other ones. **This machine** is the folder or zip the game was given, or a baked world put in `assets/world`; with neither it says "no bricks on this
 machine". **Online** is the address the game was given, or the bricks this version of the game
 reads from the network. The globe starts on the side the game reads already. The switch
 changes the globe alone: the car stays on the ground it is on until you drive to a place,
@@ -1279,9 +1279,7 @@ the dent where you hit, the beam pushed back from the road and its posts with it
 out along the rail to both sides. Every car meets the rail where the last one left it, and
 a second hit in the same place pushes it further. Rails stay bent for the whole drive,
 through R, a reset, another car and the start of a run; they are straight again when you
-change scene. A replay shows them as they were at its moment: straight before the hit. In a
-world scene in the older format v10 (in the top right corner, "world" and "format v10") the rails bend for
-the car in the same way but are drawn straight until it is baked again.
+change scene. A replay shows them as they were at its moment: straight before the hit.
 
 ## Stone streets
 

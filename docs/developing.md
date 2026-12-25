@@ -189,7 +189,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
-- Scene bricks, format v11 (on trial beside `v10`; design note
+- Scene bricks, format v11 (what the game reads; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --scene NAME` bakes
   the scene pack's file and, beside it, its ground as measured (`NAME.heights`); the two
   are what the bricks are cut from, so the pack and the bricks are one bake. To bake a few
@@ -234,7 +234,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   read back, each level-15 picture built from the bricks equal to the stored one, with
   the build times. `M7_WORLD=OUT_DIR/v11` drives one;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
-  `M7_WORLD=http://localhost:8000/v11`), downloaded into the cache as the bucket's `v10/`.
+  `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
   `cargo test --release -p m7-app -- --ignored why_pictures_differ` (with `M7_SCENES`
   holding the area, `M7_DIAG_V10` its reference bake, and `M7_DIAG_V11`
   its bricks) names, for each level-15 picture built from a brick that differs from the
@@ -281,10 +281,10 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   `M7_WORLD=DIR cargo test --release -p m7-app chunk_read_cost -- --ignored --nocapture`
   prints what reading and drawing every chunk costs on the machine it runs on.
 - `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
-  folder or an address, read in its `v10/`), else `assets/world/v10/` (git ignores it; `assets/world/v11/` of scene bricks when that is the one there),
-  else the bucket with its cache in `scenes/world/v10/` of the user data folder
-  (`world_store`, `world_view`). One area at a time is open, on its own frame (the Busa
-  first, when the folder holds it); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
+  folder or an address, read in its `v11/`), else `assets/world/v11/` (git ignores it),
+  else the bucket's `v11/` with its cache in `scenes/world/v11/` of the user data folder
+  (`world_store`, `world_view`). One area at a time is open, on its own frame (the
+  index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in. `cargo test --release -p m7-app world_store` (with
   `M7_WORLD` and `M7_SCENES` set) drives the store through 6 km of the Busa and checks the
   ground felt against the whole area's, bit for bit.
@@ -322,13 +322,14 @@ colour where they are in the cloud and in another where they are on this machine
   (`<level>/<token>.<sum>.top.m7p`, listed for each directory in `5/<token>.top.m7l`).
   `7m --bake-world` makes them; `7m --bake-top DIR` adds them to a folder baked before
   (the Busa: 46 MB, 5 s); `7m --check-world` checks them; `scripts/publish-world.sh`
-  uploads them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
+  uploads them. Of scene bricks they lie in `osm/`, drawn from the bricks by `7m --bake-top
+  DIR`, and `--check-bricks` checks them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
   top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
 - What exists is read in the background from one of two sources, every area of it. The
   globe starts on the one the game drives the world scene
   from (`world_fetch`: `--baked-url` or `M7_WORLD`, a folder or an http(s) address; else a
   baked world in `assets/world`; else the bucket of `packaging/world.txt`, with its cache
-  in `scenes/world/v10` of the user data folder). Its switch (Space, or a click) goes to the other
+  in `scenes/world/v11` of the user data folder). Its switch (Space, or a click) goes to the other
   side (`world_fetch::Side`, `side`): this machine's is the folder or zip given, else
   `assets/world`; the online one the address given, else the bucket. `M7_GLOBE_SOURCE=local`
   or `online` starts it on that side, for a picture. A side is read once in a run (again
@@ -353,14 +354,17 @@ colour where they are in the cloud and in another where they are on this machine
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
 - Fetching and publishing ([world-publishing.md](world-publishing.md)): `Fetcher::get`
-  gives an object by its name under the folder of the map format (`v10/`), from
+  gives an object by its name under the scene bricks' folder (`v11/`), from
   `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), else from the bucket
-  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v10/`
+  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v11/`
   in the user data folder. `cargo test
   --release -p m7-app world_fetch` runs it against a local server;
   `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
   -- --ignored --nocapture` fetches every object of a baked folder through it.
-  `scripts/publish-world.sh [--dry-run] OUT_DIR` publishes one area's bake into the
+  `7m --check-bricks DIR` checks that a folder of scene bricks is whole.
+  `scripts/publish-world.sh [--dry-run [--public]] DIR` publishes it into the bucket's
+  `v11/` (DIR is the whole set to be online; `--dry-run --public` says what would go up
+  without any credentials). Given a bake of the older objects it publishes that area into the
   bucket's `v10/` beside the areas there (Cloudflare R2, `rattonero-gt`; its public access
   and CORS are set in Cloudflare's dashboard): the bucket's directories fetched and merged
   with the area's (`7m --merge-world ... --directories-only`), the objects it lacks
@@ -454,14 +458,16 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
-| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)); an empty folder makes a pack of its own, a world folder takes it as one more region (area `lot`), or as one more brick of the region that already holds bricks in its level-5 cell, in that region's frame (the coast-and-Busa pack: the Busa's; see [world-publishing.md](world-publishing.md#5-the-game-and-the-bucket)). Bake it last: a scene whose far field reaches the lot's level-5 cell is refused in a folder where the lot is already a region of its own. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
+| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)); an empty folder makes a pack of its own, a world folder takes it as one more region (area `lot`), or as one more brick of the region that already holds bricks in its level-5 cell, in that region's frame (the coast-and-Busa pack: the Busa's; see [world-publishing.md](world-publishing.md#5-the-game-and-the-bucket)). Bake it last of the bricks, and the globe's pictures after it (`--bake-top`): a scene whose far field reaches the lot's level-5 cell is refused in a folder where the lot is already a region of its own. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
+| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above and licences |
 | `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
-| `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
+| `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes the older format's itself; a folder of scene bricks gets them from this option, run last) |
+| `--top-picture HOW` | with `--bake-top` on scene bricks: `lossless` or `jpeg:QUALITY`, then `,SIDE` for a smaller side; default `jpeg:75,512` (see [world-publishing.md](world-publishing.md), 2.7) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); no window |
 | `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |

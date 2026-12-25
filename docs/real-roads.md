@@ -189,7 +189,8 @@ each node (straight through roundabouts), until the number resumes.
   Torre Selichente's gravel drive to the tower's forecourt.
 - *Panorama.* Beyond the lidar, the Copernicus model to 32 km: drawn as a low-poly far
   field (64 m cells to 5 km from the car, 256 m beyond), coloured by land cover inside
-  the scene and by height and slope outside, fading into the horizon haze (exponential
+  the scene and outside it as the baker colours land nothing maps (scrub with patches of
+  wood and dry grass, rock where steep; all of it bare rock above 2,000 to 2,500 m), fading into the horizon haze (exponential
   distance fog, next to nothing within a few hundred metres) under a gradient sky (deep
   blue overhead, pale and a little warm at the horizon), a sea plane to the horizon
   and the earth's curvature approximated (land lowered by d^2 / 2R, R = 6371 km / 0.87
@@ -448,8 +449,11 @@ the help overlay, in [SCENE-LICENCE.md](../SCENE-LICENCE.md)):
   Database License 1.0 with these credits.
 
 **Lakes** (`bake/water.rs`). A scene may have lakes and reservoirs, each a body of water at
-its own level, beside the sea or without one (the Busa has no sea: `sea_level` is then
-`format::NO_SEA` and no sea is drawn).
+its own level, beside the sea or without one. A scene has a sea when its window has a
+coastline or its far view reaches the open sea, as Etna's does (the Busa has none:
+`sea_level` is then `format::NO_SEA` and no sea is drawn). A scene without a coastline that
+has ground below 0, such as reclaimed land, gets no sea from its far view: the sea has one
+level and would be drawn over that ground.
 
 - *Which.* OSM's water areas, without flowing water (rivers, streams, canals) and
   anything under a hectare. An area touching a larger one (a marina mapped on its own) is
@@ -627,7 +631,12 @@ and in Sarro).
 - In the pictures from above the lava fields and the bare ground at the top are as
   green as the woods below them: the ground colours have not been worked on here.
 - The panorama has no Copernicus tile N38 E015: its far north-east corner (from about
-  30 km away, the land north of 38 N and east of 15 E) is missing.
+  30 km away, the land north of 38 N and east of 15 E) is missing and shows as sea,
+  as does the lowest metre and a half of the plain of Catania.
+- G stops at Sarro on the one level stretch of the road there, 330 m along from the
+  village's old stop, with the car in its lane beside the centre line, and not at Zafferana
+  Etnea, where the road climbs at 6 % right at the end barrier; the jump from the globe
+  reaches it.
 - Zafferana's streets are not drivable beyond 260 m from the route.
 
 ## The lot at sea

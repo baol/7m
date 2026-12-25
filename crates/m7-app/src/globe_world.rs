@@ -50,10 +50,6 @@ pub trait Reader: Send + Sync {
     fn out_of_date(&self) -> bool {
         false
     }
-    /// The format of the bricks it reads, by its version folder's name ("v10"), if it knows.
-    fn format(&self) -> Option<String> {
-        None
-    }
 }
 
 /// A version folder (holding `5/`, `9/`, ...): a bake's.
@@ -155,9 +151,6 @@ impl Reader for Fetched {
     }
     fn out_of_date(&self) -> bool {
         self.0.out_of_date()
-    }
-    fn format(&self) -> Option<String> {
-        Some(self.0.format())
     }
 }
 
@@ -341,6 +334,21 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
             l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
         }
         add_places(&mut l, &b.area, &dir, false);
+        // (a folder without pictures from above is whole: its bricks are shown plain)
+        for &c in &b.cells {
+            let list = reader.whole(&format!("{}/{}", m7_scene::bricks::OSM, TopList::path(c)));
+            let Ok(b) = list else { continue };
+            match TopList::from_bytes(&b) {
+                Ok(list) if list.cell == c => {
+                    if reader.whole(&m7_scene::bricks::List::path(c)).is_ok_and(|b| !list.is_of(&b)) {
+                        bevy::log::warn!("{}: pictures of other bricks than these (7m --bake-top draws them again)", TopList::path(c));
+                    }
+                    l.pictures.extend(list.pictures);
+                }
+                Ok(_) => bevy::log::warn!("{}: another cell's list of pictures, not shown", TopList::path(c)),
+                Err(e) => bevy::log::warn!("{}: {e}: no pictures", TopList::path(c)),
+            }
+        }
     }
     // (a brick's tile has no object of its own: no checksum, 0)
     for c in regions.iter().flat_map(|b| b.brick_cells()).filter_map(Cell::from_id) {
@@ -663,6 +671,7 @@ pub(crate) mod tests {
         let pictures = TopList {
             cell: d,
             pictures: vec![(mid, 0x70), (tile, 0x71)],
+            made: None,
         };
         put(&dir, &TopList::path(d), &m7_scene::world::AreaParts::one("busa", pictures.to_bytes()).to_bytes());
 
@@ -768,7 +777,7 @@ pub(crate) mod tests {
             scene.world.tile.as_mut().unwrap().area = area.into();
             scene.start = [100.0 * k as f64, 0.0, 0.5];
             parts = parts.merged(&m7_scene::world::AreaParts::one(area, m7_scene::world::object_bytes(&scene.to_bytes())));
-            let list = TopList { cell: d, pictures: vec![(tile, 0x70 + k as u64)] };
+            let list = TopList { cell: d, pictures: vec![(tile, 0x70 + k as u64)], made: None };
             lists = lists.merged(&m7_scene::world::AreaParts::one(area, list.to_bytes()));
         }
         put(&dir, &format!("5/{}.m7t", d.token()), &parts.to_bytes());

@@ -315,20 +315,8 @@ fn cover_class(code: u8, h: f64, slope: f64, x: f64, z: f64) -> Cover {
         } else {
             Cover::Grass
         }
-    } else if slope > 1.1 {
-        Cover::Rock
-    } else if h < 4.0 {
-        Cover::Sand
     } else {
-        // Unphotographed hills: scrub with patches of trees and dry grass.
-        let v = ((x * 0.013).sin() * (z * 0.017).cos() + (x * 0.031 + z * 0.023).sin() * 0.5) * 0.7;
-        if v > 0.35 {
-            Cover::Trees
-        } else if v < -0.45 {
-            Cover::Grass
-        } else {
-            Cover::Scrub
-        }
+        Cover::unmapped(h, slope, x, z)
     }
 }
 

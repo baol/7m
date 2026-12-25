@@ -543,7 +543,8 @@ fn run(args: Vec<String>) {
     if let Some(i) = args.iter().position(|a| a == "--bake-top") {
         // The globe's map: pictures of a baked world folder from above (`globe_top`); no
         // window.
-        match globe_top::run(&args[i + 1]) {
+        let how = args.iter().position(|a| a == "--top-picture").map(|k| args[k + 1].as_str());
+        match globe_top::run(&args[i + 1], how) {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");
@@ -602,7 +603,11 @@ fn run(args: Vec<String>) {
             eprintln!("7m: {e}");
             std::process::exit(1);
         }
-        match world_bricks::check(&args[i + 1], arg("--against").unwrap_or_default(), sample, arg("--payloads")) {
+        let checked = match arg("--against") {
+            Some(v10) => world_bricks::check(&args[i + 1], v10, sample, arg("--payloads")),
+            None => world_bricks::check_whole(&args[i + 1]),
+        };
+        match checked {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");

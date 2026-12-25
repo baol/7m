@@ -926,7 +926,7 @@ pub fn world() -> Result<Arc<World>, String> {
     if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         return Ok(open.clone());
     }
-    let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
+    let f = folder().ok_or_else(crate::world_fetch::no_world)?;
     open_at(&f, None)
 }
 
@@ -1442,7 +1442,7 @@ mod tests {
     /// if both are at hand.
     fn world_and_area() -> Option<(World, m7_scene::SceneTerrain)> {
         let dir = std::env::var_os("M7_WORLD")?;
-        let w = World::open(&crate::world_fetch::version_root(Path::new(&dir)), Some("busa")).ok()?;
+        let w = World::open(&crate::world_bake::v10_root(Path::new(&dir)), Some("busa")).ok()?;
         let area = m7_scene::Scene::load(&Path::new(&std::env::var_os("M7_SCENES")?).join("world-busa.m7scene")).ok()?;
         Some((w, m7_scene::SceneTerrain::new(&area)))
     }

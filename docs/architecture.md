@@ -497,7 +497,7 @@ Points that hold the design together:
   part per area reaching its cell (`m7_scene::world::AreaParts`), merged when an area is
   added (`world_merge`, `7m --merge-world`; `scripts/publish-world.sh` for the bucket).
   The game opens one area at a time on that area's own frame (`world_store`). The scene
-  bricks of format v11 (`v11/`, `world_bricks`, beside `v10` while they are tried) hold
+  bricks of format v11 (`v11/`, `world_bricks`: what the game reads; `v10/` is what the older tools write) hold
   the scene's own data instead of finished pictures, in two sets of files by licence
   (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
   larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
@@ -544,7 +544,7 @@ Points that hold the design together:
   folder and area), and every read of an open world goes by its own folder
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
-  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
+  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`, its map's pictures from the lists `globe_top::bake` wrote): every brick's tiles,
   on this disk, with no per-second disk check. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of

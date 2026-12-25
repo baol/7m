@@ -690,6 +690,40 @@ fn spawn_lot_on(
     n
 }
 
+/// The lot of exact piece `p` for a picture from above (`m7_scene::topview`), on cell `c`:
+/// what the game draws there (`spawn_lot_on`), its meshes read back into one part in the
+/// piece's own metres. Without what is blended over the ground (stains, tyre marks).
+pub(crate) fn lot_from_above(p: &crate::lot_brick::Piece, c: m7_scene::s2cell::Cell) -> m7_scene::meshfile::MeshObject {
+    use m7_scene::meshfile::{quantise_colour, quantise_normal, Kind, MeshObject, Part};
+    let (mut meshes, mut materials) = (Assets::<Mesh>::default(), Assets::<StandardMaterial>::default());
+    let mut world = World::new();
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    spawn_lot_on(&mut Commands::new(&mut queue, &world), &mut meshes, &mut materials, false, p);
+    queue.apply(&mut world);
+    let mut part = Part::default();
+    for (mesh, material) in world.query::<(&Mesh3d, &MeshMaterial3d<StandardMaterial>)>().iter(&world) {
+        if materials.get(&material.0).is_none_or(|m| m.alpha_mode != AlphaMode::Opaque) {
+            continue;
+        }
+        let Some(m) = meshes.get(&mesh.0) else { continue };
+        let floats = |a| m.attribute(a).and_then(|v| v.as_float3());
+        let (Some(pos), Some(nor)) = (floats(Mesh::ATTRIBUTE_POSITION), floats(Mesh::ATTRIBUTE_NORMAL)) else { continue };
+        let Some(bevy::mesh::VertexAttributeValues::Float32x4(col)) = m.attribute(Mesh::ATTRIBUTE_COLOR) else { continue };
+        let corners: Vec<usize> = m.indices().map_or_else(|| (0..pos.len()).collect(), |i| i.iter().collect());
+        for t in corners.chunks_exact(3) {
+            for &k in t {
+                part.pos.push(pos[k]);
+                // (vertex colours are linear, the pictures' are the palette's sRGB)
+                part.col.push(quantise_colour(Color::from(LinearRgba::from_f32_array(col[k])).to_srgba().to_f32_array()));
+            }
+            let n = t.iter().map(|&k| Vec3::from(nor[k])).sum::<Vec3>().normalize_or(Vec3::Y);
+            part.nor.push(quantise_normal(n.into()));
+        }
+    }
+    let reference = [p.at.offset[0], p.at.lift, p.at.offset[1]];
+    MeshObject { cell: c, kind: Kind::ChunkFull, reference, parts: vec![part], grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
+}
+
 /// The deck's sides and underside under the outline `o` (x0, x1, z0, z1), `depth` deep below
 /// its top at 0: a plain box with no top (the lot's ground is its top, and the places' dips
 /// go below it).
@@ -3121,6 +3155,33 @@ mod tests {
         if coarse {
             assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
         }
+    }
+
+    /// The deck in the globe's picture of its tile, though its brick holds no picture of it:
+    /// its asphalt and concrete are drawn at the deck's middle, the sea off its edge.
+    #[test]
+    fn lot_brick_is_in_the_picture_from_above() {
+        let b = crate::world_bricks::Bricks::open_uncached(crate::lot_brick::tests::baked()).unwrap();
+        let piece = b.full(crate::lot_brick::brick()).unwrap().placed.clone().expect("the platform's sections").pieces[0].0.clone();
+        let o = piece.outline;
+        // (the colour at a point of the lot's own metres, in the picture of its tile)
+        let at = |q: [f64; 2]| -> [u8; 3] {
+            let p = piece.at.to_frame(q);
+            let tile = b.frame.cell(p[0], p[1], m7_scene::world::TILE_LEVEL);
+            let mut canvas = m7_scene::topview::Canvas::new(tile, b.frame.clone(), 256);
+            b.draw_from_above(tile, &mut canvas, |_| true).unwrap();
+            let pic = canvas.finish();
+            assert!(pic.cover() > 0.99, "{}: {:.2} drawn", tile.token(), pic.cover());
+            let ((_, s, t), st) = (b.frame.st(p[0], p[1]), tile.st_bounds());
+            let [i, j] = [(s - st[0]) / (st[1] - st[0]), (t - st[2]) / (st[3] - st[2])].map(|v| (v * 256.0) as usize);
+            let k = 4 * (j * 256 + i);
+            [pic.rgba[k], pic.rgba[k + 1], pic.rgba[k + 2]]
+        };
+        let middle = at([0.5 * (o[0] + o[1]), 0.5 * (o[2] + o[3])]);
+        let sea = at([o[1] + 60.0, 0.5 * (o[2] + o[3])]);
+        let blue = |c: [u8; 3]| c[2] as i32 - c[0] as i32;
+        assert!(blue(middle) < 15, "the deck: {middle:?}");
+        assert!(blue(sea) > 15, "the sea: {sea:?}");
     }
 
     /// The platform's brick on `low` in the world scene, at the deck's middle: the lot as

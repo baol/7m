@@ -85,8 +85,9 @@ no areas in it.
 **`index.m7i`**: the level-5 squares that have a list, so the globe finds new ground
 without a new build.
 
-**The globe's pictures from above** stay as they are (level 13, `.top.m7p`): the globe
-draws them before any brick is read.
+**The globe's pictures from above** (levels 13, 11 and 9, `.top.m7p`, their list
+`5/<token>.top.m7l`) lie in the map set: the globe draws them before any brick is read.
+`7m --bake-top` draws them from the finished folder's bricks (`docs/world-publishing.md`, 2.7).
 
 Every object keeps the `v10` naming (cell token, checksum, kind), in the folder of its
 licence (below), so an unchanged brick is
