@@ -512,7 +512,8 @@ pub fn lay_out(cams: &mut Query<(&ViewId, &mut Camera), With<HudCamera>>, below:
 
 /// The render layer only player `v`'s view of the road sees beside the world's (0): its
 /// painted sky. (The others: 1 and 3 to 5 the players' pictures, `picture_layer`; 2 the
-/// world in flat light, `FLAT_LAYER`; 10 the globe, `globe::LAYER`.)
+/// world in flat light, `FLAT_LAYER`; 10 what only throws a shadow,
+/// `SHADOW_LAYER`; 11 the globe, `globe::LAYER`.)
 pub fn eye_layer(v: ViewId) -> usize {
     6 + v.0
 }

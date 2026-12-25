@@ -75,8 +75,8 @@ const R: f64 = 6371.0;
 const SEA_UNDER: f64 = 3.0;
 /// The render layer of everything on the globe, and of nothing else: the globe's camera is
 /// on it alone, so whatever is loaded and wherever the car is, the world is not in its
-/// picture (0 to 10 are the world's and the views', with room for one more:
-/// `views::eye_layer`).
+/// picture (0 to 10 are the world's and the views': `views::eye_layer`,
+/// `views::SHADOW_LAYER`).
 pub const LAYER: usize = 7 + crate::views::MAX;
 /// The camera's vertical field of view.
 const FOV: f32 = 40.0 * std::f32::consts::PI / 180.0;
@@ -372,7 +372,7 @@ impl GlobeWorld {
 /// names (none for a download or bricks that cannot be read: nothing is known of them).
 /// Also returned: the listing (for the pictures), and what was found in words.
 pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, String) {
-    let l = crate::globe_world::list(reader);
+    let mut l = crate::globe_world::list(reader);
     let unread = match l.unread.len() {
         0 => String::new(),
         n => format!(
@@ -398,14 +398,19 @@ pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, Stri
             fetches: l.fetches,
             bricks: l.bricks,
         };
+        let runs = match reader.home().map(|h| crate::world_store::areas_of(&h)) {
+            Some(Ok(areas)) => crate::course_run::built_in(&areas),
+            Some(Err(e)) => {
+                warn!("globe: {e}: no challenge's ring");
+                l.unread.push(e);
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
         let world = GlobeWorld {
             places: important(l.places.clone(), NAMED),
             areas: l.areas.clone(),
-            runs: reader
-                .home()
-                .and_then(|h| crate::world_store::areas_of(&h).map_err(|e| warn!("globe: {e}: no challenge's ring")).ok())
-                .map(|a| crate::course_run::built_in(&a))
-                .unwrap_or_default(),
+            runs,
         };
         return (tiles, world, l, said);
     }
@@ -449,7 +454,15 @@ type Loaded = (GlobeTiles, GlobeWorld, Listing, String);
 struct Source {
     reader: Option<Arc<dyn Reader>>,
     loading: Mutex<Option<std::sync::mpsc::Receiver<Loaded>>>,
+    /// What was read, when all of it was: kept for a switch back.
+    listing: Option<Listing>,
 }
+
+/// The side not shown, as it was left: being read, or read whole. A switch back goes on
+/// from there and asks its source nothing again; one that could not be read whole is not
+/// kept, and is read anew.
+#[derive(Resource, Default)]
+struct Left(Option<(Source, GlobeTiles, GlobeWorld)>);
 
 impl Source {
     /// Begins to read `reader` on a thread of its own (of a download it is some seconds of
@@ -462,7 +475,7 @@ impl Source {
         std::thread::spawn(move || {
             let _ = give.send(load_world(&*for_thread));
         });
-        Ok(Source { reader: Some(reader), loading: Mutex::new(Some(loading)) })
+        Ok(Source { reader: Some(reader), loading: Mutex::new(Some(loading)), listing: None })
     }
 }
 
@@ -499,7 +512,7 @@ fn toggle(
     }
 }
 
-/// The switch: the globe on its other side, read anew, the place chosen kept. Not while a
+/// The switch: the globe on its other side, read when first shown (`Left`), the place chosen kept. Not while a
 /// jump is under way, whose ground is the side's it was asked on.
 #[allow(clippy::too_many_arguments)]
 fn switch_side(
@@ -512,6 +525,7 @@ fn switch_side(
     mut tiles: ResMut<GlobeTiles>,
     mut world: ResMut<GlobeWorld>,
     mut tops: ResMut<Tops>,
+    mut left: ResMut<Left>,
 ) {
     let key = bindings::keyboard().fixed_pressed(&keys, Function::GlobeSource) && !notes.holds();
     let asked = key || globe.tap == Some(Tap::On(Plate::Source));
@@ -519,24 +533,45 @@ fn switch_side(
         return;
     }
     globe.side = globe.side.other();
-    let reader = (sides.0)(globe.side);
-    globe.show(reader, &mut source, &mut tiles, &mut world, &mut tops);
+    let was = (std::mem::take(&mut *source), std::mem::take(&mut *tiles), std::mem::take(&mut *world));
+    let keep = was.0.listing.is_some() || was.0.loading.lock().unwrap().is_some();
+    match std::mem::replace(&mut left.0, keep.then_some(was)) {
+        Some(back) => {
+            (*source, *tiles, *world) = back;
+            *tops = match (&source.reader, &source.listing) {
+                (Some(r), Some(l)) => Tops::new(r.clone(), l),
+                _ => Tops::default(),
+            };
+            (globe.loaded, globe.said, globe.drawn) = (source.listing.is_some(), None, None);
+        }
+        None => {
+            let reader = (sides.0)(globe.side);
+            globe.show(reader, &mut source, &mut tiles, &mut world, &mut tops);
+        }
+    }
 }
 
 /// The world as read in the background, taken in: the tiles, the places, the pictures.
 fn receive(
-    source: Res<Source>,
+    mut source: ResMut<Source>,
     mut globe: ResMut<Globe>,
     mut tiles: ResMut<GlobeTiles>,
     mut world: ResMut<GlobeWorld>,
     mut tops: ResMut<Tops>,
 ) {
-    let mut loading = source.loading.lock().unwrap();
-    let Some(got) = loading.as_ref().and_then(|r| r.try_recv().ok()) else {
+    use std::sync::mpsc::TryRecvError;
+    let got = match source.loading.lock().unwrap().as_ref().map(|r| r.try_recv()) {
+        None | Some(Err(TryRecvError::Empty)) => return,
+        Some(got) => got.ok(),
+    };
+    *source.loading.lock().unwrap() = None;
+    // (The reading ended without a word: a switch and back reads the side anew.)
+    let Some(got) = got else {
+        globe.loaded = true;
+        globe.said = Some("the bricks could not be read".into());
         return;
     };
-    *loading = None;
-    let Some(reader) = &source.reader else {
+    let Some(reader) = source.reader.clone() else {
         return;
     };
     let (t, w, listing, said) = got;
@@ -553,6 +588,8 @@ fn receive(
         });
     } else if reader.out_of_date() {
         globe.said = Some("no answer from the network: the world shown may be out of date".into());
+    } else if listing.unread.is_empty() {
+        source.listing = Some(listing);
     }
 }
 
@@ -763,6 +800,7 @@ impl Plugin for GlobePlugin {
             .insert_resource(Tops::default())
             .insert_resource(Source::default())
             .insert_resource(Sides(Box::new(crate::globe_world::reader_of)))
+            .init_resource::<Left>()
             .insert_resource(Globe::new(self.open, self.jump, start_side()))
             .init_resource::<Ask>()
             .init_resource::<crate::globe_jump::Jump>()
@@ -3129,15 +3167,17 @@ mod tests {
     }
 
     /// Space and the plate read the other side; not during a jump's shot or notes. A side
-    /// still being read when the globe is switched again never shows.
+    /// still being read when the globe is switched again does not show then, and is read once
+    /// however often the globe is switched.
     #[test]
     fn space_and_the_plate_switch_sides() {
         use bevy::ecs::system::RunSystemOnce;
         use crate::globe_world::Folder;
         /// A folder read only once it is let go.
-        struct Slow(Folder, Arc<Mutex<()>>);
+        struct Slow(Folder, Arc<Mutex<()>>, Arc<std::sync::atomic::AtomicUsize>);
         impl Reader for Slow {
             fn directories(&self) -> Result<Vec<(Cell, Vec<u8>)>, String> {
+                self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 drop(self.1.lock());
                 self.0.directories()
             }
@@ -3168,10 +3208,12 @@ mod tests {
         w.init_resource::<ButtonInput<KeyCode>>();
         w.init_resource::<crate::globe_jump::Jump>();
         w.init_resource::<crate::notes::NoteMode>();
-        let (slow, folder) = (gate.clone(), base.clone());
+        w.init_resource::<Left>();
+        let readings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (slow, folder, count) = (gate.clone(), base.clone(), readings.clone());
         w.insert_resource(Sides(Box::new(move |side| match side {
             Side::Local => Err("no bricks on this machine".into()),
-            Side::Online => Ok(Arc::new(Slow(Folder(folder.clone()), slow.clone()))),
+            Side::Online => Ok(Arc::new(Slow(Folder(folder.clone()), slow.clone(), count.clone()))),
         })));
         w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Space);
         w.resource_mut::<Globe>().shot = Some(Shot::Dive { still: 0.0 });
@@ -3196,7 +3238,22 @@ mod tests {
         let globe = w.resource::<Globe>();
         assert!(globe.side == Side::Local && globe.loaded);
         assert_eq!(globe.said.as_deref(), Some("no bricks on this machine"));
-        assert!(w.resource::<GlobeTiles>().cloud.is_empty(), "the other side's reading is dropped");
+        assert!(w.resource::<GlobeTiles>().cloud.is_empty(), "the other side's reading does not show here");
+        // To the online side again: the same reading, taken in now; and from then on kept.
+        for round in 0..3 {
+            w.run_system_once(switch_side).unwrap();
+            assert_eq!(w.resource::<Globe>().side, Side::Online);
+            let t0 = std::time::Instant::now();
+            while !w.resource::<Globe>().loaded {
+                assert!(round == 0 && t0.elapsed().as_secs() < 60, "round {round}: read again");
+                w.run_system_once(receive).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!w.resource::<GlobeTiles>().cloud.is_empty() && w.resource::<Globe>().said.is_none());
+            w.run_system_once(switch_side).unwrap();
+            assert!(w.resource::<GlobeTiles>().cloud.is_empty() && w.resource::<Globe>().side == Side::Local);
+        }
+        assert_eq!(readings.load(std::sync::atomic::Ordering::Relaxed), 1);
         std::fs::remove_dir_all(base).ok();
     }
 }

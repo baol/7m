@@ -281,7 +281,7 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   `M7_WORLD=DIR cargo test --release -p m7-app chunk_read_cost -- --ignored --nocapture`
   prints what reading and drawing every chunk costs on the machine it runs on.
 - `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
-  folder or an address, read in its `v10/`), else `assets/world/v10/` (git ignores it),
+  folder or an address, read in its `v10/`), else `assets/world/v10/` (git ignores it; `assets/world/v11/` of scene bricks when that is the one there),
   else the bucket with its cache in `scenes/world/v10/` of the user data folder
   (`world_store`, `world_view`). One area at a time is open, on its own frame (the Busa
   first, when the folder holds it); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
@@ -331,7 +331,8 @@ colour where they are in the cloud and in another where they are on this machine
   in `scenes/world/v10` of the user data folder). Its switch (Space, or a click) goes to the other
   side (`world_fetch::Side`, `side`): this machine's is the folder or zip given, else
   `assets/world`; the online one the address given, else the bucket. `M7_GLOBE_SOURCE=local`
-  or `online` starts it on that side, for a picture. An open world reads from the folder it
+  or `online` starts it on that side, for a picture. A side is read once in a run (again
+  when it could not be read whole): bricks baked while the game runs show at the next start. An open world reads from the folder it
   was opened at for as long as it is held (`world_store::open_at`, `world_fetch::fetched_at`),
   so the two sources can hold areas of the same name. A tile is on this disk when it is in that folder
   or cache; one that is not is fetched when it is driven to. With the folder `7m --bake-world` writes, the

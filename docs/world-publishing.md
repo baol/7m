@@ -70,7 +70,7 @@ The first that is set:
 1. `--baked-url`, then `M7_WORLD`: a folder, a zip of scene bricks (`7m --zip-bricks`), or an
    `http(s)://` address;
 2. a baked world in `assets/world`, here or beside the program (a developer's: the
-   packages carry none): its `v10/`;
+   packages carry none): its `v10/`, or its `v11/` when it holds that and not the other;
 3. the `base = URL` line of `packaging/world.txt`, compiled into the game: the bucket, in
    its `v10/`.
 

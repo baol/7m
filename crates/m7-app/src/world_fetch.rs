@@ -135,7 +135,7 @@ pub fn wrong_version(given: &str) -> Option<String> {
 }
 
 /// A baked world beside the game: `assets/world` here, or next to (or above) the program,
-/// the first holding `v10/5`; its `v10`.
+/// the first that holds one; its version folder (`version_root`).
 #[cfg(not(target_arch = "wasm32"))]
 fn local_world() -> Option<PathBuf> {
     let mut c = vec![PathBuf::from("assets/world")];
@@ -147,9 +147,15 @@ fn local_world() -> Option<PathBuf> {
                 .map(|d| d.join("assets/world")),
         );
     }
-    c.into_iter()
-        .map(|p| p.join(version_folder()))
-        .find(|p| p.join("5").is_dir())
+    baked_in(c)
+}
+
+/// The version folder of the first of `folders` that holds a baked world: tiles (`v10/5`)
+/// or scene bricks (`v11`'s index).
+#[cfg(not(target_arch = "wasm32"))]
+fn baked_in(folders: Vec<PathBuf>) -> Option<PathBuf> {
+    let mut roots = folders.iter().map(|p| version_root(p));
+    roots.find(|p| p.join("5").is_dir() || p.join(m7_scene::bricks::INDEX).is_file())
 }
 
 /// The version folder a local folder names: itself when it holds `5/` or a scene bricks'
@@ -163,7 +169,7 @@ pub fn version_root(p: &std::path::Path) -> PathBuf {
     let index = m7_scene::bricks::INDEX;
     if named || p.join("5").is_dir() || p.join(index).is_file() {
         p.to_path_buf()
-    } else if !p.join(version_folder()).is_dir() && p.join(m7_scene::bricks::FOLDER).join(index).is_file() {
+    } else if !p.join(version_folder()).join("5").is_dir() && p.join(m7_scene::bricks::FOLDER).join(index).is_file() {
         p.join(m7_scene::bricks::FOLDER)
     } else {
         p.join(version_folder())
@@ -2144,6 +2150,23 @@ mod tests {
             None
         );
         let _ = std::fs::remove_dir_all(holds);
+    }
+
+    /// A baked world in `assets/world`, tiles or scene bricks.
+    #[test]
+    fn a_baked_world_beside_the_game_is_found_in_either_format() {
+        let dir = std::env::temp_dir().join(format!("m7-beside-{}", std::process::id()));
+        let (none, bricks, both) = (dir.join("none"), dir.join("bricks"), dir.join("both"));
+        for d in [none.join("v11"), bricks.join("v11"), bricks.join(vf()), both.join("v11"), both.join(vf()).join("5")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        for d in [&bricks, &both] {
+            std::fs::write(d.join("v11").join(m7_scene::bricks::INDEX), b"").unwrap();
+        }
+        assert_eq!(baked_in(vec![none.clone()]), None, "a folder with no index");
+        assert_eq!(baked_in(vec![none, bricks.clone()]), Some(bricks.join("v11")));
+        assert_eq!(baked_in(vec![both.clone()]), Some(both.join(vf())), "as for a folder given to the run");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// The globe's two sides: the run's own source is the one of its side; the other is the
