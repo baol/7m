@@ -7,8 +7,10 @@ from that design and why, what it was checked with, and what the owner still has
 
 Status: the game side and the publishing script are built and tested locally. The bucket
 is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.rattonero.com`
-(`packaging/world.txt`); objects go under `v10/` (1.0). The world store (`world_store::read_object`) calls
-`world_fetch::get`.
+(`packaging/world.txt`). The game reads the scene bricks, `v11/` (1.0, 2.6); `v10/` holds the
+older objects, which games before it read, and what is said below of directories and pictures
+is theirs. The world store (`world_store::read_object`) calls
+`world_fetch::Fetcher::get`.
 
 Figures marked *(measured)* were taken on 19-20 December 2026 on an Apple M5 Max, with the
 Busa baked from commit `7a94968` (3,121 objects, 1,592 MB). Since `15a1d52` on
@@ -19,8 +21,9 @@ a new bake.
 
 ## 1. In the game: `world_fetch`
 
-One entry point, `world_fetch::get(rel) -> Result<Vec<u8>, String>`: an object's bytes by
-its name under the folder of the map format (`v10/`, 1.0) (`5/<token>.m7t`, `9/<token>.<sum>.far.m7m`, `11/...mid.m7m`,
+One entry point, `world_fetch::Fetcher::get(rel) -> Result<Vec<u8>, String>`: an object's bytes by
+its name under the folder of the map format (1.0): a scene brick's (2.6), or in a `v10/` folder
+one of the older objects' (`5/<token>.m7t`, `9/<token>.<sum>.far.m7m`, `11/...mid.m7m`,
 `13/<token>.<sum>.m7t`, `15/...low.m7m` and `.full.m7m`; the pictures from above,
 `9|11|13/<token>.<sum>.top.m7p`, and a directory's list of them, `5/<token>.top.m7l`; the
 sum is 16 hexadecimal digits).
@@ -28,6 +31,10 @@ A name that is not one of these is refused before anything is read: no other fol
 `..`.
 
 ### 1.0 One folder per map format, every area in it
+
+The scene bricks are at `<base>/v11/` (`m7_scene::bricks::FOLDER`), and an address or a folder
+of another version (`.../v10`) is refused up front with the version this build reads. The older
+objects were laid out the same way:
 
 The objects live under one folder per map format: `<base>/v10/<level>/<name>`, where 10 is
 the world objects' version (`m7_scene::world::WORLD_VERSION`); the folder's name is made
@@ -37,7 +44,7 @@ the bytes of any kind of object in the folder change: the scene cut into tiles a
 directories (the scene format, `m7_scene::format::VERSION`, 10 today as well), the
 meshfile, the pictures from above and their lists, the areas' parts and the index. A
 folder or an address naming another version (`.../v9`) is refused up front with the
-version this build reads. Every area of a format is
+version a build reads. Every area of a format is
 in that one folder (the coast road `tusa-cefalu`, the Busa, Etna next), and the game and
 the globe show them together. The objects of the earlier layout (`f1/`) are not read.
 
@@ -69,15 +76,18 @@ The first that is set:
 
 1. `--baked-url`, then `M7_WORLD`: a folder, a zip of scene bricks (`7m --zip-bricks`), or an
    `http(s)://` address;
-2. a baked world in `assets/world`, here or beside the program (a developer's: the
-   packages carry none): its `v10/`;
-3. the `base = URL` line of `packaging/world.txt`, compiled into the game: the bucket, in
-   its `v10/`.
+2. the scene bricks in `assets/world`, here or beside the program (the packages carry them):
+   their `v11/`.
+
+The `base = URL` line of `packaging/world.txt`, compiled into the game, is the bucket (in its
+`v11/`). It is read only once the player sets the globe's switch to online: no run asks it on
+its own.
 
 An address or a folder given (1.) names the version folder or what holds it
-(`world_fetch::version_url`, `version_root`): a bucket's base, or a folder holding `v10/`,
-is read in its `v10/`; an address ending in `/vN`, or a folder that holds the bricks' `5/`
-itself (or is named `vN`), is read as given.
+(`world_fetch::version_url`, `version_root`): a bucket's base, or a folder holding `v11/`,
+is read in its `v11/`; an address ending in `/v11`, or a folder that holds the bricks'
+`index.m7i` itself, is read as given. Another version, `v10/` included, is refused with the
+version this build reads (`wrong_version`); the bucket's `v10/` stays for the games that read it.
 
 **A folder** is read as it is: it is the bake's, and the bake checked it (`7m --bake-world`
 ends with `--check-world`). Nothing is copied. *Departs from a first reading of the design,
@@ -102,7 +112,7 @@ object 0.3 ms, a mid 0.7 ms, a chunk 3.7 ms, a felt tile 27.8 ms.
 ### 1.1a Finding the directories, and an object's end
 
 A bucket does not list (2.4); the folder's index (`index.m7i`, 1.0) names its directories.
-`world_fetch::directories` reads the index first and then every directory it names (one
+`Fetcher::directories` reads the index first and then every directory it names (one
 it cannot read is left out, logged). Without an index (a folder published before it, a
 404), it finds the directories by name: from the places the game knows to be in the world
 (`seeds`: the world areas' own points, `m7_scene::bake::spec::WORLD`), each one's level-5
@@ -116,13 +126,13 @@ face's edge is not a neighbour (`Cell::neighbours` gives none there; the Busa's 
 an edge, 156 km from the nearest ground it has); an area that nothing the game knows leads
 to is not found.*
 
-`world_fetch::tail(rel, n)` gives an object's last bytes: of its file when it is at hand,
+`Fetcher::tail(rel, n)` gives an object's last bytes: of its file when it is at hand,
 else by a range request (`Range: bytes=-n`, 206; checked on the bucket), unchecked and not
 cached. The globe reads a far or mid object's list of children so (140 bytes of each).
 
-`world_fetch::ready()` says whether the world can be opened without waiting for the
-network (a folder, or a directory in the cache; the index alone is not enough): the scene
-key offers the world only then. `--scene world` and the globe open it regardless.
+`world_fetch::ready()` says whether this run has a world of its own to open: a folder with its
+index, a zip that opens, or an address given to the run. The scene key offers the world then,
+or once a world has been opened; else it says why there is none.
 
 ### 1.2 Downloads
 
@@ -146,16 +156,21 @@ been tried with it.*
 
 ### 1.3 The cache
 
-`<user data folder>/scenes/world/v10/<rel>`: one folder per map format, so a game of
-another format keeps its own; the user data folder of `paths.rs` (on macOS
+`<user data folder>/scenes/world/v11/<rel>`: one folder per map format, so a game of
+another format keeps its own (an older game's `v10/` is left as it is, not deleted); the user data folder of `paths.rs` (on macOS
 `~/Library/Application Support/7m/`; `M7_HOME` moves it).
 
 - An object named by its checksum is taken from the cache without asking the network.
-- A directory (fixed name) is asked for once a run, with the ETag it was last given
+- The bricks' index and lists (fixed names) are asked for once a run. When one is not had after
+  the three tries, the cache's copy is used, `world_fetch::out_of_date()` says so (the top right
+  corner reads "offline: cached copy"), and the lists after it come from the cache at once.
+- The limit below is each version folder's own: an older game's `v10/` beside `v11/` is neither
+  counted nor trimmed.
+- An older directory (fixed name) is asked for once a run, with the ETag it was last given
   (`If-None-Match`, kept beside it as `<name>.etag`). A 304 keeps the cached copy; a new
   one replaces it. Without an answer, or with an answer that fails its check, the cached
-  copy is used, a warning is logged and `world_fetch::out_of_date()` says so (for a line on
-  screen; nothing shows it yet). With no answer and no cached copy, `get` fails.
+  copy is used, a warning is logged and `world_fetch::download_at` says so (the HUD's
+  scene line shows it). With no answer and no cached copy, `get` fails.
 - The cache is kept under `CACHE_LIMIT` (4 GB, the owner's choice): after each
   object is stored, if the cache is over the limit, the files used longest ago are deleted
   until it is at 95 % of it. A file's modification time is set when it is used. Never
@@ -169,12 +184,12 @@ another format keeps its own; the user data folder of `paths.rs` (on macOS
 
 ### 1.4 The web build
 
-`get` cannot wait for the network in a browser. There it never blocks: it hands over an
-object that has arrived, otherwise asks for it (`fetch`, with the browser's HTTP cache, which
-follows the bucket's Cache-Control) and fails with an error that `world_fetch::is_pending`
-recognises: ask again on a later frame. Objects are checked as on native builds. The source
-is `packaging/world.txt` only (no environment in a browser). *Compiled for wasm32; never
-run: the world store uses threads and does not run in the browser yet.*
+The browser build runs the same code: it finds no folder of bricks, so the world, G and the
+globe say what they say on any machine without one. Two things are its own: work beside the
+game runs in its turn, a browser having no threads (`aside`), and the request itself
+(`world_fetch::net`), which is *not written yet* and says so when online is chosen. A
+browser's request answers in a later frame, and the readers here wait for theirs: that is
+what the world in the browser still needs.
 
 ### 1.5 Tests
 
@@ -186,7 +201,7 @@ off):
 |---|---|
 | names | the five kinds are read; 14 malformed names, `..` and other folders are refused |
 | checks | whole objects pass; another object's bytes, a byte changed inside, a truncation fail; a directory whose area's part is damaged inside, or of the old form (no parts), fails |
-| source | `--baked-url` / `M7_WORLD` (folder, http, empty) before the list; a bucket's base and a folder holding `v10/` read in their `v10/`, an address ending in `/vN` and a folder holding `5/` as given; a list with no base gives none |
+| source | `--baked-url` / `M7_WORLD` (folder, http, empty) before the list; a bucket's base and a folder holding `v11/` read in their `v11/`, an address ending in `/v11` and a folder holding the index as given; `v10` refused, its cache untouched; a list with no base gives none |
 | clean start | downloaded, checked, cached, no `.part` left; asked again (this run and the next), the network is not asked |
 | server off | cached objects and the directory come from the cache, the world is said to be out of date; an uncached object fails; with no cache nothing is written |
 | cut transfer | tried again and passes; always cut: three tries, nothing cached, tried again when asked again |
@@ -231,8 +246,10 @@ lidar, CC BY 4.0; Copernicus DEM), with the same open point.
 ### 2.2 Publishing: `scripts/publish-world.sh`
 
 ```
-scripts/publish-world.sh [--dry-run] [--no-check] OUT_DIR
+scripts/publish-world.sh [--dry-run [--public]] [--no-check] DIR
 ```
+
+Scene bricks: 2.6. A bake of the older objects:
 
 An area is published on its own, as it is ready: `OUT_DIR` is one area's bake
 (`7m --bake-world ... --bake-out OUT_DIR` writes `OUT_DIR/v10/`), and it goes into the
@@ -318,7 +335,10 @@ one holding both areas' parts), then the merged list, the bucket's directories f
 through the endpoint; the index naming both areas' directories; the first published again with a changed
 directory replaces its own part only; the second published again without its own directory leaves it (the dry run
 says so and writes nothing), the shared one untouched; a damaged directory in the bucket
-stops the run before any upload. The last line is `PUBLISH TEST PASSED`. It needs the
+stops the run before any upload. Scene bricks: only what the lists name goes up, then the licences, the places, the lists and
+the index; a second run uploads nothing; the dry run through the public address needs no keys and
+writes nothing; a set without a brick the bucket holds, or with a listed object missing, is
+refused before any upload. The last line is `PUBLISH TEST PASSED`. It needs the
 built `7m` for the merge (`M7_BIN`, default `target/release/7m`).
 
 The ETag and paging checks came from the first publication to an earlier bucket: it quoted
@@ -342,7 +362,7 @@ published again with Arco's centre (from `feat/arco-roads` before its
 merge, at the owner's word): 1,864 objects (634.4 MB) up and read back in 4 min 33 s, then
 the licence, the two merged directories, the list and the index; the objects of the
 earlier bake stay (nothing is deleted). The public address answers 404
-for keys not there, which `world_fetch::directories` takes as no directory.
+for keys not there, which `Fetcher::directories` takes as no directory.
 
 Read through the public address on 20 December 2026 (`curl -sI`, twice each: the index, a
 directory, a list, the licence, a felt brick): every answer said `cf-cache-status:
@@ -364,7 +384,7 @@ above, 123 of them (46.2 MB) and one list, went up the same way in 59 s. From an
 cache the globe listed 111 bricks and 123 pictures and showed the Busa's map. These have to
 be published again to `rattonero-gt`.
 
-### 2.6 Scene bricks, `v11/` (on trial)
+### 2.6 Scene bricks, `v11/`
 
 The scene bricks (design note `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`) go
 beside `v10/` in `v11/`, written by `7m --bake-world FILE --world-format v11`, in two sets
@@ -378,18 +398,58 @@ of files, one per licence, each with its `LICENCE.txt`:
 | `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
 | `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
 | `v11/osm/5/<token>.places` | the places of a level-5 cell (JSON, `m7_scene::places`), written with the bricks; asked for once as the bricks are opened, and an address that answers 404 has none: the places of the headers |
+| `v11/osm/<9\|11\|13>/<token>.<sum>.top.m7p` | the globe's pictures from above: of each felt tile, each brick and each level-9 cell; a JPEG, or without loss (`7m --bake-top DIR`, 2.7) |
+| `v11/osm/5/<token>.top.m7l` | which pictures there are in a level-5 cell, and how they were made; asked for once, and an address that answers 404 has none: its bricks are shown plain on the globe |
 | `v11/index.m7i` | the level-5 cells that have a list |
-| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`) |
+| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`): every source whose content is in the set, so the elevation data in both; a test holds them to `SCENE-LICENCE.md`'s list |
 
 Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name. Publishing writes the objects first, then
-the lists, then the index; the lists and the index take the short Cache-Control of the
-directories (`v*/5/*` does not reach `v11/osm/5/`: a pattern for it is to be added before
-`v11/` is published). The game reads `v11/` given as `M7_WORLD` or `--baked-url`: a
-folder, or an `http(s)://` address ending in `/v11`, whose objects go through the same
-fetcher as `v10/`'s into the cache's `v11/` (each object checked against the checksum in
+the licences, the places, the pictures' lists, the lists and the index, which take the short Cache-Control
+(`v*/5/*` reaches `v11/osm/5/` too: a shell pattern's `*` passes a `/`).
+
+`scripts/publish-world.sh DIR` publishes them when DIR is the bricks' folder or holds it as
+`v11/`. It is checked first (`7m --check-bricks DIR`: the index, the lists, every object they name
+under its own checksum, the places, the pictures and the licences). That does not look at what the bricks show:
+before a set goes up, `M7_WORLD=DIR cargo test --release -p m7-scene --test buildings` holds it to
+the recorded number of buildings of every brick. DIR is the whole set to be online: what its lists name goes up, an object no list
+names stays behind, and a cell the bucket's lists hold and DIR's do not stops the run before
+any upload. `--dry-run --public` asks the public address about each file instead of the S3
+endpoint and needs no credentials.
+
+The game reads `v11/` from the bucket, or from what `M7_WORLD` or `--baked-url`
+gives (1.1); downloads go into the cache's `v11/` (each object checked against the checksum in
 its name and kept; the index and the lists asked once a run, the cache's copies used when
 the address does not answer).
+
+### 2.7 The globe's pictures of scene bricks
+
+`7m --bake-top DIR` draws them into a folder of bricks and touches nothing else there. A
+tile's picture comes from its brick and the coarse cells round it (`Bricks::draw_from_above`):
+the brick's own pieces, the middle view's coarse ground where the brick has no 2 m ground,
+the lakes and the sea, and the lot's deck, which the game draws and no brick stores. A
+brick's picture is its sixteen tiles' made smaller; a level-9 cell's is put together from up
+to sixteen bricks. So it is run last, on the finished folder, and again after any brick is baked anew: it
+writes every picture and list and removes the older ones. The list keeps the checksum of the
+brick list it was made for: `--check-bricks` names pictures of other bricks, and
+`publish-world.sh` stops when the bucket has pictures and DIR has none. The bricks do not
+need them: a folder without pictures passes the check, and
+they can be uploaded later when the bucket has none of its cells yet.
+
+`--top-picture HOW` says how they are written; the list keeps it (`topview::Made`), and each
+picture's file says how to read it, so the game needs no setting.
+
+| `HOW` | Pictures of the coast, the Busa, Etna and the lot (124 MB of bricks) |
+|---|---|
+| `lossless` | 169.9 MB |
+| `lossless,256` | 48.5 MB |
+| `jpeg:75,512` (default) | 17.4 MB |
+| `jpeg:75,256` | 5.0 MB |
+
+Measured on 25 December 2026, drawn in 50 s on an M5 Max; with the lot's deck and the far
+ground's colours of the same day the default makes 17.9 MB. From 6 km up a 256-pixel side is
+plainly softer; JPEG 75 is not told apart from `lossless` from 6 and from 40 km. So the
+default, JPEG 75 at full resolution, is the setting the scene's pictures are made with.
 
 ## 3. What it costs
 
@@ -421,22 +481,24 @@ Decided: uploads with curl, the bucket `rattonero-gt` on Cloudflare R2 read at
 uploading machine, and a cache limit of 4 GB (1.3: how much of a player's disk the game may
 fill with world objects before it deletes the oldest).
 
-Published: the coast road, the Busa and Etna in `v10/` (2.4).
+Published: the coast road, the Busa and Etna in `v10/` (2.4). `v11/` goes up before a game that
+reads it by default is released.
 
 ## 5. The game and the bucket
 
 Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 
-- `world_store::read_object(root, rel)` fetches (`world_fetch::get`) when `root` is this
-  run's cache, and reads a baked folder as it is otherwise. `World::open` finds the
+- `world_store::read_object(root, rel)` fetches (`Fetcher::get`) when `root` is a
+  download's cache, and reads a baked folder as it is otherwise. `World::open` finds the
   directories by name (1.1a) and reads the far objects side by side.
 - `--baked-url` and `M7_WORLD` mean the same everywhere (1.1): a folder or an http(s)
   address, read in its version folder, or a zip of scene bricks. The user data folder's world is the cache,
-  `scenes/world/v10/`.
+  `scenes/world/v11/`.
 - A world in the game is one area of the folder, on that area's own frame
   (`world_store::World::open(folder, area)`): its directories' parts of that area, its far
   objects, the ground round its start. `--scene world` opens the first area of
-  `m7_scene::bake::spec::WORLD` the folder holds (the Busa), else the first by name. A jump
+  `m7_scene::bake::spec::WORLD` the folder holds, else the first by name: of scene bricks,
+  whose regions are named by their cells, the index's first (Sicily before the Busa). A jump
   from the globe to a place of another area (`globe_jump::area_for`: the region of scene
   bricks whose bricks hold the place's level-11 cell, however far from its frame's origin;
   of format v10, the area whose frame's point is nearest, within the 16 km one frame

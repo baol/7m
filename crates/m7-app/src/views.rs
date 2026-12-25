@@ -512,7 +512,8 @@ pub fn lay_out(cams: &mut Query<(&ViewId, &mut Camera), With<HudCamera>>, below:
 
 /// The render layer only player `v`'s view of the road sees beside the world's (0): its
 /// painted sky. (The others: 1 and 3 to 5 the players' pictures, `picture_layer`; 2 the
-/// world in flat light, `FLAT_LAYER`, and the globe, `globe::LAYER`.)
+/// world in flat light, `FLAT_LAYER`; 10 what only throws a shadow,
+/// `SHADOW_LAYER`; 11 the globe, `globe::LAYER`.)
 pub fn eye_layer(v: ViewId) -> usize {
     6 + v.0
 }
@@ -603,12 +604,10 @@ mod tests {
     }
 
     /// No layer is two views', the world's (0), the flat light's (`FLAT_LAYER`)
-    /// or the globe's. The last two share theirs, a known overlap (`globe::LAYER` says
-    /// what it shows).
+    /// or the globe's.
     #[test]
     fn every_view_has_layers_of_its_own() {
-        assert_eq!(crate::globe::LAYER, FLAT_LAYER);
-        let mut all = vec![0, FLAT_LAYER, SHADOW_LAYER];
+        let mut all = vec![0, FLAT_LAYER, SHADOW_LAYER, crate::globe::LAYER];
         for v in (0..MAX).map(ViewId) {
             all.extend([eye_layer(v), picture_layer(v)]);
         }

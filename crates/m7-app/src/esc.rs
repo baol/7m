@@ -28,6 +28,7 @@ pub enum Layer {
     QuitCard,
     Typing,
     Notes,
+    Globe,
     Prompt,
     KeyCapture,
     TryCard,
@@ -35,7 +36,6 @@ pub enum Layer {
     TouchMenu,
     Help,
     Drawer,
-    Globe,
 }
 
 impl Layer {
@@ -44,6 +44,8 @@ impl Layer {
         Layer::QuitCard,
         Layer::Typing,
         Layer::Notes,
+        // (it hides everything below)
+        Layer::Globe,
         Layer::Prompt,
         Layer::KeyCapture,
         Layer::TryCard,
@@ -51,7 +53,6 @@ impl Layer {
         Layer::TouchMenu,
         Layer::Help,
         Layer::Drawer,
-        Layer::Globe,
     ];
 
     /// The layers for which Esc is a word of their own.
@@ -187,7 +188,11 @@ fn esc_rule(
     pads: Query<&Gamepad>,
     mut flags: ResMut<UiFlags>,
     mut quit: ResMut<QuitCard>,
-    (prompt, typing): (Res<crate::name_prompt::NamePrompt>, Res<Typing>),
+    (prompt, typing, notes): (
+        Res<crate::name_prompt::NamePrompt>,
+        Res<Typing>,
+        Res<crate::notes::NoteMode>,
+    ),
     mut drawer: ResMut<crate::drawer::DrawerModel>,
     mut pane: ResMut<crate::records_pane::RecordsPane>,
     mut menu: ResMut<crate::touch_menu::TouchMenu>,
@@ -206,7 +211,8 @@ fn esc_rule(
         open[i] = match l {
             Layer::QuitCard => quit.open,
             Layer::Typing => typing.0,
-            Layer::Notes => flags.frozen,
+            // (The globe holds the game still too: that is no note mode.)
+            Layer::Notes => notes.holds(),
             Layer::Prompt => prompt.is_open(),
             Layer::KeyCapture => drawer.open && drawer.kb.capture.is_some(),
             Layer::TryCard => try_card.as_ref().is_some_and(|t| t.shown),
@@ -229,8 +235,7 @@ fn esc_rule(
             Layer::Drawer => drawer.open = false,
             Layer::Globe => {
                 if let Some(g) = globe.as_mut() {
-                    g.open = false;
-                    g.shot = None;
+                    g.close();
                 }
             }
             Layer::Typing | Layer::Notes | Layer::Prompt | Layer::KeyCapture | Layer::TryCard => {}
@@ -328,7 +333,7 @@ mod tests {
     #[test]
     fn esc_closes_from_the_top_then_asks() {
         let mut open = vec![Layer::Globe, Layer::Drawer, Layer::Help, Layer::Records];
-        for want in [Layer::Records, Layer::Help, Layer::Drawer, Layer::Globe] {
+        for want in [Layer::Globe, Layer::Records, Layer::Help, Layer::Drawer] {
             assert_eq!(on_press(&with(&open), false, true), Does::Close(want));
             open.retain(|l| *l != want);
         }
@@ -343,6 +348,29 @@ mod tests {
             on_press(&with(&[Layer::QuitCard]), false, true),
             Does::Close(Layer::QuitCard)
         );
+    }
+
+    /// Esc closes the globe, under which the game holds still as it does in note mode, and
+    /// not first a panel the globe hides.
+    #[test]
+    fn esc_closes_the_globe() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::Escape);
+        w.insert_resource(keys);
+        w.insert_resource(UiFlags { help: true, paused: false, autodrive: false, frozen: true, waiting: false });
+        w.init_resource::<QuitCard>();
+        w.init_resource::<crate::name_prompt::NamePrompt>();
+        w.init_resource::<Typing>();
+        w.init_resource::<crate::notes::NoteMode>();
+        w.init_resource::<crate::drawer::DrawerModel>();
+        w.init_resource::<crate::records_pane::RecordsPane>();
+        w.init_resource::<crate::touch_menu::TouchMenu>();
+        w.insert_resource(crate::globe::Globe::for_tests());
+        w.run_system_once(esc_rule).unwrap();
+        assert!(!w.resource::<crate::globe::Globe>().open);
+        assert!(w.resource::<UiFlags>().help && !w.resource::<QuitCard>().open);
     }
 
     /// A layer whose Esc is its own word is left to it, and hides what is under it.

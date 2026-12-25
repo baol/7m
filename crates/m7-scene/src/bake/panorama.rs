@@ -101,6 +101,28 @@ impl Copernicus {
     }
 }
 
+/// The least open water in the panorama that makes a scene one with a sea [km2]: far more
+/// than the few pixels at height 0 a model may have on low land (an estimate).
+const SEA_IN_VIEW: f64 = 1.0;
+
+/// Whether the panorama of a scene with this terrain grid reaches the sea: the surface model
+/// has the open sea at exactly 0 (its water bodies are flattened, a lake to its own height).
+/// `raw`: its height at a point, None outside its tiles (a hole within a tile reads 0; the
+/// tiles used so far have none). Not for a scene with ground of its own below 0 (reclaimed
+/// land): the sea's one level would be drawn over it.
+pub fn reaches_sea(grid: &Grid, raw: impl Fn(f64, f64) -> Option<f64>) -> bool {
+    if grid.tiles().any(|(ti, tk)| {
+        let (is, ks) = grid.tile_nodes(ti, tk);
+        ks.into_iter().any(|k| is.clone().any(|i| grid.get(i, k) < 0.0))
+    }) {
+        return false;
+    }
+    let step = 4.0 * PANO_CELL;
+    let along = |a: f64, b: f64| (0..=((b - a + 2.0 * PANO_REACH) / step) as usize).map(move |i| a - PANO_REACH + i as f64 * step);
+    let need = (SEA_IN_VIEW * 1e6 / (step * step)).ceil() as usize;
+    along(grid.z0, grid.z_max()).flat_map(|z| along(grid.x0, grid.x_max()).map(move |x| (x, z))).filter(|&(x, z)| raw(x, z) == Some(0.0)).nth(need - 1).is_some()
+}
+
 /// Median of lidar - Copernicus over valid land points of the lidar grid (every `step`
 /// nodes), and the number of points used.
 pub fn offset(cop: &Copernicus, dem: &super::input::Dem, step: usize) -> (f64, usize) {
@@ -172,4 +194,26 @@ pub fn build(grid: &Grid, cop: Option<&Copernicus>) -> Dense {
         }
     });
     Dense { x0, z0, cell: PANO_CELL, nx, nz, h }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sea counts wherever the far view reaches it; a few pixels at 0, land under 0, a
+    /// lake at its own height and ground the model has not do not.
+    #[test]
+    fn a_far_view_over_the_sea_has_one() {
+        let grid = Grid::dense(0.0, 0.0, 2.0, 501, 501, vec![700.0; 501 * 501]);
+        let shore = |from: f64, h: f64| move |x: f64, _: f64| Some(if x > from { h } else { 300.0 });
+        assert!(reaches_sea(&grid, shore(20_000.0, 0.0)));
+        assert!(!reaches_sea(&grid, shore(34_000.0, 0.0)), "past the panorama's reach");
+        assert!(!reaches_sea(&grid, shore(20_000.0, 65.0)), "a lake");
+        assert!(!reaches_sea(&grid, shore(20_000.0, -2.0)), "low land");
+        assert!(!reaches_sea(&grid, |x, z| Some(if x.hypot(z) < 400.0 { 0.0 } else { 300.0 })), "half a square kilometre");
+        assert!(!reaches_sea(&grid, |_, _| None));
+        let mut low = vec![700.0; 501 * 501];
+        low[1000] = -2.0;
+        assert!(!reaches_sea(&Grid::dense(0.0, 0.0, 2.0, 501, 501, low), shore(20_000.0, 0.0)), "ground of its own below the sea");
+    }
 }

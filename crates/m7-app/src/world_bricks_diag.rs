@@ -49,7 +49,7 @@ fn why_pictures_differ() {
         let bb = f.bbox(b);
         let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
         let terrain = Arc::new(SceneTerrain::new(&cut));
-        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), file: Default::default() };
         crate::parking::preset(&r, parked);
         let look = Arc::new(look);
         let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));
@@ -172,7 +172,7 @@ fn why_far_pictures_differ() {
         let bb = f.bbox(b);
         let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
         let terrain = Arc::new(SceneTerrain::new(&cut));
-        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), file: Default::default() };
         crate::parking::preset(&r, parked);
         let look = Arc::new(look);
         let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));

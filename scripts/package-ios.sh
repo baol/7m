@@ -69,12 +69,10 @@ icon 180 AppIcon60x60@3x.png
 icon 152 AppIcon76x76@2x~ipad.png
 icon 167 AppIcon83.5x83.5@2x~ipad.png
 
-# The scene pack (packaging/scenes.txt): the game finds `assets/scenes/` next to its binary.
-scripts/fetch-scenes.sh
-mkdir -p "$APP/assets/scenes"
-grep -E '^[0-9a-f]{64}  ' packaging/scenes.txt | while read -r _ name; do
-  cp "assets/scenes/$name" "$APP/assets/scenes/"
-done
+# The world's scene bricks (assets/world/v11): the game finds `assets/world/` next to its binary.
+scripts/fetch-bricks.sh
+mkdir -p "$APP/assets/world"
+cp -R assets/world/v11 "$APP/assets/world/"
 
 cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

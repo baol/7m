@@ -7,7 +7,7 @@
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 68;
+pub const NFUNCTION: usize = 70;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -48,6 +48,8 @@ pub enum Function {
     Minimap,
     Body,
     NextScene,
+    /// The globe of the world scene, opened and closed.
+    Globe,
     /// A scene from the list.
     ChooseScene,
     EngineSound,
@@ -88,6 +90,8 @@ pub enum Function {
     GlobeOut,
     GlobeNextArea,
     GlobeDrive,
+    /// The bricks on this machine, or the online ones.
+    GlobeSource,
 }
 
 /// What a function takes from the control that gives it.
@@ -160,6 +164,11 @@ impl When {
     const ALWAYS_AND_GLOBE: When = When {
         globe: true,
         ..When::ALWAYS
+    };
+    /// Driving, and on the globe (which holds the game still).
+    const DRIVING_AND_GLOBE: When = When {
+        globe: true,
+        ..When::DRIVING
     };
     const CARD_AND_GLOBE: When = When {
         card: true,
@@ -312,6 +321,8 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         // One for the game.
         row(F::NextScene, "next_scene", Press, Shared, DRIVING,
             "next scene", "next scene"),
+        row(F::Globe, "globe", Press, Shared, When::DRIVING_AND_GLOBE,
+            "globe", "open / close the globe"),
         row(F::ChooseScene, "choose_scene", Choice, Shared, CARD,
             "choose a scene", "go to the chosen scene"),
         row(F::EngineSound, "engine_sound", Press, Shared, ALWAYS,
@@ -392,6 +403,8 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "next area", "over the next area's start"),
         row(F::GlobeDrive, "globe_drive", Press, Shared, GLOBE,
             "drive there", "drive there"),
+        row(F::GlobeSource, "globe_source", Press, Shared, GLOBE,
+            "this machine / online", "bricks: this machine / online"),
     ]
 };
 
@@ -507,6 +520,7 @@ pub const KEYBOARD_GROUPS: [(&str, &[Function]); 4] = [
             Function::BackToStart,
             Function::RestartRun,
             Function::NextScene,
+            Function::Globe,
         ],
     ),
     (
@@ -593,8 +607,8 @@ mod tests {
     }
 
     #[test]
-    fn sixty_eight_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 68);
+    fn seventy_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 70);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -627,6 +641,7 @@ mod tests {
             "minimap",
             "body",
             "next_scene",
+            "globe",
             "engine_sound",
             "pause",
             "screenshot",
@@ -651,10 +666,10 @@ mod tests {
         assert_eq!(count(|d| d.scope == Scope::Player), 29);
         assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
-        assert_eq!(count(globe), 8);
-        assert_eq!(count(|d| d.scope == Scope::Shared), 30);
+        assert_eq!(count(globe), 9);
+        assert_eq!(count(|d| d.scope == Scope::Shared), 32);
         let rest = |d: &FunctionDef| d.scope == Scope::Shared && !replay(d) && !globe(d);
-        assert_eq!(count(rest), 11);
+        assert_eq!(count(rest), 12);
     }
 
     #[test]

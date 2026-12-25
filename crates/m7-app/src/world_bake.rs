@@ -534,7 +534,7 @@ pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), Str
     let f = m7_scene::world::s2frame(&scene).ok_or(format!("{}: not a world area (bake one with m7-bake --world)", file.display()))?;
     let face = f.cell(0.0, 0.0, CHUNK_LEVEL).face;
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-    Ok((RoadScene { scene, terrain, path: file.to_path_buf(), modified: None, file: id }, f, face))
+    Ok((RoadScene { scene, terrain, path: file.to_path_buf(), file: id }, f, face))
 }
 
 /// The mid objects' S2 level (about 4 km), their ground's lattice [m] and how far beyond
@@ -609,7 +609,7 @@ impl Land<'_> {
             }
             acc
         } else {
-            crate::stream::far_base(y as f32)
+            crate::stream::far_base(x, z, y as f32, slope, c / 3.0)
         };
         let jit = 0.5 + 0.5 * (road_view::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);
         let col = road_view::hillside_detail(road_view::ground_colour(base, slope, y as f32, jit), base, slope, x, z, y as f32, f32::NAN);
@@ -760,6 +760,32 @@ pub(crate) fn lakes_from(road: &RoadScene, origin: [f64; 2]) -> MeshBuilder {
 /// cell's build origin, `build_origin`); `kids`, its children's checksums.
 pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
     crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids))
+}
+
+/// The water of brick `road` over cell `c` seen from above, as an object: its lakes'
+/// surfaces (`lakes_from`) and, where the scene has a sea, the sea's level under the whole
+/// cell (the land above it covers it, as in the game). From the brick alone.
+pub(crate) fn waters_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
+    let (origin, r) = (build_origin(f, c), reference_of(f, c));
+    let mut b = lakes_from(road, origin);
+    crate::meshes::with_origin(origin, || {
+        if road.scene.has_sea() {
+            let (bb, y) = (f.bbox(c), road.scene.sea_level);
+            let v = |x: f64, z: f64| road_view::v3(x, y, z);
+            b.colour = road_view::SEA;
+            b.quad(v(bb[0], bb[2]), v(bb[1], bb[2]), v(bb[1], bb[3]), v(bb[0], bb[3]), Some(road_view::v3(bb[0], y - 1.0e4, bb[2])));
+        }
+        let mut p = Part { group: LAKE_GROUP, ..Default::default() };
+        part_of(&b, r, &mut p);
+        MeshObject { cell: c, kind: Kind::Far, reference: r, parts: vec![p], grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
+    })
+}
+
+/// The coarse ground of `road` over cell `c`, as the middle view draws it (`Land`): what is
+/// seen where a brick has no fine ground.
+pub(crate) fn coarse_ground_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
+    let land = Land { road, cell: MID_CELL, gaps: true };
+    distant_object(&land, f, c, Kind::Mid, c.level, None, Vec::new())
 }
 
 fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
@@ -914,7 +940,7 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     // The folder's index: its directories (after them).
     write_index(out)?;
     // The globe's map: every tile's picture from above, and the cells' above them.
-    println!("{}", crate::globe_top::run(&out.to_string_lossy())?);
+    println!("{}", crate::globe_top::run(&out.to_string_lossy(), None)?);
     let c = check_folder(out)?;
     println!("checked: {c}; all in {:.0} s", t0.elapsed().as_secs_f64());
     Ok(())
@@ -962,11 +988,22 @@ fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<
     }
 }
 
+/// The folder of the older picture objects a folder names (`--bake-world` without
+/// `--world-format v11`, `--check-world`, `--merge-world`, `--bake-top`): itself when it holds
+/// `5/` or its name is a version's, else its `v10/`. The game itself reads scene bricks only.
+pub fn v10_root(p: &std::path::Path) -> std::path::PathBuf {
+    let named = p.file_name().is_some_and(|n| m7_scene::world::is_version_folder(&n.to_string_lossy()));
+    match named || p.join("5").is_dir() {
+        true => p.to_path_buf(),
+        false => p.join(m7_scene::world::version_folder()),
+    }
+}
+
 /// Every object a folder's directories reach, down to the chunks, for every area in it:
 /// each under the checksum its parent lists, of its cell and kind; every directory's part
 /// of its own cell and area, every list of pictures beside a directory holding those
 /// areas; and no object there that none lists. `out`: a version folder, or a folder holding
-/// one (`world_fetch::version_root`). Returns what was counted.
+/// one (`v10_root`). Returns what was counted.
 /// The directories of a version folder that hold an area (an object of no areas, which an
 /// area left, is no directory any more).
 pub fn held_directories(root: &std::path::Path) -> Result<Vec<Cell>, String> {
@@ -1009,7 +1046,7 @@ pub fn prune_folder(out: &std::path::Path) -> Result<usize, String> {
 
 fn walk_folder(out: &std::path::Path, prune: bool) -> Result<(String, usize), String> {
     use m7_scene::world;
-    let base = crate::world_fetch::version_root(out);
+    let base = v10_root(out);
     let mut seen = std::collections::BTreeSet::new();
     let read = |rel: &str| std::fs::read(base.join(rel)).map_err(|e| format!("{rel}: listed but not there ({e})"));
     let mesh = |rel: &str, c: Cell, kind: Kind, sum: u64| -> Result<MeshObject, String> {
@@ -1402,7 +1439,7 @@ mod tests {
             eprintln!("M7_WORLD not set: skipped");
             return;
         };
-        let d = crate::world_fetch::version_root(std::path::Path::new(&dir)).join(CHUNK_LEVEL.to_string());
+        let d = v10_root(std::path::Path::new(&dir)).join(CHUNK_LEVEL.to_string());
         for kind in ["low", "full"] {
             let mut ms = Vec::new();
             let mut tris = Vec::new();

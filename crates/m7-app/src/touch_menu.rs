@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 pub enum MenuItem {
     Car(CarKind),
     Scene(SceneId),
+    /// The globe of the world scene, as its key.
+    Globe,
     /// The timed run's start (`course_run::StartAsk`), only while one is possible
     /// (`course_run::start_pressed`: stopped in a start box).
     StartRun,
@@ -46,6 +48,7 @@ pub enum MenuItem {
 }
 
 /// The menu's rows for car `kind`: the cars (all of them), the scenes that can be loaded,
+/// the globe (not in a browser),
 /// the run's start (only when `can_start`), replay, the records, the 4x4 lever (only on a car that has
 /// one), the traction aid, the engine (only on a car with two), the engine sound, neutral,
 /// back to the start, help, resume.
@@ -56,11 +59,12 @@ pub fn menu_items(
 ) -> Vec<MenuItem> {
     let mut v: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
     v.extend(
-        SceneId::ALL
+        SceneId::PLAYED
             .into_iter()
             .filter(|s| available(*s))
             .map(MenuItem::Scene),
     );
+    v.push(MenuItem::Globe);
     if can_start {
         v.push(MenuItem::StartRun);
     }
@@ -122,8 +126,8 @@ pub fn activate(
             crate::input::choose_scene(sim, runs, id)?;
             MenuOutcome::Resume
         }
-        // (The start itself is asked for by `pick`.)
-        MenuItem::StartRun => MenuOutcome::Resume,
+        // (The globe and the start are asked for by `pick`.)
+        MenuItem::Globe | MenuItem::StartRun => MenuOutcome::Resume,
         MenuItem::Replay => MenuOutcome::Replay,
         // (The pane is opened by the menu's system and makes its own pause.)
         MenuItem::Records => MenuOutcome::Records,
@@ -165,8 +169,11 @@ pub fn pick(
     runs: &crate::course_run::Runs,
     persist: bool,
     audio: Option<&mut crate::audio::EngineAudio>,
-    start: &mut crate::course_run::StartAsk,
+    (start, globe): (&mut crate::course_run::StartAsk, &mut crate::globe::Ask),
 ) -> Result<MenuOutcome, String> {
+    if item == MenuItem::Globe {
+        globe.open(runs)?;
+    }
     let out = activate(item, sim, runs, persist, audio)?;
     if item == MenuItem::StartRun {
         start.0 = true;
@@ -417,9 +424,10 @@ pub fn touch_menu_ui(
     // (Absent without an audio device.)
     mut audio: Option<ResMut<crate::audio::EngineAudio>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
-    (runs, mut start, mut pane, quit): (
+    (runs, mut start, mut globe, mut pane, quit): (
         Res<crate::course_run::Runs>,
         ResMut<crate::course_run::StartAsk>,
+        ResMut<crate::globe::Ask>,
         ResMut<crate::records_pane::RecordsPane>,
         Option<Res<crate::esc::QuitCard>>,
     ),
@@ -439,8 +447,8 @@ pub fn touch_menu_ui(
             menu.close(&mut flags);
         } else {
             menu.open(&mut flags);
-            // The baked scenes, looked up once per opening (a file check each).
-            *scenes = SceneId::ALL.into_iter().filter(|s| s.offered() && s.available()).collect();
+            // The scenes that are here, looked up once per opening (a file check).
+            *scenes = SceneId::PLAYED.into_iter().filter(|s| s.available()).collect();
             let items = menu_items(sim.0.cars[0].kind, |s| scenes.contains(&s), can_start);
             menu.sel = start_row(&items, sim.0.cars[0].kind);
         }
@@ -502,7 +510,7 @@ pub fn touch_menu_ui(
             &runs,
             persist,
             audio.as_deref_mut(),
-            &mut start,
+            (&mut start, &mut globe),
         ) {
             Ok(out) => {
                 if out == MenuOutcome::Records {
@@ -583,13 +591,15 @@ fn menu_rows(
     for (i, it) in items.iter().enumerate() {
         if let MenuItem::Scene(s) = it {
             button(ui, i, s.label().to_string(), sim.scene == *s, w);
+        } else if *it == MenuItem::Globe {
+            button(ui, i, "Globe: choose a place".to_string(), false, w);
         }
     }
     label(ui, "Drive");
     let on_off = |b: bool| if b { "ON" } else { "OFF" };
     for (i, it) in items.iter().enumerate() {
         let text = match it {
-            MenuItem::Car(_) | MenuItem::Scene(_) => continue,
+            MenuItem::Car(_) | MenuItem::Scene(_) | MenuItem::Globe => continue,
             MenuItem::StartRun => "Start the run".to_string(),
             MenuItem::Replay => "Replay".to_string(),
             MenuItem::Records => "Records".to_string(),
@@ -1245,8 +1255,9 @@ mod tests {
     fn items_in_order() {
         let items = menu_items(CarKind::Camoscio, |_| true, false);
         let mut want: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
-        want.extend(SceneId::ALL.into_iter().map(MenuItem::Scene));
+        want.extend(SceneId::PLAYED.into_iter().map(MenuItem::Scene));
         want.extend([
+            MenuItem::Globe,
             MenuItem::Replay,
             MenuItem::Records,
             MenuItem::FourByFour,
@@ -1294,8 +1305,8 @@ mod tests {
         }
         let mut sim = Sim::new();
         let runs = crate::course_run::Runs::for_tests();
-        let mut ask = StartAsk::default();
-        let out = pick(MenuItem::StartRun, &mut sim, &runs, false, None, &mut ask);
+        let (mut ask, mut globe) = (StartAsk::default(), crate::globe::Ask::default());
+        let out = pick(MenuItem::StartRun, &mut sim, &runs, false, None, (&mut ask, &mut globe));
         assert_eq!(out, Ok(MenuOutcome::Resume));
         assert!(ask.0, "the start asked for");
         let mut m = TouchMenu::default();
@@ -1303,9 +1314,12 @@ mod tests {
         m.open(&mut f);
         m.finish(out.unwrap(), &mut f);
         assert!(!m.open && !f.paused, "closed, the game running");
+        assert_eq!(globe, Default::default());
+        assert_eq!(pick(MenuItem::Globe, &mut sim, &runs, false, None, (&mut ask, &mut globe)), Ok(MenuOutcome::Resume));
+        assert_ne!(globe, Default::default(), "the globe asked for");
         let mut ask = StartAsk::default();
         for item in [MenuItem::Resume, MenuItem::BackToStart, MenuItem::Replay] {
-            pick(item, &mut sim, &runs, false, None, &mut ask).unwrap();
+            pick(item, &mut sim, &runs, false, None, (&mut ask, &mut globe)).unwrap();
         }
         assert!(!ask.0, "only its own row asks");
     }

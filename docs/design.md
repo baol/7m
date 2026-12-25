@@ -4922,11 +4922,17 @@ its half widths (to 3 m) where they run into footprints inside a drivable area, 
 only near the changes so the route elsewhere is unchanged to the bit.
 `features::seat_buildings` (before the junction patches) cuts the ground under each
 footprint in the area and in a 6.5 m strip to its street down to the street edge (at most
-4 m), so no bank stands between pavement and facade. Footprints that clash with a
-carriageway are trimmed (corner points moved to the formation edge, at most 3 m and 40 %
-of the area) or skipped and reported with id, centre and reason; in a drivable area a
-footprint may stand at a street's or the route's formation edge, and in a junction patch
-at its paved edge (not past the 1 m verge the patch gives the ground). Railway decks over a
+4 m), so no bank stands between pavement and facade. A footprint that reaches onto a road,
+anywhere in a scene, is cut along the road's edge (`features::off_the_roads`): marching squares
+on a 0.2 m grid laid along the footprint (0.05 m where that leaves a side on the road), each
+crossing found by halving, the outline then reduced to within 3 cm with its corners put back;
+the wall stands 6 cm from the edge. Its sides are asked for a road every 5 cm. The edge is
+the formation's, and in a junction patch the paving's (in a drivable area) or that of the
+patch's 1 m verge. A road through a building leaves a house on each side; one wholly
+inside it leaves it as mapped, and the report names it. What is left is built
+from 3 m2 and 1 m of depth on (assumed: less is no house); a building with nothing left is named
+in the bake's report. The rule reads the footprint and the roads at it alone, so a brick baked
+by itself holds the same houses. Railway decks over a
 street take their clearance from the lidar (median DSM minus street, 2.2-8 m), else OSM
 `maxheight` + 0.1 m, else 3 m. Each deck is one straight slab between the way's ends,
 with parapets. The lidar classes these decks as ground, so `ground::rail_underpasses`

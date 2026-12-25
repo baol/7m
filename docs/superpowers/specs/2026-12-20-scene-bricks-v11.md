@@ -85,8 +85,9 @@ no areas in it.
 **`index.m7i`**: the level-5 squares that have a list, so the globe finds new ground
 without a new build.
 
-**The globe's pictures from above** stay as they are (level 13, `.top.m7p`): the globe
-draws them before any brick is read.
+**The globe's pictures from above** (levels 13, 11 and 9, `.top.m7p`, their list
+`5/<token>.top.m7l`) lie in the map set: the globe draws them before any brick is read.
+`7m --bake-top` draws them from the finished folder's bricks (`docs/world-publishing.md`, 2.7).
 
 Every object keeps the `v10` naming (cell token, checksum, kind), in the folder of its
 licence (below), so an unchanged brick is
@@ -254,7 +255,9 @@ files, each set with its own licence file beside it:
   shaded with.
 - **Each set's objects are named as today** (cell token, checksum, kind), under their own
   folder; a brick is one object in each set, read together. The lists hold both.
-- Each folder's `LICENCE.txt` credits that set's sources and nothing else.
+- Each folder's `LICENCE.txt` credits every source whose content is in that set: in `open/`
+  the elevation data, in `osm/` the map and the same elevation data, from which the heights
+  of roads and buildings, the houses the map lacks, the trees and the carving are made.
 
 ## How the ground is coded (coast road, measured 20 December 2026)
 

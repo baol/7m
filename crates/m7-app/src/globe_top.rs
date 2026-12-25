@@ -8,7 +8,10 @@
 //!   cell's from its mids'. Written beside the world's objects of their level, named by
 //!   their own checksums as those are (`<level>/<token>.<checksum>.top.m7p`), with one
 //!   list for each directory of the pictures of its cells (`5/<token>.top.m7l`). No
-//!   window, no graphics card: the same bytes on every machine.
+//!   window, no graphics card: the same bytes on every machine. In a folder of scene
+//!   bricks each tile is drawn from its brick (`Bricks::draw_from_above`) and the pictures
+//!   and lists lie in the map's set (`osm/`), written as `Made` says; the level-9 pictures
+//!   are put together from several bricks', so it is run last, on the finished folder.
 //! - [`Tops`]: the pictures the globe has in memory. A picture is read (from the folder,
 //!   or fetched and kept in the cache) on a thread of its own when its cell comes into
 //!   view at the zoom its level suits, and let go when many others have been wanted since.
@@ -19,7 +22,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use m7_scene::meshfile::MeshObject;
 use m7_scene::s2cell::Cell;
-use m7_scene::topview::{Canvas, TopList, TopPicture, SIZE};
+use m7_scene::topview::{Canvas, Form, Made, TopList, TopPicture, SIZE};
 use m7_scene::world::TILE_LEVEL;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -94,17 +97,19 @@ pub struct Baked {
 
 /// Bake the pictures of everything `folder`'s directories reach that is in the folder, area
 /// by area: each area's pictures from its own objects, each directory's list holding one
-/// part per area (`m7_scene::world::AreaParts`). `folder`: a version folder, or a folder
-/// holding one (`world_fetch::version_root`).
-pub fn bake(folder: &Path) -> Result<Baked, String> {
-    let root = crate::world_fetch::version_root(folder);
+/// part per area (`m7_scene::world::AreaParts`). `folder`: scene bricks or
+/// a folder holding them (`world_fetch::version_root`), else the older objects' version
+/// folder or one holding it (`world_bake::v10_root`). `made`: how a folder of bricks' pictures are made
+/// (None: `Made::default`); the older objects' are always without loss, at full size.
+pub fn bake(folder: &Path, made: Option<Made>) -> Result<Baked, String> {
+    let bricks = crate::world_fetch::version_root(folder);
+    let root = if crate::world_fetch::holds_bricks(&bricks) { bricks } else { crate::world_bake::v10_root(folder) };
     let all: Listing = crate::globe_world::list(&Folder(root.clone()));
     if all.bricks {
-        return Err(format!(
-            "{}: a folder of scene bricks ({}): its globe pictures are made from the bricks, not baked",
-            root.display(),
-            m7_scene::bricks::FOLDER
-        ));
+        return bake_bricks(&root, &all, made.unwrap_or_default());
+    }
+    if made.is_some() {
+        return Err(format!("{}: --top-picture is for a folder of scene bricks", root.display()));
     }
     if all.dirs.is_empty() {
         return Err(format!(
@@ -133,20 +138,7 @@ pub fn bake(folder: &Path) -> Result<Baked, String> {
         written.insert(rel);
         out.lists += 1;
     }
-    // Pictures and lists that are not of this bake: gone.
-    for level in LEVELS.into_iter().chain([DIR_LEVEL]) {
-        let dir = root.join(level.to_string());
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            let ours = name.ends_with(".top.m7p") || name.ends_with(".top.m7l");
-            if ours
-                && !written.contains(&format!("{level}/{name}"))
-                && std::fs::remove_file(e.path()).is_ok()
-            {
-                out.removed += 1;
-            }
-        }
-    }
+    out.removed = remove_others(&root, &written);
     Ok(out)
 }
 
@@ -155,6 +147,108 @@ fn put_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(file.parent().unwrap())
         .map_err(|e| format!("{}: {e}", file.display()))?;
     std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// The pictures of a folder of scene bricks: each tile's from its own brick
+/// (`Bricks::draw_from_above`), each brick's from its tiles', each level-9 cell's from its
+/// bricks'; one list for each level-5 cell. In the map's set (`osm/`).
+fn bake_bricks(root: &Path, all: &Listing, made: Made) -> Result<Baked, String> {
+    if let Some(e) = all.unread.first() {
+        return Err(e.clone());
+    }
+    let regions = crate::world_bricks::regions(root).ok_or("not a folder of bricks")??;
+    // (a list the regions left out as unreadable: its cell's pictures would be removed)
+    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{}: {e}", root.join(rel).display()));
+    let mut of: BTreeMap<Cell, u64> = BTreeMap::new();
+    for c in m7_scene::bricks::index_of(&read(m7_scene::bricks::INDEX)?)? {
+        let rel = m7_scene::bricks::List::path(c);
+        let b = read(&rel)?;
+        m7_scene::bricks::List::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+        if !regions.iter().any(|r| r.cells.contains(&c)) {
+            return Err(format!("{rel}: its bricks could not be opened"));
+        }
+        of.insert(c, m7_scene::format::fnv1a(&b));
+    }
+    // The tiles by level-9 cell: one such cell's pictures are in memory at a time.
+    let mut groups: BTreeMap<Cell, Vec<(usize, Cell)>> = BTreeMap::new();
+    for (k, r) in regions.iter().enumerate() {
+        for b in r.brick_cells().into_iter().filter_map(Cell::from_id) {
+            groups.entry(b.parent(FAR_LEVEL)).or_default().extend(b.children(TILE_LEVEL - b.level).map(|t| (k, t)));
+        }
+    }
+    let mut out = Baked::default();
+    let set = root.join(m7_scene::bricks::OSM);
+    let mut written: HashSet<String> = HashSet::new();
+    let mut lists: BTreeMap<Cell, Vec<(Cell, u64)>> = BTreeMap::new();
+    for todo in groups.values() {
+        // (on every core)
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let done: Mutex<Vec<Result<TopPicture, String>>> = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(todo.len()) {
+                s.spawn(|| loop {
+                    let Some(&(k, c)) = todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) else { break };
+                    let mut canvas = Canvas::new(c, regions[k].frame, SIZE);
+                    let p = regions[k].draw_from_above(c, &mut canvas, drawn_group).map(|()| canvas.finish());
+                    done.lock().unwrap().push(p);
+                });
+            }
+        });
+        let mut below: BTreeMap<Cell, TopPicture> = BTreeMap::new();
+        for p in done.into_inner().unwrap() {
+            let p = p?;
+            if p.is_empty() {
+                out.empty += 1;
+            } else {
+                below.insert(p.cell, p);
+            }
+        }
+        for (k, level) in LEVELS.into_iter().enumerate() {
+            if k > 0 {
+                let mut parents: BTreeMap<Cell, Vec<&TopPicture>> = BTreeMap::new();
+                for p in below.values() {
+                    parents.entry(p.cell.parent(level)).or_default().push(p);
+                }
+                below = parents.into_iter().map(|(c, kids)| (c, TopPicture::mosaic(c, kids, SIZE))).collect();
+            }
+            for p in below.values() {
+                // (drawn and put together at full size, made smaller only as it is written)
+                let bytes = if made.size == p.size { p.to_bytes(made.form) } else { TopPicture::mosaic(p.cell, [p], made.size).to_bytes(made.form) };
+                let sum = TopPicture::checksum(&bytes);
+                let rel = TopPicture::path(p.cell, sum);
+                put_file(&set, &rel, &bytes)?;
+                written.insert(rel);
+                out.pictures[k] += 1;
+                out.bytes[k] += bytes.len();
+                lists.entry(p.cell.parent(DIR_LEVEL)).or_default().push((p.cell, sum));
+            }
+        }
+    }
+    for (cell, mut pictures) in lists {
+        pictures.sort();
+        let rel = TopList::path(cell);
+        let of = *of.get(&cell).ok_or(format!("{cell}: its bricks are in another cell's list"))?;
+        put_file(&set, &rel, &TopList { cell, pictures, made: Some((made, of)) }.to_bytes())?;
+        written.insert(rel);
+        out.lists += 1;
+    }
+    out.removed = remove_others(&set, &written);
+    Ok(out)
+}
+
+/// Pictures and lists under `root` that are not of this bake (`written`): gone.
+fn remove_others(root: &Path, written: &HashSet<String>) -> usize {
+    let mut removed = 0;
+    for level in LEVELS.into_iter().chain([DIR_LEVEL]) {
+        for e in std::fs::read_dir(root.join(level.to_string())).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let ours = name.ends_with(".top.m7p") || name.ends_with(".top.m7l");
+            if ours && !written.contains(&format!("{level}/{name}")) && std::fs::remove_file(e.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
 }
 
 /// One area's pictures (`l`: its listing), written; its lists, by directory, returned.
@@ -200,7 +294,7 @@ fn bake_area(
     let mut listed: BTreeMap<Cell, Vec<(Cell, u64)>> = BTreeMap::new();
     let mut write =
         |p: &TopPicture, out: &mut Baked, written: &mut HashSet<String>| -> Result<(), String> {
-            let bytes = p.to_bytes();
+            let bytes = p.to_bytes(Form::Lossless);
             let sum = TopPicture::checksum(&bytes);
             let rel = TopPicture::path(p.cell, sum);
             put_file(root, &rel, &bytes)?;
@@ -246,18 +340,33 @@ fn bake_area(
         .into_iter()
         .map(|(cell, mut pictures)| {
             pictures.sort();
-            (cell, TopList { cell, pictures })
+            (cell, TopList { cell, pictures, made: None })
         })
         .collect())
 }
 
-/// `7m --bake-top DIR`: [`bake`], and what it did in words.
-pub fn run(folder: &str) -> Result<String, String> {
+/// `--top-picture`'s value: `lossless` or `jpeg:QUALITY`, then `,SIDE` when not the full one.
+pub fn made_of(v: &str) -> Result<Made, String> {
+    let (form, size) = v.split_once(',').map_or((v, SIZE), |(f, s)| (f, s.parse().unwrap_or(0)));
+    let form = match form.split_once(':') {
+        None if form == "lossless" => Some(Form::Lossless),
+        Some(("jpeg", q)) => q.parse().ok().filter(|q| (1..=100).contains(q)).map(Form::Jpeg),
+        _ => None,
+    };
+    let form = form.ok_or(format!("{v:?}: lossless or jpeg:QUALITY (1 to 100), then ,SIDE"))?;
+    if size < 64 || SIZE % size != 0 {
+        return Err(format!("{v:?}: the side is 64, 128, 256 or {SIZE} pixels"));
+    }
+    Ok(Made { form, size })
+}
+
+/// `7m --bake-top DIR [--top-picture HOW]`: [`bake`], and what it did in words.
+pub fn run(folder: &str, how: Option<&str>) -> Result<String, String> {
     let t0 = std::time::Instant::now();
-    let b = bake(Path::new(folder))?;
+    let b = bake(Path::new(folder), how.map(made_of).transpose()?)?;
     let mb = |n: usize| n as f64 / 1e6;
     Ok(format!(
-        "{folder}: pictures from above: {} of tiles ({:.1} MB), {} of mid cells ({:.1} MB), {} of far cells ({:.1} MB), {SIZE} pixels a side, listed in {} directories; {} tiles with nothing to draw; {} older ones removed; {:.1} s",
+        "{folder}: pictures from above: {} of tiles ({:.1} MB), {} of mid cells ({:.1} MB), {} of far cells ({:.1} MB), listed in {} directories; {} tiles with nothing to draw; {} older ones removed; {:.1} s",
         b.pictures[0],
         mb(b.bytes[0]),
         b.pictures[1],
@@ -319,18 +428,24 @@ pub struct Tops {
 
 impl Tops {
     /// The pictures of a listing, read through `reader` on threads of their own.
+    /// None: no reader started.
     pub fn new(reader: Arc<dyn Reader>, l: &Listing) -> Tops {
+        if l.pictures.is_empty() {
+            return Tops::default();
+        }
         let (ask, asked) = channel::<(Cell, u64)>();
         let (give, got) = channel::<(Cell, Option<TopPicture>)>();
         let asked = Arc::new(Mutex::new(asked));
         for _ in 0..READERS {
             let (asked, give, reader) = (asked.clone(), give.clone(), reader.clone());
+            // (a folder of scene bricks keeps them in the map's set)
+            let set = if l.bricks { format!("{}/", m7_scene::bricks::OSM) } else { String::new() };
             std::thread::spawn(move || loop {
                 let Ok((c, sum)) = asked.lock().unwrap().recv() else {
                     return;
                 };
                 let p = reader
-                    .whole(&TopPicture::path(c, sum))
+                    .whole(&format!("{set}{}", TopPicture::path(c, sum)))
                     .and_then(|b| TopPicture::from_bytes(&b))
                     .ok()
                     .filter(|p| p.cell == c);
@@ -470,6 +585,18 @@ mod tests {
         assert_eq!(at(3.9), None);
     }
 
+    #[test]
+    fn how_pictures_are_made_is_read_from_words() {
+        let made = |form, size| Ok(Made { form, size });
+        assert_eq!(made_of("lossless"), made(Form::Lossless, SIZE));
+        assert_eq!(made_of("jpeg:75"), Ok(Made::default()));
+        assert_eq!(made_of("jpeg:75,512"), Ok(Made::default()));
+        assert_eq!(made_of("lossless,256"), made(Form::Lossless, 256));
+        for no in ["", "jpeg", "jpeg:0", "jpeg:101", "png", "lossless:3", "jpeg:75,", "jpeg:75,300", "jpeg:75,1024", "jpeg:75,32"] {
+            assert!(made_of(no).is_err(), "{no:?}");
+        }
+    }
+
     /// With a baked world (`M7_WORLD` a folder, else skipped), into a folder of its own that
     /// only links to it: every tile gets a picture, mostly drawn, under its own checksum;
     /// the levels above are their children's; each directory lists its cells' pictures; the
@@ -481,6 +608,16 @@ mod tests {
             eprintln!("no baked world folder (M7_WORLD): the pictures' test is skipped");
             return;
         };
+        // (the older objects: a folder of scene bricks has no pictures baked)
+        if crate::world_fetch::holds_bricks(&src) {
+            eprintln!("M7_WORLD is a folder of scene bricks: the pictures' test is skipped");
+            return;
+        }
+        let src = crate::world_bake::v10_root(&std::path::PathBuf::from(std::env::var_os("M7_WORLD").unwrap_or(src.into())));
+        if !src.join("5").is_dir() {
+            eprintln!("no baked world of format v10 (M7_WORLD): the pictures' test is skipped");
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("m7-globe-top-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         // Links to the world's objects, one by one (so that what is written goes here).
@@ -500,7 +637,7 @@ mod tests {
         let reader = Folder(dir.clone());
         let before = crate::globe_world::list(&reader);
         assert!(before.pictures.is_empty());
-        let b = bake(&dir).unwrap();
+        let b = bake(&dir, None).unwrap();
         assert_eq!(b.pictures[0] + b.empty, before.on_disk.len());
         assert!(
             b.pictures[0] > 50 && b.pictures[1] >= 4 && b.pictures[2] >= 1,
@@ -558,7 +695,7 @@ mod tests {
         )
         .unwrap();
         assert!(crate::world_bake::check_folder(&dir).is_err());
-        let again = bake(&dir).unwrap();
+        let again = bake(&dir, None).unwrap();
         assert_eq!(
             (again.pictures, again.bytes, again.lists, again.removed),
             (b.pictures, b.bytes, b.lists, 1)

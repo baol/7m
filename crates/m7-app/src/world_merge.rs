@@ -119,15 +119,15 @@ fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Put the areas of `from` into `into` (each a version folder or a folder holding one,
-/// `world_fetch::version_root`; `into` may not exist yet). With `directories_only`, only
+/// `world_bake::v10_root`; `into` may not exist yet). With `directories_only`, only
 /// the level-5 files are merged (see the module's words).
 pub fn merge(from: &Path, into: &Path, directories_only: bool) -> Result<Merged, String> {
     // (a folder of the earlier layout, `f1/`, is read as one area's: see `LEGACY`)
-    let src = match from.join(LEGACY).join(DIR_LEVEL.to_string()).is_dir() && !crate::world_fetch::version_root(from).is_dir() {
+    let src = match from.join(LEGACY).join(DIR_LEVEL.to_string()).is_dir() && !crate::world_bake::v10_root(from).is_dir() {
         true => from.join(LEGACY),
-        false => crate::world_fetch::version_root(from),
+        false => crate::world_bake::v10_root(from),
     };
-    let dst = crate::world_fetch::version_root(into);
+    let dst = crate::world_bake::v10_root(into);
     if !src.join(DIR_LEVEL.to_string()).is_dir() {
         return Err(format!("{}: no directory ({DIR_LEVEL}/): not a baked world", src.display()));
     }
@@ -220,7 +220,7 @@ pub fn merge(from: &Path, into: &Path, directories_only: bool) -> Result<Merged,
 pub fn run(from: &str, into: &str, directories_only: bool) -> Result<String, String> {
     let t0 = std::time::Instant::now();
     let m = merge(Path::new(from), Path::new(into), directories_only)?;
-    let dst = crate::world_fetch::version_root(Path::new(into));
+    let dst = crate::world_bake::v10_root(Path::new(into));
     let mut said = format!(
         "{} put into {}: {} objects copied, {} there already, {} of an earlier bake deleted; {} directories and lists written ({} shared with other areas, {} no longer reached by {}), the index naming {} directories; the folder holds {}",
         m.areas.join(", "),
@@ -289,10 +289,10 @@ mod tests {
         let mut ds = directory_scene(d, kids(d, 4, &[(far, fs)]), Vec::new());
         ds.world.tile.as_mut().unwrap().area = name.into();
         write(&root, &crate::world_fetch::directory_name(d), &AreaParts::one(name, m7_scene::world::object_bytes(&ds.to_bytes())).to_bytes());
-        let pic = TopPicture { cell: tile, size: 2, rgba: vec![tag as u8; 16] }.to_bytes();
+        let pic = TopPicture { cell: tile, size: 2, rgba: vec![tag as u8; 16] }.to_bytes(m7_scene::topview::Form::Lossless);
         let psum = TopPicture::checksum(&pic);
         write(&root, &TopPicture::path(tile, psum), &pic);
-        write(&root, &TopList::path(d), &AreaParts::one(name, TopList { cell: d, pictures: vec![(tile, psum)] }.to_bytes()).to_bytes());
+        write(&root, &TopList::path(d), &AreaParts::one(name, TopList { cell: d, pictures: vec![(tile, psum)], made: None }.to_bytes()).to_bytes());
     }
 
     /// Two areas sharing a directory's cell, put into one folder in turn: both are in the

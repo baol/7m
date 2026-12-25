@@ -62,8 +62,8 @@ pub fn retry_wait(tries: u32) -> f64 {
 pub type Reader = Arc<dyn Fn(&Path, &str) -> Result<Vec<u8>, String> + Send + Sync>;
 
 /// The version folder this run's world is read from (`world_fetch::home`): a baked folder
-/// (`--baked-url` or `$M7_WORLD`, else `assets/world` here or by the program), else the
-/// cache of the download (an http(s) address, else the bucket of `packaging/world.txt`).
+/// (`--baked-url` or `$M7_WORLD`, else `assets/world` here or by the program), or the cache
+/// of the download from an address given.
 pub fn folder() -> Option<PathBuf> {
     crate::world_fetch::home()
 }
@@ -216,15 +216,16 @@ impl m7_scene::roads::Roads for World {
 
 /// An object's bytes by its path under the version folder (`5/<token>.m7t`,
 /// `13/<token>.<sum>.m7t`, `15/<token>.<sum>.full.m7m`, ...). Every read of the world's
-/// objects goes through here. `root` is the version folder: the cache of this run's
-/// download, and the object is fetched when it is not there yet (`world_fetch::get`:
-/// checked, kept); or a baked folder, read as it is; or a zip of scene bricks.
+/// objects goes through here. `root` is the version folder: the cache of a download, and
+/// the object is fetched from that download's address when it is not there yet
+/// (`world_fetch::fetched_at`: checked, kept); or a baked folder, read as it is; or a zip
+/// of scene bricks.
 pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     if let Some(z) = crate::world_fetch::zip(root) {
         return z?.read(rel);
     }
-    if crate::world_fetch::is_fetched(root) {
-        return crate::world_fetch::get(rel);
+    if let Some(f) = crate::world_fetch::fetched_at(root) {
+        return f.get(rel);
     }
     std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
 }
@@ -871,8 +872,9 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
     }
     let root = folder.to_path_buf();
     let dir_level = crate::world_bake::DIR_LEVEL;
-    let objects: Vec<(Cell, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
-        crate::world_fetch::directories()?
+    let fetched = crate::world_fetch::fetched_at(folder).map(|f| f.directories(&crate::world_fetch::seeds()));
+    let objects: Vec<(Cell, Vec<u8>)> = if let Some(found) = fetched {
+        found?
     } else {
         let rd = std::fs::read_dir(root.join(dir_level.to_string())).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut cells: Vec<Cell> = rd.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".m7t").and_then(Cell::from_token)).filter(|c| c.level == dir_level).collect();
@@ -894,14 +896,13 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
     Ok((all, areas))
 }
 
-/// Every area of this run's world folder, with its frame, without opening one (the open
-/// world's list, when one is open).
-pub fn areas() -> Result<Vec<AreaFrame>, String> {
-    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+/// Every area of the world folder `root`, with its frame, without opening one (the open
+/// world's list, when that is of the same folder).
+pub fn areas_of(root: &Path) -> Result<Vec<AreaFrame>, String> {
+    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|o| o.root == root) {
         return Ok(open.areas.clone());
     }
-    let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
-    Ok(directories_of(&f)?.1)
+    Ok(directories_of(root)?.1)
 }
 
 /// `--road-roughness`: the scale of the roads' roughness, given to every tile as it is read.
@@ -910,24 +911,32 @@ pub static ROUGHNESS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 /// The world opened last.
 static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
 
-/// The world's area `area` (None: the one open last, else the default area). The last
-/// opened is kept: asked again, the same; another area is opened anew (and the one before
-/// let go once nothing holds it).
-pub fn world(area: Option<&str>) -> Result<Arc<World>, String> {
-    let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(open) = w.as_ref().filter(|o| area.is_none_or(|a| a == o.area)) {
-        return Ok(open.clone());
-    }
-    let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
-    let opened = Arc::new(World::open(&f, area)?);
-    *w = Some(opened.clone());
-    Ok(opened)
+/// Whether a world has been opened this run.
+pub fn is_open() -> bool {
+    OPEN.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
-/// Area `area` of the folder the world `from` is of, opened as the world's (`world`).
-pub fn beside(from: &World, area: &str) -> Result<Arc<World>, String> {
-    let opened = Arc::new(World::open(&from.root, Some(area))?);
-    *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(opened.clone());
+/// The world open last, whatever folder it is of; before any, the default area of this
+/// run's own.
+pub fn world() -> Result<Arc<World>, String> {
+    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Ok(open.clone());
+    }
+    let f = folder().ok_or_else(crate::world_fetch::no_world)?;
+    open_at(&f, None)
+}
+
+/// Area `area` (None: the default one) of the world folder `root`. The last opened is kept:
+/// asked again for the same folder and area, the same; else opened anew, and the one before
+/// let go once nothing holds it. An open world reads from its own `root` for as long as it
+/// is held, whatever is opened after it.
+pub fn open_at(root: &Path, area: Option<&str>) -> Result<Arc<World>, String> {
+    let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(open) = w.as_ref().filter(|o| o.root == root && area.is_some_and(|a| a == o.area)) {
+        return Ok(open.clone());
+    }
+    let opened = Arc::new(World::open(root, area)?);
+    *w = Some(opened.clone());
     Ok(opened)
 }
 
@@ -1429,7 +1438,7 @@ mod tests {
     /// if both are at hand.
     fn world_and_area() -> Option<(World, m7_scene::SceneTerrain)> {
         let dir = std::env::var_os("M7_WORLD")?;
-        let w = World::open(&crate::world_fetch::version_root(Path::new(&dir)), Some("busa")).ok()?;
+        let w = World::open(&crate::world_bake::v10_root(Path::new(&dir)), Some("busa")).ok()?;
         let area = m7_scene::Scene::load(&Path::new(&std::env::var_os("M7_SCENES")?).join("world-busa.m7scene")).ok()?;
         Some((w, m7_scene::SceneTerrain::new(&area)))
     }

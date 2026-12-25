@@ -30,10 +30,12 @@ impl Plugin for CarViewPlugin {
             .add_systems(Startup, (spawn_car, spawn_blob))
             .add_systems(
                 Update,
-                (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode, hide_heads)
+                (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode)
                     .chain()
                     .in_set(crate::Stage::View),
             )
+            // (By where this frame's cameras are: a jump from the globe moves them last.)
+            .add_systems(Update, hide_heads.after(crate::Stage::Camera).after(crate::globe_shot::fly))
             .add_systems(PostUpdate, place_blob.before(TransformSystems::Propagate));
     }
 }

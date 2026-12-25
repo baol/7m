@@ -626,7 +626,7 @@ mod tests {
             stamp: "20261214-153012".into(),
             taken: "2026-12-14 15:30:12 +01:00".into(),
             png: "shot-20261214-153012.png".into(),
-            scene: "tusa-cefalu".into(),
+            scene: "world".into(),
             scene_file: Some(("assets/scenes/tusa-cefalu.m7scene".into(), 1234, "x".into())),
             version: "0.1.0".into(),
             station: Some(12_345.6),
@@ -699,19 +699,19 @@ mod tests {
         );
         assert_eq!(
             r.clip_line(),
-            "7m shot tusa-cefalu car -1234.57,456.79,101.25 cam \
+            "7m shot world car -1234.57,456.79,101.25 cam \
              -1240.00,14.50,460.00>-1215.50,12.25,442.75 file shot-20261214-153012.png"
         );
         let s = r.sidecar();
         for want in [
-            "scene: tusa-cefalu\n",
+            "scene: world\n",
             "scene file bytes: 1234\n",
             "road km: 12.346\n",
             "car x y z: -1234.57 12.30 456.79\n",
             "car yaw deg: 101.25\n",
             "camera target: -1215.50,12.25,442.75\n",
             "command: echo 'shot-20261214-153012-repro.png ",
-            "7m --scene tusa-cefalu --size 1600x900 --time 2026-12-17T16:46 --shots \
+            "7m --scene world --size 1600x900 --time 2026-12-17T16:46 --shots \
              shot-20261214-153012.shots\n",
         ] {
             assert!(s.contains(want), "{want:?} not in\n{s}");

@@ -192,7 +192,7 @@ pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Loc
 }
 
 /// How many functions the keyboard offers for change.
-pub const NOFFERED: usize = 23;
+pub const NOFFERED: usize = 24;
 
 /// The functions the keyboard offers for change (`function::KEYBOARD_GROUPS` has them as the
 /// Keyboard tab shows them), in the order in which a key saved for two stays with the first.
@@ -220,6 +220,7 @@ pub const OFFERED: [Function; NOFFERED] = [
     Function::StartRun,
     Function::RestartRun,
     Function::Minimap,
+    Function::Globe,
 ];
 
 /// A function's keys on the keyboard.
@@ -1070,8 +1071,8 @@ mod tests {
     #[test]
     fn defaults_are_the_approved_layout() {
         let m = KeyMap::default();
-        // (Back to the start and the run's restart, with their modifier, below.)
-        let want: [(Function, &[KeyCode]); NOFFERED - 2] = [
+        // (Back to the start, the run's restart and the globe, with their modifier, below.)
+        let want: [(Function, &[KeyCode]); NOFFERED - 3] = [
             (Function::Throttle, &[K::ArrowUp, K::KeyW]),
             (Function::Brake, &[K::ArrowDown, K::KeyS]),
             (Function::SteerLeft, &[K::ArrowLeft, K::KeyA]),
@@ -1117,6 +1118,13 @@ mod tests {
             m.bound(Function::RestartRun).collect::<Vec<_>>(),
             restart_run
         );
+        // The globe: Cmd-G (Ctrl-G), G being the next scene's; no key in a browser.
+        let globe = if cfg!(target_arch = "wasm32") {
+            vec![]
+        } else {
+            vec![Bind::cmd(K::KeyG)]
+        };
+        assert_eq!(m.bound(Function::Globe).collect::<Vec<_>>(), globe);
         // Every action once, no binding twice, no fixed key.
         let mut all: Vec<Bind> = OFFERED.iter().flat_map(|&a| m.bound(a)).collect();
         assert!(all.iter().all(|k| !is_fixed(k.key)));

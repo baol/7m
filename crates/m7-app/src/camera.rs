@@ -222,6 +222,9 @@ pub struct CamState {
     /// A camera fixed in the car (eye and target in the chassis frame, vertical field of
     /// view in degrees), for `--eye`: a cabin seen from a chosen place.
     pub car_eye: Option<(Vec3, Vec3, f32)>,
+    /// The camera is on its way down from the globe and not at its place yet
+    /// (`globe_shot::fly`).
+    pub on_the_way: bool,
     /// Reversing, and the time of the car it was last stepped at (`None`: settle afresh).
     watch: ReverseWatch,
     watch_t: Option<f64>,
@@ -268,6 +271,7 @@ impl Default for CamState {
             initialised: false,
             fixed: None,
             car_eye: None,
+            on_the_way: false,
             watch: ReverseWatch::default(),
             watch_t: None,
             swing_turn: 0.0,
@@ -388,9 +392,12 @@ impl CamState {
     }
 
     /// Whether the view is from the driver's own eyes: the cockpit camera, with no fixed one in
-    /// its place (`fixed`, `car_eye`).
+    /// its place (`fixed`, `car_eye`), once it is there (`on_the_way`).
     pub fn from_the_seat(&self) -> bool {
-        self.mode == CamMode::Cockpit && self.fixed.is_none() && self.car_eye.is_none()
+        self.mode == CamMode::Cockpit
+            && self.fixed.is_none()
+            && self.car_eye.is_none()
+            && !self.on_the_way
     }
 
     /// How far through the turn to look back the driver in the cockpit is (0 .. 1, linear

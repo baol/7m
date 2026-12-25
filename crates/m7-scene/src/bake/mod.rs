@@ -6,6 +6,7 @@
 pub mod cefalu;
 pub mod chain;
 pub mod compare;
+pub mod count;
 pub mod dead_end;
 pub mod debug;
 pub mod digitised;
@@ -858,6 +859,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let tng = if west { [-origin.n[1], origin.n[0]] } else { [origin.n[1], -origin.n[0]] };
     let start_yaw = (-tng[1]).atan2(tng[0]);
 
+    let far_sea = coast.is_empty() && cop.as_ref().is_some_and(|c| panorama::reaches_sea(&grid, |x, z| c.raw(x, z)));
+    if far_sea {
+        report.push("sea: none in the window, in the far view: at 0 m".into());
+    }
+    let has_sea = far_sea || !coast.is_empty();
     let mut scene = Scene {
         name: match (&region, o.world) {
             (Some(r), _) => r.name.clone(),
@@ -875,8 +881,9 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         origin_utm: frame.origin,
         origin_latlon: o.world.unwrap_or(m.origin_latlon),
         start: [start_p[0], start_p[1], start_yaw],
-        // (a scene with no coastline has no sea)
-        sea_level: if coast.is_empty() { crate::format::NO_SEA } else { 0.0 },
+        // (its window has a coastline, or the sea is in its far view: there the game draws the
+        // sea's surface in place of the model's ground at 0)
+        sea_level: if has_sea { 0.0 } else { crate::format::NO_SEA },
         // (the drawing rules of the scene's spec, its region bakes too)
         drawing: spec.drawing,
         waters: waters.list.clone(),

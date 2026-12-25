@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The game contacts no other computer until you choose the online bricks: with the switch on
+  the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
+  this machine's bricks, and without any the parking lot is the one scene.
+- The real roads are driven in the world scene only, from scene bricks: `--scene world`, with
+  `--at castel`, `--at arco` and the other places. `--scene tusa-cefalu`, `--scene busa`, the
+  region scenes and `--watch-scene` are gone, G goes between the parking lot and the world,
+  and the packages carry the bricks in place of the scene files. The web version has the
+  parking lot alone until it reads bricks.
 - The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
   box, the climb, every split, the finish, the hint cones, R at 10 s, the same best times
   and ghosts. The records pane's Go and the globe's ring at Lampare reach it from anywhere
@@ -41,6 +49,50 @@
   (`figure_contract`). A driven car's file says where its driver sits, rests the feet and
   holds the wheel (`seat_driver`, `foot_l`, `hand_l`, ...), and one that does not is refused.
   `DIR/people/` of `--models DIR` tries a figure of one's own.
+- The globe opens while you drive: Cmd-G (Ctrl-G on Windows and Linux; you can change the
+  key), or **Globe** in the touch menu. During a timed run it stays shut, as the scene does.
+  A plate on it, this machine | online, or Space, switches between the bricks on this
+  computer and the online ones; the car moves to the
+  other ground when you drive to a place there. The challenges' rings are those the side
+  shown has a run for. On a touch screen it is dragged, zoomed and tapped, with buttons for
+  Drive there and Close. Known limits: with no network, scene bricks read from the cache are
+  not said to be possibly out of date; with `--watch-challenges` the rings follow an edited
+  file at the next start.
+- A folder of scene bricks in `assets/world/v11` is found as this machine's world.
+- The globe is drawn alone: over a road scene the driven ground and the sea no longer lie across
+  it.
+- Esc closes the globe again (it did nothing), and notes taken over the globe leave the game
+  held still under it.
+- In scenes baked from now on a house stays where a road touches it. One whose outline met a road,
+  even by a centimetre, was left out: among them the big one beside the coast run's finish at
+  Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
+  edge; only a building of which a road leaves less than 3 m² or 1 m
+  of depth is left out.
+- For developers: `m7-bake` refuses a data folder whose window, photo list or map differ from
+  the repository's `data/NAME` (`--own-inputs` bakes from it all the same; the Busa's and Etna's map files are also held to the
+  checksums in the folder's `window.json`), and `m7-bake
+  --count-buildings DIR` counts the map's buildings against those of a folder of scene bricks,
+  brick by brick.
+- The licence file of the scene bricks' map set credits the elevation data too: the heights of
+  roads and buildings, the houses the map lacks and the trees in it are made from them.
+- The globe shows the ground of the new scene bricks close in: pictures from straight above
+  with the fields, roads, roofs, lakes and the sea, out to the edge of every brick, and the
+  lot's deck. `7m --bake-top DIR` makes them for a folder of bricks (`--top-picture` says how
+  they are written); a folder without them still opens, its bricks plain.
+- Ground no map covers has the same colours beyond a scene's edge as inside it, and all
+  ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
+  straight line and grey beyond it.
+- The world scene (beta) reads the new scene bricks (v11) online, chosen on the
+  globe or with `--baked-url` and a bucket's address (its `v11/`). The older bricks (v10)
+  are no longer read, and an address or a folder of them is refused with a plain message. What
+  an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
+  game's data folder.
+- From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
+  the world scene where the coast road's bricks are in the same folder. Any scene whose far
+  view reaches the sea now has one.
+- In the world scene G puts the car on level road at Cefalù (29 m from where it stood) and
+  at Sarro on Etna, and no longer stops at Zafferana Etnea, where the road is steep right at
+  the end barrier.
 - For car modellers: a car's file says how its parts work. A needle's node carries its dial's
   scale from 0 up (`m7_dial_values`, `m7_dial_deg`), the lever's its gate, a shift lamp's
   how far below the limiter it lights (`m7_lit_below_limiter`), and one without is refused; the
@@ -76,8 +128,7 @@
   other the screen names the place and says its ground is being loaded.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
-  drew it straight. Nothing changes in the driving. (In a world scene in the
-  older format v10 the rails are drawn straight until it is baked again.)
+  drew it straight. Nothing changes in the driving.
 - A replay shows the place as it was at that moment: guard rails straight before the hit that
   bent them, of the tyre marks still kept only those laid by then, and knocked cones where they last lay still.
 - In scenes baked from now on, signs, guard rails, barriers, lamps and trees stand on the
@@ -225,7 +276,7 @@
 - For developers: the sources of the cars modelled in Blender are in `models/`: the scripts
   that build them, the files they start from and the style rules. `models/README.md` says how
   to build a car.
-- For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
+- For developers: vehicles are drawn from GLB files, so a model edited in Blender
   is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
   for each kind that has one and paints it in every colour. A file that breaks the rules
   (names, size, wheel places, triangles) stops the run and says why. The driven cars are
@@ -242,7 +293,7 @@
   across the road and the route hints' cones build up from the box outward in the second
   before the run is armed; they go again when the run is left. The box and the flag are
   placed from a list of challenges, not from the scene, so a challenge can be added
-  without a new scene pack, and the parked cars keep clear of every start in the list.
+  without a new scene pack, and the parked cars keep clear of the starts.
 - For developers: the car models' files are in the repository (`assets/models/`, checksums in
   `packaging/models.txt`) and in the game. In the files mirrors, wipers, tailpipes and la Scheggia's hoop are nodes of their
   own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known

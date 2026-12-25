@@ -140,8 +140,14 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             .into_iter()
             .map(|s| s.0)
             .collect()),
-        // (`--at X,Z` only, for now)
-        SceneId::World => Ok(Vec::new()),
+        // (an address given to the run is not asked for its names here)
+        SceneId::World if crate::world_fetch::own_side() == crate::world_fetch::Side::Online => {
+            Err("the bricks are read from an address".into())
+        }
+        SceneId::World => {
+            let w = crate::world_store::world()?;
+            Ok(crate::scene::places(&w).unwrap_or_default().into_iter().map(|p| p.name).collect())
+        }
         _ => crate::scene::place_names(id).map(|names| {
             let mut v = crate::road_course::start_names(id.key());
             v.extend(names);
@@ -227,9 +233,15 @@ impl Sim {
     /// open: `globe_jump`): that area's frame, ground and obstacles, as on a scene switch.
     /// The cars' starts in the area before are dropped: they are in its metres.
     pub fn set_world_area(&mut self, area: &str) -> Result<(), String> {
+        let root = self.world.as_ref().ok_or("the world scene is not open")?.root.clone();
+        self.set_world_at(&root, area)
+    }
+
+    /// The same, of the bricks at `root`: the globe's other source has areas of the same names.
+    pub fn set_world_at(&mut self, root: &std::path::Path, area: &str) -> Result<(), String> {
         let world = |s: &(SceneId, String)| s.0 == SceneId::World;
         let before: Vec<_> = self.cars.iter_mut().map(|c| c.start_at.take_if(|s| world(s))).collect();
-        self.enter_scene(SceneId::World, Some(area)).inspect_err(|_| {
+        self.enter_scene(SceneId::World, Some((root, area))).inspect_err(|_| {
             for (c, s) in self.cars.iter_mut().zip(before) {
                 c.start_at = s.or(c.start_at.take());
             }
@@ -250,7 +262,7 @@ impl Sim {
         (a.name != w.area).then(|| a.name.clone())
     }
 
-    fn enter_scene(&mut self, id: SceneId, area: Option<&str>) -> Result<(), String> {
+    fn enter_scene(&mut self, id: SceneId, area: Option<(&std::path::Path, &str)>) -> Result<(), String> {
         match id {
             SceneId::Lot => {
                 self.layout = Layout::parking_lot();
@@ -259,6 +271,9 @@ impl Sim {
                 self.world = None;
             }
             SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => {
+                if !crate::scene::FILE_SCENES {
+                    return Err(crate::scene::no_file_scene(id));
+                }
                 let road = crate::scene::road(id)?;
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();
@@ -266,9 +281,9 @@ impl Sim {
                 self.world = None;
             }
             SceneId::World => {
-                let w = match (&self.world, area) {
-                    (Some(w), Some(a)) => crate::world_store::beside(w, a)?,
-                    _ => crate::world_store::world(area)?,
+                let w = match area {
+                    Some((root, a)) => crate::world_store::open_at(root, Some(a))?,
+                    None => crate::world_store::world()?,
                 };
                 self.layout = w.layout();
                 self.terrain = w.terrain.clone();
@@ -296,7 +311,7 @@ impl Sim {
         Ok(())
     }
 
-    /// The current road scene read again (`--watch-scene`: its file was baked anew). The
+    /// The current road scene read again (`--watch-challenges`: its marks moved). The
     /// world is rebuilt as on a scene switch (a new `scene_gen`), each car stays where it
     /// is, stopped, on the new ground at the level nearest its own (a street under a
     /// bridge stays under it), even if the edit put something there. Nothing happens on the

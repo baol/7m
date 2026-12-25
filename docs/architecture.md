@@ -106,7 +106,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -364,8 +364,9 @@ Points that hold the design together:
   lines by latitude and longitude, measures along them, and asks `m7_scene::roads::Roads`
   only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a
   challenge (`course_run::built`): its start box, flag, START board, minimap dot and
-  arrow, its ring on the globe and its Go are there only for a course built on the
-  ground; elsewhere Go is refused in plain words (`course_run::go_refused`, which the
+  arrow and its Go are there only for a course built on the ground, its ring on the globe
+  only where the bricks of the side shown hold the whole run (`course_run::built_in`);
+  elsewhere Go is refused in plain words (`course_run::go_refused`, which the
   records pane's greyed Go shows too), and from a world of bricks it never opens a scene
   file. A start is drawn by one path on every ground, `world::spawn_start`, from a placed
   box (`world::PlacedStart`: middle, turn, size, start line, START word, board, flag) on
@@ -515,7 +516,7 @@ Points that hold the design together:
   part per area reaching its cell (`m7_scene::world::AreaParts`), merged when an area is
   added (`world_merge`, `7m --merge-world`; `scripts/publish-world.sh` for the bucket).
   The game opens one area at a time on that area's own frame (`world_store`). The scene
-  bricks of format v11 (`v11/`, `world_bricks`, beside `v10` while they are tried) hold
+  bricks of format v11 (`v11/`, `world_bricks`: what the game reads; `v10/` is what the older tools write) hold
   the scene's own data instead of finished pictures, in two sets of files by licence
   (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
   larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
@@ -556,8 +557,13 @@ Points that hold the design together:
   challenges' start boxes from their own list, and G (`globe_jump::next_stop`, `go_to`; to another area `Going`, which names it on the screen first) and
   `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
   for the others, and with no list, the headers' places are used.
-  The globe lists such a folder through the same door
-  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
+  The globe shows one of two sources, this machine's bricks or the online ones
+  (`world_fetch::Side`), each read by a `Fetcher` of its own; a jump opens its world at that
+  source's folder (`globe_jump::start` → `Sim::set_world_at` → `world_store::open_at`, kept by
+  folder and area), and every read of an open world goes by its own folder
+  (`world_store::read_object` → `world_fetch::fetched_at`).
+  The globe lists a folder of scene bricks through the same door
+  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`, its map's pictures from the lists `globe_top::bake` wrote): every brick's tiles,
   on this disk, with no per-second disk check. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of
@@ -567,11 +573,9 @@ Points that hold the design together:
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
   bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
-  `cefalu-town`, Cefalù's streets): made locally with `m7-bake --region`, never shipped, and
-  skipped by the scene key when their file is missing. With `--watch-scene`,
-  `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
-  reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
-  car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
+  `cefalu-town`, Cefalù's streets): made locally with `m7-bake --region`, never shipped. A
+  player's scenes are the lot and the world (`SceneId::PLAYED`); a scene file is entered by
+  the tests alone (`scene::FILE_SCENES`), which hold the bricks to it. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
   (`course_view::course_marks`, on a scene file and on bricks alike: each line, sign, flag
   and post once its own ground is in memory; in a world scene of bricks, the start boxes by
   `course_view::world_starts` through
@@ -595,7 +599,8 @@ Points that hold the design together:
   room for a car between the houses of an area that asks for it, footprints and barriers
   kept clear of the driven streets; `bake/stand.rs`: signs clear of walls, and as the last
   step the height of every rail, barrier, sign and tree read from the finished ground, as
-  the game makes it, and walls' feet brought down to it).
+  the game makes it, and walls' feet brought down to it). `bake/count.rs` sets the map's buildings
+  against those of the bricks baked from it (`m7-bake --count-buildings`).
   What these modules and the feature file place by hand is in the metres it was measured
   in, UTM grid metres about the scene's origin; `bake/hand.rs` carries it into the bake's
   own metres point by point (the modules read the
@@ -645,8 +650,8 @@ have shadow cascades, each its own; `quality` drops the cascades Bevy builds for
 that never draw them (the 2D ones, and the minimap's) before they are culled. What one view
 must not see of another's is on layers too: a view's 3D camera sees the world's layer 0 and
 its own (`views::eye_layer`: its painted dome, centred on it), its map's camera the flat
-light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees the
-flat light's layer alone, so no dome.
+light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees a
+layer of its own (`globe::LAYER`), which nothing of the world is on.
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what

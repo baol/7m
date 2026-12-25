@@ -180,7 +180,7 @@ EOF
     fi
     cat <<EOF
 
-Then bake (from the repository root; output goes to assets/scenes/, where the game looks):
+Then bake (from the repository root; output goes to assets/scenes/; the game drives the bricks cut from it):
 EOF
     for s in $scenes; do
         case "$s" in

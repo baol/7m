@@ -5,6 +5,7 @@
 //!
 //! User files (bindings, setups, last drive) live in a per-user folder, see `paths`.
 
+mod aside;
 mod audio;
 mod bench;
 #[cfg(test)]
@@ -177,8 +178,6 @@ mod road_records;
 mod road_view;
 mod run_hud;
 mod scene;
-#[cfg(not(target_arch = "wasm32"))]
-mod scene_watch;
 mod scenery_view;
 mod selftest;
 mod solar;
@@ -546,7 +545,8 @@ fn run(args: Vec<String>) {
     if let Some(i) = args.iter().position(|a| a == "--bake-top") {
         // The globe's map: pictures of a baked world folder from above (`globe_top`); no
         // window.
-        match globe_top::run(&args[i + 1]) {
+        let how = args.iter().position(|a| a == "--top-picture").map(|k| args[k + 1].as_str());
+        match globe_top::run(&args[i + 1], how) {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");
@@ -605,7 +605,11 @@ fn run(args: Vec<String>) {
             eprintln!("7m: {e}");
             std::process::exit(1);
         }
-        match world_bricks::check(&args[i + 1], arg("--against").unwrap_or_default(), sample, arg("--payloads")) {
+        let checked = match arg("--against") {
+            Some(v10) => world_bricks::check(&args[i + 1], v10, sample, arg("--payloads")),
+            None => world_bricks::check_whole(&args[i + 1]),
+        };
+        match checked {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");
@@ -997,23 +1001,12 @@ fn run(args: Vec<String>) {
     }
 
     // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
-    // before anything samples the road scene's terrain (every baked road scene, the bricks).
+    // before any brick is read.
     if let Some(v) = arg_value(&args, "--road-roughness") {
         match v.parse::<f64>() {
             // (`cli::check` took only numbers of 0 or more)
             Ok(k) if k.is_finite() && k >= 0.0 => {
                 let _ = world_store::ROUGHNESS.set(k);
-                let want = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n));
-                for id in scene::SceneId::ALL.into_iter().filter(|id| {
-                    id.file().is_some()
-                        && id.available()
-                        && want.is_none_or(|w| w == *id || w == scene::SceneId::Lot)
-                }) {
-                    match scene::road(id) {
-                        Ok(road) => road.terrain.set_roughness(k),
-                        Err(e) => warn!("--road-roughness: {e}"),
-                    }
-                }
             }
             _ => {}
         }
@@ -1025,25 +1018,14 @@ fn run(args: Vec<String>) {
         cars::options::start(sim, car_kind, &car_options);
     }
 
-    // The world scene is a beta: offered with the others (G, the touch menu) only when this
-    // run asks for it.
-    if arg_value(&args, "--scene").as_deref() == Some("world") || args.iter().any(|a| a == "--globe" || a == "--baked-url") {
-        scene::ask_for_world();
-    }
     // `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded
     // stops the run rather than starting somewhere else.
-    if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n)) {
+    if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse_played(&n)) {
         if id != scene::SceneId::Lot {
             if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene(id) {
                 cli::fail(&format!("--scene {}: {e}", id.key()));
             }
         }
-    }
-
-    // `--watch-scene`: read the road scene again when `m7-bake --watch` replaces its file.
-    #[cfg(not(target_arch = "wasm32"))]
-    if args.iter().any(|a| a == "--watch-scene") {
-        scene_watch::install(&mut app);
     }
 
     // `--watch-challenges`: read the list of challenges and the coast run's file again when
@@ -1175,18 +1157,15 @@ fn run(args: Vec<String>) {
     if let Some(v) = arg_value(&args, "--show-vehicle") {
         vehicles::install_show(&mut app, &v);
     }
-    // `--globe [LAT,LON,KM[,jump]]`: the world scene's globe, open over the game from the start
-    // (a preview until the world scene opens it itself). Without the option nothing of
-    // it is made.
-    if args.iter().any(|a| a == "--globe") {
-        let (view, jump) = arg_value(&args, "--globe")
-            .and_then(|v| globe::View::parse_option(&v).ok())
-            .unwrap_or((globe::View::START, false));
-        app.add_plugins(globe::GlobePlugin {
-            open: Some(view),
-            jump,
-        });
-    }
+    // The world scene's globe, which its key opens; `--globe [LAT,LON,KM[,jump]]`: open over
+    // the game from the start. Nothing of it is made before it opens.
+    let (view, jump) = arg_value(&args, "--globe")
+        .and_then(|v| globe::View::parse_option(&v).ok())
+        .unwrap_or((globe::View::START, false));
+    app.add_plugins(globe::GlobePlugin {
+        open: args.iter().any(|a| a == "--globe").then_some(view),
+        jump,
+    });
 
     app.add_systems(
         bevy_egui::EguiPrimaryContextPass,
@@ -1634,7 +1613,8 @@ fn replay(path: &str, aids: bool) {
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
-            eprintln!("7m: {e}; replaying in the parking lot");
+            eprintln!("7m: {path} was driven in {}, which cannot be opened here: {e}", id.label());
+            std::process::exit(1);
         }
     }
     let trace = std::env::var_os("M7_TRACE").is_some();

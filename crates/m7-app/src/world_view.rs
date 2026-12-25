@@ -530,7 +530,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         }
     }
     let mut all_cut = true;
-    if let (Some(near), Some(bricks)) = (near, crate::world_bricks::area(&w.root, &w.area)) {
+    if let Some((near, bricks)) = near.and_then(|n| Some((n, crate::world_bricks::area(&w.root, &w.area)?))) {
         let town = crate::scene::town_look(&w.directory);
         let cars: Vec<[f64; 2]> = views.iter().filter_map(|f| crate::choice::followed(&sim.0, &rewind, f.car)).chain([p]).collect();
         let mut budget = SPAWN_TRIS / 4;

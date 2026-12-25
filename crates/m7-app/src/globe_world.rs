@@ -46,6 +46,10 @@ pub trait Reader: Send + Sync {
     fn home(&self) -> Option<PathBuf>;
     /// What it is, in words.
     fn name(&self) -> String;
+    /// Whether a directory is the cache's copy, the network not having answered.
+    fn out_of_date(&self) -> bool {
+        false
+    }
 }
 
 /// A version folder (holding `5/`, `9/`, ...): a bake's.
@@ -108,44 +112,49 @@ impl Reader for Folder {
     }
 }
 
-/// This run's source (`world_fetch`): a baked folder, or a download with its cache.
-pub struct Run;
+/// A source of `world_fetch`: a baked folder, a zip, or a download with its cache.
+pub struct Fetched(pub std::sync::Arc<crate::world_fetch::Fetcher>);
 
-impl Reader for Run {
+impl Reader for Fetched {
     fn directories(&self) -> Result<Vec<(Cell, Vec<u8>)>, String> {
-        crate::world_fetch::directories()
+        self.0.directories(&crate::world_fetch::seeds())
     }
     fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
-        crate::world_fetch::get(rel)
+        self.0.get(rel)
     }
     fn tail(&self, rel: &str, n: usize) -> Result<Vec<u8>, String> {
         // A far object of a download is fetched whole: the game reads every one when it
         // opens the world, and from the cache that does not wait.
         if self.fetches() && rel.starts_with(&format!("{FAR_LEVEL}/")) && !self.has(rel) {
-            let b = crate::world_fetch::get(rel)?;
+            let b = self.0.get(rel)?;
             return Ok(b[b.len().saturating_sub(n)..].to_vec());
         }
-        crate::world_fetch::tail(rel, n)
+        self.0.tail(rel, n)
     }
     fn has(&self, rel: &str) -> bool {
-        crate::world_fetch::has(rel)
+        self.0.has(rel)
     }
     fn fetches(&self) -> bool {
-        matches!(
-            crate::world_fetch::source(),
-            Some(crate::world_fetch::Source::Http(_))
-        )
+        matches!(self.0.source(), crate::world_fetch::Source::Http(_))
     }
     fn home(&self) -> Option<PathBuf> {
-        crate::world_fetch::home()
+        Some(self.0.home())
     }
     fn name(&self) -> String {
-        match crate::world_fetch::source() {
-            Some(crate::world_fetch::Source::Folder(p) | crate::world_fetch::Source::Zip(p)) => p.display().to_string(),
-            Some(crate::world_fetch::Source::Http(base)) => format!("{base} (cached)"),
-            None => "no world".into(),
+        use crate::world_fetch::Source;
+        match self.0.source() {
+            Source::Folder(p) | Source::Zip(p) => p.display().to_string(),
+            Source::Http(base) => format!("{base} (cached)"),
         }
     }
+    fn out_of_date(&self) -> bool {
+        self.0.out_of_date()
+    }
+}
+
+/// What reads a side of the globe's switch, or why it cannot be read.
+pub fn reader_of(side: crate::world_fetch::Side) -> Result<std::sync::Arc<dyn Reader>, String> {
+    Ok(std::sync::Arc::new(Fetched(crate::world_fetch::side(side)?)))
 }
 
 /// A named place (a town, a village, ...).
@@ -253,18 +262,6 @@ pub fn top_lists(object: &[u8], cell: Cell) -> Result<Vec<(String, TopList)>, St
     Ok(out)
 }
 
-/// `jobs` done side by side, at most eight at once, in their order.
-fn side_by_side<T: Send + Sync, R: Send>(jobs: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let mut out = Vec::with_capacity(jobs.len());
-    for batch in jobs.chunks(8) {
-        std::thread::scope(|sc| {
-            let asks: Vec<_> = batch.iter().map(|j| sc.spawn(|| f(j))).collect();
-            out.extend(asks.into_iter().map(|h| h.join().unwrap()));
-        });
-    }
-    out
-}
-
 /// What the directories reach, down to the tiles: of every area.
 pub fn list(reader: &dyn Reader) -> Listing {
     list_area(reader, None)
@@ -320,6 +317,21 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
             l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
         }
         add_places(&mut l, &b.area, &dir, false);
+        // (a folder without pictures from above is whole: its bricks are shown plain)
+        for &c in &b.cells {
+            let list = reader.whole(&format!("{}/{}", m7_scene::bricks::OSM, TopList::path(c)));
+            let Ok(b) = list else { continue };
+            match TopList::from_bytes(&b) {
+                Ok(list) if list.cell == c => {
+                    if reader.whole(&m7_scene::bricks::List::path(c)).is_ok_and(|b| !list.is_of(&b)) {
+                        bevy::log::warn!("{}: pictures of other bricks than these (7m --bake-top draws them again)", TopList::path(c));
+                    }
+                    l.pictures.extend(list.pictures);
+                }
+                Ok(_) => bevy::log::warn!("{}: another cell's list of pictures, not shown", TopList::path(c)),
+                Err(e) => bevy::log::warn!("{}: {e}: no pictures", TopList::path(c)),
+            }
+        }
     }
     // (a brick's tile has no object of its own: no checksum, 0)
     for c in regions.iter().flat_map(|b| b.brick_cells()).filter_map(Cell::from_id) {
@@ -392,7 +404,7 @@ pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
     // download each is a request).
     let far_rel = |&(c, s): &(Cell, u64)| format!("{}/{}.{s:016x}.far.m7m", c.level, c.token());
     let mid_rel = |&(c, s): &(Cell, u64)| format!("{}/{}.{s:016x}.mid.m7m", c.level, c.token());
-    let read = side_by_side(&fars, |f| {
+    let read = crate::aside::side_by_side(&fars, |f| {
         children_at_end(reader, &far_rel(f), count(MID_LEVEL - FAR_LEVEL))
     });
     let mut mids: Vec<(Cell, u64)> = Vec::new();
@@ -406,7 +418,7 @@ pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
             Err(e) => l.unread.push(e),
         }
     }
-    let read = side_by_side(&mids, |m| {
+    let read = crate::aside::side_by_side(&mids, |m| {
         children_at_end(reader, &mid_rel(m), count(TILE_LEVEL - MID_LEVEL))
     });
     for (&(mc, ms), kids) in mids.iter().zip(read) {
@@ -642,6 +654,7 @@ pub(crate) mod tests {
         let pictures = TopList {
             cell: d,
             pictures: vec![(mid, 0x70), (tile, 0x71)],
+            made: None,
         };
         put(&dir, &TopList::path(d), &m7_scene::world::AreaParts::one("busa", pictures.to_bytes()).to_bytes());
 
@@ -747,7 +760,7 @@ pub(crate) mod tests {
             scene.world.tile.as_mut().unwrap().area = area.into();
             scene.start = [100.0 * k as f64, 0.0, 0.5];
             parts = parts.merged(&m7_scene::world::AreaParts::one(area, m7_scene::world::object_bytes(&scene.to_bytes())));
-            let list = TopList { cell: d, pictures: vec![(tile, 0x70 + k as u64)] };
+            let list = TopList { cell: d, pictures: vec![(tile, 0x70 + k as u64)], made: None };
             lists = lists.merged(&m7_scene::world::AreaParts::one(area, list.to_bytes()));
         }
         put(&dir, &format!("5/{}.m7t", d.token()), &parts.to_bytes());

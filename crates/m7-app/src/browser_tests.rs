@@ -26,9 +26,8 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
         "start",
         "only with the force feedback on, which `main` leaves off there (`FfbPlugin::enabled`)",
     ),
-    ("m7-app/globe.rs", "build", GLOBE),
-    ("m7-app/globe_top.rs", "*", GLOBE),
-    ("m7-app/globe_world.rs", "side_by_side", GLOBE),
+    ("m7-app/globe_top.rs", "*", TOP),
+    ("m7-app/world_fetch.rs", "*", DOWNLOAD),
     ("m7-app/world_store.rs", "open_with", WORLD),
     ("m7-app/world_store.rs", "pump_round", WORLD),
     ("m7-app/world_store.rs", "read_round", WORLD),
@@ -48,8 +47,9 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
 ];
 
 const WORLD: &str =
-    "only with a world shown; the web build has none (`SceneId::available`, `web::start`)";
-const GLOBE: &str = "only with --globe, which the page does not pass on (`web::OPTIONS`)";
+    "only with a world open: a browser has no folder of bricks and no download yet (`world_fetch::net`)";
+const DOWNLOAD: &str = "only after a download, which a browser has not yet (`world_fetch::net`), or a file of its cache";
+const TOP: &str = "only with pictures from above in a folder of bricks, or the tool that makes them";
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
 const TOOL: &str =

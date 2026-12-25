@@ -1033,8 +1033,8 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
 /// Whether `place`'s course is built on the ground open now (`Runs::courses`, the list
 /// the run reads). The one rule for what the game offers of a challenge: its start box,
 /// flag, START board, minimap dot and start arrow are drawn and its Go offered only for a
-/// course built here (`go_refused`); what leads into the world scene (the globe's rings,
-/// G's and `--at`'s challenge stops) asks the same of the world (`world_builds`).
+/// course built here (`go_refused`); G's and `--at`'s challenge stops ask the same of the
+/// world (`world_builds`), the globe's rings of the bricks it shows (`built_in`).
 pub fn built(runs: &Runs, place: Place) -> bool {
     runs.courses.iter().any(|c| c.place == place)
 }
@@ -1086,6 +1086,16 @@ fn region_of(w: &crate::world_store::World, place: Place) -> Option<String> {
     }
 }
 
+/// The scene Go opens for a ground: a road's own file where such files are driven (`files`,
+/// the tests), else the world, whose bricks hold every road.
+fn ground_scene(id: crate::scene::SceneId, files: bool) -> crate::scene::SceneId {
+    if id.played() || files {
+        id
+    } else {
+        crate::scene::SceneId::World
+    }
+}
+
 /// The words of a Go to an entry whose ground is no scene of the game.
 fn no_scene_text(e: &crate::challenge_list::Entry) -> String {
     format!(
@@ -1117,16 +1127,21 @@ fn builds(sim: &crate::sim::Sim, place: Place) -> bool {
 /// The places on the earth whose course a world of bricks builds (`earth_courses` there).
 const WORLD_EARTH: &[Place] = &[Place::Coast];
 
-/// Whether a world of bricks builds the course of a list entry on the earth
-/// (`WORLD_EARTH`), and, where a world is open (`w`), whether one of its regions holds the
-/// whole run (`road_course::region`: bricks of its start alone do not). A globe's dive, a G
-/// stop and an `--at` with a challenge's name always land in the world scene, so its rings
-/// and its challenge stops are judged by what the world builds, not by the ground open now
-/// (from a road scene too).
-pub fn world_builds(e: &crate::challenge_list::Entry, w: Option<&crate::world_store::World>) -> bool {
+/// Whether the world of bricks `w` builds the course of a list entry on the earth
+/// (`WORLD_EARTH`): one of its regions holds the whole run (`road_course::region`: bricks of
+/// its start alone do not). G's stops and an `--at` with a challenge's name land in that
+/// world, so they are judged by it, not by the ground open now.
+pub fn world_builds(e: &crate::challenge_list::Entry, w: &crate::world_store::World) -> bool {
     e.on_earth()
         && place_of(e).is_some_and(|p| WORLD_EARTH.contains(&p))
-        && w.is_none_or(|w| road_course::region(w).is_some())
+        && road_course::region(w).is_some()
+}
+
+/// The places whose course the bricks of a folder build, by its `areas` (as `world_builds`
+/// of a world opened from it): what the globe's rings are judged by, whose dive lands on the
+/// side it shows whatever ground the car is on.
+pub fn built_in(areas: &[crate::world_store::AreaFrame]) -> Vec<Place> {
+    WORLD_EARTH.iter().copied().filter(|_| road_course::region_of(areas).is_some()).collect()
 }
 
 /// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
@@ -1143,6 +1158,16 @@ pub fn go(
     sim: &mut crate::sim::Sim,
     e: &crate::challenge_list::Entry,
 ) -> Result<(), String> {
+    go_with(runs, sim, e, crate::scene::FILE_SCENES)
+}
+
+/// `go`, a road's own scene file opened for its ground where `files` (`ground_scene`).
+pub(crate) fn go_with(
+    runs: &mut Runs,
+    sim: &mut crate::sim::Sim,
+    e: &crate::challenge_list::Entry,
+    files: bool,
+) -> Result<(), String> {
     if let Some(why) = go_refused(runs, sim, e) {
         return Err(why);
     }
@@ -1152,9 +1177,17 @@ pub fn go(
     let mut switched = None;
     if sim.world.is_none() && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
         let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| no_scene_text(e))?;
+        let id = ground_scene(id, files);
+        if id == crate::scene::SceneId::World {
+            // (whether its folder holds the run's region, before the scene is changed)
+            let w = crate::world_store::world()?;
+            if place_of(e).and_then(|p| region_of(&w, p)).is_none() {
+                return Err(no_run_text(e));
+            }
+        }
         crate::input::choose_scene(sim, runs, id)?;
         switched = Some(id);
-        if !place_of(e).is_some_and(|p| builds(sim, p)) {
+        if sim.world.is_none() && !place_of(e).is_some_and(|p| builds(sim, p)) {
             return Err(format!(
                 "{}: {} loaded, but no run on its ground yet: the car is at its start",
                 e.name,
