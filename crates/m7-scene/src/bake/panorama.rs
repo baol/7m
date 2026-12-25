@@ -107,8 +107,16 @@ const SEA_IN_VIEW: f64 = 1.0;
 
 /// Whether the panorama of a scene with this terrain grid reaches the sea: the surface model
 /// has the open sea at exactly 0 (its water bodies are flattened, a lake to its own height).
-/// `raw`: its height at a point, None outside its tiles.
+/// `raw`: its height at a point, None outside its tiles (a hole within a tile reads 0; the
+/// tiles used so far have none). Not for a scene with ground of its own below 0 (reclaimed
+/// land): the sea's one level would be drawn over it.
 pub fn reaches_sea(grid: &Grid, raw: impl Fn(f64, f64) -> Option<f64>) -> bool {
+    if grid.tiles().any(|(ti, tk)| {
+        let (is, ks) = grid.tile_nodes(ti, tk);
+        ks.into_iter().any(|k| is.clone().any(|i| grid.get(i, k) < 0.0))
+    }) {
+        return false;
+    }
     let step = 4.0 * PANO_CELL;
     let along = |a: f64, b: f64| (0..=((b - a + 2.0 * PANO_REACH) / step) as usize).map(move |i| a - PANO_REACH + i as f64 * step);
     let need = (SEA_IN_VIEW * 1e6 / (step * step)).ceil() as usize;
@@ -204,5 +212,8 @@ mod tests {
         assert!(!reaches_sea(&grid, shore(20_000.0, -2.0)), "low land");
         assert!(!reaches_sea(&grid, |x, z| Some(if x.hypot(z) < 400.0 { 0.0 } else { 300.0 })), "half a square kilometre");
         assert!(!reaches_sea(&grid, |_, _| None));
+        let mut low = vec![700.0; 501 * 501];
+        low[1000] = -2.0;
+        assert!(!reaches_sea(&Grid::dense(0.0, 0.0, 2.0, 501, 501, low), shore(20_000.0, 0.0)), "ground of its own below the sea");
     }
 }
