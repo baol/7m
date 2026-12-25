@@ -37,9 +37,9 @@ const TILT: [f64; 2] = [0.2, 0.92];
 const ARRIVE_FROM: f64 = 0.6;
 /// The globe's field of view (`globe::FOV`), which the descent starts with [rad].
 pub const FOV: f32 = 40.0 * std::f32::consts::PI / 180.0;
-/// Nearer than this to its end the camera is there [m]: from the seat, inside the driver's
-/// head, which is then not drawn. ESTIMATE: a helmet is some 0.3 m across, the eye at its
-/// front, and the near plane is a few centimetres ahead of the camera.
+/// Nearer than this to its end the camera is there [m]: from the seat, about to enter the
+/// driver's head, which is then not drawn. ESTIMATE: a helmet is some 0.3 m across, the eye at
+/// its front, and the near plane is a few centimetres ahead of the camera.
 const THERE: f32 = 0.5;
 
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {

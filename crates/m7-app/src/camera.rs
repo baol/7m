@@ -394,7 +394,10 @@ impl CamState {
     /// Whether the view is from the driver's own eyes: the cockpit camera, with no fixed one in
     /// its place (`fixed`, `car_eye`), once it is there (`on_the_way`).
     pub fn from_the_seat(&self) -> bool {
-        self.mode == CamMode::Cockpit && self.fixed.is_none() && self.car_eye.is_none() && !self.on_the_way
+        self.mode == CamMode::Cockpit
+            && self.fixed.is_none()
+            && self.car_eye.is_none()
+            && !self.on_the_way
     }
 
     /// How far through the turn to look back the driver in the cockpit is (0 .. 1, linear
