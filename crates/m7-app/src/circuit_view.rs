@@ -471,28 +471,41 @@ mod tests {
 
     /// Goal 12: each place has one chequered start line and one chequered finish line
     /// (the loop's are the same line), of half-metre squares, with no plain line under
-    /// them.
+    /// them: the start lines as the starts are drawn (`world::lot_start`, the one path's
+    /// placing; `world::plain_sides`, the box's plain sides), the yard's finish in its
+    /// ground's paint.
     #[test]
     fn each_place_has_a_chequered_start_and_finish_line() {
         use crate::test_yard::{Check, TestYard};
         let same = |l: &([f64; 2], [f64; 2]), s: [[f64; 2]; 2]| {
             (l.0 == s[0] && l.1 == s[1]) || (l.0 == s[1] && l.1 == s[0])
         };
+        use crate::challenges::Place;
+        use crate::world::{plain_sides, same_segment};
+        let starts = crate::world::lot_starts();
+        let drawn = |p: Place| *starts.iter().find(|s| s.place == p).expect("drawn");
         // The yard: the start line is the box's exit edge (the car leaves it southwards).
         let y = TestYard::shared();
         let b = y.start_box;
-        assert_eq!(y.start_line, [[b[0], b[3]], [b[1], b[3]]]);
+        let ys = drawn(Place::Yard);
+        let yard_line = ys.line.expect("the yard's start line");
         assert!(
-            !y.lines.iter().any(|l| same(l, y.start_line)),
+            same_segment(yard_line, [[b[0], b[3]], [b[1], b[3]]]),
+            "{yard_line:?}"
+        );
+        let sides: Vec<_> = plain_sides(&ys).into_iter().map(|d| d.2).collect();
+        assert!(
+            !sides.iter().any(|&d| same_segment(d, yard_line)),
             "not doubled"
         );
-        // (The box's other three sides are still painted.)
+        // (The box's other three sides are painted plain.)
+        assert_eq!(sides.len(), 3, "{sides:?}");
         for side in [
             [[b[0], b[2]], [b[1], b[2]]],
             [[b[0], b[2]], [b[0], b[3]]],
             [[b[1], b[2]], [b[1], b[3]]],
         ] {
-            assert!(y.lines.iter().any(|l| same(l, side)), "{side:?}");
+            assert!(sides.iter().any(|&d| same_segment(d, side)), "{side:?}");
         }
         // Its finish: across the mouth of the last bay, between the two parked cars.
         let park = y.challenges.last().unwrap();
@@ -509,7 +522,7 @@ mod tests {
         assert_eq!(xs.len(), 2);
         assert!(xs[0] < y.finish_line[0][0] && xs[1] > y.finish_line[1][0]);
         assert!(!y.lines.iter().any(|l| same(l, y.finish_line)));
-        assert_ne!(y.start_line, y.finish_line);
+        assert!(!same_segment(yard_line, y.finish_line));
         // The loop: one line for both, between its posts at the start.
         let c = Circuit::shared();
         let line = c.start_line;
@@ -521,7 +534,12 @@ mod tests {
             "{line:?}"
         );
         assert!(c.posts[0][0] < line[0][0] && c.posts[1][0] > line[1][0]);
-        assert!(!c.lines.iter().any(|l| same(l, line)), "not doubled");
+        let cs = drawn(Place::Circuit);
+        assert_eq!(cs.line, Some(line), "the loop's start drawn at its line");
+        assert!(
+            !plain_sides(&cs).iter().any(|d| same_segment(d.2, line)),
+            "not doubled"
+        );
         // The timing line the run uses is the one painted.
         let course = crate::courses::Course::circuit(c, 0);
         let crate::courses::Start::Line(l) = course.start else {
@@ -531,7 +549,7 @@ mod tests {
         // The squares: two rows of half-metre squares (near enough), black and white in
         // turn, covering the line's length.
         for (what, l) in [
-            ("yard start", y.start_line),
+            ("yard start", yard_line),
             ("yard finish", y.finish_line),
             ("loop", line),
         ] {

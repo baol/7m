@@ -860,8 +860,10 @@ const POLE_R: f32 = 0.06;
 /// Where the pole stands from the board's foot, in the board's frame [m]: just inside
 /// its outer end on the side away from the box (inside the margin beside its lettering,
 /// so it hides no letter from behind) and this far behind its face (beyond the board for
-/// a car leaving the box, out of its way).
+/// a car leaving the box, out of its way). (Tests only, as `flag_choices`.)
+#[cfg(test)]
 const POLE_IN: f32 = 0.08;
+#[cfg(test)]
 const POLE_BACK: f32 = 0.3;
 /// The cloth: its length out from the pole and its depth [m] (a 3:2 flag of about the
 /// size flown on a pole that tall), its top this far under the pole's top, and the
@@ -2152,7 +2154,10 @@ pub(crate) struct PlacedStart {
 
 /// The painted marks of a start (`start_paint`) as drawn: the start they are of.
 #[derive(Component)]
-pub(crate) struct StartPaint(pub PlacedStart);
+pub(crate) struct StartPaint(
+    // (Read by the tests only: what was drawn where.)
+    #[cfg_attr(not(test), allow(dead_code))] pub PlacedStart,
+);
 
 /// A challenge's start on any ground (the lot scene, the deck at sea, a road scene, the
 /// world's bricks), one path for all: the box's outline (`course_view::BOX_LINE` wide),
@@ -2198,6 +2203,64 @@ pub(crate) fn spawn_start(
     spawned
 }
 
+/// The sides of a start's box painted plain (`start_paint`): each along the run's way or
+/// across it, on its side `k` (-1 or 1), with its ends from corner to corner (world x, z);
+/// a side the start line runs along is the line's, painted chequered, not among them.
+pub(crate) fn plain_sides(s: &PlacedStart) -> Vec<(bool, f64, [[f64; 2]; 2])> {
+    let (sn, cs) = s.yaw.sin_cos();
+    let (f, n) = ([cs, -sn], [sn, cs]);
+    let (ha, hc) = (0.5 * s.size[0], 0.5 * s.size[1]);
+    let pt = |u: f64, v: f64| {
+        [
+            s.mid[0] + f[0] * u + n[0] * v,
+            s.mid[1] + f[1] * u + n[1] * v,
+        ]
+    };
+    // (The line's middle: a side whose middle it is is the line's.)
+    let line_mid = s
+        .line
+        .map(|l| [0.5 * (l[0][0] + l[1][0]), 0.5 * (l[0][1] + l[1][1])]);
+    [(true, -1.0), (true, 1.0), (false, -1.0), (false, 1.0)]
+        .into_iter()
+        .filter_map(|(along, k)| {
+            let (ends, middle) = if along {
+                ([pt(-ha, k * hc), pt(ha, k * hc)], pt(0.0, k * hc))
+            } else {
+                ([pt(k * ha, -hc), pt(k * ha, hc)], pt(k * ha, 0.0))
+            };
+            let on_line =
+                line_mid.is_some_and(|m| (m[0] - middle[0]).hypot(m[1] - middle[1]) < 0.1);
+            (!on_line).then_some((along, k, ends))
+        })
+        .collect()
+}
+
+/// The lot's starts as the lot scene draws them (`spawn_lot_marks`' placing), in the
+/// lot's challenges' order (`challenges::Place::lot`).
+#[cfg(test)]
+pub(crate) fn lot_starts() -> Vec<PlacedStart> {
+    let list = crate::challenge_list::list();
+    let courses = crate::courses::courses(0);
+    crate::challenges::Place::lot()
+        .zip(&courses)
+        .map(|((place, ch), course)| {
+            let m = list
+                .iter()
+                .find(|e| e.id == place.key())
+                .and_then(|e| e.marks(None))
+                .expect("each lot challenge listed");
+            lot_start(place, ch, course, m, None)
+        })
+        .collect()
+}
+
+/// Whether two segments (x, z ends) are the same, either way round, to within 1 mm.
+#[cfg(test)]
+pub(crate) fn same_segment(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
+    let near = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3;
+    (near(a[0], b[0]) && near(a[1], b[1])) || (near(a[0], b[1]) && near(a[1], b[0]))
+}
+
 /// A start's paint on the ground `g`, its vertices from the thread's origin
 /// (`road_view::v3`): the box's four sides, `course_view::BOX_LINE` wide, half inside and
 /// half outside its edge, draped (a piece every metre or so); the start line, chequered
@@ -2220,21 +2283,9 @@ pub(crate) fn start_paint(s: &PlacedStart, g: &dyn crate::course_view::Ground) -
     let side_lift = 1.6 * PAINT_LIFT;
     b.colour = circuit_view::PAINT;
     let w = 0.5 * crate::course_view::BOX_LINE;
-    // (The line's middle: a side whose middle it is is the line's.)
-    let line_mid = s
-        .line
-        .map(|l| [0.5 * (l[0][0] + l[1][0]), 0.5 * (l[0][1] + l[1][1])]);
     // Each side from corner to corner, the corners' squares filled by the sides along
     // the run's way.
-    for (along, k) in [(true, -1.0), (true, 1.0), (false, -1.0), (false, 1.0)] {
-        let middle = if along {
-            pt(0.0, k * hc)
-        } else {
-            pt(k * ha, 0.0)
-        };
-        if line_mid.is_some_and(|m| (m[0] - middle[0]).hypot(m[1] - middle[1]) < 0.1) {
-            continue;
-        }
+    for (along, k, _) in plain_sides(s) {
         let ext = if along { ha + w } else { hc - w };
         let pieces = (2.0 * ext).ceil().max(1.0) as usize;
         let c = |x: f64, o: f64| {
@@ -2283,7 +2334,11 @@ pub(crate) fn start_paint(s: &PlacedStart, g: &dyn crate::course_view::Ground) -
 /// turn (its cloth out along the turned +X). First at the board's end away from the box,
 /// just inside it and `POLE_BACK` behind its face, the cloth flying out away from the box,
 /// then back over the board; then behind the board's middle, the same two ways (a
-/// shorter reach, where the first spots are not clear).
+/// shorter reach, where the first spots are not clear). Tests only: the game stands every
+/// flag where the list of challenges puts it; this is how the list's flags were first
+/// placed (`challenge_fix::write_list`), and a test holds the list's lot flags to it
+/// (`challenge_list`'s `the_lot_entries_are_the_lot_s_courses`).
+#[cfg(test)]
 pub(crate) fn flag_choices(mid: [f64; 2], board: [f64; 2], turn: f32) -> Vec<([f64; 2], f32)> {
     let rot = Quat::from_rotation_y(turn);
     let local = |x: f32, z: f32| {

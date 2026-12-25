@@ -588,7 +588,7 @@ mod tests {
     }
 
     /// The board (drawing only) stands out of the way of a car coming through the gate
-    /// along its west post, and of the start box's paint.
+    /// along its west post, and of the start box's paint (`world::spawn_start`).
     #[test]
     fn the_board_is_clear_of_the_gate_and_the_box() {
         let y = TestYard::new();
@@ -597,7 +597,9 @@ mod tests {
         let east = b.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
         println!("board's east edge: x {east:.3}");
         assert!(east <= (GATE_X[0] - 0.2) as f32, "{east}");
-        assert!(east < (y.start_box[0] - 0.075) as f32 - 0.5, "{east}");
+        // (The box's paint is the start's, `BOX_LINE` wide, half outside its edge.)
+        let paint = 0.5 * crate::course_view::BOX_LINE;
+        assert!(east < (y.start_box[0] - paint) as f32 - 0.5, "{east}");
     }
 
     #[test]
