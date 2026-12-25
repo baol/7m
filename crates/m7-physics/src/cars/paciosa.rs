@@ -691,7 +691,8 @@ pub fn body_for(occupants: Occupants) -> Body {
             // the rear arch), the undersides 75 and 95 mm below them. Basis: assumed
             // level with the lowest point under the crossmember (`LI` less 20 mm);
             // no published ground clearance or sill height was found. The
-            // contact outline's sills are at this height.
+            // game's contact outline is measured from the drawn car, whose
+            // underside is higher.
             points: [
                 ("FB", 0.0),
                 ("LI", -0.020),
