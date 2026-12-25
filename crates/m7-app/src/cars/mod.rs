@@ -23,21 +23,18 @@ pub(crate) mod paciosa;
 #[cfg(test)]
 mod test_views;
 
+use crate::car_view::DialSource;
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
 
 #[cfg(test)]
-pub use bus::cabin as bus_cabin;
-#[cfg(test)]
 pub use piera::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
 pub use peperina::livery_by_name;
 // The full lock the input shaping is calibrated on, for every car.
 pub use scheggia::keys_base_lock_deg;
-#[cfg(test)]
-pub use paciosa::cabin as paciosa_cabin;
 #[cfg(test)]
 pub use test_views::{
     piera_colour, piera_options_now, piera_sunroof_open, peperina_options_from_args, peperina_options_now,
@@ -125,8 +122,8 @@ pub struct CarDef {
     pub builtin_setups: &'static [(&'static str, &'static str)],
     /// How it is drawn (`car_view`).
     pub body: crate::car_view::Body,
-    /// Its palette colour (`vehicles::PALETTE`) when drawn from a vehicle model without a
-    /// paint option of its own (None: its paint option's, or its own model's).
+    /// Its palette colour (`vehicles::PALETTE`) without a paint option of its own (None: its
+    /// paint option's, or the `paint` of its file).
     pub paint: Option<usize>,
     /// The tyre its wheels are drawn as, (radius, section width) [m] (None: the vehicle
     /// model's wheels, which are the physics' size).
@@ -377,15 +374,18 @@ impl CarKind {
 
     /// The dials, from the car's default engine and gearbox: the rev counter's full scale
     /// is the limiter plus 400 rpm rounded up to a thousand, its red line 300 rpm under the
-    /// limiter (the roadster: 8000 and 7300 as on its dash, for either engine).
+    /// limiter (the roadster: 8000 and 7300 as on its dash, for either engine). Where the
+    /// car's file has the dial, its scale is the one its needle turns by.
     pub fn dials(self) -> Dials {
         let p = self.params();
         let lim = p.engine.limiter_rpm as f32;
         let (speedo_max, speedo_major) = self.def().speedo;
+        let drawn = crate::models::in_use().and_then(|m| m.car(self));
+        let full = |of: DialSource| Some(drawn?.dial(of)?.values[1]);
         Dials {
-            tacho_max: ((lim + 400.0) / 1000.0).ceil() * 1000.0,
+            tacho_max: full(DialSource::Revs).unwrap_or(((lim + 400.0) / 1000.0).ceil() * 1000.0),
             redline: lim - 300.0,
-            speedo_max,
+            speedo_max: full(DialSource::Speed).unwrap_or(speedo_max),
             speedo_major,
             gears: p.driveline.ratios.len() as i32,
         }
@@ -406,20 +406,23 @@ impl CarKind {
         self.def().setups_subdir
     }
 
-    /// The vehicle model it is drawn from (`vehicles`), and in which palette colour; None:
-    /// its own model (`car_view`).
+    /// The kind of parked vehicle it is (`vehicles`), and in which palette colour; None: it is
+    /// parked nowhere.
     pub fn prop(self) -> Option<(VehicleKind, usize)> {
-        match self.def().body {
-            crate::car_view::Body::Vehicle(kind, _) => Some((kind, self.paint())),
-            crate::car_view::Body::Own(_) => None,
-        }
+        let kind = self.def().body.vehicle()?;
+        Some((kind, self.paint()))
     }
 
-    /// Its paint for this run: its paint option's (`options::Role::Paint`), else its own.
+    /// Its paint for this run, a colour of the palette: its paint option's
+    /// (`options::Role::Paint`), else its own. None: the colour is its file's
+    /// (`model_car::DrivenCar`).
+    pub fn palette_paint(self) -> Option<usize> {
+        options::paint(self).or(self.def().paint)
+    }
+
+    /// `palette_paint`, the first colour for a car whose paint is its file's.
     pub fn paint(self) -> usize {
-        options::paint(self)
-            .or(self.def().paint)
-            .unwrap_or_default()
+        self.palette_paint().unwrap_or_default()
     }
 
     /// The gearbox has no synchromesh (`m7_physics::driveline::CrashBox`).
@@ -485,8 +488,7 @@ pub fn toggle_sunroof(kind: CarKind) -> bool {
 }
 
 /// Tests that change the run's option store (open and close the roof, repaint) take this
-/// first (the state is the run's, not a test's); so do those that compare or move a cabin's
-/// frame (`peperina_cabin::model_offset`), which every build of the car writes.
+/// first (the state is the run's, not a test's); so do those that need it to stay as it is.
 #[cfg(test)]
 pub static SUNROOF_TEST_LOCK: test_views::RunLock = test_views::RunLock::new();
 

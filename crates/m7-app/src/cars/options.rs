@@ -786,7 +786,7 @@ mod tests {
             }
             // A car with a paint option is painted by it; one drawn from a vehicle model
             // without one has a colour of its own.
-            let vehicle = matches!(def.body, crate::car_view::Body::Vehicle(..));
+            let vehicle = def.body.vehicle().is_some();
             assert_eq!(
                 def.paint.is_some(),
                 vehicle && paint(kind).is_none(),

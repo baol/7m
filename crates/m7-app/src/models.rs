@@ -90,6 +90,10 @@ pub struct Material {
     /// Linear.
     pub colour: [f32; 4],
     pub roughness: f32,
+    /// Seen from behind too.
+    pub double_sided: bool,
+    /// As `ModelFile::extras`.
+    pub extras: Option<serde_json::Value>,
 }
 
 impl ModelFile {
@@ -135,6 +139,9 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
                 is,
                 colour: m.pbr_metallic_roughness().base_color_factor(),
                 roughness: m.pbr_metallic_roughness().roughness_factor(),
+                double_sided: m.double_sided(),
+                extras: (m.extras().as_ref())
+                    .and_then(|text| serde_json::from_str(text.get()).ok()),
             }
         })
         .collect();
@@ -1200,6 +1207,17 @@ enum Bytes {
     Here(&'static [u8]),
 }
 
+impl Bytes {
+    /// Whether they are a file of a folder that is tried, not one of the game's own.
+    fn tried(&self) -> bool {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Bytes::In(_) => true,
+            Bytes::Here(_) => false,
+        }
+    }
+}
+
 /// The files of a folder, each of which must be named in `names`.
 #[cfg(not(target_arch = "wasm32"))]
 fn found_in(dir: &Path, names: &[&str], wrong: &mut Vec<String>) -> Vec<Found> {
@@ -1382,6 +1400,15 @@ pub fn built_in() -> Result<Registry, String> {
     registry(parked, cars, people, Vec::new())
 }
 
+/// A car from the game's own files where the run has installed none (tests, and the car the
+/// export puts down): all of them are read once and kept. The game's files are good or no run
+/// starts, so one that is refused here ends the run with its reason.
+pub(crate) fn own_car(kind: CarKind) -> &'static DrivenCar {
+    static OWN: OnceLock<Registry> = OnceLock::new();
+    let all = OWN.get_or_init(|| built_in().unwrap_or_else(|e| panic!("{e}")));
+    all.car(kind).expect("a file for every car")
+}
+
 /// The figures of a run with the folder `dir`: every `DIR/people/NAME.glb`, over the game's own
 /// of that name or beside them; and how many are the folder's. (Any name is a figure's: a
 /// seat's marker calls it.)
@@ -1452,9 +1479,50 @@ pub fn load_over(dir: &Path) -> Result<Registry, String> {
     registry(parked, cars, people, wrong)
 }
 
+/// The most triangles a driven car's file may have, the driver apart, before the run says so at
+/// its start: one figure for every car, a little over the most of the five plain cars in the game
+/// (`model_files::tests::a_driven_car_is_within_its_triangles`, which holds the game's own files
+/// to it and has the one exception). An assumption, to find a model that grows unseen: no frame
+/// rate was measured for it.
+pub(crate) const DRIVEN_BUDGET: usize = 3000;
+
+/// What is said of a driven car's file with more triangles than `DRIVEN_BUDGET`; it is drawn all
+/// the same.
+fn over_budget(f: &ModelFile) -> Option<String> {
+    let all: usize = f.nodes.iter().map(|n| n.mesh.pos.len() / 3).sum();
+    (all > DRIVEN_BUDGET)
+        .then(|| format!("WARNING: {all} triangles, a driven car's budget is {DRIVEN_BUDGET}"))
+}
+
+/// A car's file: the driven car, the kinds that are parked from it (not those of `own`, which
+/// have files of their own), and what to print of it. `tried`: the file is one of a folder, whose
+/// triangles are held to the budget (`over_budget`).
+#[allow(clippy::type_complexity)]
+fn car_from(
+    car: CarKind,
+    name: &str,
+    bytes: &[u8],
+    own: &[VehicleKind],
+    tried: bool,
+) -> Result<((DrivenCar, Vec<(VehicleKind, Parked)>), String), ModelError> {
+    let f = read(name, bytes, &contract::driven(car))?;
+    let (driven, mut said) = driven_from(car, &f)?;
+    if let Some(over) = over_budget(&f).filter(|_| tried) {
+        said += &format!("; {over}");
+    }
+    let mut as_parked = Vec::new();
+    let is_it = |k: &VehicleKind| k.car() == Some(car) && !own.contains(k);
+    for kind in VehicleKind::ALL.into_iter().filter(is_it) {
+        let (p, more) = Parked::from_car(kind, &f, Some(driven.wheels))?;
+        said += &format!("; {more}");
+        as_parked.push((kind, p));
+    }
+    Ok(((driven, as_parked), said))
+}
+
 /// A driven car's file, `f`. It says where its driver sits: a car is never drawn with nobody at
-/// the wheel. (Asked here and not in `DrivenCar::new`: a car built in code and exported has no
-/// such marker until it gets one in Blender.)
+/// the wheel. (Asked here and not in `DrivenCar::new`, which reads whatever seats a file has, none
+/// too: the tests of the markers put their own into a car without any.)
 fn driven_from(kind: CarKind, f: &ModelFile) -> Result<(DrivenCar, String), ModelError> {
     let made = DrivenCar::new(kind, f);
     let seat = figure_contract::seat(figure_contract::DRIVER);
@@ -1489,18 +1557,11 @@ fn registry(
         cars: Vec::new(),
     };
     let own: Vec<VehicleKind> = out.parked.iter().map(|(k, _)| *k).collect();
+    let tried: Vec<usize> = (cars.iter().filter(|f| f.bytes.tried()))
+        .map(|f| f.index)
+        .collect();
     let both = load_each(cars, &mut wrong, |i, name, bytes| {
-        let car = CarKind::ALL[i];
-        let f = read(name, bytes, &contract::driven(car))?;
-        let (driven, mut said) = driven_from(car, &f)?;
-        let mut as_parked = Vec::new();
-        let is_it = |k: &VehicleKind| k.car() == Some(car) && !own.contains(k);
-        for kind in VehicleKind::ALL.into_iter().filter(is_it) {
-            let (p, more) = Parked::from_car(kind, &f, Some(driven.wheels))?;
-            said += &format!("; {more}");
-            as_parked.push((kind, p));
-        }
-        Ok(((driven, as_parked), said))
+        car_from(CarKind::ALL[i], name, bytes, &own, tried.contains(&i))
     });
     let read = |_: usize, name: &str, bytes: &[u8]| figure::read(name, bytes);
     let mut people = load_each(people, &mut wrong, read);
@@ -1564,7 +1625,7 @@ pub fn install(over: Option<&str>) -> Result<(), String> {
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
-    use crate::model_export::{driven_scene, driven_scene_whole, parked_scene};
+    use crate::model_export::{driven_scene, parked_scene};
     use serde_json::{json, Value};
 
     /// How far a colour may be from the code's [sRGB]: the file keeps the linear colour in
@@ -1650,7 +1711,7 @@ pub(crate) mod tests {
 
     /// What of a kind follows the colour's number in code, beside the paint: a file has the
     /// one it was written with.
-    pub(crate) fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
+    fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
         match kind {
             VehicleKind::Piera => {
                 let (a, b, c) = vehicles::piera_variant(colour);
@@ -2375,6 +2436,25 @@ pub(crate) mod tests {
         p.nor.extend(nor);
     }
 
+    /// A box as a part of its own on the body, `name`, in the body's first material.
+    fn add_part(s: &mut glb::Scene, name: &str, lo: [f32; 3], hi: [f32; 3]) {
+        let (pos, nor) = a_box(lo, hi);
+        let body = node(s, "body").mesh.unwrap();
+        let material = s.meshes[body].primitives[0].material;
+        let mut n = glb::Node::new(name, Some(0));
+        n.mesh = Some(s.meshes.len());
+        s.nodes.push(n);
+        s.meshes.push(glb::Mesh {
+            name: name.into(),
+            primitives: vec![glb::Primitive {
+                material,
+                pos,
+                nor,
+                col: None,
+            }],
+        });
+    }
+
     fn as_parked(kind: VehicleKind, s: &glb::Scene) -> Result<(Parked, String), ModelError> {
         parked_from(kind, "full.glb", &glb::write(s))
     }
@@ -2426,8 +2506,8 @@ pub(crate) mod tests {
                     let mut got = got;
                     let (n, more) = (want[1].pos.len(), got.glass.pos.len());
                     let rim = match kind {
-                        VehicleKind::Piera => 92,
-                        VehicleKind::Peperina => 12,
+                        // (Six panes of four edges, each 8 to 20 mm off the modelled body.)
+                        VehicleKind::Camoscio => 48,
                         _ => 0,
                     };
                     assert_eq!((more - n) / 3, rim, "{kind:?}: the rim");
@@ -2599,6 +2679,34 @@ pub(crate) mod tests {
         );
     }
 
+    /// A driven car's file with too many triangles is said to have them, and is drawn: la
+    /// Scheggia's too, which is no parked kind. Not one within the budget, and not the game's own.
+    #[test]
+    fn a_heavy_file_of_a_driven_car_is_said() {
+        let _lock = cars_lock();
+        for kind in [CarKind::Paciosa, CarKind::Scheggia] {
+            let mut s = driven_scene(kind);
+            let said = |s: &glb::Scene, tried: bool| {
+                let made = car_from(kind, "test.glb", &glb::write(s), &[], tried);
+                made.unwrap_or_else(|e| panic!("{e}")).1
+            };
+            let budget = "a driven car's budget is 3000";
+            assert!(!said(&s, true).contains(budget), "{kind:?}");
+            let mesh = node(&mut s, "body").mesh.unwrap();
+            let p = &mut s.meshes[mesh].primitives[0];
+            let (first, times) = (p.pos.len() / 3, DRIVEN_BUDGET * 3 / p.pos.len() + 2);
+            (p.pos, p.nor) = (p.pos.repeat(times), p.nor.repeat(times));
+            let heavy = said(&s, true);
+            println!("{heavy}");
+            assert!(first * times > DRIVEN_BUDGET, "{kind:?}");
+            assert!(
+                heavy.contains("WARNING: ") && heavy.contains(budget),
+                "{heavy}"
+            );
+            assert!(!said(&s, false).contains(budget), "{kind:?}");
+        }
+    }
+
     /// Door mirrors, on both sides or one, are not the car's width; a side, an arch or a body
     /// 5 cm too wide is.
     #[test]
@@ -2609,9 +2717,8 @@ pub(crate) mod tests {
             edit(&mut s);
             as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).1
         };
-        // (A file with everything in the body, as they were before the mirrors had nodes.)
-        let says =
-            |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene_whole(CarKind::Paciosa), edit);
+        // (Her file has its mirror in the body.)
+        let says = |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene(CarKind::Paciosa), edit);
         let plain = says(&|_| ());
         assert!(!plain.contains("figures"), "{plain}");
         let mirror = |s: &mut glb::Scene, side: f32| {
@@ -2643,12 +2750,29 @@ pub(crate) mod tests {
             }
         });
         println!("5 cm wider: {said}");
-        assert!(said.contains("width without door mirrors 1.76"), "{said}");
+        assert!(said.contains("width without door mirrors 1.75"), "{said}");
 
         // With a node for them the mirrors are what it says: as far out as it likes, and a
-        // small piece high on the body is the body's.
-        let own = |edit: &dyn Fn(&mut glb::Scene)| self::says(kind, edit);
-        let wide = own(&|s| add_box(s, "mirror_l", [-0.98, 0.93, 0.5], [-0.75, 1.05, 0.6]));
+        // small piece high on the body is the body's. (Her own mirror, the one thing wider than
+        // the bumpers, taken out of the body.)
+        let own = |edit: &dyn Fn(&mut glb::Scene)| {
+            says(&|s| {
+                let mesh = node(s, "body").mesh.unwrap();
+                for p in &mut s.meshes[mesh].primitives {
+                    let faces = p.pos.chunks(3).zip(p.nor.chunks(3));
+                    let kept = faces.filter(|(t, _)| t.iter().all(|v| v[0].abs() < 0.851));
+                    let kept: Vec<_> = kept.collect();
+                    let (pos, nor) = (
+                        kept.iter().flat_map(|(t, _)| t.to_vec()).collect(),
+                        kept.iter().flat_map(|(_, n)| n.to_vec()).collect(),
+                    );
+                    (p.pos, p.nor) = (pos, nor);
+                }
+                add_part(s, "mirror_l", [-0.98, 0.93, 0.5], [-0.75, 1.05, 0.6]);
+                edit(s);
+            })
+        };
+        let wide = own(&|_| ());
         assert!(!wide.contains("figures"), "{wide}");
         let lump = own(&|s| mirror(s, 1.0));
         assert!(lump.contains("width without door mirrors 1.8"), "{lump}");
@@ -2661,48 +2785,27 @@ pub(crate) mod tests {
     }
 
     /// What stands on the body is drawn, in the paint, and is no part of the size, in a kind's
-    /// own file and in a car's; and a car's file that has it all in the body gives the same
-    /// parked car.
+    /// own file and in a car's.
     #[test]
     fn attachments_are_drawn_and_not_measured() {
         let _lock = cars_lock();
         let kind = VehicleKind::Paciosa;
         let far = |s: &mut glb::Scene| {
             // (An aerial of 40 cm on the roof, a rack wider than the car.)
-            for (like, name, lo, hi) in [
-                ("mirror_l", "aerial", [-0.5, 1.3, -0.5], [-0.49, 1.8, -0.49]),
-                ("mirror_r", "rack_bar", [-1.0, 1.4, -0.3], [1.0, 1.45, -0.2]),
-            ] {
-                let mut n = node(s, like).clone();
-                let mesh = s.meshes[n.mesh.unwrap()].clone();
-                n.name = name.into();
-                n.mesh = Some(s.meshes.len());
-                s.meshes.push(mesh);
-                s.nodes.push(n);
-                add_box(s, name, lo, hi);
-            }
+            add_part(s, "aerial", [-0.5, 1.3, -0.5], [-0.49, 1.8, -0.49]);
+            add_part(s, "rack_bar", [-1.0, 1.4, -0.3], [1.0, 1.45, -0.2]);
         };
         let mut s = parked_scene(kind, 0);
         let plain = parked_file(kind, 0).triangles();
         far(&mut s);
         let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
         let p = Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(p.triangles(), plain + 2 * (12 + 12));
+        assert_eq!(p.triangles(), plain + 2 * 12);
         let (all, bare) = (p.vehicle(6, true), p.bare(6, true));
         let high = |vm: &VehicleMesh| vm.body.pos.iter().fold(0.0f32, |h, p| h.max(p[1]));
         assert!(high(&all) > 1.79 && high(&bare) < 1.5);
         let said = says(kind, &far);
         assert!(!said.contains("figures"), "{said}");
-
-        for (kind, car) in tied() {
-            let of = |s| as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).0;
-            let (split, whole) = (of(driven_scene(car)), of(driven_scene_whole(car)));
-            same_vehicle(
-                &split.vehicle(3, true),
-                &whole.vehicle(3, true),
-                kind.name(),
-            );
-        }
     }
 
     /// What a trim adds is drawn with the body and counted, and it is measured with it, in a
@@ -2714,24 +2817,18 @@ pub(crate) mod tests {
         let _lock = cars_lock();
         let kind = VehicleKind::Paciosa;
         let strip = |s: &mut glb::Scene, half: f32| {
-            let mut n = node(s, "mirror_l").clone();
-            let mesh = s.meshes[n.mesh.unwrap()].clone();
-            n.name = "trim_strip".into();
-            n.mesh = Some(s.meshes.len());
-            s.meshes.push(mesh);
-            s.nodes.push(n);
             // (The file's X is across the car.)
-            add_box(s, "trim_strip", [-half, 0.5, -0.5], [half, 0.55, 0.5]);
+            add_part(s, "trim_strip", [-half, 0.5, -0.5], [half, 0.55, 0.5]);
         };
         let mut s = parked_scene(kind, 0);
         let plain = parked_file(kind, 0).triangles();
         strip(&mut s, 0.3);
         let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
         let p = Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(p.triangles(), plain + 12 + 12);
+        assert_eq!(p.triangles(), plain + 12);
         // Drawn with the body: its mesh has the strip's corners.
         let corners = |p: &Parked| p.vehicle(6, true).body.pos.len();
-        assert_eq!(corners(&p), corners(&parked_file(kind, 0)) + 3 * (12 + 12));
+        assert_eq!(corners(&p), corners(&parked_file(kind, 0)) + 3 * 12);
         let said = says(kind, &|s| strip(s, 0.3));
         assert!(!said.contains("figures"), "{said}");
         let half = vehicles::spec(kind).width / 2.0 + 0.2;
@@ -2890,7 +2987,7 @@ pub(crate) mod tests {
         for d in ["parked", "cars"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
-        let bus = glb::write(&with_a_driver(driven_scene(CarKind::Bus)));
+        let bus = glb::write(&driven_scene(CarKind::Bus));
         std::fs::write(dir.join("cars/bus.glb"), &bus).unwrap();
         let berta = |dir: &Path| {
             let got = load(dir).unwrap_or_else(|e| panic!("{e}"));
@@ -2910,21 +3007,6 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A car's scene with the fewest markers a driven car's file has: the driver's seat and
-    /// the places of the feet, somewhere in it.
-    fn with_a_driver(mut s: glb::Scene) -> glb::Scene {
-        for (name, at) in [
-            ("seat_driver", [0.3, 0.6, 0.0]),
-            ("foot_l", [0.38, 0.3, 0.5]),
-            ("foot_r", [0.22, 0.3, 0.5]),
-        ] {
-            let mut n = glb::Node::new(name, Some(0));
-            n.translation = at;
-            s.nodes.push(n);
-        }
-        s
-    }
-
     /// The driven cars' side of the folder: a car's file is found by its name, any other name
     /// is refused, and a file with something wrong stops the run beside the good ones.
     #[test]
@@ -2935,7 +3017,7 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("7m-cars-{}", std::process::id()));
         let cars = dir.join("cars");
         std::fs::create_dir_all(&cars).unwrap();
-        let good = glb::write(&with_a_driver(driven_scene(CarKind::Paciosa)));
+        let good = glb::write(&driven_scene(CarKind::Paciosa));
         std::fs::write(cars.join("paciosa.glb"), &good).unwrap();
         let got = load(&dir).unwrap();
         for kind in CarKind::ALL {

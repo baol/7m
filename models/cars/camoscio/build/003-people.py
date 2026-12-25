@@ -7,5 +7,14 @@
 # wheel the upper arm is 0.7 cm inside the figure's jacket and a forearm grazes the thigh (0.1 cm): accepted.
 import bpy, sys, os
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "people.py")).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "game.py")).read())
 place_driver(seat=(.330, .287, .622), feet=((.395, -.410, .351), (.265, -.410, .351)), outfit="suit", lean=3, hands=22)
+# What the car says to the game (models/shared/game.py). The speedometer's 160 km/h is the drawn dial's own figure. The leaf
+# springs in two halves each, from the eye and the shackle to the seat on the axle, and the shaft from the gearbox to the
+# differential's nose: places and thicknesses by eye, from the drawn axle and floor.
+say_dial("needle_speed", 160)
+for side, x in (("l", .50), ("r", -.50)):
+    say_rod("leaf_front_" + side, body=(x, .575, .31), end=(x, 0, .045), radius=.018)
+    say_rod("leaf_rear_" + side, body=(x, 1.595, .33), end=(x, 0, .045), radius=.018)
+say_rod("shaft", body=(.06, -.80, .30), end=(.09, -.10, 0), radius=.022)
 write(sys.argv[sys.argv.index("--") + 1:])

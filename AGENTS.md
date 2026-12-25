@@ -161,36 +161,49 @@ tests first and follow them.
    bands with their period figure beside them, not fits.
 3. **A second reader.** A physics patch is read by a separate reviewer who checks the
    figures against sources before it is committed; its findings go back as one list.
-4. **Body** (`crates/m7-app/src/vehicles.rs`): a `VehicleKind` with its `VehicleSpec` and
-   its driven body, fitted to drawings or published dimensions by measurement, about 1500
-   triangles, wheels as separate parts so the physics can move them. Meshes of the
-   existing kinds are asserted bit-identical by hash tests: add rows, do not edit them.
-   `VehicleKind::car` says which car the kind is when driven: one model file then
-   serves both ("Car models as GLB files" in `docs/developing.md`). The models' files live in
-   `assets/models/`, built from the cars' sources in `models/` by `models/build.sh` (only the
-   van's is still what its builder writes): they are not written from the builders ("The
-   model files in the game", same page). A driven car's file needs the driver's markers
-   (seat, feet, hands), described in `models/README.md`, "The driver's place"; the figure that
-   sits there is one file, shared by every car.
-   `models/check-seating.py` checks the seating beyond the game's tests; its list of cars
-   is written by hand: add the new car to it.
-   `parking.rs` parks every kind at the roadside or names it as one that is not parked
-   (its fallbacks and its test).
+4. **Drawing** (`models/`, `assets/models/`). Its drawing is its model file, body, cabin and
+   all. No body and no cabin of a new car is built in code.
+   - Its sources are a folder `models/cars/<key>/`, built by `models/build.sh` into
+     `assets/models/cars/<key>.glb` ("Building a car" in `models/README.md`; "The model files in
+     the game" in `docs/developing.md`), with its line in `packaging/models.txt` and in
+     `model_files.rs`. It is fitted to drawings or published dimensions by measurement, with its
+     wheels, its steering wheel, its needles and its lever as nodes of their own, so the physics
+     can move them.
+   - The file says how its parts work: the driver's eye, the needles' scales, the lever's gate,
+     how clear the glass is, the rods tied to the axle, the cabin's light, the springs that do not
+     show ("What a car says to the game" in `models/README.md`, written with
+     `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
+     place", same page); the figure that sits there is one file, shared by every car.
+     `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
+     written by hand: add the new car to it.
+   - A car that is parked at the roadside too is a `VehicleKind` with its dimensions
+     (`VehicleSpec`); `VehicleKind::car` says which car the kind is when driven, and one file then
+     serves both ("Car models as GLB files" in `docs/developing.md`). `parking.rs` parks every
+     kind at the roadside or names it as one that is not parked (its fallbacks and its test).
+   - Code holds no car's body and no cabin. It holds what moves without a node: the suspension
+     links, the strain-coloured frame and the contact shadow, drawn from the physics, and la
+     Piera's cloth roof as it slides, with the daylight that falls into her cabin through it
+     (`cloth_roof.rs`; the cloth's own shape in `vehicles.rs`). It also holds the builders in
+     `vehicles.rs` of the parked kinds and, for the tests alone, of the driven city car (la
+     Piera), the driven 4x4 (il Camoscio), the driven bus, the driven saloon (la Paciosa) and
+     the driven cup hatchback (la Peperina), whose meshes are asserted bit-identical by hash
+     tests: their rows are not edited.
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
-   follow `cars/piera.rs` and `cars/peperina.rs`.
+   follow `cars/camoscio.rs`, and `cars/peperina.rs` for a car with options.
    - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
-     and underbody (the outline here, the underbody in its physics; la Scheggia's outline
-     is `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the
-     speedometer (the rev counter comes from the engine's own limits), the engine voice
-     (pitched from the engine's cylinders and firing intervals), the steering-wheel turn,
-     its setups folder `setups/<car>/`, its body (`VehicleKind`) and cabin, its tyre sets
-     and their pressure law (`tuning::PressureLaw`; a car whose pressure does not do what
-     the shared law's text says writes its own pressure tunables with its own text, as la
-     Paciosa does), its own tunables and ranges and the common ones it hides
-     (`hidden_tunables`), and its options: one `CarOption` each, with its drawer row,
-     command-line flag and key in `car.json`. Where an option lives (`Holder`) decides how
-     it behaves: a setting is saved when chosen, a part the car keeps is fitted whenever
-     the car is chosen and saved when it changes, a part only fitted is the setup's.
+     and underbody (the outline here, the underbody in its physics; la Scheggia's outline is
+     `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the speedometer
+     (the rev counter comes from the engine's own limits), the engine voice (pitched from
+     the engine's cylinders and firing intervals), the steering-wheel turn, its setups
+     folder `setups/<car>/`, its body (`car_view::Body::File`, with its `VehicleKind` if it
+     is a parked kind), its tyre sets and their pressure law (`tuning::PressureLaw`; a car
+     whose pressure does not do what the shared law's text says writes its own pressure
+     tunables with its own text, as la Paciosa does), its own tunables and ranges and the
+     common ones it hides (`hidden_tunables`), and its options: one `CarOption` each, with
+     its drawer row, command-line flag and key in `car.json`. Where an option lives
+     (`Holder`) decides how it behaves: a setting is saved when chosen, a part the car keeps
+     is fitted whenever the car is chosen and saved when it changes, a part only fitted is
+     the setup's.
    - Its command-line entries come from the same descriptor: `--car <key>` from the
      table, and each option's `Flag` carries the flag's name, the name of its value, the
      values it takes (`names`), and its `--help` lines, default and example
@@ -198,31 +211,22 @@ tests first and follow them.
      nothing is added to `cli::OPTIONS` for a car. Cars may share a flag: it goes to the
      driven car if it has one, otherwise to the first car in the table that does, the
      help lists each car's lines and values under the one flag, and a value the run's
-     car does not take stops the run. How the glass of its body is tinted is the
-     model's (`vehicles::GlassTint` on its `VehicleMesh`).
+     car does not take stops the run.
    - `cars/<name>/selftest.rs`: its part of the self-test (lines after the existing ones).
-   - Its cabin for the cockpit camera, a `car_view::Cabin` in `cars/<name>/cabin.rs`
-     (the place for new cars, as la Paciosa's; the two older cabins, `piera_cabin.rs`
-     and `peperina_cabin.rs`, stay beside each other at the top).
-   - `vehicles.rs`: the driven body's builder (wheels as parts, glass apart) and its
-     rows in the hash tests; a parked kind's mesh is not edited, the driven body is a
-     code path of its own. `--show-vehicle` shows the parked kinds only (with
-     `,body`, a parked kind without its wheels); a driven body with a builder of its
-     own (la Paciosa's four-door) is seen by driving it: `--screenshot --car <name>`.
-   - `car_view.rs`: only when the cabin needs a mechanism the others lack. Dials on any
-     scale are `DialNeedle` (speed or engine speed, 270 degrees); the wheel, the lever
-     and the tied parts are there already.
+   - `car_view.rs`: only when the car has a part that moves in a way the others lack: a marker
+     component and the system that moves it. The needles, the steering wheel, the lever, the
+     shift lamps and the rods tied to the axle are there, each moved by what its node says. The
+     car is seen by driving it: `--screenshot --car <name>`; `--show-vehicle` shows the parked
+     kinds.
    - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
    - `cars/mod.rs`, the table: its `mod` line, its `CarKind`, and the same place in the
      enum, `ALL` and `TABLE`; `--car`, the O cycle, the drawer's rows, the saved choice
      and the touch menu's car row come with it. The touch menu's 4x4 and engine rows and
      the touch layer's ROOF button are shown by what the descriptor says (a transfer
      case, more than one engine, an option with `Role::Roof`).
-   - `model_contract.rs`: the car's parts in `driven`; `model_export.rs`: a new marker
-     component's name in `what_is`; and a part of a new name in the node table of `docs/developing.md`
-     ("Car models as GLB files"). `model_car.rs`: a row in `works` for its triangles, its
-     lever's gate, its shift lamps and a dial whose law is not `DialNeedle`'s, and a part of
-     a new name in `what_is` there (its tests take the car from the table).
+   - `model_contract.rs`: the parts its file must have, in `driven`. A part of a new name: in
+     `what_is` of `model_car.rs` and in the node table of `docs/developing.md` ("Car models as GLB
+     files"); what its node says beside its shape: in `model_extras.rs` and `models/README.md`.
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - Words written by hand: `cli.rs` only where a fixed option's text names cars (the
      `--car` and `--setup` entries' examples and defaults), `web.rs` (its notes on

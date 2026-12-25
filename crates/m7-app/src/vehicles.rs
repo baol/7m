@@ -14,7 +14,9 @@
 //! leaves them out.
 
 use crate::layout::{Obstacle, ObstacleGrid, ObstacleKind, Shape};
-use crate::meshes::{cylinder, MeshBuilder};
+#[cfg(test)]
+use crate::meshes::cylinder;
+use crate::meshes::MeshBuilder;
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,8 +62,7 @@ impl VehicleKind {
     }
 
     /// The car that this kind is when parked: with `--models`, one file serves both
-    /// (`models`). A new car's kind gets its row here. (The van and the bus are one model:
-    /// the driven bus is built from the van's figures and sections.)
+    /// (`models`). A new car's kind gets its row here. (The van is the bus parked.)
     pub fn car(self) -> Option<crate::cars::CarKind> {
         use crate::cars::CarKind;
         match self {
@@ -302,10 +303,14 @@ pub struct VehicleMesh {
     /// frame, radius). Empty unless `axle` is a part of its own.
     pub tied: Vec<(Vec3, Vec3, f32)>,
     /// How the glass material is tinted over the glass' own vertex colours when the
-    /// model is driven (`car_view`).
+    /// model is driven. For the tests alone (as `hidden_links`): the game's driven cars have
+    /// theirs from their files. It goes with the driven cars' builders (stage 4 of the cars
+    /// from files).
+    #[cfg(test)]
     pub tint: GlassTint,
     /// Suspension links of the physics (`m7_physics::Car::links`, by index) that the
     /// driven car does not draw as rods: ones that stand for no part of the car as drawn.
+    #[cfg(test)]
     pub hidden_links: &'static [usize],
 }
 
@@ -320,7 +325,8 @@ pub struct GlassTint {
 
 impl GlassTint {
     /// Dark glass: the colour is the model's own (its vertex colours), about two thirds
-    /// opaque.
+    /// opaque. (For the tests alone, with `VehicleMesh::tint`.)
+    #[cfg(test)]
     pub const DARK: GlassTint = GlassTint {
         solid: Color::srgba(1.0, 1.0, 1.0, 0.62),
         see_through: Color::srgba(1.0, 1.0, 1.0, 0.15),
@@ -355,7 +361,10 @@ pub fn build_body(kind: VehicleKind, colour: usize) -> VehicleMesh {
 }
 
 /// Build a driven vehicle's body: as `build_body`, and a rigid rear axle (the hatchback
-/// 4x4's) left out as a part of its own in `VehicleMesh::axle`, to move with the wheels.
+/// 4x4's) left out as a part of its own in `VehicleMesh::axle`, to move with the wheels. For the
+/// tests alone: the game draws the driven cars from their files, and this goes with the builders
+/// that start from it (stage 4 of the cars from files).
+#[cfg(test)]
 pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
     let mut vm = new_mesh(false);
     vm.axle = Some(MeshBuilder::new());
@@ -376,8 +385,8 @@ pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
 }
 
 /// Where the cup hatchback prop's fixed steering wheel sits (its hub, model frame) and the
-/// radius it fills: the driven car takes it out (`build_driven_peperina`) and turns a wheel of
-/// its own (`peperina_cabin`). A copy of the prop's figures.
+/// radius it fills: `build_driven_peperina` takes it out. A copy of the prop's figures.
+#[cfg(test)]
 pub const PEPERINA_WHEEL_HUB: (Vec3, f32) = (Vec3::new(0.34, 0.88, -0.36), 0.18);
 
 /// The cup hatchback's tailgate along the car (model frame x) [m]: the roof's end at its
@@ -388,6 +397,7 @@ const PEPERINA_TAILGATE: (f32, f32) = (-1.63, -1.85);
 /// a box about `centre` (`half` its half sizes, on the side `centre.z` is), facing the
 /// cabin. It has no outer face and no underside: the cabin's parts are drawn from every
 /// camera, and those would stand in front of the wheel seen from outside.
+#[cfg(test)]
 pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
     let s = centre.z.signum();
     // (x: -1 rear, 1 front; y: -1 foot, 1 top; z: 1 the inner wall, -1 the outer edge)
@@ -402,7 +412,12 @@ pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
     }
 }
 
-/// The driven cup hatchback: `build_driven`'s body less its fixed steering wheel, and its
+/// The driven cup hatchback as built in code, for the tests alone: the game draws her
+/// (`cars::peperina`) from her model file, and the physics' skin points were measured on this
+/// body. It goes with the other builders and their hashes (stage 4 of the cars from files), and
+/// with it `wheel_house`, `PEPERINA_WHEEL_HUB` and `PEPERINA_LINING`, which only this asks for.
+///
+/// `build_driven`'s body less its fixed steering wheel, and its
 /// bare cabin (the floor, the inner panels, the headlining, the cage) as a part of its own
 /// (so it can be drawn without the roof's shadow), the bare metal painted in the livery's
 /// main colour. The prop's cabin closes the tailgate with one panel under its window (all
@@ -411,6 +426,7 @@ pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
 /// side from the window sill up to the glass's edge; a strip joins the tail's panel to
 /// the glass's foot, and the pillar's leaning front edge is set in with the panel behind
 /// it. The parked ones are untouched.
+#[cfg(test)]
 pub fn build_driven_peperina(colour: usize) -> (VehicleMesh, MeshBuilder) {
     let mut vm = build_driven(VehicleKind::Peperina, colour);
     let (_, main, _) = peperina_livery(colour);
@@ -535,7 +551,9 @@ pub(crate) fn new_mesh(wheels: bool) -> VehicleMesh {
         wheels,
         axle: None,
         tied: Vec::new(),
+        #[cfg(test)]
         tint: GlassTint::DARK,
+        #[cfg(test)]
         hidden_links: &[],
     }
 }
@@ -1279,8 +1297,8 @@ const LUGS: usize = 7;
 /// An off-road tyre on a plain steel wheel at the origin (axle along Z, outer face
 /// towards `side`): square shoulders, `LUGS` flat-topped blocks with their corners on `r`
 /// (one straight up) and V notches between them cut to `r - 0.026`, a tall flat sidewall
-/// down to the recessed disc of radius `r_rim`. `inner`: close the inner face too (the props leave it
-/// to the dark well). About 11 triangles a lug, 7 more with the inner face.
+/// down to the recessed disc of radius `r_rim`. The inner face is left open to the dark well.
+/// About 11 triangles a lug.
 fn block_tyre(
     b: &mut MeshBuilder,
     side: f32,
@@ -1288,7 +1306,6 @@ fn block_tyre(
     width: f32,
     r_rim: f32,
     rim: [f32; 4],
-    inner: bool,
 ) {
     use std::f32::consts::TAU;
     let hw = width * 0.5;
@@ -1316,7 +1333,6 @@ fn block_tyre(
         .collect();
     let (c, m) = (Vec3::ZERO, outline.len());
     let axis_in = c - Vec3::Z * side * 2.0;
-    let axis_out = c + Vec3::Z * side * 2.0;
     b.colour = TYRE;
     for i in 0..m {
         let j = (i + 1) % m;
@@ -1331,12 +1347,6 @@ fn block_tyre(
         b.tri(d0, o(1), o(2), Some(axis_in));
         b.tri(d0, o(2), d1, Some(axis_in));
         b.tri(d1, o(2), o(3), Some(axis_in));
-    }
-    if inner {
-        let ci = c - Vec3::Z * side * hw;
-        for i in 0..m {
-            b.tri(ci, o_in[i], o_in[(i + 1) % m], Some(axis_out));
-        }
     }
     // The steel disc in its recess, dished out a little to its centre.
     b.colour = rim;
@@ -1870,8 +1880,8 @@ impl PieraBody {
     }
 }
 
-/// The city car's shell as a surface to build its cabin against (`cabin`): points on the
-/// outside of the body in the model's frame. Nothing here draws.
+/// The city car's shell as a surface for her cloth roof (`cloth_roof`): points on the outside
+/// of the roof in the model's frame. Nothing here draws.
 pub struct PieraShell(PieraBody);
 
 impl PieraShell {
@@ -1879,47 +1889,15 @@ impl PieraShell {
         PieraShell(piera_body())
     }
 
-    /// The screen's base and its top edge, the roof panel's ends (stations along X).
-    pub const SCREEN: (f32, f32) = (0.745, 0.48);
-
-    /// A point on the right (+1) or left (-1) side at height `y`.
-    pub fn side(&self, x: f32, y: f32, side: f32) -> Vec3 {
-        self.0.side_pt(x, y, side)
-    }
-
     /// A point on the top at lateral `z`.
     pub fn top(&self, x: f32, z: f32) -> Vec3 {
         self.0.top_pt(x, z)
-    }
-
-    /// The window sill at `x`: (height, half width).
-    pub fn sill(&self, x: f32) -> (f32, f32) {
-        let s = self.0.at(x);
-        (s.yb, s.hb)
-    }
-
-    /// The roof edge (the top of the side glass) at `x`: (height, half width).
-    pub fn roof_edge(&self, x: f32) -> (f32, f32) {
-        let s = self.0.at(x);
-        (s.ye, s.he)
     }
 
     /// The roof's points at `x` from the right roof edge over the crown to the left one.
     pub fn roof(&self, x: f32) -> Vec<Vec3> {
         let r = self.0.ring(x);
         r[PIERA_E..=PIERA_RING - PIERA_E].to_vec()
-    }
-
-    /// The door glass and the rear side glass as drawn on the shell: their outlines
-    /// (x, y) on a side.
-    pub const DOOR_GLASS: [(f32, f32); 8] = PIERA_DOOR_GLASS;
-    pub const REAR_GLASS: [(f32, f32); 9] = PIERA_REAR_GLASS;
-
-    /// The two wipers parked on the screen: each from its spindle to its tip, lifted off
-    /// the glass.
-    pub fn wipers(&self) -> [(Vec3, Vec3); 2] {
-        let up = Vec3::new(0.7, 1.0, 0.0).normalize() * 0.012;
-        PIERA_WIPERS.map(|z| (self.0.top_pt(0.725, z) + up, self.0.top_pt(0.66, z + 0.22) + up))
     }
 }
 
@@ -1932,9 +1910,15 @@ pub const PIERA_ROOF_OPENING: (f32, f32) = (0.34, -0.42);
 /// Ring indices of the opening's right and left edges.
 const PIERA_ROOF_EDGES: (usize, usize) = (PIERA_CROWN - 2, PIERA_CROWN + 2);
 
-/// The driven city car with its fabric roof taken out of the body as a part of its own:
+/// The driven city car as built in code, for the tests alone: the game draws her
+/// (`cars::piera`) from her model file, with the cloth of `piera_fabric_closed` and
+/// `piera_fabric`. It goes with the other builders and their hashes (stage 4 of the cars from
+/// files), and with it `cut_piera_windows` and what only that asks for.
+///
+/// Her fabric roof is taken out of the body as a part of its own:
 /// (the car without it, the closed fabric: the panel over the opening and the low roll at
 /// its rear edge). The two together are `build_driven`'s body, triangle for triangle.
+#[cfg(test)]
 pub fn build_driven_piera(colour: usize) -> (VehicleMesh, MeshBuilder) {
     let mut vm = build_driven(VehicleKind::Piera, colour);
     let (mut shell, mut fabric) = (MeshBuilder::new(), MeshBuilder::new());
@@ -1984,6 +1968,46 @@ pub fn piera_roof_stations(front: f32) -> Vec<f32> {
         xs.push(rear);
     }
     xs
+}
+
+/// The closed fabric roof: the panel over the opening, on the roof's surface with its normals,
+/// and the low roll at its rear edge. (To the bit what `piera` draws there with a fabric roof:
+/// each strip from the edges in to the crown, right and left in turn, and each quad split along
+/// its shorter diagonal, as it does. The test
+/// `piera_roof_open_and_closed_differ_only_at_the_roof` holds the two together.)
+pub fn piera_fabric_closed() -> MeshBuilder {
+    let body = piera_body();
+    let mut b = MeshBuilder::new();
+    let (front, rear) = PIERA_ROOF_OPENING;
+    let (lo, hi) = PIERA_ROOF_EDGES;
+    b.colour = FABRIC;
+    for w in piera_roof_stations(front).windows(2) {
+        let (r0, r1) = (body.ring(w[0]), body.ring(w[1]));
+        let (g0, g1) = (body.normals(w[0]), body.normals(w[1]));
+        for i in (lo..PIERA_CROWN).flat_map(|i| [i, lo + hi - 1 - i]) {
+            let j = i + 1;
+            let mid = 0.25 * (r0[i] + r0[j] + r1[i] + r1[j]);
+            let inside = Some(mid - Vec3::Y * 0.1);
+            if r0[i].distance(r1[j]) <= r0[j].distance(r1[i]) {
+                b.quad(r0[i], r0[j], r1[j], r1[i], inside);
+            } else {
+                b.quad(r0[j], r1[j], r1[i], r0[i], inside);
+            }
+            let corners = [(r0[i], g0[i]), (r0[j], g0[j]), (r1[i], g1[i]), (r1[j], g1[j])];
+            for v in b.pos.len() - 6..b.pos.len() {
+                let p = Vec3::from(b.pos[v]);
+                if let Some(c) = corners.iter().find(|c| c.0 == p) {
+                    b.nor[v] = c.1.into();
+                }
+            }
+        }
+    }
+    let roll: Vec<Vec3> = [-0.41f32, -0.2, 0.0, 0.2, 0.41]
+        .iter()
+        .map(|&z| body.top_pt(rear - 0.02, z))
+        .collect();
+    bumper(&mut b, &roll, 0.014, shade(FABRIC, 0.8));
+    b
 }
 
 /// The fabric roof `open` (above 0, to 1): what is left of the panel lying on the roof's
@@ -2183,6 +2207,8 @@ mod sunroof_tests {
             // roof; nothing dark is left over the opening, and no paint is the cloth's.
             assert_eq!(cloth.len(), 20 * 2 + 4 * 4 * 2, "colour {colour}");
             assert!(closed.pos.iter().all(at_roof), "colour {colour}");
+            // The game's closed cloth, built alone, is this one.
+            assert!(tris(&piera_fabric_closed()) == cloth, "colour {colour}");
             assert!(closed.col.iter().all(|c| *c == FABRIC || *c == shade(FABRIC, 0.8)));
             assert!(PALETTE[colour].1 != FABRIC && PALETTE[colour].1 != shade(FABRIC, 0.8));
             // The body without it has a hole there: no triangle left inside the opening.
@@ -2316,6 +2342,7 @@ fn piera_rear_window(body: &PieraBody) -> (Vec<Vec3>, Vec3, Vec3) {
 /// fanned from, flattened onto the plane the shell is followed in there: (the axes of that
 /// plane, which way the shell faces there, the triangles). The side windows lie on the
 /// shell's side (x, y); the rear window on its top (x, z).
+#[cfg(test)]
 fn piera_window_openings() -> Vec<([usize; 2], Vec3, Vec<[Vec2; 3]>)> {
     let body = piera_body();
     let fan = |q: &[Vec3], c: Vec3, ax: [usize; 2]| -> Vec<[Vec2; 3]> {
@@ -2338,6 +2365,7 @@ fn piera_window_openings() -> Vec<([usize; 2], Vec3, Vec<[Vec2; 3]>)> {
 
 /// The parts of convex polygon `poly` (2D) outside convex polygon `hole`: convex pieces,
 /// in `poly`'s winding. None when the two do not overlap (more than a speck).
+#[cfg(test)]
 fn convex_minus(poly: &[Vec2], hole: &[Vec2]) -> Option<Vec<Vec<Vec2>>> {
     let area = |p: &[Vec2]| -> f32 {
         (0..p.len())
@@ -2384,6 +2412,7 @@ fn convex_minus(poly: &[Vec2], hole: &[Vec2]) -> Option<Vec<Vec<Vec2>>> {
 /// every painted triangle facing out where a window is loses the part under the glass, so
 /// the cabin shows through it. The cut follows the glass' own outline; its bright frame
 /// covers the seam.
+#[cfg(test)]
 fn cut_piera_windows(b: &mut MeshBuilder, paint: [f32; 4]) {
     let holes = piera_window_openings();
     let mut cut = MeshBuilder::new();
@@ -2461,12 +2490,14 @@ fn cut_piera_windows(b: &mut MeshBuilder, paint: [f32; 4]) {
 
 /// The driven city car's glass vertex colour (and the driven saloon's): plain white, so
 /// the material alone sets its tint and how much shows (`PIERA_GLASS_TINT`,
-/// `PACIOSA_GLASS_TINT`).
+/// `PACIOSA_GLASS_TINT`). For the tests alone, with the builders that ask for it.
+#[cfg(test)]
 pub const PIERA_CLEAR_GLASS: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The driven city car's glass: clear in the model, a faint cool tint in the material,
 /// about a quarter opaque (an estimate by eye: the cabin shows through, the glass still
 /// reads as glass), fainter in the see-through modes to show the frame.
+#[cfg(test)]
 pub const PIERA_GLASS_TINT: GlassTint = GlassTint {
     solid: Color::srgba(0.75, 0.82, 0.88, 0.25),
     see_through: Color::srgba(0.75, 0.82, 0.88, 0.12),
@@ -3289,14 +3320,16 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
 // ---- The driven bus --------------------------------------------------------------------
 //
-// The bus a player drives (`cars::bus`) is the parked van's shape and size, built again by
-// a builder of its own for where it is seen close: clear glass all round over the cabin
-// (`cars::bus::cabin`), the panes in rubber surrounds with rounded corners, a rounded front
-// panel with the two-tone V pressed into it, the split screen's centre pillar, the cab
-// doors' and the side doors' shut lines, mirrors, wipers, and what shows under it: the
-// floor, the engine and its silencer behind the rear axle. The wheels are parts of their
-// own on the physics' wheel poses (`car_view`), so the swing axles' camber shows as the
-// rear wheels rise and fall. The parked vans (`berta`) are untouched.
+// The bus a player drives (`cars::bus`) is drawn from its model file; this is the body it has
+// in code, for the tests alone: the hash of its mesh is recorded, and the physics' skin points
+// and the contact outline were measured on it. It goes with the other builders and their hashes
+// (stage 4 of the cars from files). `BUS_SILL` is the contact outline's too, and stays.
+//
+// It is the parked van's shape and size, built again by a builder of its own for where it is
+// seen close: clear glass all round, the panes in rubber surrounds with rounded corners, a
+// rounded front panel with the two-tone V pressed into it, the split screen's centre pillar,
+// the cab doors' and the side doors' shut lines, mirrors, wipers, and what shows under it: the
+// floor, the engine and its silencer behind the rear axle.
 
 /// The driven bus's sills' underside over the model's ground [m]: 0.300 m over the road
 /// on the physics' wheels, which stand 14 mm lower than the model's (the tyres'
@@ -3305,38 +3338,53 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 /// van's sills are drawn at 0.24 m.
 pub const BUS_SILL: f32 = 0.314;
 /// The bus's wheel arch radius [m] (the parked van's).
+#[cfg(test)]
 const BUS_ARCH: f32 = 0.39;
 /// The side windows along the length (front edge, back edge) [m]: the cab door's, the two
 /// side doors' (the right side's; the left side has the same panes in a plain panel), the
 /// last one. The parked van's.
+#[cfg(test)]
 const BUS_WINDOWS: [(f32, f32); 4] = [(1.82, 1.00), (0.80, 0.02), (-0.10, -0.80), (-0.90, -1.32)];
 /// The screen's foot and top, the rear window's top and foot, along the length [m].
+#[cfg(test)]
 const BUS_SCREEN: (f32, f32) = (2.0, 1.87);
+#[cfg(test)]
 const BUS_REAR_WINDOW: (f32, f32) = (-1.99, -2.04);
 /// The side panes' lower and upper edges, and the height of the two-tone line [m].
+#[cfg(test)]
 const BUS_PANE: (f32, f32) = (1.20, 1.70);
+#[cfg(test)]
 const BUS_SPLIT: f32 = 1.02;
 /// The window sills' height (the shell's belt) [m].
+#[cfg(test)]
 const BUS_BELT: f32 = 1.15;
 /// The front panel: where its outline stands along the length, how far its middle
 /// stands out ahead of that (a rounded panel, an estimate by eye: no drawing was
 /// measured), and the height of the V's tip [m].
+#[cfg(test)]
 const BUS_NOSE: f32 = 2.09;
+#[cfg(test)]
 const BUS_NOSE_BULGE: f32 = 0.045;
+#[cfg(test)]
 const BUS_V_TIP: f32 = 0.58;
 /// The rear window's half width [m] (the shell's top band there is wider).
+#[cfg(test)]
 const BUS_REAR_PANE: f32 = 0.50;
 /// The split screen's centre pillar's half width [m].
+#[cfg(test)]
 const BUS_SCREEN_PILLAR: f32 = 0.028;
 /// The panes' rubber surrounds on the driven bus.
+#[cfg(test)]
 const BUS_RUBBER: [f32; 4] = [0.035, 0.035, 0.04, 1.0];
 /// The bumpers' paint (the parked van's).
+#[cfg(test)]
 const BUS_BUMPER: [f32; 4] = [0.78, 0.79, 0.80, 1.0];
 
 /// The driven bus's glass: clear in the model (`PIERA_CLEAR_GLASS`) with a faint grey-green
 /// tint in the material, about a fifth opaque (an estimate by eye, a little clearer than
 /// the saloon's: plain flat panes of the early 1960s), so the cabin, the benches and the
 /// far windows show through.
+#[cfg(test)]
 pub const BUS_GLASS_TINT: GlassTint = GlassTint {
     solid: Color::srgba(0.58, 0.68, 0.66, 0.34 * 0.62),
     see_through: Color::srgba(0.58, 0.68, 0.66, 0.34 * 0.15),
@@ -3345,6 +3393,7 @@ pub const BUS_GLASS_TINT: GlassTint = GlassTint {
 /// The driven bus's shell: the parked van's sections with the sills at `BUS_SILL`, the
 /// valances under the bumpers at the physics' panel feet (0.40 m), and a front that
 /// rounds in more gently to the front panel's outline.
+#[cfg(test)]
 fn bus_shell() -> Body {
     let sp = spec(VehicleKind::Berta);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
@@ -3382,6 +3431,7 @@ fn bus_shell() -> Body {
 }
 
 /// The lowest and highest point of a section's outline at lateral `z` [m].
+#[cfg(test)]
 fn ring_span(r: &[Vec3; RING], z: f32) -> (f32, f32) {
     let z = z.abs().min(r[2].z);
     let at = |a: Vec3, b: Vec3| {
@@ -3412,6 +3462,7 @@ fn ring_span(r: &[Vec3; RING], z: f32) -> (f32, f32) {
 /// The bus's front panel: a point of it at height `y` and lateral `z`, on the rounded
 /// surface that stands out from the front section's outline (`BUS_NOSE_BULGE` in the
 /// middle, nothing at the outline).
+#[cfg(test)]
 fn bus_nose_pt(front: &[Vec3; RING], y: f32, z: f32) -> Vec3 {
     let (lo, hi) = ring_span(front, z);
     let y = y.clamp(lo, hi);
@@ -3427,12 +3478,14 @@ fn bus_nose_pt(front: &[Vec3; RING], y: f32, z: f32) -> Vec3 {
 
 /// The V's height on the front panel at lateral `z` [m]: from its tip on the centre line
 /// up to the two-tone line at the panel's corners.
+#[cfg(test)]
 fn bus_v(front: &[Vec3; RING], z: f32) -> f32 {
     let u = (z.abs() / front[2].z).min(1.0);
     BUS_V_TIP + (BUS_SPLIT - BUS_V_TIP) * u.powf(0.85)
 }
 
 /// The driven bus's body (`build_driven_bus`).
+#[cfg(test)]
 fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
     let sp = spec(VehicleKind::Berta);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
@@ -3842,6 +3895,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
 /// The top of the bus's engine and gearbox as drawn under the tail, over the model's
 /// ground [m]: the rear well's dark box and the deck in the cabin begin above it.
+#[cfg(test)]
 const BUS_ENGINE_TOP: f32 = 0.60;
 
 /// Under the driven bus: the dark wells between the wheels (the rear one above the swing
@@ -3851,6 +3905,7 @@ const BUS_ENGINE_TOP: f32 = 0.60;
 /// behind it, their undersides where the physics has its contact points for them (0.34
 /// and 0.25 m over the road: `m7_physics::cars::bus`), the silencer across under the
 /// rear panel and its tailpipe on the right.
+#[cfg(test)]
 fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
     let sp = spec(VehicleKind::Berta);
     let hz = 0.5 * sp.track[0] - 0.5 * sp.tyre_section - 0.02;
@@ -3978,53 +4033,10 @@ fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, r
     );
 }
 
-/// The bus's shell for its cabin (`cars::bus::cabin`): points of the body as built, in
-/// the model's frame.
-pub struct BusShell(Body);
-
-impl BusShell {
-    /// The screen's foot and its top edge, the rear window's top and foot, the side
-    /// windows (front, back) along the length [m].
-    pub const SCREEN: (f32, f32) = BUS_SCREEN;
-    pub const REAR_WINDOW: (f32, f32) = BUS_REAR_WINDOW;
-    pub const WINDOWS: [(f32, f32); 4] = BUS_WINDOWS;
-    /// The window sills' height, the side panes' lower and upper edges [m].
-    pub const BELT: f32 = BUS_BELT;
-    pub const PANE: (f32, f32) = BUS_PANE;
-    /// The rear pane's and the screen's centre pillar's half widths [m].
-    pub const REAR_PANE: f32 = BUS_REAR_PANE;
-    pub const SCREEN_PILLAR: f32 = BUS_SCREEN_PILLAR;
-    /// The wheel arches' radius [m].
-    pub const ARCH: f32 = BUS_ARCH;
-
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> BusShell {
-        BusShell(bus_shell())
-    }
-
-    /// A point on the body's side at (x, y), side +1 right / -1 left.
-    pub fn side(&self, x: f32, y: f32, side: f32) -> Vec3 {
-        self.0.side_pt(x, y, side)
-    }
-
-    /// A point on the top (the ledge under the screen, the screen, the roof, the rear
-    /// window) at (x, z).
-    pub fn top(&self, x: f32, z: f32) -> Vec3 {
-        self.0.top_pt(x, z)
-    }
-
-    /// The roof's edge at `x` on side `side`: the top of the side glass, the middle of
-    /// the edge's rounding, and where the top panel (the screen, the roof, the rear
-    /// window) begins.
-    pub fn roof_edge(&self, x: f32, side: f32) -> [Vec3; 3] {
-        let r = ring(&self.0.at(x));
-        [r[BELT + 1], r[BELT + 2], r[CROWN - 1]].map(|p| Vec3::new(p.x, p.y, p.z * side))
-    }
-}
-
 /// The driven bus (`cars::bus`): the parked van's shape as a body of its own on the
 /// physics' wheels, with clear glass all round (see the notes above). The parked vans are
 /// untouched.
+#[cfg(test)]
 pub fn build_driven_bus(colour: usize) -> VehicleMesh {
     let mut vm = new_mesh(false);
     vm.glass.colour = PIERA_CLEAR_GLASS;
@@ -4059,58 +4071,17 @@ fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
 /// One wheel of a vehicle as its own part, in its own frame: centred on the axle at the
 /// origin, axle along Z, the outer face towards `side` (+1 right, -1 left); `paint` the
 /// body colour (the discs of some kinds take it). The props merge the four into the body
-/// at `VehicleSpec::wheel_centres` (`build`); a driven vehicle can spawn them as entities
-/// of their own.
+/// at `VehicleSpec::wheel_centres` (`build`).
 pub fn wheel_part(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
-    wheel_part_faces(kind, paint, side, false)
-}
-
-/// A driven vehicle's wheel (`wheel_part`), closed on its inner face too where the prop's
-/// leaves it to the dark well (the hatchback 4x4's block tyre: the steered wheel shows it).
-pub fn wheel_part_driven(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
-    let mut b = wheel_part_faces(kind, paint, side, true);
-    if kind == VehicleKind::Paciosa {
-        // A pressed steel wheel's ventilation slots round the hub cap: the driven
-        // wheel's turning shows.
-        let sp = spec(kind);
-        let (r_rim, rim) = wheel_style(kind, paint);
-        b.colour = shade(rim, 0.25);
-        let face = Vec3::Z * side * (0.5 * sp.tyre_section - 0.010);
-        for k in 0..6 {
-            let a = k as f32 / 6.0 * std::f32::consts::TAU;
-            b.cuboid(
-                face + Vec3::new(a.cos(), a.sin(), 0.0) * (0.80 * r_rim),
-                Vec3::new(0.012, 0.030, 0.003),
-                Quat::from_rotation_z(a),
-            );
-        }
-    }
-    if kind == VehicleKind::Piera {
-        // Round tyres and hubs as on the prop, whose wheels are smoothed in the body.
-        let n = b.pos.len();
-        smooth_normals(&mut b, 0..n, 50.0);
-    }
-    b
-}
-
-fn wheel_part_faces(kind: VehicleKind, paint: [f32; 4], side: f32, inner: bool) -> MeshBuilder {
     let sp = spec(kind);
     let (r_rim, rim) = wheel_style(kind, paint);
     let mut b = MeshBuilder::new();
     if kind == VehicleKind::Camoscio {
-        block_tyre(
-            &mut b,
-            side,
-            sp.axle_height(),
-            sp.tyre_section,
-            r_rim,
-            rim,
-            inner,
-        );
+        block_tyre(&mut b, side, sp.axle_height(), sp.tyre_section, r_rim, rim);
         return b;
     }
     if kind == VehicleKind::Peperina {
-        // (closed on its inner face in both)
+        // (closed on its inner face)
         slick_wheel(&mut b, side, sp.axle_height(), sp.tyre_section, r_rim, rim);
         return b;
     }
@@ -4381,6 +4352,7 @@ fn paciosa_shell_driven() -> Body {
 /// car's) with a light green tint in the material, about a quarter opaque (0.42 of the
 /// dark glass' 0.62 and 0.15, an estimate by eye), clearer than the parked cars' dark
 /// panes, so the cabin and the far windows show through.
+#[cfg(test)]
 pub const PACIOSA_GLASS_TINT: GlassTint = GlassTint {
     solid: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.62),
     see_through: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.15),
@@ -4750,58 +4722,25 @@ fn paciosa_trim(b: &mut MeshBuilder, body: &Body) {
     }
 }
 
-/// The saloon's shell for its cabin (`cars::paciosa::cabin`): points of the body as built,
-/// in the model's frame.
-pub struct PaciosaShell(Body);
-
-impl PaciosaShell {
-    /// The screen's foot and its top edge, the rear window's top and foot, the centre
-    /// pillar (front, back) along the length [m].
-    pub const SCREEN: (f32, f32) = (0.80, 0.33);
-    pub const REAR_WINDOW: (f32, f32) = (-0.76, -1.33);
-    pub const B_PILLAR: (f32, f32) = PACIOSA_B_PILLAR;
-    /// The window sills' height [m].
-    pub const SILL: f32 = 0.875;
-
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> PaciosaShell {
-        PaciosaShell(paciosa_shell_driven())
-    }
-
-    /// A point on the body's side at (x, y), side +1 right / -1 left.
-    pub fn side(&self, x: f32, y: f32, side: f32) -> Vec3 {
-        self.0.side_pt(x, y, side)
-    }
-
-    /// A point on the top (bonnet, screen, roof, rear window, boot) at (x, z).
-    pub fn top(&self, x: f32, z: f32) -> Vec3 {
-        self.0.top_pt(x, z)
-    }
-
-    /// The roof's edge at `x` on side `side`: the top of the side glass, where the screen
-    /// or the rear window begins beside its pillar, and where the roof panel begins
-    /// beside its rail.
-    pub fn roof_edge(&self, x: f32, side: f32) -> [Vec3; 3] {
-        let r = ring(&self.0.at(x));
-        [r[BELT + 1], r[BELT + 2], r[CROWN - 1]].map(|p| Vec3::new(p.x, p.y, p.z * side))
-    }
-}
-
-/// The driven saloon (`cars::paciosa`): the parked saloon's shell as a four-door on the
-/// physics' wheels, with its rigid rear axle and differential housing as a part of its
-/// own (`VehicleMesh::axle`), the propeller shaft tied to it, a floor and the exhaust
-/// under it. The roof covering follows the colour as on the parked ones (`vinyl_roof`).
+/// The driven saloon as built in code, for the tests alone: the game draws her
+/// (`cars::paciosa`) from her model file, and the physics' skin points were measured on this
+/// body. It goes with the other builders and their hashes (stage 4 of the cars from files), and
+/// with it the `driven` half of `paciosa_with`, which only this asks for; `PACIOSA_SILL` is the
+/// contact outline's too, and stays.
+///
+/// The parked saloon's shell as a four-door on the physics' wheels, with its rigid rear axle
+/// and differential housing as a part of its own (`VehicleMesh::axle`), the propeller shaft
+/// tied to it, a floor and the exhaust under it. The roof covering follows the colour as on
+/// the parked ones (`vinyl_roof`).
 /// The parked saloons are untouched.
+#[cfg(test)]
 pub fn build_driven_paciosa(colour: usize) -> VehicleMesh {
     let mut vm = new_mesh(false);
     vm.axle = Some(MeshBuilder::new());
     // (The physics' front springs act at the ball joints, as rates at the arms' ends,
     // from pickups 0.9 m up: rods along them would stand through the wings. The real
     // springs sit on the arms inside the towers, out of sight. They are links 14 and 15
-    // of the saloon's physics, the first two spring units after the two axles' links:
-    // `car_view`'s test `paciosa_drawn_where_physics_says` finds them by what they are
-    // and holds these indices to it. They are not drawn in any body mode, the frame-only
-    // view included.)
+    // of the saloon's physics, the first two spring units after the two axles' links.)
     vm.hidden_links = &[14, 15];
     vm.glass.colour = PIERA_CLEAR_GLASS;
     vm.tint = PACIOSA_GLASS_TINT;
@@ -5341,37 +5280,9 @@ fn camoscio_body() -> Body {
     }
 }
 
-/// Where the hatchback 4x4's screen meets the bonnet (model frame x) [m]: a key section.
-pub fn camoscio_screen_foot() -> f32 {
-    spec(VehicleKind::Camoscio).axle_x()[0] - CAMOSCIO_ARCH
-}
-
-/// The hatchback 4x4's section stations (model frame x), front to back: where
-/// `camoscio_ring` may be asked.
-pub fn camoscio_stations() -> Vec<f32> {
-    let secs = camoscio_body().sections(&CAMOSCIO_WINDOW_EDGES);
-    secs.iter().map(|s| s.x).collect()
-}
-
 /// The hatchback 4x4's glass along the car (model frame x, front edge then rear edge): the
 /// rear side window and the tailgate's window.
-pub const CAMOSCIO_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1.615)];
-
-/// The hatchback 4x4's shell section at the station `x` (model frame): the ring of points
-/// from the right side's underside (+Z) up round the crown (index 8) and down the left,
-/// the very points the body lofts there. Only a station's ring is the skin: the loft joins
-/// neighbouring stations with straight quads, and a ring asked for between them would
-/// not lie on those (the heights' clamps kink across a span, as near x 0.66 between the
-/// screen's foot and the door glass's edge). So `x` must be one of the loft's stations
-/// (key sections, window edges, arch samples); anything else panics.
-pub fn camoscio_ring(x: f32) -> Vec<Vec3> {
-    let body = camoscio_body();
-    let secs = body.sections(&CAMOSCIO_WINDOW_EDGES);
-    let Some(s) = secs.iter().find(|s| (s.x - x).abs() < 1e-5) else {
-        panic!("x {x} is not one of il Camoscio's section stations");
-    };
-    ring(s).to_vec()
-}
+const CAMOSCIO_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1.615)];
 
 /// 3.43 × 1.50 × 1.47 m, wheelbase 2.17 m, track 1.254 / 1.258 m, tall narrow tyres on
 /// 13-inch steel wheels (145 section, 0.56 m), overhangs 0.64 / 0.62 m, 0.18 m clear of the
@@ -5900,6 +5811,7 @@ fn lepre(vm: &mut VehicleMesh, paint: [f32; 4]) {
 /// The cup hatchback's bare cabin (floor, inner panels) and its roll cage.
 const PEPERINA_CABIN: [f32; 4] = [0.30, 0.31, 0.33, 1.0];
 /// The driven cup hatchback's headlining: the roof's inside left in pale grey primer.
+#[cfg(test)]
 const PEPERINA_LINING: [f32; 4] = [0.78, 0.78, 0.76, 1.0];
 const PEPERINA_CAGE: [f32; 4] = [0.86, 0.87, 0.86, 1.0];
 /// The white of its liveries, number panels and wheels.
@@ -7147,8 +7059,8 @@ mod tests {
         println!("{}: {} triangles written to {dir}", kind.name(), vm.triangles());
     }
 
-    /// The hatchback 4x4 is the shape it was before its cockpit took points from its body
-    /// (`camoscio_ring`): every paint's parked mesh and driven body (positions, normals,
+    /// The hatchback 4x4 is the shape it was before its sections were functions of their own:
+    /// every paint's parked mesh and driven body (positions, normals,
     /// colours, body then glass) and the driven car's rear axle hash as they did then, bit
     /// for bit (FNV-1a, as `vehicle_dump` writes them). Recorded from the code at commit
     /// 8f450b7, before the body's sections moved into `camoscio_keys`.

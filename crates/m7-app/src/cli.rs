@@ -1179,9 +1179,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::ValueAndFile("NAME", "OUT.glb"),
         group: Group::Tools,
-        about: "Write a car as the game draws it when driven to OUT.glb: every part a node with\n\
-                its pivot, the cabin included, and the driver's view as a camera. In the paint\n\
-                and with the options of a tool run (--screenshot). No window.",
+        about: "Write a car's own file to OUT.glb, as the game has it: every part a node with its\n\
+                pivot, the cabin included, and the driver's view as a camera. No window.",
         values: || car_names().join(", "),
         default: "",
         needs: None,
@@ -1924,19 +1923,19 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             }
         }
     }
-    // (The models are written as a tool run without flags has them: a car's option flag
-    // would change nothing, so it is refused rather than ignored.)
+    // (The cars are written as their files are: a car's option flag would change nothing, so it
+    // is refused rather than ignored.)
     let export = seen.iter().find(|n| n.starts_with("--export-"));
     let flags = options::flag_names();
     if let (Some(export), Some(flag)) = (export, seen.iter().find(|n| flags.contains(n))) {
         return Err(Wrong(format!(
-            "{flag} does not work with {export}: cars are written in the paint and with the \
-             options of a tool run (--export-vehicle takes a colour: paciosa,mustard)"
+            "{flag} does not work with {export}: cars are written as their files in the \
+             game are (--export-vehicle takes a colour: paciosa,mustard)"
         )));
     }
     if let (Some(export), true) = (export, seen.contains(&"--models")) {
         return Err(Wrong(format!(
-            "--models does not work with {export}: it writes the models built in code"
+            "--models does not work with {export}: it writes the game's own models"
         )));
     }
     // (--shots draws one view, straight into the picture, with the HUD's camera off; it is

@@ -24,9 +24,8 @@ mod changes;
 mod choice;
 mod circuit;
 mod circuit_view;
-mod piera_cabin;
 mod cli;
-mod peperina_cabin;
+mod cloth_roof;
 mod cones;
 mod contact;
 mod course_run;
@@ -48,6 +47,8 @@ mod controls_parity;
 #[cfg(test)]
 mod crash_tests;
 mod drawer;
+#[cfg(test)]
+mod driver_view_tests;
 #[cfg(test)]
 mod drift_eval;
 mod drivelog;
@@ -139,6 +140,7 @@ mod model_car;
 mod model_contract;
 #[cfg(not(target_arch = "wasm32"))]
 mod model_export;
+mod model_extras;
 mod model_files;
 mod models;
 mod name_prompt;

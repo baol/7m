@@ -75,6 +75,13 @@
 - In the world scene G puts the car on level road at Cefalù (29 m from where it stood) and
   at Sarro on Etna, and no longer stops at Zafferana Etnea, where the road is steep right at
   the end barrier.
+- For car modellers: a car's file says how its parts work. A needle's node carries its dial's
+  scale from 0 up (`m7_dial_values`, `m7_dial_deg`), the lever's its gate, a shift lamp's
+  how far below the limiter it lights (`m7_lit_below_limiter`), and one without is refused; the
+  cockpit camera stands at the file's `camera_forward`; the glass is as clear as its material
+  says; the springs and shafts tied to a rigid axle are nodes (`rod_...`). `models/README.md`
+  lists them, and `models/shared/game.py` writes them from a car's script. A file exported
+  before needs its needles' scales, a lever its gate, and shift lamps their place.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
   open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
@@ -258,7 +265,7 @@
   drawn from `DIR/cars/CAR.glb` in the same way: body, glass, wheels, cabin, steering wheel,
   needles and lever come from the file and move as before; suspension links and la
   Piera's cloth roof are still built in code. Their names, wheel places and materials are
-  checked; many more triangles than before are said and let through. A `cabin` is read on
+  checked; more triangles than a driven car's budget are said and let through. A `cabin` is read on
   every car. One file serves a car driven and parked: a kind without a file in `parked/` is
   drawn from its car's in `cars/` (the van from the bus's), without the cabin and with the
   solid dark glass of every parked vehicle; another size than the parked kind's figures, or

@@ -2626,6 +2626,15 @@ impl Car {
         }
     }
 
+    /// Which of `links` is wheel `i`'s spring (FL, FR, RL, RR): the unit that carries its load.
+    pub fn spring_link(&self, i: usize) -> usize {
+        let arms: usize = (0..self.model.n_asm)
+            .map(|a| self.model.asm[a].n_links)
+            .sum();
+        // (The wheels' units come first among the springs, and none of them is a stop.)
+        arms + i
+    }
+
     pub fn telemetry(&self) -> &Telemetry {
         &self.telemetry
     }
