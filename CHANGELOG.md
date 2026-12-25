@@ -8,10 +8,10 @@
   each car's `built.txt` ties its file to its scripts). A run no longer builds a car in
   code: a model file that is refused stops the start and says which. With the models, la
   Scheggia shows no driver figure from the seat, la Paciosa's paints no longer come with a
-  black vinyl roof, and la Peperina's livery is one colour with a white panel on each door. For developers:
-  `--models DIR` now tries a folder's files over the game's own, `--models builtin` and
-  `?models=builtin` are gone, and a parked car of a kind the game drives comes from its
-  car's file.
+  black vinyl roof, and la Peperina's livery is one colour with a white panel on each
+  door. For developers: `--models DIR` now tries a folder's files over the game's own,
+  `--models builtin` and `?models=builtin` are gone, and a parked car of a kind the game
+  drives comes from its car's file.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
   open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
