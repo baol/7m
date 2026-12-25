@@ -203,7 +203,7 @@
 - For developers: the sources of the cars modelled in Blender are in `models/`: the scripts
   that build them, the files they start from and the style rules. `models/README.md` says how
   to build a car.
-- For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
+- For developers: vehicles are drawn from GLB files, so a model edited in Blender
   is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
   for each kind that has one and paints it in every colour. A file that breaks the rules
   (names, size, wheel places, triangles) stops the run and says why. The driven cars are
@@ -220,7 +220,7 @@
   across the road and the route hints' cones build up from the box outward in the second
   before the run is armed; they go again when the run is left. The box and the flag are
   placed from a list of challenges, not from the scene, so a challenge can be added
-  without a new scene pack, and the parked cars keep clear of every start in the list.
+  without a new scene pack, and the parked cars keep clear of the starts.
 - For developers: the car models' files are in the repository (`assets/models/`, checksums in
   `packaging/models.txt`) and in the game. In the files mirrors, wipers, tailpipes and la Scheggia's hoop are nodes of their
   own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known
