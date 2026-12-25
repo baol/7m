@@ -589,6 +589,7 @@ mod net {
 mod net {
     use super::reading::Fail;
 
+    #[allow(dead_code)] // (nothing answers yet)
     pub struct Answer {
         pub status: u16,
         pub etag: Option<String>,
