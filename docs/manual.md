@@ -1250,11 +1250,15 @@ later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v10`) is refused at the start with the version this
 build reads (`v11`).
 
+### The globe
+
 The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
 the touch menu opens it over the game, which waits under it, and the same key closes it;
 `7m --globe` starts with it open. During a timed run it stays shut, as the scene stays, and
 the screen says why. Drag (or the
-arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
+arrow keys) turns the earth. The mouse wheel, or two fingers on a trackpad, goes closer or
+farther about the pointer: the place under it stays under it. PgUp and PgDn do the same about
+the middle of the picture, and so does the wheel with the pointer off the earth.
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
 it shows a map of the bricks, pictures of the ground from straight above (where the pack or
 the download has them; its bricks are plain squares otherwise); click a place on it and press Enter, and the view dives onto
@@ -1273,7 +1277,20 @@ changes the globe alone: the car stays on the ground it is on until you drive to
 and then stands on the ground of the side shown. If the online bricks cannot be read, the
 globe says so, and Space goes back.
 
-On a touch screen one finger drags the earth, two zoom, a tap chooses a place, and the
+With a gamepad the left stick or the d-pad turns the earth, the right trigger goes closer and
+the left one farther, about the crosshair in the middle of the picture; A drives to the place
+under the crosshair (inside a challenge's ring: to its start box), and B closes the globe. The
+crosshair is there while a controller is the last thing you used: the mouse or a finger
+hides it; the keys work about it, and Enter drives to its place.
+
+A steering wheel does the same with its buttons: the paddles go closer and farther, **Start run**
+drives to the crosshair's place. A G29 also has cross for driving there and circle for closing,
+and on Linux its d-pad turns the earth. On the Mac the game cannot read that d-pad: there the
+arrow keys turn it. Turning the wheel itself does nothing here. The Controller tab binds each of
+these (the rows **Globe: west** to **Globe: close**) to any button, one that has a function while
+driving too.
+
+On a touch screen one finger drags the earth, two zoom about the middle between them, a tap chooses a place, and the
 buttons at the bottom right are **Drive there** and **Close**. (No finger has tried this yet: it was
 checked by its tests only.) A browser keeps Cmd-G for itself: there the globe opens from the touch menu, or with a key of your
 own (the drawer's Keyboard tab), and says that it finds no bricks: the browser version does not
@@ -1489,7 +1506,7 @@ menu, the help card, the setup drawer, in that order. With nothing open it asks
 in front it keeps that meaning: a text field you are typing in (Esc leaves the field),
 "Who's driving?" (keeps the last name), the notes screen,
 the Keyboard tab waiting for a key (cancels), the "Try this" card (closes it). A
-controller's B closes the records pane and the quit card the same way and never quits
+controller's B closes the globe, the records pane and the quit card the same way and never quits
 (in driving B shifts up). In the browser and on iOS nothing quits: Esc only closes.
 
 Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (R with the
@@ -1792,7 +1809,7 @@ gamepad is connected. Every device shows its live raw axes and buttons; a wheel 
 **bind** button per function: steering, throttle, brake, clutch,
 shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
 the car's own control (the roof, the 4x4 lever); the last three are unbound until you
-bind them. After **bind**, move the control: for an
+bind them. The rows named **Globe** work [the globe](#the-globe). After **bind**, move the control: for an
 axis the one that moves most is taken with its rest and full positions (release, press
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.

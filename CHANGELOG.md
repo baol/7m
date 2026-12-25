@@ -613,6 +613,12 @@
 - The world scene no longer stops for a quarter of a second when the lot's deck comes into
   memory with ground far from it: the grid the cars' contact is looked up in holds only the
   16 m squares with something in them (276 ms before, 1 ms now, on the development laptop).
+- The globe zooms about the pointer: the place under it stays under it as you go closer or
+  farther, and two fingers on a touch screen zoom about the middle between them. A gamepad
+  works the globe: the left stick or the d-pad turns the earth, the triggers zoom about a
+  crosshair in the middle, A drives to the place under it, B closes the globe. A steering
+  wheel works it with its paddles and buttons, bound in the Controller tab beside the
+  driving's. The crosshair is shown while a controller is the device in use.
 
 ## 0.3.0
 

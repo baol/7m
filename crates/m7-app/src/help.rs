@@ -275,6 +275,8 @@ pub const GLOBE: Section = Section {
             &[Fixed(Function::GlobeSource)],
             "bricks: this machine / online",
         ),
+        row(&[Word("gamepad")], "stick, RT / LT; A: drive there, B: close"),
+        row(&[Word("wheel")], "d-pad, paddles zoom; bind them in F2"),
     ],
 };
 

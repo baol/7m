@@ -217,6 +217,36 @@ impl View {
         Some(((nx + 1.0) / 2.0 * w, (1.0 - ny) / 2.0 * h))
     }
 
+    /// The view from `height`, the ground at a place of the view (`x`, `y` in points, as
+    /// [`View::pick`]) still at that place. Where that place is no ground, now or from there,
+    /// or no view with north up has it there: the same place under the camera.
+    fn zoomed(self, height: f64, x: f64, y: f64, w: f64, h: f64) -> View {
+        let straight = View { height, ..self }.clamped();
+        let (Some(p), Some(q)) = (self.pick(x, y, w, h), straight.pick(x, y, w, h)) else {
+            return straight;
+        };
+        // How far the ground at that place is to the camera's right, up and towards it, of
+        // one: the same for every place under a camera at that height.
+        let (q, [_, right, up, fwd]) = (to_space(unit(q), 1.0), straight.frame());
+        let (a, b, d) = (dot(q, right), dot(q, up), -dot(q, fwd));
+        // The camera over which latitude and longitude has `p` there: east of it by the
+        // angle whose sine is `a` over the cosine of `p`'s latitude (this side of the pole,
+        // or past it, whichever `p` is now), then north of it by what is left.
+        let [lat, lon] = s2cell::latlon_of_xyz(p);
+        let (sin, cos) = lat.to_radians().sin_cos();
+        let near = (cos * cos - a * a).max(0.0).sqrt();
+        let past = (lon - self.lon).to_radians().cos() < 0.0;
+        let along = if past { -near } else { near };
+        let found = View {
+            lat: (d * sin - b * along).atan2(b * sin + d * along).to_degrees(),
+            lon: lon - a.atan2(along).to_degrees(),
+            height,
+        };
+        let v = found.clamped();
+        let there = v.project(p, w, h).is_some_and(|(px, py)| (px - x).hypot(py - y) < 0.5);
+        if there { v } else { straight }
+    }
+
     /// The part of the sphere in view, as a cap round the place under the camera [rad]:
     /// out to the view's corners, or to the horizon where a corner looks past the earth.
     fn cap(self, w: f64, h: f64) -> f64 {
@@ -714,6 +744,11 @@ pub struct Globe {
     pub side: Side,
     /// This frame's click or touch.
     tap: Option<Tap>,
+    /// A controller is the device in use: the crosshair is shown, and it is the place the
+    /// globe zooms about and chooses.
+    pub aim: bool,
+    /// Drive to the place chosen (a controller's button; `drive_there` takes it).
+    go: bool,
 }
 
 impl Globe {
@@ -732,6 +767,9 @@ impl Globe {
             loaded: false,
             side,
             tap: None,
+            // (for pictures)
+            aim: std::env::var_os("M7_GLOBE_AIM").is_some(),
+            go: false,
         }
     }
 
@@ -776,6 +814,10 @@ enum Tap {
     At(Vec2),
 }
 
+/// The crosshair in the middle of the globe's picture.
+#[derive(Component)]
+struct Crosshair;
+
 /// The plates that take a click.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 enum Plate {
@@ -803,6 +845,7 @@ impl Plugin for GlobePlugin {
             .init_resource::<Left>()
             .insert_resource(Globe::new(self.open, self.jump, start_side()))
             .init_resource::<Ask>()
+            .init_resource::<Hands>()
             .init_resource::<crate::globe_jump::Jump>()
             // After the game's input: it reads Esc as "quit" unless the game holds still,
             // so the Esc that closes the globe must not let the game go in the same frame
@@ -826,7 +869,7 @@ impl Plugin for GlobePlugin {
                         overlay,
                         labels,
                         challenge_labels,
-                        (readout, switch_look),
+                        (readout, switch_look, crosshair),
                     )
                         .chain()
                         .run_if(resource_exists::<GlobeImage>),
@@ -936,6 +979,11 @@ const FINGER: f32 = 44.0;
 #[derive(Component)]
 struct PinMark;
 const PIN: f32 = 14.0;
+/// The crosshair's strokes [points]: from this far off the middle (clear of the pin and of a
+/// ring's inside), this long and this wide. A choice, by eye.
+const AIM_GAP: f32 = 12.0;
+const AIM_LONG: f32 = 16.0;
+const AIM_WIDE: f32 = 3.0;
 const PIN_INK: [f32; 3] = [0.78, 0.08, 0.20];
 /// A press and release of the mouse that moved less than this is a click [points].
 const CLICK_SLACK: f32 = 4.0;
@@ -1234,6 +1282,40 @@ fn setup(
                         ));
                     });
                 }
+                // The crosshair: four strokes round the middle, white with a dark line round
+                // them as the marks.
+                p.spawn((
+                    Crosshair,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        left: Val::Percent(50.0),
+                        top: Val::Percent(50.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|c| {
+                    let (near, long, wide) = (AIM_GAP, AIM_LONG, AIM_WIDE);
+                    for (left, top, width, height) in [
+                        (near, -wide / 2.0, long, wide),
+                        (-near - long, -wide / 2.0, long, wide),
+                        (-wide / 2.0, near, wide, long),
+                        (-wide / 2.0, -near - long, wide, long),
+                    ] {
+                        c.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(left),
+                                top: Val::Px(top),
+                                width: Val::Px(width),
+                                height: Val::Px(height),
+                                ..default()
+                            },
+                            BackgroundColor(Color::WHITE),
+                            Outline::new(Val::Px(1.0), Val::ZERO, ink),
+                        ));
+                    }
+                });
                 // Both lines of text on a dark plate: the land under them is light.
                 let plate = |node: Node| {
                     (
@@ -1555,25 +1637,67 @@ fn touched(touches: &Touches, pinched: &mut bool) -> Option<Vec2> {
     (one.distance().length() < TOUCH_SLACK).then(|| one.position())
 }
 
-/// What the fingers do in this frame: how far they drag the ground [points], and the height's
-/// factor by two of them closing or spreading.
-fn fingers(touches: &Touches) -> (Vec2, f64) {
+/// What the fingers do in this frame: how far they drag the ground [points], and by two of
+/// them closing or spreading the height's factor and the place midway between them.
+fn fingers(touches: &Touches) -> (Vec2, Option<(f64, Vec2)>) {
     let down: Vec<_> = touches.iter().collect();
     match down[..] {
-        [a] => (a.delta(), 1.0),
+        [a] => (a.delta(), None),
         [a, b] => {
             let was = a.previous_position().distance(b.previous_position());
             let is = a.position().distance(b.position());
-            ((a.delta() + b.delta()) / 2.0, (was.max(1.0) / is.max(1.0)) as f64)
+            let middle = (a.position() + b.position()) / 2.0;
+            ((a.delta() + b.delta()) / 2.0, Some(((was.max(1.0) / is.max(1.0)) as f64, middle)))
         }
-        _ => (Vec2::ZERO, 1.0),
+        _ => (Vec2::ZERO, None),
+    }
+}
+
+/// What the controllers ask of the globe in this frame, by its functions: how the earth is
+/// turned (east, north; whole at 1), how the view goes closer (farther below 0), and whether
+/// the place under the crosshair is driven to or the globe closed. Read with the other input
+/// (`input::gather_input`): a gamepad by its map (`input::PAD_GLOBE`), a wheel by its bindings.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hands {
+    turn: [f64; 2],
+    closer: f64,
+    drive: bool,
+    pub back: bool,
+}
+
+impl Hands {
+    pub(crate) fn read(pad: Option<&Gamepad>, wheel: &crate::wheel::WheelInput) -> Hands {
+        use crate::input::PAD_GLOBE;
+        use crate::wheel::Func;
+        let on_wheel = |f: Function| Func::ALL.into_iter().find(|w| Function::from(*w) == f);
+        let on_pad = |f: Function| PAD_GLOBE.iter().filter(move |r| r.1 == f).map(|r| r.0);
+        let far = |f: Function| {
+            let pad: f64 = pad.map_or(0.0, |p| on_pad(f).map(|i| i.travel(p)).sum());
+            pad + on_wheel(f).is_some_and(|w| wheel.held[w.idx()]) as i32 as f64
+        };
+        let pressed = |f: Function| {
+            pad.is_some_and(|p| on_pad(f).any(|i| i.pressed(p)))
+                || on_wheel(f).is_some_and(|w| wheel.pressed[w.idx()])
+        };
+        let between = |to: Function, from: Function| (far(to) - far(from)).clamp(-1.0, 1.0);
+        Hands {
+            turn: [
+                between(Function::GlobePanEast, Function::GlobePanWest),
+                between(Function::GlobePanNorth, Function::GlobePanSouth),
+            ],
+            closer: between(Function::GlobeIn, Function::GlobeOut),
+            drive: pressed(Function::GlobeDrive),
+            back: pressed(Function::Back),
+        }
     }
 }
 
 /// Turning and zooming: drag with the mouse or a finger (the ground follows it), the wheel
-/// (or two fingers, on a trackpad or the screen) zooms; the arrow keys turn, Page Up and
-/// Page Down zoom; Home goes to an area's start. A click or a touch chooses a place
-/// (`drive_there`). Not in a screenshot run, whose window may be under the pointer.
+/// (or two fingers, on a trackpad or the screen) zooms about the pointer (about the middle of
+/// the fingers on the screen); the arrow keys turn, Page Up and Page Down zoom; Home goes to
+/// an area's start. A click or a touch chooses a place (`drive_there`). A gamepad and a wheel
+/// (`Hands`) turn, zoom and choose about the middle, where the crosshair is while one of them is
+/// in use; the keys work there too, and Enter drives to it. Not in a screenshot run, whose window may be under the pointer.
 #[allow(clippy::too_many_arguments)]
 fn control(
     mut globe: ResMut<Globe>,
@@ -1588,8 +1712,14 @@ fn control(
     world: Res<GlobeWorld>,
     jump: Res<crate::globe_jump::Jump>,
     notes: Res<crate::notes::NoteMode>,
+    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    (hands, wheel): (Res<Hands>, Res<crate::wheel::WheelState>),
+    // (When a controller was last moved, as of the last frame.)
+    mut seen: Local<f64>,
     mut next_area: Local<usize>,
 ) {
+    let last = wheel.devices.iter().map(|d| d.last_input).fold(f64::MIN, f64::max);
+    let moved = last > std::mem::replace(&mut *seen, last);
     // (during a jump's shot the camera is the shot's)
     if !globe.open || offscreen.is_some() || globe.shot.is_some() || notes.holds() {
         return;
@@ -1597,8 +1727,26 @@ fn control(
     let Some(size) = view_points(&hud) else {
         return;
     };
-    // A click chooses the place under it.
-    if let (Some(Tap::At(c)), false) = (globe.tap, jump.pending()) {
+    // The device in use: the last one touched. (A key points at nothing: it leaves the
+    // crosshair as it is.)
+    let pointed = motion.delta != Vec2::ZERO
+        || scroll.delta != Vec2::ZERO
+        || buttons.get_just_pressed().next().is_some()
+        || touches.any_just_pressed();
+    let aim = !pointed && (moved || *hands != Hands::default() || globe.aim);
+    if globe.aim != aim {
+        globe.aim = aim;
+    }
+    // A click chooses the place under it; a controller's button, or Enter with the crosshair
+    // there, the one under the crosshair.
+    let enter = bindings::keyboard().fixed_pressed(&keys, Function::GlobeDrive);
+    let go = aim && (hands.drive || enter);
+    let chosen = match globe.tap {
+        Some(Tap::At(c)) => Some(c),
+        _ => go.then_some(size / 2.0),
+    };
+    if let (Some(c), false) = (chosen, jump.pending()) {
+        globe.go = go;
         let (w, h) = (size.x as f64, size.y as f64);
         // (A click on a challenge's ring chooses its start box.)
         let list = crate::challenge_list::list();
@@ -1637,22 +1785,32 @@ fn control(
         dx -= motion.delta.x as f64;
         dy += motion.delta.y as f64;
     }
-    let (finger, pinch) = fingers(&touches);
+    let (finger, two) = fingers(&touches);
     dx -= finger.x as f64;
     dy += finger.y as f64;
     let key = |f: Function| bindings::keyboard().fixed_held(&keys, f) as i32 as f64;
     let pace = 500.0 * time.delta_secs_f64();
-    dx += pace * (key(Function::GlobePanEast) - key(Function::GlobePanWest));
-    dy += pace * (key(Function::GlobePanNorth) - key(Function::GlobePanSouth));
+    dx += pace * (key(Function::GlobePanEast) - key(Function::GlobePanWest) + hands.turn[0]);
+    dy += pace * (key(Function::GlobePanNorth) - key(Function::GlobePanSouth) + hands.turn[1]);
     v.lon += dx * deg / v.lat.to_radians().cos().max(0.05);
     v.lat += dy * deg;
-    let mut zoom = match scroll.unit {
+    v = v.clamped();
+    let closer = |v: View, by: f64, at: Vec2| v.zoomed(v.height * by, at.x as f64, at.y as f64, size.x as f64, size.y as f64);
+    let lines = |n: f64| (-0.15 * n).exp();
+    // (the keys and a controller: about the middle)
+    let held = key(Function::GlobeIn) - key(Function::GlobeOut) + hands.closer;
+    v = closer(v, lines(6.0 * time.delta_secs_f64() * held), size / 2.0);
+    let turned = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y as f64,
         MouseScrollUnit::Pixel => scroll.delta.y as f64 / 40.0,
     };
-    zoom += 6.0 * time.delta_secs_f64() * (key(Function::GlobeIn) - key(Function::GlobeOut));
-    v.height *= (-0.15 * zoom).exp() * pinch;
-    let v = v.clamped();
+    if turned != 0.0 {
+        let pointer = window.single().ok().and_then(|w| w.cursor_position());
+        v = closer(v, lines(turned), pointer.unwrap_or(size / 2.0));
+    }
+    if let Some((by, middle)) = two {
+        v = closer(v, by, middle);
+    }
     if v != globe.view {
         globe.view = v;
     }
@@ -1685,6 +1843,7 @@ fn drive_there(
     time: Res<Time<Real>>,
     rewind: Option<ResMut<crate::telemetry::Rewind>>,
 ) {
+    let go = std::mem::take(&mut globe.go);
     // (a jump asked for at the start waits until the world has been read; one whose shot
     // still comes down is not asked for again)
     if !globe.open || jump.pending() || globe.shot.is_some() || !globe.loaded {
@@ -1694,6 +1853,7 @@ fn drive_there(
         globe.pin = Some(globe.view.middle());
         globe.challenge = None;
     } else if globe.tap != Some(Tap::On(Plate::Drive))
+        && !go
         && (notes.holds() || !bindings::keyboard().fixed_pressed(&keys, Function::GlobeDrive))
     {
         return;
@@ -2412,6 +2572,8 @@ fn readout(
     let (w, h) = (size.x as f64, size.y as f64);
     let pointer = match offscreen {
         Some(_) => None,
+        // (the crosshair's place)
+        None if globe.aim => None,
         None => window.single().ok().and_then(|w| w.cursor_position()),
     };
     let hit = match pointer {
@@ -2430,6 +2592,7 @@ fn readout(
             let what = match can_drive_to(&tiles, p) {
                 // (a touch screen has the plate)
                 Ok(()) if touch.enabled => String::new(),
+                Ok(()) if globe.aim => String::new(),
                 Ok(()) => format!("{}: drive there", fixed_first(Function::GlobeDrive)),
                 Err(why) => why.to_string(),
             };
@@ -2450,6 +2613,16 @@ fn readout(
     }
     if text.0 != line {
         text.0 = line;
+    }
+}
+
+/// Shown while a controller is in use.
+fn crosshair(globe: Res<Globe>, mut node: Query<&mut Node, With<Crosshair>>) {
+    let want = if globe.aim { Display::Flex } else { Display::None };
+    for mut n in &mut node {
+        if n.display != want {
+            n.display = want;
+        }
     }
 }
 
@@ -2593,6 +2766,95 @@ mod tests {
         assert!(View::START.pick(0.0, 0.0, w, h).is_none());
         assert!(View::START.cap(w, h) < std::f64::consts::FRAC_PI_2);
         assert!((v.cap(w, h) * R - 100.0 * v.km_per_point(h) * (8.0f64.hypot(4.5))).abs() < 0.2);
+    }
+
+    /// A zoom step keeps the ground under the pointer there: at several places of the view and
+    /// heights, near the earth's edge and near a pole too. Off the earth, or where the earth
+    /// has shrunk from under the pointer, the place under the camera stays.
+    #[test]
+    fn a_zoom_keeps_the_ground_under_the_pointer() {
+        let (w, h) = (1600.0, 900.0);
+        let steps = [0.15f64, -0.15, 0.6, -0.6].map(f64::exp);
+        let (mut held, mut edge, mut off, mut lost) = (0, 0, 0, 0);
+        for (lat, lon) in [(38.04, 14.02), (45.9, 10.88), (-33.0, 179.9), (0.0, -179.9), (70.0, 25.0)] {
+            for height in [1.6, 6.0, 40.0, 800.0, 6000.0, 20_000.0] {
+                let v = View { lat, lon, height };
+                // (the earth's edge in the view, from the middle [points])
+                let rim = R / ((R + height).powi(2) - R * R).sqrt() / (FOV as f64 / 2.0).tan() * h / 2.0;
+                let mut places = vec![(800.0, 450.0), (1100.0, 200.0), (30.0, 880.0), (1599.0, 1.0), (640.0, 700.0)];
+                places.extend([(0.97, 0.0), (0.0, 0.97), (-0.68, -0.68), (1.03, 0.0)].map(|(x, y)| (800.0 + x * rim, 450.0 + y * rim)));
+                for (x, y) in places.into_iter().filter(|p| (0.0..=w).contains(&p.0) && (0.0..=h).contains(&p.1)) {
+                    for by in steps {
+                        let to = v.zoomed(v.height * by, x, y, w, h);
+                        assert_eq!(to.height, (height * by).clamp(HEIGHT[0], HEIGHT[1]));
+                        let what = format!("{v:?} at {x:.0},{y:.0} by {by:.2} to {to:?}");
+                        let same = View { height: to.height, ..v };
+                        match (v.pick(x, y, w, h), same.pick(x, y, w, h)) {
+                            (Some(p), Some(_)) if to != same || (x, y) == (800.0, 450.0) => {
+                                let q = to.pick(x, y, w, h).unwrap_or_else(|| panic!("{what}: no ground"));
+                                // (in points on the screen, and on the ground a millionth of the height)
+                                let (px, py) = to.project(p, w, h).unwrap_or_else(|| panic!("{what}: gone"));
+                                assert!((px - x).hypot(py - y) < 1e-3, "{what}: at {px},{py}");
+                                assert!(g::angle(p, q) * R < 1e-3 * height, "{what}: {} km off", g::angle(p, q) * R);
+                                held += 1;
+                                edge += ((x - 800.0).hypot(y - 450.0) > 0.9 * rim) as usize;
+                            }
+                            (Some(_), Some(_)) => panic!("{what}: the middle stayed instead"),
+                            (None, _) => {
+                                assert!((to.lat - lat).abs() < 1e-9 && (to.lon - lon).abs() < 1e-9, "{what}");
+                                off += 1;
+                            }
+                            (Some(_), None) => {
+                                assert!((to.lat - lat).abs() < 1e-9 && (to.lon - lon).abs() < 1e-9, "{what}");
+                                lost += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(held > 400 && edge > 20 && off > 10 && lost > 5, "{held} {edge} {off} {lost}");
+        // Closer and back again is where it was.
+        let v = View { lat: 38.04, lon: 14.02, height: 40.0 };
+        let back = v.zoomed(10.0, 1200.0, 300.0, w, h).zoomed(40.0, 1200.0, 300.0, w, h);
+        assert!((back.lat - v.lat).abs() < 1e-9 && (back.lon - v.lon).abs() < 1e-9, "{back:?}");
+        // Over a pole there may be no view with north up that has it there: the middle stays,
+        // and never anything that is no place.
+        for lat in [89.0, -89.4, 89.5] {
+            for (x, y) in [(1200.0, 450.0), (800.0, 30.0), (100.0, 800.0)] {
+                let to = View { lat, lon: 0.0, height: 900.0 }.zoomed(300.0, x, y, w, h);
+                assert!(to.lat.is_finite() && to.lon.is_finite() && to.lat.abs() <= 89.5, "{to:?}");
+            }
+        }
+    }
+
+    /// The rows of the gamepad's map past their rest, and a bound wheel's buttons.
+    #[test]
+    fn a_controller_works_the_globe_by_its_functions() {
+        use crate::wheel::{Func, WheelInput};
+        let still = WheelInput::default();
+        let read = |pad: &Gamepad| Hands::read(Some(pad), &still);
+        let mut pad = Gamepad::default();
+        assert_eq!(read(&pad), Hands::default());
+        pad.analog_mut().set(GamepadAxis::LeftStickX, 0.05);
+        pad.analog_mut().set(GamepadButton::LeftTrigger2, 0.05);
+        assert_eq!(read(&pad), Hands::default(), "a stick or a trigger at rest");
+        pad.analog_mut().set(GamepadAxis::LeftStickX, -1.0);
+        pad.analog_mut().set(GamepadButton::LeftTrigger2, 1.0);
+        pad.digital_mut().press(GamepadButton::DPadUp);
+        pad.digital_mut().press(GamepadButton::South);
+        let want = Hands { turn: [-1.0, 1.0], closer: -1.0, drive: true, back: false };
+        assert_eq!(read(&pad), want);
+        pad.analog_mut().set(GamepadAxis::LeftStickX, 0.5);
+        let half = read(&pad).turn[0];
+        assert!((0.3..0.5).contains(&half), "half a push turns slower: {half}");
+        let mut wheel = WheelInput::default();
+        for f in [Func::GlobePanSouth, Func::GlobeIn, Func::Back] {
+            wheel.held[f.idx()] = true;
+            wheel.pressed[f.idx()] = true;
+        }
+        let want = Hands { turn: [0.0, -1.0], closer: 1.0, drive: false, back: true };
+        assert_eq!(Hands::read(None, &wheel), want);
     }
 
     #[test]
@@ -3122,14 +3384,14 @@ mod tests {
             (fingers(t), touched(t, &mut pinched))
         };
         use TouchPhase::*;
-        assert_eq!(frame(&[(1, Started, 100.0, 100.0)]), ((Vec2::ZERO, 1.0), None));
-        assert_eq!(frame(&[(1, Ended, 100.0, 100.0)]), ((Vec2::ZERO, 1.0), Some(Vec2::new(100.0, 100.0))));
+        assert_eq!(frame(&[(1, Started, 100.0, 100.0)]), ((Vec2::ZERO, None), None));
+        assert_eq!(frame(&[(1, Ended, 100.0, 100.0)]), ((Vec2::ZERO, None), Some(Vec2::new(100.0, 100.0))));
         frame(&[(1, Started, 100.0, 100.0)]);
-        assert_eq!(frame(&[(1, Moved, 130.0, 90.0)]).0, (Vec2::new(30.0, -10.0), 1.0));
+        assert_eq!(frame(&[(1, Moved, 130.0, 90.0)]).0, (Vec2::new(30.0, -10.0), None));
         assert_eq!(frame(&[(1, Ended, 130.0, 90.0)]).1, None, "a drag is no tap");
         frame(&[(1, Started, 100.0, 100.0), (2, Started, 200.0, 100.0)]);
         let ((by, height), _) = frame(&[(1, Moved, 50.0, 100.0), (2, Moved, 250.0, 100.0)]);
-        assert_eq!((by, height), (Vec2::ZERO, 0.5), "spread to twice as far: half the height");
+        assert_eq!((by, height), (Vec2::ZERO, Some((0.5, Vec2::new(150.0, 100.0)))), "spread to twice as far: half the height, about their middle");
         assert_eq!(frame(&[(1, Ended, 50.0, 100.0)]).1, None, "the other is still down");
         assert_eq!(frame(&[(2, Ended, 250.0, 100.0)]).1, None);
         // (zoomed round a finger that stays where it is)

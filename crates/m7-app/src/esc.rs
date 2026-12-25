@@ -197,13 +197,18 @@ fn esc_rule(
     mut pane: ResMut<crate::records_pane::RecordsPane>,
     mut menu: ResMut<crate::touch_menu::TouchMenu>,
     try_card: Option<Res<crate::try_card::TryCard>>,
-    mut globe: Option<ResMut<crate::globe::Globe>>,
+    (mut globe, hands): (
+        Option<ResMut<crate::globe::Globe>>,
+        Option<Res<crate::globe::Hands>>,
+    ),
 ) {
     let esc = [Function::Back, Function::Quit]
         .into_iter()
         .any(|f| bindings::keyboard().fixed_pressed(&keys, f));
     let b = pads.iter().any(|p| p.just_pressed(GamepadButton::East));
-    if !esc && !b {
+    // (On the globe the controller's button for "back" is its map's or the wheel's binding.)
+    let back = hands.is_some_and(|h| h.back);
+    if !esc && !b && !back {
         return;
     }
     let mut open: Open = [false; Layer::STACK.len()];
@@ -222,6 +227,15 @@ fn esc_rule(
             Layer::Drawer => drawer.open,
             Layer::Globe => globe.as_ref().is_some_and(|g| g.open),
         };
+    }
+    if !esc && top(&open) == Some(Layer::Globe) {
+        if let Some(g) = globe.as_mut().filter(|_| back) {
+            g.close();
+        }
+        return;
+    }
+    if !esc && !b {
+        return;
     }
     // (Esc and B in the same frame: one press, Esc's.)
     match on_press(&open, !esc, crate::help::can_quit()) {

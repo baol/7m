@@ -344,7 +344,8 @@ colour where they are in the cloud and in another where they are on this machine
   side (`world_fetch::Side`, `side`): this machine's is the folder or zip given, else
   `assets/world`; the online one the address given, else the bucket of
   `packaging/world.txt`, with its cache in `scenes/world/v11` of the user data folder. `M7_GLOBE_SOURCE=local`
-  or `online` starts it on that side, for a picture. A side is read once in a run (again
+  or `online` starts it on that side, for a picture. `M7_GLOBE_AIM=1` shows the
+  crosshair without a controller, for a picture too. A side is read once in a run (again
   when it could not be read whole): bricks baked while the game runs show at the next start. An open world reads from the folder it
   was opened at for as long as it is held (`world_store::open_at`, `world_fetch::fetched_at`),
   so the two sources can hold areas of the same name. A tile is on this disk when it is in that folder
