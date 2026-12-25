@@ -2130,20 +2130,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(holds);
     }
 
-    /// A baked world in `assets/world`, tiles or scene bricks.
+    /// The scene bricks in `assets/world`: found by their index in `v11`; an older format's
+    /// folder beside them, or one without an index, is passed over.
     #[test]
-    fn a_baked_world_beside_the_game_is_found_in_either_format() {
+    fn the_bricks_beside_the_game_are_found() {
         let dir = std::env::temp_dir().join(format!("m7-beside-{}", std::process::id()));
         let (none, bricks, both) = (dir.join("none"), dir.join("bricks"), dir.join("both"));
         for d in [none.join("v11"), bricks.join("v11"), bricks.join(vf()), both.join("v11"), both.join(vf()).join("5")] {
             std::fs::create_dir_all(d).unwrap();
         }
         for d in [&bricks, &both] {
-            std::fs::write(d.join("v11").join(m7_scene::bricks::INDEX), b"").unwrap();
+            let index = m7_scene::bricks::index_bytes(&[Cell::of_latlon(45.885, 10.842, 5)]);
+            std::fs::write(d.join(FOLDER).join(INDEX), index).unwrap();
         }
         assert_eq!(baked_in(vec![none.clone()]), None, "a folder with no index");
         assert_eq!(baked_in(vec![none, bricks.clone()]), Some(bricks.join("v11")));
-        assert_eq!(baked_in(vec![both.clone()]), Some(both.join(vf())), "as for a folder given to the run");
+        assert_eq!(baked_in(vec![both.clone()]), Some(both.join(FOLDER)));
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -2152,10 +2154,10 @@ mod tests {
     #[test]
     fn the_two_sides() {
         let list = "base = https://bucket.example/world/\n";
-        let bucket = Source::Http(format!("https://bucket.example/world/{}", vf()));
+        let bucket = Source::Http(format!("https://bucket.example/world/{FOLDER}"));
         let (mine, zip) = (Source::Folder("/mine/v11".into()), Source::Zip("/mine/bricks.zip".into()));
         let address = Source::Http("https://b.example/v11".into());
-        let beside = Some(PathBuf::from("assets/world/v10"));
+        let beside = Some(PathBuf::from("assets/world/v11"));
         for own in [mine, zip] {
             assert_eq!(side_of(Some(&own)), Side::Local);
             assert_eq!(source_of_side(Side::Local, Some(own.clone()), beside.clone(), list), Some(own.clone()));

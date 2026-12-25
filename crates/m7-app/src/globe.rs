@@ -3244,7 +3244,8 @@ mod tests {
         const ALONE: &str = "M7_TEST_NO_HOST";
         if std::env::var_os(ALONE).is_none() {
             let mut run = std::process::Command::new(std::env::current_exe().unwrap());
-            run.args(["--exact", "globe::tests::no_host_is_asked_before_the_switch_is_set_to_online", "--nocapture"]);
+            let this = "--exact globe::tests::no_host_is_asked_before_the_switch_is_set_to_online --nocapture";
+            run.args(this.split(' '));
             run.env(ALONE, "1").env_remove("M7_GLOBE_SOURCE");
             if std::env::var("M7_WORLD").is_ok_and(|w| w.starts_with("http")) {
                 run.env_remove("M7_WORLD");
