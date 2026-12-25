@@ -374,7 +374,7 @@ pub static OPTIONS: &[Opt] = &[
         about: "Start in this scene: the parking lot, or the world, the roads baked in bricks.\n\
                 The world is read from this machine (--baked-url, M7_WORLD, assets/world/v11);\n\
                 without bricks there 7m stops with an error. The online bricks are chosen on\n\
-                the globe (M, then Space), or by giving their address with --baked-url.",
+                the globe (Cmd-G or Ctrl-G, then Space), or by giving their address with --baked-url.",
         values: scene_values,
         default: "lot",
         needs: None,

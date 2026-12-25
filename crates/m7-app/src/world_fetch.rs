@@ -317,7 +317,7 @@ fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
         if let Some(e) = given().as_deref().and_then(wrong_version) {
             return Err(e);
         }
-        let source = source().ok_or("no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (M, then Space)")?;
+        let source = source().ok_or("no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (Cmd-G or Ctrl-G, then Space)")?;
         Ok(std::sync::Arc::new(Fetcher::new(source, cache_folder(), CACHE_LIMIT)))
     })
     .clone()
