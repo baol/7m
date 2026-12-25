@@ -590,7 +590,8 @@ Points that hold the design together:
   room for a car between the houses of an area that asks for it, footprints and barriers
   kept clear of the driven streets; `bake/stand.rs`: signs clear of walls, and as the last
   step the height of every rail, barrier, sign and tree read from the finished ground, as
-  the game makes it, and walls' feet brought down to it).
+  the game makes it, and walls' feet brought down to it). `bake/count.rs` sets the map's buildings
+  against those of the bricks baked from it (`m7-bake --count-buildings`).
   What these modules and the feature file place by hand is in the metres it was measured
   in, UTM grid metres about the scene's origin; `bake/hand.rs` carries it into the bake's
   own metres point by point (the modules read the

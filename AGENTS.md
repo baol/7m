@@ -340,7 +340,7 @@ entry and its course; none of them is edited for a new challenge.
   so every branch and worktree bakes the same inputs without the network. A checkout's
   `data/` only links there. The small inputs tracked in git (`window.json`, `osm*.json`,
   `ortho.json`) are the reference: the copies in the folder must match the branch being
-  baked.
+  baked, and the baker stops when they do not (`--own-inputs` for a trial).
 - Every scene in the scene list is baked for a release: the scene pack and every release
   package carry all of them, baked from the same commit.
 - Baked scene files are not in the repository. They are assets of a `scenes-N` GitHub

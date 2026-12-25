@@ -401,7 +401,7 @@ of files, one per licence, each with its `LICENCE.txt`:
 | `v11/osm/<9\|11\|13>/<token>.<sum>.top.m7p` | the globe's pictures from above: of each felt tile, each brick and each level-9 cell; a JPEG, or without loss (`7m --bake-top DIR`, 2.7) |
 | `v11/osm/5/<token>.top.m7l` | which pictures there are in a level-5 cell, and how they were made; asked for once, and an address that answers 404 has none: its bricks are shown plain on the globe |
 | `v11/index.m7i` | the level-5 cells that have a list |
-| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`) |
+| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`): every source whose content is in the set, so the elevation data in both; a test holds them to `SCENE-LICENCE.md`'s list |
 
 Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name. Publishing writes the objects first, then
@@ -409,9 +409,11 @@ the licences, the places, the pictures' lists, the lists and the index, which ta
 (`v*/5/*` reaches `v11/osm/5/` too: a shell pattern's `*` passes a `/`).
 
 `scripts/publish-world.sh DIR` publishes them when DIR is the bricks' folder or holds it as
-`v11/`. It is checked first (`7m --check-bricks DIR`: the index, the lists, every object
-they name under its own checksum, the places, the pictures and the licences). DIR is the
-whole set to be online: what its lists name goes up, an object no list names stays behind, and a cell the bucket's lists hold and DIR's do not stops the run before
+`v11/`. It is checked first (`7m --check-bricks DIR`: the index, the lists, every object they name
+under its own checksum, the places, the pictures and the licences). That does not look at what the bricks show:
+before a set goes up, `M7_WORLD=DIR cargo test --release -p m7-scene --test buildings` holds it to
+the recorded number of buildings of every brick. DIR is the whole set to be online: what its lists name goes up, an object no list
+names stays behind, and a cell the bucket's lists hold and DIR's do not stops the run before
 any upload. `--dry-run --public` asks the public address about each file instead of the S3
 endpoint and needs no credentials.
 

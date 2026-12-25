@@ -144,7 +144,15 @@ Workspace:
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
   drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
-  one region again after every save of its map files; see the edit loop ( [real-roads.md](real-roads.md#the-edit-loop)).
+  one region again after every save of its map files (the edit loop:
+  [real-roads.md](real-roads.md#the-edit-loop)).
+  `m7-bake` stops when the data folder's window, photo list or map differ from the
+  checkout's `data/NAME`; `--own-inputs` goes on with them. `m7-bake --scene NAME DATA_DIR
+  --count-buildings BRICKS_DIR [--but WAY,WAY]` counts the map's buildings against those of a
+  folder of scene bricks, brick by brick, and fails when one is missing without a reason or its brick is not there. The test
+  `cargo test --release -p m7-scene --test buildings` (with `M7_WORLD`) holds a set to the
+  number of buildings of every brick, houses found in the lidar too: the new counts of a
+  changed set go in `crates/m7-scene/tests/buildings.txt`.
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).

@@ -96,7 +96,21 @@ argument, and the paths in `window.json` are relative to it (the panorama is loo
 `../panorama/copernicus/` beside it). Keeping one folder with a subfolder per scene, and
 linking the checkout's `data/` folders to it, lets every branch bake the same inputs
 without network access. The small files tracked in git (`window.json`, `osm*.json`,
-`ortho.json`) stay the reference; copy them there when they change.
+`ortho.json`) stay the reference; copy them there when they change. The baker compares the two
+and stops if one differs or is missing, naming it: `--own-inputs` bakes from the folder's own
+files, for a trial with an edited map. Files `window.json` lists under `osm_content` (the
+Busa's, Etna's) are held to those checksums too: to bake from an edited one, take its line out of
+the folder's `window.json` as well. The checkout's own `data/NAME` is taken as it is, edited or not; with
+`--watch` the comparison is made at the start only.
+
+After a bake into scene bricks, `m7-bake --scene NAME DATA_DIR --count-buildings BRICKS_DIR`
+sets the map's buildings against the bricks', brick by brick: mapped, outside the baked window,
+left out for a reason (a landmark stands for it, it is under 3 m2, or its outline is not closed),
+missing, in a brick the folder does not have, drawn, and drawn without being mapped (from the
+lidar). It ends with an error that lists the missing ones with their places, or that says how many
+belong to absent bricks. A building counts as found when any piece of it is drawn; the bake's own
+report gives the area each cut leaves. `--but WAY,WAY` names those known to lie on a road whole: on the coast 1088983379,
+a 30 m2 hut.
 
 The lidar tiles are geographic, but their pixels are a nearest-neighbour copy of a 2 m
 UTM grid; the baker finds that grid and uses its nodes, then resamples to the scene's 2 m
@@ -283,7 +297,8 @@ Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
 that share an OSM node share one pinned height; junction surfaces have no step over 11 mm.
 No street ribbon enters a building footprint (the carriageway moves away from a facade,
-then narrows, never under 2.2 m); the SS113 through the village is narrowed to the
+then narrows, never under 2.2 m; a footprint that still reaches onto a road is cut at the
+road's edge, in every part of a scene); the SS113 through the village is narrowed to the
 facades where it ran into them. Houses are seated: the ground under a footprint, the
 strip to the street and gaps under 6 m between two houses are cut to the street's level.
 The ground beside a street meets its edge (no bank over it, no shard where it passes the
@@ -787,6 +802,8 @@ The baker watches the map files and writes the region again after every save:
 ```sh
 cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village --watch
 ```
+
+Map files edited in another folder than the checkout's `data/` need `--own-inputs`.
 
 It reads the lidar and the map extracts once and keeps them, so a pass after an edit skips
 that part. Each pass writes the scene to a temporary file and renames it into place; a pass

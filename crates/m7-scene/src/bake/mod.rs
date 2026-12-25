@@ -6,6 +6,7 @@
 pub mod cefalu;
 pub mod chain;
 pub mod compare;
+pub mod count;
 pub mod dead_end;
 pub mod debug;
 pub mod digitised;
