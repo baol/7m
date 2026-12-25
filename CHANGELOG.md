@@ -9,6 +9,9 @@
   no run on the ground ("LAMPARE - CEFALÙ: no run on this ground yet", shown when you point
   at it), and from the world scene it never opens another scene. A list entry with a box
   and no course is no longer drawn, and its Go is greyed.
+- Every challenge's start box is drawn the same way on every ground, where its files put
+  it: the Scrub Loop's and the Test Yard's from the list of challenges, the coast run's
+  from its run file. The Test Yard's box is painted with the loop's wider lines (30 cm).
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
   open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and

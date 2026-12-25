@@ -1514,7 +1514,10 @@ earth a point is a latitude and longitude and a way a compass bearing (`heading_
 the lot a point is the lot's metres and a way a car's yaw (`yaw_deg`). Nothing of a
 challenge is baked into a scene: an entry's box and flag stand only where its course is
 built on the ground (`course_run::built`, the courses the run reads; an entry with no
-course file has none), and the parked cars keep clear of the coast run's when its road
+course file has none), drawn by one path on every ground (`world::spawn_start`): on the
+lot and its deck at sea the loop's and the yard's box stands where the list's `start`
+puts it, of the size its course gives (`Course::start_box`, until `circuit.json` and
+`yard.json` carry it), and the coast run's where its file's `box` does; and the parked cars keep clear of the coast run's when its road
 scene loads (`parking::clear_of_starts`). The
 coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the

@@ -325,7 +325,18 @@ Points that hold the design together:
   arrow, its ring on the globe and its Go are there only for a course built on the
   ground; elsewhere Go is refused in plain words (`course_run::go_refused`, which the
   records pane's greyed Go shows too), and from a world of bricks it never opens a scene
-  file. Times are saved in game runs only, never by a tool run.
+  file. A start is drawn by one path on every ground, `world::spawn_start`, from a placed
+  box (`world::PlacedStart`: middle, turn, size, start line, START word, board, flag) on
+  that ground's `course_view::Ground`: the box's outline, its line and word as a mesh of
+  their own, then the flag, the board and the `StartSpot`. The places come from the
+  challenges' files, not from the ground meshes: the coast run's from `coast.json`'s box
+  (`course_view::StartBox::placed`, drawn by `world::spawn_road_starts` on the road scene
+  and `course_view::world_starts` on bricks), the loop's and the yard's middle and turn
+  from their entries' start in `list.json` (`world::lot_start`, on the lot and on its
+  deck), their size still from `Course::start_box` until `circuit.json` and `yard.json`
+  give it in the next stage. No chunk, brick or place mesh (`circuit_view`,
+  `test_yard_view`) paints a start box. Times are saved in game runs only, never by a
+  tool run.
 - **A drawn car is a root with what it shows.** `car_view::spawn_kind` draws a car of any
   kind; its root carries `Shown`, one instant of a car (`rewind::View`: poses and the
   driver's channels), and every part of it goes where that says. Three sources fill it: the
@@ -520,8 +531,9 @@ Points that hold the design together:
   car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
   (`course_view`; in a world scene of bricks, `course_view::world_starts` through
   `challenge_list::in_world`, the entries whose box lies on the open world's ground and
-  whose course `course_run::Runs` has built there, drawn on a `course_view::Ground` as a
-  scene file's are, the bricks' tiles answering for the file's terrain), the globe's rings
+  whose course `course_run::Runs` has built there, drawn by `world::spawn_start` on a
+  `course_view::Ground` as a scene file's are, the bricks' tiles answering for the file's
+  terrain), the globe's rings
   (`globe`, those of the courses built, whose jump lands in a challenge's box,
   `globe_jump`) and the records pane (`road_board`, whose Go is `course_run::go`: refused
   where the course is not built, else the entry's scene loaded, then `Sim::put_in_box`,
