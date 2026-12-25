@@ -954,6 +954,43 @@ impl Tile {
 pub struct WorldTerrain {
     pub frame: S2Frame,
     tiles: std::sync::RwLock<std::collections::HashMap<(u32, u32), std::sync::Arc<Tile>>>,
+    /// The exact pieces of the bricks read (`set_exact`): inside its box a piece answers
+    /// before the tiles.
+    exact: std::sync::RwLock<Vec<std::sync::Arc<Exact>>>,
+    /// The box holding every piece set (x0, x1, z0, z1, as `f64` bits; empty until one is):
+    /// a query outside it, as most are, asks no lock.
+    exact_box: [std::sync::atomic::AtomicU64; 4],
+}
+
+/// An exact piece of ground a brick carries: a terrain in its own metres, placed in the
+/// frame by one addition (`offset`) and its heights raised by `lift`, answering every query
+/// inside `frame_box` (the frame's x0, x1, z0, z1: its outline placed). Off it, the tiles
+/// answer.
+pub struct Exact {
+    /// What it is known by (its brick's cell id): a piece set again replaces the one before.
+    pub key: u64,
+    /// What it carries besides its ground, by name: the props list and the drawing the
+    /// game puts on it (`lot`: the lot's); empty for none.
+    pub name: String,
+    pub frame_box: [f64; 4],
+    pub offset: [f64; 2],
+    pub lift: f64,
+    pub terrain: std::sync::Arc<dyn m7_physics::Terrain + Send + Sync>,
+}
+
+impl Exact {
+    /// Whether the frame's (x, z) is on it.
+    #[inline]
+    pub fn holds(&self, x: f64, z: f64) -> bool {
+        let b = &self.frame_box;
+        x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3]
+    }
+
+    /// The frame's (x, z) in the piece's own metres.
+    #[inline]
+    pub fn own(&self, x: f64, z: f64) -> [f64; 2] {
+        [x - self.offset[0], z - self.offset[1]]
+    }
 }
 
 /// The height reported where no tile is loaded [m].
@@ -961,7 +998,52 @@ pub const NO_GROUND: f64 = -10_000.0;
 
 impl WorldTerrain {
     pub fn new(frame: S2Frame) -> WorldTerrain {
-        WorldTerrain { frame, tiles: Default::default() }
+        let side = |v: f64| std::sync::atomic::AtomicU64::new(v.to_bits());
+        WorldTerrain {
+            frame,
+            tiles: Default::default(),
+            exact: Default::default(),
+            exact_box: [side(f64::INFINITY), side(f64::NEG_INFINITY), side(f64::INFINITY), side(f64::NEG_INFINITY)],
+        }
+    }
+
+    /// Whether (x, z) is inside the box of the pieces set (`exact_box`).
+    #[inline]
+    fn in_exact_box(&self, x: f64, z: f64) -> bool {
+        let b = |k: usize| f64::from_bits(self.exact_box[k].load(std::sync::atomic::Ordering::Acquire));
+        x >= b(0) && x <= b(1) && z >= b(2) && z <= b(3)
+    }
+
+    /// An exact piece in, replacing the one of the same key.
+    pub fn set_exact(&self, e: Exact) {
+        let mut v = self.exact.write().unwrap();
+        v.retain(|o| o.key != e.key);
+        // (grown, never shrunk: a piece set again in a smaller box leaves it wider, which
+        // only costs a lock)
+        let grow = |k: usize, v: f64, wider: fn(f64, f64) -> f64| {
+            let a = &self.exact_box[k];
+            let was = f64::from_bits(a.load(std::sync::atomic::Ordering::Acquire));
+            a.store(wider(was, v).to_bits(), std::sync::atomic::Ordering::Release);
+        };
+        grow(0, e.frame_box[0], f64::min);
+        grow(1, e.frame_box[1], f64::max);
+        grow(2, e.frame_box[2], f64::min);
+        grow(3, e.frame_box[3], f64::max);
+        v.push(std::sync::Arc::new(e));
+    }
+
+    /// The exact pieces in, in the order they came.
+    pub fn exacts(&self) -> Vec<std::sync::Arc<Exact>> {
+        self.exact.read().unwrap().clone()
+    }
+
+    /// The exact piece holding (x, z), if any.
+    #[inline]
+    pub fn exact_at(&self, x: f64, z: f64) -> Option<std::sync::Arc<Exact>> {
+        if !self.in_exact_box(x, z) {
+            return None;
+        }
+        self.exact.read().unwrap().iter().find(|e| e.holds(x, z)).cloned()
     }
 
     pub fn insert(&self, t: std::sync::Arc<Tile>) {
@@ -1005,20 +1087,49 @@ impl WorldTerrain {
     }
 }
 
+/// (An exact piece first, in its own metres and its heights raised by its lift; else the
+/// tile.)
 impl m7_physics::Terrain for WorldTerrain {
     fn height(&self, x: f64, z: f64) -> f64 {
+        if let Some(e) = self.exact_at(x, z) {
+            let [u, v] = e.own(x, z);
+            return e.terrain.height(u, v) + e.lift;
+        }
         self.tile_at(x, z).map_or(NO_GROUND, |t| t.terrain.height(x, z))
     }
     fn mu_scale(&self, x: f64, z: f64) -> f64 {
+        if let Some(e) = self.exact_at(x, z) {
+            let [u, v] = e.own(x, z);
+            return e.terrain.mu_scale(u, v);
+        }
         self.tile_at(x, z).map_or(1.0, |t| t.terrain.mu_scale(x, z))
     }
+    /// A rectangle wholly on an exact piece: the piece's answer, raised; anywhere else none
+    /// (the tiles say nothing of it).
+    fn flat_region(&self, x0: f64, x1: f64, z0: f64, z1: f64) -> Option<f64> {
+        let e = self.exact_at(x0, z0).filter(|e| e.holds(x1, z1))?;
+        let ([u0, v0], [u1, v1]) = (e.own(x0, z0), e.own(x1, z1));
+        e.terrain.flat_region(u0, u1, v0, v1).map(|h| h + e.lift)
+    }
     fn height_near(&self, x: f64, z: f64, y: f64) -> f64 {
+        if let Some(e) = self.exact_at(x, z) {
+            let [u, v] = e.own(x, z);
+            return e.terrain.height_near(u, v, y - e.lift) + e.lift;
+        }
         self.tile_at(x, z).map_or(NO_GROUND, |t| t.terrain.height_near(x, z, y))
     }
     fn mu_near(&self, x: f64, z: f64, y: f64) -> f64 {
+        if let Some(e) = self.exact_at(x, z) {
+            let [u, v] = e.own(x, z);
+            return e.terrain.mu_near(u, v, y - e.lift);
+        }
         self.tile_at(x, z).map_or(1.0, |t| t.terrain.mu_near(x, z, y))
     }
     fn ground_near(&self, x: f64, z: f64, y: f64) -> m7_physics::Ground {
+        if let Some(e) = self.exact_at(x, z) {
+            let [u, v] = e.own(x, z);
+            return e.terrain.ground_near(u, v, y - e.lift);
+        }
         self.tile_at(x, z).map_or(m7_physics::Ground::rigid(1.0), |t| t.terrain.ground_near(x, z, y))
     }
 }
@@ -1026,6 +1137,31 @@ impl m7_physics::Terrain for WorldTerrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An exact piece answers inside its box and the pieces' box grows with each set; a
+    /// point outside every box is not a piece's (and asks no lock).
+    #[test]
+    fn exact_pieces_answer_inside_their_box() {
+        let t = WorldTerrain::new(S2Frame { p0: [0.0; 3], ex: [1.0, 0.0, 0.0], ez: [0.0, 0.0, 1.0] });
+        assert!(t.exact_at(0.0, 0.0).is_none(), "none set");
+        let piece = |key: u64, frame_box: [f64; 4]| Exact {
+            key,
+            name: format!("p{key}"),
+            frame_box,
+            offset: [frame_box[0], frame_box[2]],
+            lift: 0.0,
+            terrain: std::sync::Arc::new(m7_physics::terrain::Flat::default()),
+        };
+        t.set_exact(piece(1, [100.0, 200.0, -50.0, 50.0]));
+        assert_eq!(t.exact_at(150.0, 0.0).map(|e| e.key), Some(1));
+        assert!(t.exact_at(99.0, 0.0).is_none() && t.exact_at(150.0, 51.0).is_none());
+        t.set_exact(piece(2, [-300.0, -250.0, 400.0, 500.0]));
+        assert_eq!(t.exact_at(-260.0, 450.0).map(|e| e.key), Some(2));
+        assert_eq!(t.exact_at(150.0, 0.0).map(|e| e.key), Some(1));
+        // (inside the pieces' box, outside both pieces)
+        assert!(t.exact_at(0.0, 200.0).is_none());
+        assert!(t.exact_at(-301.0, 450.0).is_none() && t.exact_at(0.0, 501.0).is_none());
+    }
 
     #[test]
     fn a_rebased_lattice_is_placed_back_as_it_was() {

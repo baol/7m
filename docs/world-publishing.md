@@ -437,10 +437,32 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   (`world_store::World::open(folder, area)`): its directories' parts of that area, its far
   objects, the ground round its start. `--scene world` opens the first area of
   `m7_scene::bake::spec::WORLD` the folder holds (the Busa), else the first by name. A jump
-  from the globe to a place of another area (the area whose frame's point is nearest,
-  within the 16 km one frame reaches: `globe_jump::area_for`) opens that area as a scene
+  from the globe to a place of another area (`globe_jump::area_for`: the region of scene
+  bricks whose bricks hold the place's level-11 cell, however far from its frame's origin;
+  of format v10, the area whose frame's point is nearest, within the 16 km one frame
+  reaches) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
   places and pictures.
+- Bricks of one level-5 cell share one frame, so a bake into a folder that already holds
+  bricks in a level-5 cell uses the frame the folder has there, and its bricks join that
+  region. The lot's platform (`7m --bake-lot`, `lot_brick::frame_for`) is baked that way:
+  into an empty folder, or one with nothing in its cell, it is a region of its own in its
+  cell's frame (area `lot`). Into the coast-and-Busa pack, whose Busa region holds bricks
+  in the lot's cell 477c in cell 4784's frame, it is one more brick of the Busa's region,
+  in that frame: the region keeps its name, the lot is one of its places (G stops there),
+  and the deck lies 311 km from that frame's origin. Heights are above the geoid in every
+  frame (the earth's curve is not baked), so the deck is as level there and its ground the
+  same to the bit (`lot_brick_in_a_joined_frame_is_the_same_deck`). Its sea is its own
+  header's: each level-9 header keeps the sea level its bake gave it. The "out at sea"
+  refusal reads the sea of the far cell at the point; only the sea surface round the car
+  uses a reach: it is drawn at the highest sea of the far cells within its 60 km
+  (`World::sea_within`). So the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`).
+  The lot is baked last: a scene baked into a folder where the lot's platform is already a
+  region of its own in 477c, and whose far field reaches there, is refused (one frame per
+  level-5 cell), with words that say so. A
+  region whose far cells lie in more than one level-5 cell has a directory for each
+  (`Bricks::directories`, the start's cell first), so `World` lists and reads its ground
+  in all of them: the deck's in 477c as the Busa's in 4784.
 - The globe reads the world through the same source, in the background
   (`globe_world::Run`): a tile is on this disk when its object is in the folder or the
   cache; a tile that is not is fetched when it is driven to.

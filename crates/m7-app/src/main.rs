@@ -34,7 +34,11 @@ mod course_view;
 #[cfg(test)]
 mod course_tests;
 #[cfg(test)]
+mod deck_tests;
+#[cfg(test)]
 mod loop_tests;
+#[cfg(test)]
+mod lot_guard_tests;
 mod courses;
 mod control;
 mod control_web;
@@ -124,6 +128,8 @@ mod keymap;
 mod laps;
 mod layout;
 mod levels;
+mod lot_brick;
+mod lot_record;
 mod meshes;
 mod minimap;
 mod model_car;
@@ -542,6 +548,22 @@ fn run(args: Vec<String>) {
         }
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if args.iter().any(|a| a == "--bake-lot") {
+        // The lot's platform at sea, as scene bricks (`lot_brick`); no window.
+        let out = args
+            .iter()
+            .position(|a| a == "--bake-out")
+            .map_or("world-out", |k| args[k + 1].as_str());
+        match lot_brick::bake(out) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--bake-world") {
         // The world scene's picture, baked from a world area (`world_bake`); no window.
         let file = &args[i + 1];
@@ -645,6 +667,12 @@ fn run(args: Vec<String>) {
     }
     if let Some(name) = arg_value(&args, "--bench-road") {
         input::set_autodrive_road(&name);
+    }
+    if let Some(spec) = arg_value(&args, "--keys") {
+        if let Err(e) = input::set_keys(&spec) {
+            eprintln!("7m: --keys {e}");
+            std::process::exit(2);
+        }
     }
     let frames: u32 = arg_value(&args, "--frames")
         .and_then(|v| v.parse().ok())

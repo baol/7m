@@ -257,6 +257,53 @@ impl Piece {
         .with_bbox()
     }
 
+    /// A piece from every one of its fields as the lot's record holds them
+    /// (`lot_record`); its world box is worked out as the builders do (`with_bbox`).
+    /// Nodes that do not make a lattice (fewer than two along an axis, heights not one
+    /// per node) are an error: a height lookup needs a cell between two nodes.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_record(
+        key: &'static str,
+        label: &'static str,
+        kind: Kind,
+        look: Look,
+        ground: Ground,
+        xs: Vec<f64>,
+        zs: Vec<f64>,
+        turn: Option<Turn>,
+        arc: Option<ArcFrame>,
+        h: Vec<f64>,
+        flat: bool,
+        centre_z: f64,
+        start_u: f64,
+    ) -> Result<Piece, String> {
+        if xs.len() < 2 || zs.len() < 2 || xs.len().checked_mul(zs.len()) != Some(h.len()) {
+            return Err(format!(
+                "piece {key}: {} heights for {} x {} nodes",
+                h.len(),
+                xs.len(),
+                zs.len()
+            ));
+        }
+        Ok(Piece {
+            key,
+            label,
+            kind,
+            look,
+            ground,
+            xs,
+            zs,
+            turn,
+            arc,
+            bbox: [0.0; 4],
+            h,
+            flat,
+            centre_z,
+            start_u,
+        }
+        .with_bbox())
+    }
+
     /// The node rectangle in the piece's own axes: x0, x1, z0, z1.
     fn own_rect(&self) -> [f64; 4] {
         [

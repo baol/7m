@@ -593,6 +593,10 @@ impl Sim {
 
     /// `route_readout` for a car at `at` (x, z) facing `yaw` (a replayed one).
     pub fn route_readout_at(&self, at: [f64; 2], yaw: f64) -> Option<String> {
+        // (none on the lot's deck, whose region's routes may lie hundreds of km off)
+        if self.lot_here(at[0], at[1]).is_some() {
+            return None;
+        }
         let roads = self.roads()?;
         let (route, s, route_yaw) = roads.along_route(at[0], at[1])?;
         let dir = if (yaw - route_yaw).cos() >= 0.0 { 1.0 } else { -1.0 };
@@ -665,12 +669,12 @@ impl Sim {
         }
         // (the seabed: a brick, under the sea's surface)
         let h = m7_physics::Terrain::height(&*w.terrain, p[0], p[1]);
-        if w.directory.has_sea() && h < w.directory.sea_level {
+        if let Some(sea) = w.sea_within(p, 0.0).filter(|&sea| h < sea) {
             return Err(format!(
                 "no ground at {:.0}, {:.0}: it is out at sea, {:.0} m down{road}",
                 p[0],
                 p[1],
-                w.directory.sea_level - h
+                sea - h
             ));
         }
         // (or of its other lane, the one a listed place's start is in)
@@ -735,11 +739,15 @@ impl Sim {
         // In a place outside the lot (the training area, the Scrub Loop, the Test Yard):
         // high enough that no wheel starts below a slope or a hump (the highest ground in
         // a square of 2.6 m half side, past the cars' half wheelbase and half track).
-        let lift = if self.road.is_some() || self.world.is_some() {
+        // (On a brick's exact piece, the platform's lot: as in the lot, at the point in its
+        // own metres.)
+        let here = self.lot_here(p[0], p[1]);
+        let q = here.unwrap_or(p);
+        let lift = if self.road.is_some() || (self.world.is_some() && here.is_none()) {
             0.12
-        } else if let Some(area) = crate::training::place_at(p[0], p[1]) {
-            let h0 = area.height(p[0], p[1]);
-            let top = area.highest_near(p[0], p[1], 2.6);
+        } else if let Some(area) = crate::training::place_at(q[0], q[1]) {
+            let h0 = area.height(q[0], q[1]);
+            let top = area.highest_near(q[0], q[1], 2.6);
             if top > h0 {
                 top - h0 + 0.05
             } else {
@@ -779,19 +787,44 @@ impl Sim {
     /// Put all cones back where they started (which of them are out stays as it is; in
     /// a new scene only the lot's are).
     pub fn reset_cones(&mut self) {
-        self.cones = self
-            .layout
-            .cones
-            .iter()
-            .map(|&c| Cone::on_spot(c, self.terrain.as_ref()))
+        self.cones = (0..self.layout.cones.len())
+            .map(|i| self.layout.cone_on_spot(i, self.terrain.as_ref()))
             .collect();
         for (cone, &spot) in self.cones.iter().zip(&self.layout.cones) {
             put_back(&mut self.changes, spot, cone);
         }
-        let lot = self.layout.lot_cones;
         if self.cones_out.len() != self.cones.len() {
-            self.cones_out = (0..self.cones.len()).map(|i| i < lot).collect();
+            self.cones_out = (0..self.cones.len()).map(|i| self.layout.cone_out(i)).collect();
         }
+    }
+
+    /// The cones the layout gained since (the props of the lot placed on its brick, as the
+    /// world scene reads it: `world_store`), each standing on its spot, out as its props
+    /// list says.
+    fn sync_cones(&mut self) {
+        for i in self.cones.len()..self.layout.cones.len() {
+            let cone = self.layout.cone_on_spot(i, self.terrain.as_ref());
+            put_back(&mut self.changes, self.layout.cones[i], &cone);
+            self.cones.push(cone);
+            self.cones_out.push(self.layout.cone_out(i));
+        }
+    }
+
+    /// Where the world scene's (x, z) is on an exact piece that carries the lot (named
+    /// `lot_brick::LOT`, the platform's): that point in the piece's own metres (the lot's);
+    /// None elsewhere, and in every other scene.
+    pub fn lot_here(&self, x: f64, z: f64) -> Option<[f64; 2]> {
+        let e = self.world.as_ref()?.terrain.exact_at(x, z)?;
+        (e.name == crate::lot_brick::LOT).then(|| e.own(x, z))
+    }
+
+    /// The lot's own (x, z) under the scene's (x, z): as it is on the lot scene, on its
+    /// deck at sea in the world (`lot_here`); None elsewhere.
+    pub fn lot_point(&self, x: f64, z: f64) -> Option<[f64; 2]> {
+        if self.in_lot() {
+            return Some([x, z]);
+        }
+        self.lot_here(x, z)
     }
 
     /// Brings the cones `range` (of the layout's list) out, each fresh on its spot, or
@@ -804,9 +837,9 @@ impl Sim {
                 continue;
             };
             *flag = out;
-            if let (true, Some(cone)) = (out, self.cones.get_mut(i)) {
-                *cone = Cone::on_spot(c, self.terrain.as_ref());
-                put_back(&mut self.changes, c, cone);
+            if out && i < self.cones.len() {
+                self.cones[i] = self.layout.cone_on_spot(i, self.terrain.as_ref());
+                put_back(&mut self.changes, c, &self.cones[i]);
             }
         }
     }
@@ -822,7 +855,7 @@ impl Sim {
             if close(c) || close([cone.x.x, cone.x.z]) {
                 continue;
             }
-            self.cones[i] = Cone::on_spot(c, self.terrain.as_ref());
+            self.cones[i] = self.layout.cone_on_spot(i, self.terrain.as_ref());
             put_back(&mut self.changes, c, &self.cones[i]);
         }
     }
@@ -852,7 +885,7 @@ impl Sim {
         let (ticks, scene) = (self.ticks, self.scene);
         let sc = &mut self.cars[i];
         sc.faults += 1;
-        // (The HUD adds the reset key as bound now.)
+        // (The HUD adds the reset and back-to-start keys as bound now.)
         sc.fault = Some(format!("physics fault ({why})"));
         let car = &sc.car;
         let pose = car.chassis_pose();
@@ -965,7 +998,7 @@ impl Sim {
         }
         for (i, cone) in self.cones.iter_mut().enumerate() {
             if !cone.is_finite() {
-                *cone = Cone::on_spot(self.layout.cones[i], self.terrain.as_ref());
+                *cone = self.layout.cone_on_spot(i, self.terrain.as_ref());
             }
         }
         for (cone, c) in self.hint_cones.iter_mut().zip(&self.hint_spots) {
@@ -1105,6 +1138,8 @@ impl Sim {
             }
             self.world_hold = !ready;
             self.world_note = if ready { None } else { w.hold_note(p, reach) };
+            // (the lot's props, placed with its brick)
+            self.sync_cones();
             if !ready {
                 self.accumulator = 0.0;
                 return 0;

@@ -1515,15 +1515,17 @@ fn update_control_hud(
     for (view, mut node, children) in &mut q_toast {
         let Some(i) = views.car(*view) else { continue };
         let car = &sim.0.cars[i];
-        // A physics fault stays on screen until the car is reset.
-        // (With the reset key bound now.)
-        let fault =
-            car.fault_message().map(
-                |f| match wheel.keys.first(crate::controls::Function::Reset) {
-                    Some(k) => format!("{f} - press {k} to reset"),
-                    None => format!("{f} - reset the car (gamepad Back)"),
-                },
-            );
+        // A physics fault stays on screen until the car is reset: in place (R, gamepad Back
+        // as the help card calls Select), or back to the start for a car that has fallen
+        // into the sea (reset in place would leave it on the seabed); the keys as bound now.
+        let fault = car.fault_message().map(|f| {
+            let keys = &wheel.keys;
+            let here = keys.first(crate::controls::Function::Reset).unwrap_or("gamepad Back".into());
+            match keys.first(crate::controls::Function::BackToStart) {
+                Some(home) => format!("{f} - press {here} to reset here, {home} to go back to the start"),
+                None => format!("{f} - press {here} to reset here"),
+            }
+        });
         // A gearbox without synchromesh: the change in progress, a refused one for a
         // moment (live only: neither is recorded).
         let gb = car.car.gearbox();
