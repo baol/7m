@@ -462,8 +462,6 @@ fn sunroof_eased(open: f32) -> f32 {
 /// On a drawn car's root: what it was drawn from.
 #[derive(Component)]
 pub(crate) struct CarAssets {
-    /// The model's frame in the chassis frame.
-    pub(crate) offset: Vec3,
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     /// The materials of the other parts (the cabin's, the figures'), see-through with the body.
@@ -583,6 +581,20 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
     app.update();
     app.update();
     app
+}
+
+/// On a drawn car's root, for the tests: the model's frame in the chassis frame.
+#[cfg(test)]
+#[derive(Component)]
+pub(crate) struct OwnFrame(pub(crate) Vec3);
+
+/// The model's frame in the chassis frame, of the one car drawn in `w`.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn own_frame_of(w: &World) -> Vec3 {
+    w.try_query::<&OwnFrame>()
+        .and_then(|mut q| q.single(w).ok())
+        .expect("one drawn car")
+        .0
 }
 
 /// What the one car drawn in `w` was drawn from.
@@ -717,7 +729,7 @@ pub(crate) fn spawn_scheggia_links(
     materials: &mut Assets<StandardMaterial>,
     body: DrawnBody,
 ) {
-    let DrawnBody { offset, glass_tint, body_mat, glass_mat, cabin_mats, .. } = body;
+    let DrawnBody { glass_tint, body_mat, glass_mat, cabin_mats, .. } = body;
     // Suspension rods.
     let rod = meshes.add(unit_rod(6));
     let wishbone = materials.add(StandardMaterial {
@@ -765,7 +777,6 @@ pub(crate) fn spawn_scheggia_links(
     ));
 
     commands.entity(root).insert(CarAssets {
-        offset,
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,
@@ -837,7 +848,6 @@ pub(crate) fn spawn_links(
         ));
     }
     commands.entity(root).insert(CarAssets {
-        offset,
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,
@@ -1729,8 +1739,7 @@ mod tests {
         {
             let w = app.world_mut();
             let place = |name: &str| Vec3::from(crate::glb::axes::vector_back(node(name).translation));
-            let mut q = w.query::<&CarAssets>();
-            let offset = q.single(w).unwrap().offset;
+            let offset = own_frame_of(w);
             let mut q = w.query::<&SteeringWheelVis>();
             let hub = q.single(w).unwrap().centre;
             assert!((hub - place("steering_wheel") - offset).length() < 1e-6, "{hub:?}");
@@ -1934,7 +1943,7 @@ mod tests {
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Peperina).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = assets_of(w).offset;
+            let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
             // (The car table's eye, which stands in where no car is drawn, is the file's, on
@@ -2118,7 +2127,7 @@ mod tests {
                 .sum::<Vec3>()
                 / 4.0;
             let want = phys - model;
-            let o = assets_of(w).offset;
+            let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!(
                 (o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004,
@@ -2287,7 +2296,7 @@ mod tests {
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Paciosa).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = assets_of(w).offset;
+            let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
             // The body's height: the model's ground within 25 mm of the road under the

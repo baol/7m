@@ -7,6 +7,7 @@
 //! mechanical energy no higher than at the start (plus `E_TOL`). Run with
 //! `cargo test --release -p m7-app impact_ -- --nocapture` to see the numbers.
 
+use crate::contact::CarShape;
 use crate::controls::shaping::RawInput;
 use crate::crash_tests::{crash, show, Barrier};
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
@@ -163,7 +164,19 @@ fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     sim
 }
 
-/// Put the car's chassis origin at `origin` (raised so no part of it is below the
+/// The box round all of an outline's pieces, in the chassis frame [m]: its lowest and its
+/// highest corner.
+fn extent(shape: &CarShape) -> [Vector3<f64>; 2] {
+    let pieces = || shape.pieces.iter().zip(&shape.piece_y);
+    let lo = pieces().map(|(b, y)| Vector3::new(b.0, y.0, b.2));
+    let hi = pieces().map(|(b, y)| Vector3::new(b.1, y.1, b.3));
+    [
+        lo.reduce(|a, b| a.inf(&b)).unwrap(),
+        hi.reduce(|a, b| a.sup(&b)).unwrap(),
+    ]
+}
+
+/// Put the car's chassis origin at `origin` (raised so no part of its outline is below the
 /// ground) with attitude `rot`, world velocity `v` and world angular velocity `w`.
 fn place(
     sim: &mut Sim,
@@ -172,12 +185,13 @@ fn place(
     v: Vector3<f64>,
     w: Vector3<f64>,
 ) {
+    let [lo, hi] = extent(sim.cars[0].outline());
     let low = (0..8)
         .map(|c| {
             (rot * Vector3::new(
-                if c & 1 != 0 { 1.72 } else { -1.43 },
-                if c & 2 != 0 { 1.05 } else { 0.0 },
-                if c & 4 != 0 { 0.8 } else { -0.8 },
+                if c & 1 != 0 { hi.x } else { lo.x },
+                if c & 2 != 0 { hi.y } else { lo.y },
+                if c & 4 != 0 { hi.z } else { lo.z },
             ))
             .y
         })
@@ -417,6 +431,10 @@ fn impact_dropped_rolled_wedged_and_rail_end() {
         Vector3<f64>,
         Vector3<f64>,
     );
+    let [lo, hi] = extent(crate::cars::CarKind::Scheggia.shape());
+    // Across the rail its tail is on the concrete wall's side: 0.1 m clear of the wall's near
+    // face, so that it comes down on the rail alone.
+    let across = (1.4 + 0.12) - 0.1 + lo.x;
     let cases: Vec<Case> = vec![
         // Dropped flat from 1 m with the rail under its centre line / across it.
         (
@@ -428,15 +446,15 @@ fn impact_dropped_rolled_wedged_and_rail_end() {
         ),
         (
             "dropped across the rail",
-            Vector3::new(-20.0, 1.0, 0.0),
+            Vector3::new(-20.0, 1.0, across),
             yaw_q(1.5708),
             Vector3::zeros(),
             Vector3::zeros(),
         ),
-        // Upside down from 1.5 m across the rail.
+        // Upside down across the rail, its top 1.5 m up.
         (
             "dropped on its roof across the rail",
-            Vector3::new(-30.0, 1.5 + 1.05, 0.0),
+            Vector3::new(-30.0, 1.5 + hi.y, across),
             yaw_q(1.5708) * roll_q(3.1416),
             Vector3::zeros(),
             Vector3::zeros(),

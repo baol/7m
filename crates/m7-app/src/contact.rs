@@ -32,7 +32,9 @@ pub struct CarShape {
     /// lower edge in `piece_y`, as for the world contacts, which use the vertical extents
     /// only. On a wheel corner it is its own lower edge.
     pub pieces: [(f64, f64, f64, f64, f64); 5],
-    /// Each box's lower and upper edge, the ground at 0.
+    /// Each box's lower and upper edge. 0 is the ground under the tyres that the car's file is
+    /// drawn with. A larger tyre lifts the car, and this frame with it, so its corner reaches
+    /// below 0, down to the ground that it stands on.
     pub piece_y: [(f64, f64); 5],
 }
 

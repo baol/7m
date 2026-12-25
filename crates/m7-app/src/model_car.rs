@@ -29,7 +29,6 @@ use crate::cars::{CarCamera, CarKind};
 use crate::contact::CarShape;
 use crate::figure::{Figure, Posed};
 use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};
-use crate::glb::axes;
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, MaterialIs, WHEELS};
 use crate::model_extras::{self as extras, Glass};
@@ -1274,6 +1273,8 @@ impl DrivenCar {
             false => car_view::spawn_links,
         };
         links(commands, root, sim_car, meshes, materials, body);
+        #[cfg(test)]
+        commands.entity(root).insert(car_view::OwnFrame(offset));
     }
 }
 
@@ -1288,7 +1289,7 @@ mod tests {
     use crate::figure::tests as figure_tests;
     use crate::figure::{self, Dressed};
     use crate::figure_contract::End;
-    use crate::glb;
+    use crate::glb::{self, axes};
     use crate::model_export::driven_scene;
     use crate::model_extras::{DIAL_DEG, DIAL_VALUES, GATE, SEE_THROUGH};
     use crate::models::{linear, read};
@@ -1577,7 +1578,7 @@ mod tests {
             let n = kind.key();
             let s = driven_scene(kind);
             let mut app = from_file(kind, &s, paint);
-            let offset = car_view::assets_of(app.world()).offset;
+            let offset = car_view::own_frame_of(app.world());
             let w = app.world_mut();
             type Face = ([Vec3; 3], [f32; 4]);
             let faces = |m: &Mesh, place: &dyn Fn([f32; 3]) -> Vec3| -> Vec<Face> {
@@ -1678,7 +1679,7 @@ mod tests {
             let (_, w) = all.iter().find(|(k, _)| k.contains("wheel 0")).unwrap();
             let pos = &w[0].mesh.as_ref().unwrap().pos;
             let drawn = pos.iter().map(|p| p[0].hypot(p[1])).fold(0.0, f32::max);
-            let offset = car_view::assets_of(app.world()).offset;
+            let offset = car_view::own_frame_of(app.world());
             let w = app.world_mut();
             let car = &w.resource::<SimRes>().0.cars[0].car;
             let tyre = car.params().tyre_front.radius as f32;
@@ -3545,7 +3546,7 @@ mod tests {
         );
 
         // Each piece where the rule has it, in the model's frame on the chassis.
-        let offset = car_view::assets_of(app.world()).offset;
+        let offset = car_view::own_frame_of(app.world());
         let w = app.world_mut();
         let mut q = w.query_filtered::<&Transform, (With<BodyPart>, With<ChildOf>)>();
         let all: Vec<Vec3> = q.iter(w).map(|t| t.translation).collect();

@@ -771,7 +771,8 @@ mod tests {
     #[test]
     fn the_games_cars_have_their_files_outlines() {
         eprintln!(
-            "[mm] car, tyres: piece: rear, nose, left, right, lower, upper; front lower edge"
+            "[mm] car, tyres: piece: rear, nose, left, right, lower, upper; front lower edge \
+             (0: the ground under the tyres its file is drawn with; larger ones reach below it)"
         );
         for k in CarKind::ALL {
             let contract = crate::model_contract::driven(k);
