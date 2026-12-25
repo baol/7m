@@ -882,8 +882,16 @@ mod tests {
                 let c = [at[0] + f(37), at[1] + f(53)];
                 let shape = match i % 3 {
                     0 => Shape::Circle { c, r: 0.3 },
-                    1 => Shape::Aabb { c, half: [2.0, 9.0] },
-                    _ => Shape::Segment { a: c, b: [c[0] + f(17), c[1] + f(29)], r: 0.2, y: [0.0, 1.0] },
+                    1 => Shape::Aabb {
+                        c,
+                        half: [2.0, 9.0],
+                    },
+                    _ => Shape::Segment {
+                        a: c,
+                        b: [c[0] + f(17), c[1] + f(29)],
+                        r: 0.2,
+                        y: [0.0, 1.0],
+                    },
                 };
                 Obstacle { shape, ..model }
             })
@@ -900,7 +908,11 @@ mod tests {
         let near = grown.cells.len();
         all.extend(some_obstacles([-150_000.0, 120_000.0]));
         grown.add(&all);
-        assert!(grown.cells.len() <= 3 * near, "{} squares, {near} for one place", grown.cells.len());
+        assert!(
+            grown.cells.len() <= 3 * near,
+            "{} squares, {near} for one place",
+            grown.cells.len()
+        );
         let whole = ObstacleGrid::build(&all);
         for at in [[0.0, 0.0], [-150_000.0, 120_000.0]] {
             for i in -30..=30 {
@@ -914,8 +926,14 @@ mod tests {
                         .collect();
                     for g in [&grown, &whole] {
                         let got = g.query(p[0], p[1]);
-                        assert!(got.windows(2).all(|w| w[0] < w[1]), "out of order at {p:?}: {got:?}");
-                        assert!(touching.iter().all(|o| got.contains(o)), "{p:?}: {got:?} lacks one of {touching:?}");
+                        assert!(
+                            got.windows(2).all(|w| w[0] < w[1]),
+                            "out of order at {p:?}: {got:?}"
+                        );
+                        assert!(
+                            touching.iter().all(|o| got.contains(o)),
+                            "{p:?}: {got:?} lacks one of {touching:?}"
+                        );
                     }
                 }
             }

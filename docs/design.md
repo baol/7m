@@ -4738,7 +4738,8 @@ reach of the side roads).
   times (shallow-angle contours stepped by two to four cells).
 - **Contacts.** Guard rails, barriers, walls (retaining, free-standing, parapets, bores)
   and buildings are `Shape::Segment` obstacles with a height range in the app's contact
-  (`contact::resolve`; 16 m cells for the broad phase, only those with an obstacle held). Rails span the W-beam, 0.45-0.80
+  (`contact::resolve`; 16 m cells for the broad phase, only those with an obstacle held).
+  Rails span the W-beam, 0.45-0.80
   m above the road (`layout::RAIL_BEAM`; was -0.5..+1.0 m), concrete barriers -0.5..+1.3
   m. Kinds: scene rails are `Rail` (compliant), scene barriers `Barrier`, walls and
   buildings `Wall` (rigid); the lot's poles, shrubs, parked cars and perimeter walls use
