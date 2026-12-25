@@ -1481,10 +1481,12 @@ accumulator at 1 kHz independent of the frame rate.
 external force, a suspension linkage beyond its kinematic limit, where its pose solve has
 no solution or its Jacobian is singular, a singular force balance) is refused: the state
 stays as it was before it, `Car::fault()` says why and the car stays frozen until it is
-reset. The app then shows "physics fault (...) - press R to reset", logs the last good
+reset. The app then shows "physics fault (...) - press R to reset here, Cmd+R to go back
+to the start" (the keys as bound; Ctrl+R off the Mac; R alone leaves a car fallen into the
+sea on the seabed), logs the last good
 state once to stderr (position, velocity, attitude, wheel travel, contacts, crush) and
 counts it (`SimCar::faults`; the selftest and every crash test require 0). This is a safety
-net: no known case reaches it.
+net: the one case seen so far is la Piera fallen off the lot's deck at sea.
 
 ## Tests
 

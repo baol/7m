@@ -156,6 +156,14 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
     if let Some((a, b, x0)) = FORCE.with(|c| c.get()) {
         return if x < x0 { a } else { b };
     }
+    // (On a brick's exact piece, the platform's lot: as in the lot, at the point in its own
+    // metres.)
+    if let Some([u, v]) = sim.lot_here(x, z) {
+        return match crate::training::place_at(u, v) {
+            Some(a) => of_look(Some(a.look_at(u, v))),
+            None => Feel::Rubber,
+        };
+    }
     match sim.roads() {
         Some(roads) => {
             let y = if y.is_finite() { y } else { f64::INFINITY };

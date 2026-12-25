@@ -116,7 +116,7 @@ flowchart TB
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -392,6 +392,48 @@ Points that hold the design together:
   what is left of the older special cases. The Scrub Loop has the same property by another
   route: its land and track are one height field (`field.rs`) whose triangles are both
   driven on and drawn.
+- **The lot is read from one record.** Everything the physics and the self-test read from
+  the parking lot and its places (obstacles in their order, cones, parked cars, starts,
+  paint, raised ground, the places' pieces and height fields) is one run of bytes
+  (`lot_record.rs`): tagged sections, every f64 kept as its bits. `Layout::parking_lot`
+  reads it; it is written once a run from the builders (`Layout::built_lot`,
+  `Layout::terrain_built`), and a test holds that the two give the same lot to the bit.
+  Still read from the builders' statics: the loop's and the yard's own geometry
+  (`Circuit::shared`, `TestYard::shared`) and the courses and R's spots built on them,
+  `training::place_at`, the places' looks and sounds, and the views.
+- **A brick may carry exact ground and fixed obstacles** (`lot_brick.rs`): two sections
+  of its object in the map's set, each with its placement (an offset to the frame's
+  metres, a lift for heights). `SHAP` holds its layout's version (a brick of another one
+  is refused, by name), then exact pieces (an outline, the look between its
+  shapes, a ground of raised features over a flat base and places on node lattices and
+  height fields, asked first, and the name of what the game puts on it: `lot`, the lot's
+  props list and drawing), `OBST` obstacles in their written order. Cones are loose
+  props and never a brick's: the lot's and its challenges' come from the lot's record
+  (`lot_brick::props`), placed by the placement of the piece named `lot`. Stage 4a has
+  one platform, so one piece of that name. A
+  brick read carries the sections (`Bricks::full`); `world_store` puts
+  each piece into the physics as an exact piece of `WorldTerrain`
+  (`m7_scene::world::Exact`: inside its box it answers before the tiles, in its own
+  metres, heights lifted, `flat_region` forwarded), and appends the obstacles once, one
+  block in their order (not matched by their bits against the tiles'),
+  and the props' cones, which the simulation picks up after a pump (`Sim::sync_cones`).
+  `Sim::lot_here` takes a point on the piece named `lot` back into its own metres for the
+  reset lift and the feel and sound (`training::place_at`). A pack without exact pieces
+  asks no lock for them (`WorldTerrain`'s flag). The one brick that carries them is the lot's
+  platform at sea (`7m --bake-lot`: brick 477d1ac, the sea round it, a region named
+  `lot`), its sections today's builders turned into data, its ground equal to the lot's to
+  the bit at the same point in its own metres. **The lot's picture is still drawn from the
+  program's record; the brick holds its physics**: `world::sync_lot_on_bricks` draws the
+  lot on the piece named `lot` (`spawn_lot_in`, the lot scene's own drawing under one
+  root at the piece's offset and lift, kept to the deck: by its `between`, the bare
+  deck's concrete between the places with no planting, the default, or today's grass and
+  trees), a plain box for the deck's sides and underside, and the courses' start marks.
+  The lot's timed runs go through the same placement (`course_run::OnDeck`): the courses
+  are the lot's, in its own metres, their cones from where the lot's props start
+  (`layout::LotProps`); the car is seen, put home and put on R's spots (judged on the
+  piece's ground) through it, and the ghost is kept in the lot's metres and drawn placed
+  (`Ghost::view_placed`). Not on the deck yet: the legs and the boom (4c), water
+  (stage 5).
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only
@@ -420,7 +462,17 @@ Points that hold the design together:
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
   it (`world::GRID_ANCHOR`), and a folder holds one frame per region (`world_bricks::regions`: the
   level-5 cells baked in it), each an area that G, `--at` and the globe open on the way to a
-  place of it. Each building, tree and road
+  place of it. A bake into a level-5 cell a region already holds joins that region's frame
+  (`lot_brick::frame_for`: the lot's platform baked into the coast-and-Busa pack is one
+  more brick of the Busa's region, 311 km from its origin), so the lot is baked last. `World`
+  reads a region through one directory per level-5 cell its far cells lie in
+  (`Bricks::directories`), and a globe dive goes to the region whose bricks hold the
+  place's level-11 cell (`AreaFrame::holds`), however far from its frame's origin. The sea
+  level is each level-9 header's own, as its bake gave it, collected as the directory is
+  put together (`Bricks::directory_seas`, again while a header could not be read): the sea
+  surface round the car is drawn at the highest sea of the far cells within its reach,
+  and the "out at sea" refusal reads the sea of the cells at the point
+  (`World::sea_within`), so the inland Busa has no sea though the lot's deck at sea lies in its frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
   which seeds a road's look (a building's, a wall's and a tree's come from their places on
   the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
