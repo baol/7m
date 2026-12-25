@@ -1,0 +1,18 @@
+7m world scene, scene bricks: licence of the objects in this folder (osm/)
+
+These objects are the map of the world scene of the driving game 7m
+(https://github.com/baol/7m), brick by brick: roads, railway, coastline, water, buildings,
+walls, land cover, bridges, tunnels and places, with their tags. They hold data from
+OpenStreetMap and nothing from any other source.
+
+(c) OpenStreetMap contributors. https://www.openstreetmap.org/copyright
+
+Together they are a database derived from OpenStreetMap, made available under the Open
+Database License (ODbL) 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). You may copy,
+share and adapt it as long as you keep this credit and offer any database you derive from
+it under the same licence.
+
+Modified: the lines and areas are sorted into S2 cells, each whole in every cell it
+touches; positions, tags and numbers are as OpenStreetMap has them.
+
+The game's code is under the MIT or Apache 2.0 licence; it is not part of these objects.

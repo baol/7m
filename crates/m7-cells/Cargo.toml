@@ -1,0 +1,10 @@
+[package]
+name = "m7-cells"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What every folder of 7m's scene bricks shares: S2 cells, the regional frame, the object files and their lists."
+
+[dependencies]
+# The objects' compression; already in Bevy's tree.
+miniz_oxide = "0.8"

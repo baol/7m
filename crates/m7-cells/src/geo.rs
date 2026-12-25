@@ -267,7 +267,7 @@ impl Tangent {
 }
 
 /// Where a scene's metres lie on the earth, as the scene file records it
-/// ([`crate::world::georef`]): what turns a place of the scene into latitude and longitude.
+/// (`m7_scene::world::georef`): what turns a place of the scene into latitude and longitude.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Georef {
     /// UTM grid metres about the scene's origin (a scene without a world frame): x = E - E0,

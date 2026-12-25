@@ -3909,9 +3909,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "m7-cells"
+version = "0.3.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "m7-mcp"
 version = "0.3.0"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "m7-osm"
+version = "0.3.0"
+dependencies = [
+ "m7-cells",
  "serde_json",
 ]
 
@@ -3927,6 +3942,8 @@ name = "m7-scene"
 version = "0.3.0"
 dependencies = [
  "image",
+ "m7-cells",
+ "m7-osm",
  "m7-physics",
  "miniz_oxide 0.8.9",
  "ron",

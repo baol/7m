@@ -298,33 +298,26 @@ pub fn read_osm(dir: &Path, frame: &LocalFrame) -> Result<Vec<Way>, String> {
     Ok(read_osm_all(dir, frame)?.0)
 }
 
-fn read_osm_file(p: &Path, frame: &LocalFrame) -> Result<(Vec<Way>, Vec<Node>), String> {
+/// The elements of one of the map's files, by the map's own reader (`m7_osm`).
+fn read_elements(p: &Path, water: bool) -> Result<Vec<m7_osm::Element>, String> {
     let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    m7_osm::elements_of(&v, water).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+fn local(pts: &[m7_osm::Point], frame: &LocalFrame) -> Vec<[f64; 2]> {
+    pts.iter().map(|p| p.latlon()).map(|[lat, lon]| frame.latlon_to_local(lat, lon)).collect()
+}
+
+fn read_osm_file(p: &Path, frame: &LocalFrame) -> Result<(Vec<Way>, Vec<Node>), String> {
     let mut ways = Vec::new();
     let mut nodes = Vec::new();
-    for e in v["elements"].as_array().ok_or(format!("{}: no elements", p.display()))? {
-        if e["type"] == "node" {
-            if let (Some(id), Some(lat), Some(lon)) = (e["id"].as_u64(), e["lat"].as_f64(), e["lon"].as_f64()) {
-                nodes.push(Node { id, tags: tags_of(e), p: frame.latlon_to_local(lat, lon) });
-            }
-            continue;
-        }
-        if e["type"] != "way" {
-            continue;
-        }
-        let id = e["id"].as_u64().unwrap_or(0);
-        let tags = tags_of(e);
-        let pts: Vec<[f64; 2]> = e["geometry"]
-            .as_array()
-            .map(|g| {
-                g.iter()
-                    .filter_map(|q| Some(frame.latlon_to_local(q["lat"].as_f64()?, q["lon"].as_f64()?)))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if pts.len() >= 2 {
-            ways.push(Way { id, tags, pts });
+    for e in read_elements(p, false)? {
+        let pts = local(&e.lines[0].pts, frame);
+        match e.shape {
+            m7_osm::Shape::Node => nodes.push(Node { id: e.id, tags: e.tags, p: pts[0] }),
+            m7_osm::Shape::Way => ways.push(Way { id: e.id, tags: e.tags, pts }),
+            m7_osm::Shape::Relation => {}
         }
     }
     Ok((ways, nodes))
@@ -375,35 +368,20 @@ pub fn read_water(dir: &Path, frame: &LocalFrame) -> Result<Vec<WaterArea>, Stri
     if !p.exists() {
         return Ok(Vec::new());
     }
-    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
-    let line = |g: &serde_json::Value| -> Vec<[f64; 2]> {
-        g.as_array().map(|g| g.iter().filter_map(|q| Some(frame.latlon_to_local(q["lat"].as_f64()?, q["lon"].as_f64()?))).collect()).unwrap_or_default()
-    };
     let mut out = Vec::new();
-    for e in v["elements"].as_array().ok_or(format!("{}: no elements", p.display()))? {
-        let tags = tags_of(e);
-        let tag = |k: &str| tags.iter().find(|t| t.0 == k).map(|t| t.1.clone()).unwrap_or_default();
+    for e in read_elements(&p, true)? {
+        let tag = |k: &str| e.tag(k).unwrap_or_default().to_string();
         if tag("natural") != "water" {
             continue;
         }
-        let id = e["id"].as_u64().unwrap_or(0);
-        let (outer, inner, rel) = if e["type"] == "way" {
-            (join_rings(vec![line(&e["geometry"])].into_iter().filter(|l| l.len() >= 4).collect()), Vec::new(), false)
-        } else if e["type"] == "relation" {
-            let (mut o, mut i) = (Vec::new(), Vec::new());
-            for m in e["members"].as_array().map(|m| m.as_slice()).unwrap_or(&[]) {
-                let l = line(&m["geometry"]);
-                if m["type"] == "way" && l.len() >= 2 {
-                    if m["role"] == "inner" { i.push(l) } else { o.push(l) }
-                }
-            }
-            (join_rings(o), join_rings(i), true)
-        } else {
-            continue;
+        let lines = |inner: bool| e.lines.iter().filter(|l| (l.role == "inner") == inner).map(|l| local(&l.pts, frame)).collect::<Vec<_>>();
+        let (outer, inner, rel) = match e.shape {
+            m7_osm::Shape::Way => (join_rings(lines(false).into_iter().filter(|l| l.len() >= 4).collect()), Vec::new(), false),
+            m7_osm::Shape::Relation => (join_rings(lines(false)), join_rings(lines(true)), true),
+            m7_osm::Shape::Node => continue,
         };
         if !outer.is_empty() {
-            out.push((rel, WaterArea { id, name: tag("name"), kind: tag("water"), outer, inner }));
+            out.push((rel, WaterArea { id: e.id, name: tag("name"), kind: tag("water"), outer, inner }));
         }
     }
     out.sort_by_key(|(rel, w)| (*rel, w.id));
