@@ -112,6 +112,60 @@ impl Field {
         f
     }
 
+    /// The blocks as the lot's record writes them (`lot_record`), in their order: cells a
+    /// side, node heights (edges already joined), surface index per cell.
+    pub(crate) fn blocks_raw(&self) -> impl Iterator<Item = (usize, &[f64], &[u8])> + '_ {
+        self.blocks
+            .iter()
+            .map(|b| (b.n, b.h.as_slice(), b.surf.as_slice()))
+    }
+
+    /// A field from its blocks as `blocks_raw` gives them (the lot's record): the heights
+    /// are taken as they are (their edges were joined when the field was first built).
+    /// Blocks that do not fit the field (count, sizes, a cut that does not nest, a surface
+    /// index past the list) are an error.
+    pub(crate) fn from_raw(
+        origin: [f64; 2],
+        nx: usize,
+        nz: usize,
+        blocks: Vec<(usize, Vec<f64>, Vec<u8>)>,
+        surfaces: Vec<Surface>,
+    ) -> Result<Field, String> {
+        if nx == 0 || nz == 0 || nx.checked_mul(nz) != Some(blocks.len()) {
+            return Err(format!(
+                "{} blocks for a field of {nx} x {nz}",
+                blocks.len()
+            ));
+        }
+        let blocks = blocks
+            .into_iter()
+            .enumerate()
+            .map(|(j, (n, h, surf))| {
+                if n == 0 || FINEST % n != 0 {
+                    return Err(format!("block {j}: {n} cells do not nest in {FINEST}"));
+                }
+                if h.len() != (n + 1) * (n + 1) || surf.len() != n * n {
+                    return Err(format!(
+                        "block {j}: {} heights and {} surfaces for {n} cells a side",
+                        h.len(),
+                        surf.len()
+                    ));
+                }
+                if let Some(s) = surf.iter().find(|&&s| s as usize >= surfaces.len()) {
+                    return Err(format!("block {j}: surface {s} of {}", surfaces.len()));
+                }
+                Ok(Block { n, h, surf })
+            })
+            .collect::<Result<Vec<Block>, String>>()?;
+        Ok(Field {
+            origin,
+            nx,
+            nz,
+            blocks,
+            surfaces,
+        })
+    }
+
     /// Finer blocks' edge nodes onto their coarser neighbours' edge lines.
     fn join_edges(&mut self) {
         let nz = self.nz;

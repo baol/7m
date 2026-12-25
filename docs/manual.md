@@ -1200,8 +1200,8 @@ itself once it is read. In the world scene G goes from place to place instead of
 scene to scene: to the next town, village or challenge start whose ground is baked,
 always in the same order, each beside the last on the map where it can be, and its name
 shows for three seconds. With several scenes in one folder or zip (the coast road and
-the Busa, say) G goes through the places of them all, and `--at` takes their names. Going from one of the scenes to another, the game stands still for a moment (a few seconds on a slow machine): the screen names the place and says it is loading the ground. The place becomes the car's start (the restart key comes back to
-it). The first G goes on from the place nearest the car, a later one from the place G
+the Busa, say) G goes through the places of them all, and `--at` takes their names. Going from one of the scenes to another, the game stands still for a moment (a few seconds on a slow machine): the screen names the place and says it is loading the ground. The place becomes the car's start (back to the start, Cmd-R / Ctrl-R, comes
+back to it). The first G goes on from the place nearest the car, a later one from the place G
 brought you to, wherever you have driven since. To leave the world scene, choose another
 in the touch menu, press **Go** in the records pane, or start the game again. Hamlets are
 not on G's way; the globe and `--at` reach them. The challenges' start boxes and flags
@@ -1211,6 +1211,20 @@ there yet: timed runs. The road and kilometre readout and
 ones do not list the roads' stations: there a name goes to the road nearest the place).
 Bricks that list their places also take the challenges' names, and a name whose own ground
 is not baked is not known.
+The parking lot, with the training area, the Scrub Loop and the Test Yard, also stands in
+the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
+bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)).
+G stops there as `lot`, `--at` takes the lot's own start names (`gravel`, `circuit`,
+`yard-slalom`, ...), and **Go** on the Scrub Loop or the Test Yard in the records pane puts
+the car in its start box on the deck, from anywhere in the world scene. Between the places
+the deck is bare concrete, with no grass or trees (nothing there was ever solid). It
+drives, sounds and hits as the lot scene does, and its timed runs are the lot's: the
+Scrub Loop and the Test Yard start from their boxes as on the lot (their flags, START
+boards and the minimap's dots stand there), R puts the car on the same safe spots, the
+best times are the same records, and a ghost of the lot drives on the deck and back. The
+deck has no rail at its edge: a car that leaves it falls to the seabed, and back to the
+start (Cmd-R / Ctrl-R; Backspace in the browser) brings it back to its start, the place
+G or `--at` brought it to. R there only puts it on its wheels on the seabed.
 With `--at` the game
 waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
 the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the

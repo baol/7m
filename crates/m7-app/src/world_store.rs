@@ -73,8 +73,12 @@ enum Job {
     Tile(Cell, u64),
 }
 
-/// A tile read, with its obstacles and their bits (made on the loader thread).
-type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>);
+/// A tile read, with its obstacles and their bits (made on the loader thread), and its
+/// brick's exact ground and fixed obstacles (`lot_brick`) when it carries them.
+type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>);
+
+/// A brick's exact ground and fixed obstacles, by its cell's id.
+type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
 
 enum Done {
     Mid(Cell, Result<Arc<MeshObject>, String>),
@@ -91,6 +95,11 @@ struct Index {
     failed: HashMap<(u8, u32, u32), Failed>,
     /// Obstacles added so far (their bits), so a wall whole in several tiles is added once.
     obstacles: HashSet<Vec<u64>>,
+    /// The bricks whose own obstacles (`lot_brick`) are in the layout.
+    placed_added: HashSet<u64>,
+    /// The names of the pieces whose props are in the layout (`lot_brick::LOT`): each
+    /// name's once.
+    props_on: HashSet<String>,
     /// The places kept at the last look round (the car's).
     last: Vec<[f64; 2]>,
 }
@@ -133,6 +142,24 @@ impl AreaFrame {
     }
 }
 
+/// A region's seas as a `World` keeps them: each level-9 cell's whose header was read
+/// (`world_bricks::Seas`), from the directory put together when the world was opened;
+/// when a header could not be read, put together again every `RETRY_EVERY`.
+struct SeaCells {
+    region: Arc<crate::world_bricks::Bricks>,
+    cells: HashMap<u64, f64>,
+    whole: bool,
+    /// When they are put together again [s since the world was opened].
+    next: f64,
+}
+
+impl SeaCells {
+    fn take(&mut self, (_, seas, whole): (Arc<Scene>, crate::world_bricks::Seas, bool), now: f64) {
+        self.cells = seas.iter().map(|(c, sea)| (c.id(), *sea)).collect();
+        (self.whole, self.next) = (whole, now + RETRY_EVERY);
+    }
+}
+
 pub struct World {
     /// The version folder.
     pub root: PathBuf,
@@ -145,6 +172,8 @@ pub struct World {
     pub directory: Scene,
     pub frame: S2Frame,
     pub face: u8,
+    /// Of a folder of scene bricks: the sea of each level-9 cell's header (`sea_within`). None for format v10, whose directory's sea is the area's.
+    seas: Option<Mutex<SeaCells>>,
     pub terrain: Arc<WorldTerrain>,
     /// The far objects of every directory (a few dozen; each lists its mids).
     pub fars: Vec<Arc<MeshObject>>,
@@ -157,6 +186,10 @@ pub struct World {
     opened: std::time::Instant,
     /// The pause after a number of failures [s] (`retry_wait`; the tests' shorter).
     retry: fn(u32) -> f64,
+    /// The bricks read that carry their own ground and fixed obstacles (`lot_brick`): kept
+    /// once read (their pieces are in `terrain`; their obstacles, and the props placed on
+    /// their pieces, stay in the layout, so their indexes hold).
+    placed: Mutex<std::collections::BTreeMap<u64, Arc<crate::lot_brick::Placed>>>,
 }
 
 /// Scene bricks: a part per felt tile in memory; the places and the routes' outlines are
@@ -210,9 +243,36 @@ fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObj
     Ok(Arc::new(o))
 }
 
-fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
+/// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
+/// carries them, from the same reading of the brick (an error in them is logged, and the
+/// tile kept; said once per brick, not for each of its tiles).
+fn read_tile_with(
+    read: &Reader,
+    root: &Path,
+    c: Cell,
+    sum: u64,
+) -> Result<(Arc<Tile>, Option<Brickwide>), String> {
+    let mut placed = None;
     let t = match crate::world_bricks::of(root, c) {
-        Some(b) => b?.tile(c)?,
+        Some(b) => {
+            let b = b?;
+            let t = b.tile(c)?;
+            let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
+            match b.full(brick) {
+                Ok(f) => placed = f.placed.clone().map(|p| (brick.id(), p)),
+                Err(e) => {
+                    static SAID: Mutex<std::collections::BTreeSet<u64>> =
+                        Mutex::new(std::collections::BTreeSet::new());
+                    if SAID.lock().unwrap().insert(brick.id()) {
+                        bevy::log::warn!(
+                            "brick {}: its exact ground and obstacles not read: {e}",
+                            brick.token()
+                        );
+                    }
+                }
+            }
+            t
+        }
         None => {
             let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
             let b = read(root, &rel)?;
@@ -226,7 +286,7 @@ fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>,
     if let Some(&k) = ROUGHNESS.get() {
         t.terrain.set_roughness(k);
     }
-    Ok(Arc::new(t))
+    Ok((Arc::new(t), placed))
 }
 
 /// An obstacle's bits (equal obstacles from two tiles are one).
@@ -239,6 +299,7 @@ pub(crate) fn bits(o: &Obstacle) -> Vec<u64> {
     }
     v
 }
+
 
 /// A tile's obstacles: its walls, buildings, rails and barriers (`Layout::road`) and its
 /// parked vehicles.
@@ -316,6 +377,13 @@ impl World {
                 fars.push(Arc::new(o?));
             }
         }
+        // (the seas of the directory just put together, not read again)
+        let seas = crate::world_bricks::area(&root, &area).map(|region| {
+            let made = region.directory_seas(false);
+            let mut s = SeaCells { region, cells: HashMap::new(), whole: false, next: 0.0 };
+            s.take(made, 0.0);
+            Mutex::new(s)
+        });
         let (jtx, jrx) = channel::<Job>();
         let (dtx, drx) = channel::<Done>();
         let jrx = Arc::new(Mutex::new(jrx));
@@ -328,9 +396,9 @@ impl World {
                 };
                 let d = match job {
                     Job::Mid(c, s) => Done::Mid(c, read_mid(&read, &root, c, s)),
-                    Job::Tile(c, s) => Done::Tile(c, read_tile(&read, &root, c, s).map(|t| {
+                    Job::Tile(c, s) => Done::Tile(c, read_tile_with(&read, &root, c, s).map(|(t, b)| {
                         let o = tile_obstacles(&t).into_iter().map(|o| (bits(&o), o)).collect();
-                        (t, o)
+                        (t, o, b)
                     })),
                 };
                 if dtx.send(d).is_err() {
@@ -345,6 +413,7 @@ impl World {
             directory,
             frame,
             face,
+            seas,
             terrain: Arc::new(WorldTerrain::new(frame)),
             fars,
             mids: RwLock::new(HashMap::new()),
@@ -353,6 +422,7 @@ impl World {
             done: Mutex::new(drx),
             opened: std::time::Instant::now(),
             retry,
+            placed: Mutex::new(Default::default()),
         };
         // The ground round the start, read now (in parallel).
         let s = [start[0], start[1]];
@@ -363,9 +433,13 @@ impl World {
             w.mids.write().unwrap().insert((c.i, c.j), r?);
         }
         let tiles = w.wanted_tiles(s);
-        let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&(c, sum)| sc.spawn(move || (c, read_tile(read, root, c, sum)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
-        for (_, r) in got {
-            w.terrain.insert(r?);
+        let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&(c, sum)| sc.spawn(move || read_tile_with(read, root, c, sum))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
+        for r in got {
+            let (t, b) = r?;
+            w.terrain.insert(t);
+            if let Some(b) = b {
+                w.keep_placed(b);
+            }
         }
         bevy::log::info!(
             "world {} ({}): {} directories, {} far objects, {} mid and {} tiles round the start read in {:.2} s",
@@ -378,6 +452,29 @@ impl World {
             t0.elapsed().as_secs_f64()
         );
         Ok(w)
+    }
+
+    /// The seas of the region's level-9 cells (put together again first when a header
+    /// could not be read and it is time to try again); None for format v10.
+    fn sea_cells(&self) -> Option<std::sync::MutexGuard<'_, SeaCells>> {
+        let mut s = self.seas.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
+        let now = self.now();
+        if !s.whole && now >= s.next {
+            let made = s.region.directory_seas(true);
+            s.take(made, now);
+        }
+        Some(s)
+    }
+
+    /// The sea level within `reach` of `p` [m]: the highest of the seas of the level-9
+    /// cells there (each header's own), None where none has one. Format v10: the
+    /// directory's, everywhere.
+    pub fn sea_within(&self, p: [f64; 2], reach: f64) -> Option<f64> {
+        let Some(s) = self.sea_cells() else {
+            return self.directory.has_sea().then_some(self.directory.sea_level);
+        };
+        let sea = |(&id, &level): (&u64, &f64)| Cell::from_id(id).filter(|c| level > m7_scene::format::NO_SEA + 1.0 && dist_to(&self.frame, *c, p) <= reach).map(|_| level);
+        s.cells.iter().filter_map(sea).max_by(f64::total_cmp)
     }
 
     /// The mid cells within `MID_WANT` of `p` that a far object lists, with their checksums.
@@ -426,12 +523,96 @@ impl World {
         n
     }
 
+    /// The lot's exact piece the props `lp` were put by (its brick's piece named
+    /// `lot_brick::LOT`), with its terrain: what `world::sync_lot_on_bricks` draws the lot
+    /// on and the runs drive it by, the same placement as the props'.
+    pub fn lot_piece(
+        &self,
+        lp: &crate::layout::LotProps,
+    ) -> Option<(crate::lot_brick::Piece, Arc<crate::training::LotTerrain>)> {
+        let kept = self.placed.lock().unwrap();
+        kept.get(&lp.brick)?
+            .pieces
+            .iter()
+            .find(|(p, _)| p.name == crate::lot_brick::LOT)
+            .cloned()
+    }
+
+    /// A brick's own ground and fixed obstacles, read: kept, and its exact pieces put in the
+    /// physics (once).
+    fn keep_placed(&self, (id, p): Brickwide) {
+        let mut kept = self.placed.lock().unwrap();
+        if kept.contains_key(&id) {
+            return;
+        }
+        for e in p.exact(id) {
+            self.terrain.set_exact(e);
+        }
+        kept.insert(id, p);
+    }
+
+    /// The obstacles of the bricks kept (`keep_placed`) not yet in `layout`, appended: each
+    /// brick's once, in one block in their written order (kept out of the tiles' matching
+    /// by bits: a brick's own are its own), then the props of each of its pieces named
+    /// `lot_brick::LOT` (the lot's cones and its challenges'), placed by that piece's
+    /// placement, once for the name (stage 4a has one platform).
+    fn add_placed(&self, layout: &mut Layout) -> usize {
+        let kept = self.placed.lock().unwrap();
+        let mut idx = self.index.lock().unwrap();
+        let mut n = 0;
+        for (&id, p) in kept.iter() {
+            if !idx.placed_added.insert(id) {
+                continue;
+            }
+            layout.obstacles.extend_from_slice(&p.obstacles);
+            n += p.obstacles.len();
+            for (piece, _) in &p.pieces {
+                if piece.name != crate::lot_brick::LOT || !idx.props_on.insert(piece.name.clone()) {
+                    continue;
+                }
+                // (the cones before these have their places by the rule of their own)
+                let rest = (
+                    [
+                        f64::NEG_INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::INFINITY,
+                    ],
+                    false,
+                );
+                let before = layout.cones.len();
+                layout.placed_cones.resize(before, rest);
+                let props = crate::lot_brick::props(piece.at);
+                layout.lot_props = Some(crate::layout::LotProps {
+                    brick: id,
+                    at: piece.at,
+                    first: before,
+                    own: Layout::parking_lot().lot_cones,
+                });
+                for c in props {
+                    layout.placed_cones.push((c.bounds, c.out));
+                    layout.cones.push(c.at);
+                }
+            }
+        }
+        if n > 0 {
+            layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
+        }
+        n
+    }
+
     /// The layout of the world at the start: its obstacles so far and its start.
     pub fn layout(&self) -> Layout {
-        self.index.lock().unwrap().obstacles.clear();
+        {
+            let mut idx = self.index.lock().unwrap();
+            idx.obstacles.clear();
+            idx.placed_added.clear();
+            idx.props_on.clear();
+        }
         let mut l = Layout::default();
         let obstacles = self.terrain.loaded().into_iter().filter_map(|c| self.tile(c)).flat_map(|t| tile_obstacles(&t)).map(|o| (bits(&o), o)).collect();
         self.add_obstacles(&mut l, obstacles);
+        self.add_placed(&mut l);
         let s = self.directory.start;
         l.spawn = ([s[0], s[1]], s[2]);
         l
@@ -447,6 +628,7 @@ impl World {
     /// `pump` with the ground kept round several places (a replayed car and the live one).
     pub fn pump_round(&self, ps: &[[f64; 2]], layout: &mut Layout) -> bool {
         let mut new_obstacles = Vec::new();
+        let mut new_placed = Vec::new();
         let mut changed = false;
         // (a mid object read lists tiles not known before: they are asked for at once, or a
         // car standing still where no mid was in memory would wait for them for ever)
@@ -472,10 +654,11 @@ impl World {
                     Done::Tile(c, r) => {
                         idx.tile_pending.remove(&(c.i, c.j));
                         match r {
-                            Ok((t, o)) => {
+                            Ok((t, o, b)) => {
                                 self.terrain.insert(t);
                                 idx.failed.remove(&(c.level, c.i, c.j));
                                 new_obstacles.extend(o);
+                                new_placed.extend(b);
                                 changed = true;
                             }
                             Err(e) => self.failed(&mut idx, c, e, now),
@@ -489,7 +672,10 @@ impl World {
         }
         if changed {
             let t0 = std::time::Instant::now();
-            let n = self.add_obstacles(layout, new_obstacles);
+            for b in new_placed {
+                self.keep_placed(b);
+            }
+            let n = self.add_obstacles(layout, new_obstacles) + self.add_placed(layout);
             bevy::log::info!("world: {} tiles in memory; {n} obstacles added ({} in all) in {:.1} ms", self.terrain.loaded().len(), layout.obstacles.len(), t0.elapsed().as_secs_f64() * 1e3);
         }
         // A look round every 25 m.
@@ -657,17 +843,22 @@ pub fn dist_to(f: &S2Frame, c: Cell, p: [f64; 2]) -> f64 {
 
 /// The area a world opens in when none is asked for: the first of
 /// `m7_scene::bake::spec::WORLD` that the folder holds, else the first by name.
+/// (The lot's platform, `lot_brick::LOT`, is a place G goes to, not a folder's start: it is
+/// the default only alone.)
 fn default_area(areas: &[AreaFrame]) -> Option<String> {
     m7_scene::bake::spec::WORLD
         .iter()
         .find(|w| areas.iter().any(|a| a.name == w.name))
         .map(|w| w.name.to_string())
-        .or_else(|| areas.first().map(|a| a.name.clone()))
+        .or_else(|| {
+            areas
+                .iter()
+                .find(|a| a.name != crate::lot_brick::LOT)
+                .or(areas.first())
+                .map(|a| a.name.clone())
+        })
 }
 
-/// The world's area `area` (None: the one open last, else the default area). The last
-/// opened is kept: asked again, the same; another area is opened anew (and the one before
-/// let go once nothing holds it).
 /// A folder's directories, every area's parts (area, scene), and every area's frame,
 /// sorted by name. Listed in a baked folder; of a download, which cannot be listed, found
 /// through its index or from the places known to be in the world (`world_fetch`).
@@ -676,7 +867,7 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
     if let Some(r) = crate::world_bricks::regions(folder) {
         let r = r?;
         let areas = r.iter().map(|b| AreaFrame { name: b.area.clone(), frame: b.frame, bricks: Some(Arc::new(b.brick_cells())) }).collect();
-        return Ok((r.iter().map(|b| (b.area.clone(), (*b.directory()).clone())).collect(), areas));
+        return Ok((r.iter().flat_map(|b| b.directories().into_iter().map(|d| (b.area.clone(), d))).collect(), areas));
     }
     let root = folder.to_path_buf();
     let dir_level = crate::world_bake::DIR_LEVEL;
@@ -719,6 +910,9 @@ pub static ROUGHNESS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 /// The world opened last.
 static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
 
+/// The world's area `area` (None: the one open last, else the default area). The last
+/// opened is kept: asked again, the same; another area is opened anew (and the one before
+/// let go once nothing holds it).
 pub fn world(area: Option<&str>) -> Result<Arc<World>, String> {
     let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(open) = w.as_ref().filter(|o| area.is_none_or(|a| a == o.area)) {

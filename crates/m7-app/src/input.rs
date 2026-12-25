@@ -234,16 +234,31 @@ pub(crate) fn gather_input(
     ),
     // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
     mut steer_held: Local<i8>,
+    // (The frames gathered so far, for `--keys`.)
+    mut frame_no: Local<u64>,
 ) {
     let asked = seat.begin_frame();
     // Flick steering switch (Controller tab, `controls.json`).
     asked.flick = wheel.settings.flick_steer;
     // Paused (replaying): `act` holds still what would move the live car.
     asked.live = !flags.paused;
+    // A tool run's presses (`--keys`), as if their keys were pressed in this frame (put
+    // with the keyboard's, below).
+    *frame_no += 1;
+    let mut scripted = crate::controls::function::FunctionSet::default();
+    for &(at, f) in SCRIPTED.get().map_or(&[][..], |v| &v[..]) {
+        scripted.insert_if(f, at == *frame_no);
+    }
+    let said = |how: &str| {
+        for f in scripted.iter() {
+            info!("--keys: {} {how} at frame {}", f.def().key, *frame_no);
+        }
+    };
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
     if flags.frozen {
         let _ = wheel.poll();
+        said("dropped (the game holds the keys)");
         return;
     }
     // "Who's driving?" has every key and button (as note mode): no driving, no Esc quit,
@@ -253,17 +268,21 @@ pub(crate) fn gather_input(
         let wi = wheel.poll();
         let picks = crate::name_prompt::wheel_picks(&wi, &mut steer_held);
         prompt.queue(picks);
+        said("dropped (the game holds the keys)");
         return;
     }
     // The records pane and the quit card have them too (their own systems read the
     // controller and the keys).
     if pane.is_open() || quit.open {
         let _ = wheel.poll();
+        said("dropped (the game holds the keys)");
         return;
     }
     if flags.autodrive {
         asked.raw = autodrive(&mut sim.0);
         asked.from = Source::default();
+        asked.pressed = scripted;
+        said("pressed");
         return;
     }
     // While a drawer text field has the keyboard (or the Keyboard tab is waiting for a key),
@@ -303,7 +322,8 @@ pub(crate) fn gather_input(
     };
 
     asked.held = read.held;
-    asked.pressed = read.pressed;
+    asked.pressed = read.pressed.union(scripted);
+    said("pressed");
     // (Fixed keys.)
     asked
         .pressed
@@ -519,7 +539,7 @@ pub(crate) fn act(
     if pressed(Function::Reset) && live {
         // On the Scrub Loop or the Test Yard: to a safe spot nearby (`course_run`).
         let c = sim.0.cars[0].car.cg_position();
-        if sim.0.in_lot() && crate::course_run::in_a_place([c.x, c.z]) {
+        if sim.0.lot_point(c.x, c.z).is_some_and(crate::course_run::in_a_place) {
             reset_ask.0 = true;
         } else {
             sim.0.reset_in_place(0);
@@ -557,10 +577,15 @@ pub(crate) fn act(
     if pressed(Function::NextScene) && live {
         let said = match next_scene(&mut sim.0, &runs, &mut going) {
             Ok(None) => None,
-            Ok(Some(place)) => Some((crate::hud::ascii(&place), 3.0)),
-            Err(e) => Some((e, 6.0)),
+            Ok(Some(place)) => Some((crate::hud::ascii(&place), 3.0, false)),
+            Err(e) => Some((e, 6.0, true)),
         };
-        if let Some((text, seconds)) = said {
+        if let Some((text, seconds, failed)) = said {
+            if failed {
+                warn!("G: {text}");
+            } else {
+                info!("G: {text}");
+            }
             scene_msg.toast(text, scene_msg_now(&time) + seconds);
         }
     }
@@ -776,6 +801,35 @@ fn autodrive_street(roads: &dyn Roads, p: [f64; 2], read: bool) -> Option<Stretc
     let o = on(Which::Named(full))?;
     *kept = Some(o.whole().id);
     Some(o)
+}
+
+/// The presses of `--keys`: (frame, function), set once at the start.
+static SCRIPTED: std::sync::OnceLock<Vec<(u64, Function)>> = std::sync::OnceLock::new();
+
+/// `--keys FRAME:FUNCTION,...`: the functions (by their names in files, `next_scene`,
+/// `back_to_start`, ...) pressed in those frames of the run (counted from its first), as
+/// a key of theirs would press them.
+pub fn keys_of(spec: &str) -> Result<Vec<(u64, Function)>, String> {
+    spec.split(',')
+        .map(|one| {
+            let (at, name) = one
+                .trim()
+                .split_once(':')
+                .ok_or(format!("{one}: not FRAME:FUNCTION"))?;
+            let at: u64 = at
+                .trim()
+                .parse()
+                .map_err(|_| format!("{one}: {at} is not a frame number"))?;
+            let f = Function::from_key(name.trim()).ok_or(format!("{one}: no function {name}"))?;
+            Ok((at, f))
+        })
+        .collect()
+}
+
+/// Sets the presses of `--keys` (`keys_of`).
+pub fn set_keys(spec: &str) -> Result<(), String> {
+    let _ = SCRIPTED.set(keys_of(spec)?);
+    Ok(())
 }
 
 pub fn set_autodrive_kmh(kmh: f64) {
@@ -1090,6 +1144,19 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
 
 #[cfg(test)]
 mod tests {
+    /// `--keys`: frames and the functions' names in files; a wrong one is said.
+    #[test]
+    fn keys_are_frames_and_function_names() {
+        use crate::controls::Function;
+        assert_eq!(
+            super::keys_of("300:next_scene, 900:back_to_start").unwrap(),
+            vec![(300, Function::NextScene), (900, Function::BackToStart)]
+        );
+        for bad in ["300", "x:next_scene", "300:no_such", ""] {
+            assert!(super::keys_of(bad).is_err(), "{bad}");
+        }
+    }
+
     use crate::scene::SceneId;
 
     /// One frame's input: the devices read, then what was asked for done.

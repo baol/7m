@@ -142,6 +142,10 @@ fn not_negative(v: &str) -> Result<(), String> {
         _ => Err(format!("'{v}' is not a number of 0 or more")),
     }
 }
+/// `--keys`: frames and functions (`input::keys_of`).
+fn keys(v: &str) -> Result<(), String> {
+    crate::input::keys_of(v).map(|_| ())
+}
 fn whole(v: &str) -> Result<(), String> {
     v.parse::<u32>()
         .map(|_| ())
@@ -919,6 +923,21 @@ pub static OPTIONS: &[Opt] = &[
         example: "--screenshot out.png --frames 600",
     },
     Opt {
+        name: "--keys",
+        short: None,
+        takes: Takes::Value("FRAME:FUNCTION,..."),
+        group: Group::Shots,
+        about: "Press these functions in these frames of the run (counted from its first), as\n\
+                their keys would: the names of the keyboard file (next_scene, back_to_start,\n\
+                camera, ...). One-shot functions only: a held one (the throttle, the\n\
+                brake) does nothing. For picture runs that go somewhere first.",
+        values: none,
+        default: "",
+        needs: None,
+        check: keys,
+        example: "--keys 300:next_scene,900:next_scene --frames 1500",
+    },
+    Opt {
         name: "--autodrive",
         short: None,
         takes: Takes::Nothing,
@@ -1246,6 +1265,22 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-world world-busa.m7scene --bake-out tiles",
     },
     Opt {
+        name: "--bake-lot",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Tools,
+        about: "Bake the lot's platform at sea: brick 477d1ac of the northern Adriatic, the sea\n\
+                round it and the lot on a deck 90 m up, as a region of scene bricks under\n\
+                DIR/v11/ (--bake-out): an empty folder makes a pack of its own, a world folder\n\
+                takes it beside its areas (area lot), or into the region that already holds\n\
+                bricks in its level-5 cell, in that region's frame. No window.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--bake-lot --bake-out world",
+    },
+    Opt {
         name: "--bake-top",
         short: None,
         takes: Takes::Value("DIR"),
@@ -1280,10 +1315,11 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("DIR"),
         group: Group::Tools,
         about: "Where --bake-world writes the objects: under DIR/v10/, the folder of the map\n\
-                format (one area a folder; --merge-world puts areas together).",
+                format (one area a folder; --merge-world puts areas together); --bake-lot\n\
+                its region, under DIR/v11/.",
         values: none,
         default: "world-out",
-        needs: Some("--bake-world"),
+        needs: Some("--bake-world or --bake-lot"),
         check: any,
         example: "--bake-world world-busa.m7scene --bake-out tiles",
     },
@@ -1877,7 +1913,8 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
     for name in &seen {
         let o = find(name).expect("seen options are known");
         if let Some(need) = o.needs {
-            if !seen.contains(&need) {
+            // (one of several: "--a or --b")
+            if !need.split(" or ").any(|n| seen.contains(&n)) {
                 return Err(Wrong(format!("{} only works with {need}", o.name)));
             }
         }
