@@ -947,6 +947,7 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     }
     runs.built = Some(key);
     runs.deck = None;
+    runs.landing = None;
     runs.run = None;
     runs.was_on = None;
     runs.note = None;
@@ -1058,7 +1059,7 @@ pub fn no_run_text(e: &crate::challenge_list::Entry) -> String {
 /// Why the drawer's Go to `e` is not offered (None: it is). In a world of bricks Go stays
 /// in the world, a scene file is never opened from it: the challenge's course must be
 /// built there (the lot's on its deck, from anywhere in a world with the lot; the coast
-/// run's in the region that holds it, which Go opens: `run_region`). On a scene
+/// run's in the region that holds it, which Go opens: `region_of`). On a scene
 /// file the entry's own ground open asks the same; another scene's is opened by Go when
 /// opening it builds the course (`scene_of`), the lot scene's places and the coast run's
 /// road as today. A timed run holding the scene is `go`'s to say (`scene_held`).

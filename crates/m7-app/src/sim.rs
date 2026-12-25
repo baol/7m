@@ -72,6 +72,9 @@ pub struct Sim {
     /// since when it waits. Any other move of the car drops it (`place`,
     /// `teleport_level`).
     pub world_place: Option<(String, Goal, bevy::platform::time::Instant)>,
+    /// The world scene: another region was opened and player 1's car is not put down in it
+    /// yet: where it stands is in the metres of the region it left.
+    pub world_left: bool,
     /// Where G last went in a scene of bricks (`globe_jump::go_to`).
     pub went: Option<crate::globe_jump::Went>,
     /// How long a place asked for waits for the bricks the nearest road is looked for in
@@ -185,6 +188,7 @@ impl Sim {
             world_hold: false,
             world_note: None,
             world_place: None,
+            world_left: false,
             went: None,
             world_give_up: crate::globe_jump::GIVE_UP,
             world_said: None,
@@ -274,6 +278,7 @@ impl Sim {
         }
         self.scene = id;
         self.world_place = None;
+        self.world_left = id == SceneId::World;
         self.world_said = None;
         self.take_in_hint_cones();
         self.changes.clear();
@@ -419,8 +424,29 @@ impl Sim {
     /// right-hand lane facing the way of travel closest to YAW_DEG, unless `,free`), at a
     /// station of the route or a place on a road scene (`place_at`), or at one of the
     /// scene's named start points (`Layout::starts`). Returns what was done, or why not
-    /// with the names this scene knows.
+    /// with the names this scene knows: the car then stays where it was, or goes to the
+    /// start of a region just opened (`off_the_left_region`).
     pub fn place(&mut self, i: usize, at: &str) -> Result<String, String> {
+        let put = self.place_or_not(i, at);
+        if i == 0 && put.is_err() {
+            self.off_the_left_region();
+        }
+        put
+    }
+
+    /// Player 1's car to the region's own start, if it still stands in the metres of the
+    /// region it left (`world_left`). Whether it did.
+    fn off_the_left_region(&mut self) -> bool {
+        if !self.world_left {
+            return false;
+        }
+        let here = self.scene;
+        self.cars[0].start_at.take_if(|s| s.0 == here);
+        self.reset_to_start(0);
+        true
+    }
+
+    fn place_or_not(&mut self, i: usize, at: &str) -> Result<String, String> {
         // (a place still waiting for its ground is dropped: this one is where the car goes)
         if i == 0 {
             self.world_place = None;
@@ -561,10 +587,14 @@ impl Sim {
     /// at the nearest road point instead, in the right-hand lane for the direction the car
     /// was facing (on that road's own level: a bridge deck, a tunnel floor).
     /// Nothing while player 1's car waits for its ground (`world_place`): it is on its way
-    /// to a place already, and where it still stands is the place it left.
+    /// to a place already, and where it still stands is the place it left. (Ground that has
+    /// not come in `world_give_up` may never: then the key takes the car back there, or to
+    /// the region's start if it left another region.)
     pub fn reset_in_place(&mut self, i: usize) {
-        if i == 0 && self.world_place.is_some() {
-            return;
+        if let Some((_, _, since)) = self.world_place.as_ref().filter(|_| i == 0) {
+            if since.elapsed().as_secs_f64() <= self.world_give_up || self.off_the_left_region() {
+                return;
+            }
         }
         let pose = self.cars[i].car.chassis_pose();
         let fwd = pose.rotation * Vector3::x();
@@ -768,6 +798,9 @@ impl Sim {
         } else {
             0.0
         };
+        if i == 0 {
+            self.world_left = false;
+        }
         let c = &mut self.cars[i];
         c.car.reset_near(Vector3::new(p[0], lift, p[1]), yaw, level);
         // A fresh car: no crush (bent rails stay bent), no fault.
@@ -1153,11 +1186,13 @@ impl Sim {
                 match self.put(0, &at, goal) {
                     Ok(_) => bevy::log::info!("world: the ground at {at} is read: the car is there"),
                     Err(e) => {
-                        // (the car stays where it was; the restart key goes to the area's start)
+                        // (the car stays where it was, or goes to the start of a region just
+                        // opened; the restart key goes to the area's start)
                         bevy::log::warn!("world: {at}: {e}");
                         if self.cars[0].start_at.as_ref().is_some_and(|s| s.1 == at) {
                             self.cars[0].start_at = None;
                         }
+                        self.off_the_left_region();
                         self.world_said = Some((e, bevy::platform::time::Instant::now()));
                     }
                 }

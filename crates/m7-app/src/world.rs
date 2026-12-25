@@ -3545,7 +3545,10 @@ mod tests {
                     std::env::var_os("M7_WORLD")?;
                     let mut s = crate::sim::Sim::new();
                     s.set_scene(SceneId::World).ok()?;
-                    let at = crate::road_course::here(&s)?.box_at.0;
+                    // (The world opens in the region open last, another test's.)
+                    let coast = crate::road_course::region(s.world.as_ref()?)?;
+                    s.set_world_area(&coast).ok()?;
+                    let at = crate::road_course::here(&s).expect("the coast run").box_at.0;
                     s.world.clone()?.read_round(at, &mut s.layout);
                     Some(s)
                 },

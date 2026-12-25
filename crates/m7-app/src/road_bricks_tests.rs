@@ -232,6 +232,9 @@ fn the_reset_key_puts_the_car_on_the_same_spot_on_bricks() {
     println!("{met} of {} points on the course, {worst:.4} m apart at most", points.len());
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     assert!(met * 10 > points.len() * 9, "the run's lines lie on its streets");
+    if let Some(dir) = w.root.parent() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 /// The run's life on bricks: Go puts the car in the box from far off, the run waits for the
