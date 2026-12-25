@@ -84,11 +84,10 @@ pub static DEF: CarDef = CarDef {
     options: &[CarOption {
         label: "Paint",
         role: Role::Paint,
-        // (Any colour of the palette, as the parked saloons wear them; the odd ones come
-        // with the black roof covering, `vehicles::vinyl_roof`.)
+        // (Any colour of the palette, as the parked saloons wear them.)
         choices: Choices::Palette(crate::vehicles::PALETTE.len()),
         hover: Some(
-            "the body's colour; every second one comes with a black vinyl roof, as on the parked saloons",
+            "the body's colour, any of the parked saloons'",
         ),
         wrap: true,
         default: PACIOSA_COLOUR,
@@ -105,7 +104,7 @@ pub static DEF: CarDef = CarDef {
             names: |_| options::palette_names(crate::vehicles::PALETTE.len()),
             help: FlagHelp {
                 about: "La Paciosa's paint this run, when la Paciosa is the car driven (--car paciosa, or\n\
-                        the car last chosen): every second colour comes with a black vinyl roof.",
+                        the car last chosen).",
                 default: "the paint last chosen in the drawer",
                 example: "--car paciosa --paint bronze",
             },

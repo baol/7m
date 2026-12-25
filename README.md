@@ -101,7 +101,7 @@ Six cars, switched with O (or start with `7m --car camoscio`,
 - **La Paciosa** (berlina), the saloon: a mid-1970s four-door family saloon, a 2.3 litre V6 in front, four
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
-  inside rear wheel. Sixteen paints, every second one with a black vinyl roof.
+  inside rear wheel. Sixteen paints.
 - **Il Bus**: an early-1960s forward-control bus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans

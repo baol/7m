@@ -16,6 +16,16 @@
   from its run file. The Test Yard's box is painted with the loop's wider lines (30 cm).
   A box in the world scene has its minimap dot and arrow, and its flag is lowered during a
   run there, as on the lot.
+- The cars and the parked cars are drawn from their models: every cabin has its modelled
+  steering wheel, seats, dials and lever, and the bodies their modelled shapes. The models
+  are files in the game, built from their sources in the repository (`models/build.sh`;
+  each car's `built.txt` ties its file to its scripts). A run no longer builds a car in
+  code: a model file that is refused stops the start and says which. With the models, la
+  Scheggia shows no driver figure from the seat, la Paciosa's paints no longer come with a
+  black vinyl roof, and la Peperina's livery is one colour with a white panel on each
+  door. For developers: `--models DIR` now tries a folder's files over the game's own,
+  `--models builtin` and `?models=builtin` are gone, and a parked car of a kind the game
+  drives comes from its car's file.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
   open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
@@ -191,8 +201,8 @@
   driver's views ahead and over the shoulder as cameras. `tools/blender-roundtrip.py` takes a
   file through Blender and back and says what changed (see docs/developing.md).
 - For developers: the sources of the cars modelled in Blender are in `models/`: the scripts
-  that build them, the files they start from and the style rules. The game does not read them
-  yet; `models/README.md` says how to build a car.
+  that build them, the files they start from and the style rules. `models/README.md` says how
+  to build a car.
 - For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
   is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
   for each kind that has one and paints it in every colour. A file that breaks the rules
@@ -212,9 +222,7 @@
   placed from a list of challenges, not from the scene, so a challenge can be added
   without a new scene pack, and the parked cars keep clear of every start in the list.
 - For developers: the car models' files are in the repository (`assets/models/`, checksums in
-  `packaging/models.txt`) and in the game: `7m --models builtin` draws every vehicle from
-  them, `?models=builtin` in the browser. Without the option the models are built in code as
-  before. In the files mirrors, wipers, tailpipes and la Scheggia's hoop are nodes of their
+  `packaging/models.txt`) and in the game. In the files mirrors, wipers, tailpipes and la Scheggia's hoop are nodes of their
   own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known
   too): they are drawn with the body and are no part of the vehicle's size. What a trim
   adds (`trim_...`: added lamps, a stripe) is a node of its own as well, measured with the

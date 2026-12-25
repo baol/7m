@@ -25,18 +25,31 @@ says which. The plan is in
 
 ## Building a car
 
-With Blender 5.3.1, from the repository's root, with the commands in the car's README. What is
-built goes to `target/models/<car>/`, which git ignores. Build il Camoscio before la
-Codamozza and la Scatoletta: they read its finished file.
+With Blender 5.3.1:
+
+```sh
+models/build.sh                 # every car
+models/build.sh piera lepre     # these cars only
+models/build.sh --check         # build all, and say which of the game's files differs
+models/build.sh --open paciosa  # build one and open its .blend
+```
+
+What is built goes to `target/models/<car>/`, which git ignores. For a car the game has, a
+build also puts the file the game reads into `assets/models/` and writes the car's `built.txt`:
+the Blender that ran, every file the build read and the game's file, each with its SHA-256. A
+test holds those lines to the files (`cargo test -p m7-app built_txt`), so the game's file and
+the scripts cannot drift apart. Each car's README lists its steps one by one. La Codamozza
+and la Scatoletta read il Camoscio's finished file, which the script builds first in the same
+run.
 
 A folder's name is the car's key, and so are the name of the finished file and of its root node:
-the game looks for a car it drives as `cars/<key>.glb` and for a parked one as
-`parked/<key>.glb`, and asks for the key on the root. It reads the finished files of il Camoscio,
-la Peperina, la Paciosa and the bus: copy one into `DIR/cars/` and start with `--models DIR`
-("Car models as GLB files" in [docs/developing.md](../docs/developing.md)). La Lepre is only
-parked in the game, so its file goes into `DIR/parked/`; it has not been tried there under this
-name yet. The files of la Scheggia, la Piera and la Codamozza wait for the reader to learn some of
-their parts. The game does not have la Zeppa and la Scatoletta yet.
+the game looks for a car it drives as `cars/<key>.glb` and for a parked kind that is no car of
+its own as `parked/<key>.glb`, and asks for the key on the root. The game draws
+the cars from `assets/models/` ("Car models as GLB files" in
+[docs/developing.md](../docs/developing.md)). The game reads the whole file of il Camoscio, la
+Peperina, la Paciosa and the bus; for la Scheggia, la Piera, la Codamozza and la Lepre the
+car's last script writes the file as the reader takes it today. The game does not have la Zeppa
+and la Scatoletta yet.
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
 `start.py` opens the starting file, `clean.py` finishes the meshes of the bus, la Peperina,

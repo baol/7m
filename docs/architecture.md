@@ -148,7 +148,7 @@ flowchart TB
     core -- "Car::step" --> phys
     core -- "RoadScene, terrain" --> scn
     v4 -- "a kind's triangles; the drawn car's<br/>entities, by their markers" --> v6
-    v6 -- "a parked kind or a driven car read from<br/>its file (--models), in place of the built one" --> v4
+    v6 -- "a parked kind or a driven car read from<br/>its file" --> v4
     v3 -- "chunk geometry; the ground set's<br/>triangles, drawn as they are felt" --> scn
 
     style core fill:#ffe600,stroke:#111,color:#111
@@ -272,25 +272,28 @@ Points that hold the design together:
   axes and glTF's (`glb::axes`). The names are a contract with whoever edits the files,
   listed in [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the
   one table of them.
-- **A parked vehicle can come back from its file.** With `--models DIR` (or `M7_MODELS`),
-  `models` reads `DIR/parked/KIND.glb` once at the start, checks it against the contract and
-  the kind's `VehicleSpec`, and keeps it for the run. `vehicles::assemble`, behind `build`
+- **Every run draws the cars from their files.** `models` reads the game's own files once
+  at the start (and a folder's over them, `--models DIR` or `M7_MODELS`, to try a model),
+  checks each against the contract and the kind's `VehicleSpec`, and keeps them for the run;
+  a file that is refused stops the run, and nothing is built in code in its place. `vehicles::assemble`, behind `build`
   and `build_body`, asks it first, so those who draw parked vehicles do not know where one
   came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
-  the parked one, whose wheels are then checked against the car's physics. Without the option
-  every kind is built in code; the tests hold the two equal.
-- **The model files are assets of the game.** `assets/models/` has one for every car and kind,
+  the parked one, whose wheels are then checked against the car's physics.
+- **The model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
   in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
-  `--models builtin` hands their bytes to the same reader as a folder's (`models::registry`),
+  Every run hands their bytes to the same reader as a folder's (`models::registry`),
   in the browser too, where there are no folders and no threads and they are read one after
-  another. For now they are written from the builders, and a test holds each to a fresh
-  export: the code is the source, the file the copy.
+  another. They are built from the cars' sources in `models/` by `models/build.sh`, and each
+  car's `built.txt` ties the file to the scripts it came from; a parked kind that is a car of
+  the game's has no file of its own and is taken from its car's. Only the van's file is still
+  written from its builder.
 - **The Blender cars' sources stand beside the game.** `models/` holds the scripts that build the
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The
-  game does not read the folder; `--models DIR` takes the built files of il Camoscio, la
-  Peperina, la Paciosa and the bus so far.
+  game does not read the folder: `models/build.sh` puts what it reads into `assets/models/`,
+  the whole file of il Camoscio, la Peperina, la Paciosa and the bus, and for la Scheggia, la
+  Piera, la Codamozza and la Lepre the file a last script of the car's writes for the reader.
 - **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, la
   Scheggia's hoop and what a trim adds (`trim_`) are nodes of their own
   (`model_contract::ATTACHMENTS`), split from the builders' one mesh by the export. The
