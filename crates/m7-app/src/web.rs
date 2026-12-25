@@ -8,7 +8,6 @@
 //! the web build yet: asked for, the start is in the lot, and the page says so. User files go to the browser's storage (`store`).
 
 use bevy::prelude::*;
-use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 /// Options taken from the page's query string (name, then the command-line flag).
@@ -79,15 +78,6 @@ pub fn args_from_query(query: &str) -> Vec<String> {
         }
     }
     args
-}
-
-fn js_err(v: wasm_bindgen::JsValue) -> String {
-    v.as_string()
-        .or_else(|| {
-            v.dyn_ref::<js_sys::Error>()
-                .map(|e| String::from(e.message()))
-        })
-        .unwrap_or_else(|| format!("{v:?}"))
 }
 
 /// Let the page repaint (the loading line) before the next long synchronous step.

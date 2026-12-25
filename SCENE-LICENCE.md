@@ -1,9 +1,11 @@
-# Licence of the baked scene files
+# Licence of the baked scenes
 
-This covers the baked real-road scenes (`tusa-cefalu.m7scene`, `busa.m7scene`), not the
+This covers the baked real-road scenes: the scene bricks in the packages and online (which
+carry their own credits, `osm/LICENCE.txt` and `open/LICENCE.txt`) and the scene files they
+are cut from (`tusa-cefalu.m7scene`, `busa.m7scene`). It does not cover the
 game's code. The code is under the MIT or Apache 2.0 licence (see the README).
 
-Each scene file is a database made by the baker (`m7-bake`) from the sources below. It is
+Each is a database made by the baker (`m7-bake`) from the sources below. It is
 derived from OpenStreetMap data, so it is made available under the
 [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/). You may
 copy, share and adapt it as long as you keep these credits and offer any database you

@@ -1165,7 +1165,7 @@ castel`). In the parking lot the names are the places outside it: `offroad` and 
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hilltop`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
 coast road `lampare` is the timed run's start box. `7m
---help` lists the names each scene knows.
+--help` lists the names each scene knows (not those of bricks read from an address).
 
 The Busa, the plain at the head of Lake Garda, is in the world scene too, still in the
 making (`--scene world --at arco`; on Windows, "Play - Busa, Riva to Arco";
@@ -2296,7 +2296,7 @@ line on the HUD at the start of the timeline.
 
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
-`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `tusa-cefalu`), and on
+`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `world`), and on
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,

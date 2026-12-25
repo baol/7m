@@ -1614,7 +1614,8 @@ fn replay(path: &str, aids: bool) {
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
-            eprintln!("7m: {e}; replaying in the parking lot");
+            eprintln!("7m: {path} was driven in {}, which cannot be opened here: {e}", id.label());
+            std::process::exit(1);
         }
     }
     let trace = std::env::var_os("M7_TRACE").is_some();

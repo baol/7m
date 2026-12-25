@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build 7m for 64-bit Windows and package it as
-# dist/7m-<version>-windows-x86_64.zip (a folder with 7m.exe, m7-mcp.exe, the scene pack
-# and the documents; unzip anywhere and run 7m.exe).
+# dist/7m-<version>-windows-x86_64.zip (a folder with 7m.exe, m7-mcp.exe, the scene
+# bricks and the documents; unzip anywhere and run 7m.exe).
 #
 #   scripts/package-windows.sh
 #

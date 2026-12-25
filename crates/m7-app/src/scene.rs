@@ -1,7 +1,6 @@
-//! Which world the car is in: the parking lot (built in), or a real road baked by
-//! `m7-bake` into `assets/scenes/<name>.m7scene`. The baked file is not part of the
-//! repository or the release packages (the regional terrain licence is unverified), so it
-//! may be missing: then the road scene is simply not offered.
+//! Which world the car is in: the parking lot (built in), or the world of scene bricks
+//! (`world_store`). The tests also drive the roads baked by `m7-bake` into
+//! `assets/scenes/<name>.m7scene`, which the bricks are held to (`FILE_SCENES`).
 
 use crate::world_store::World;
 use m7_scene::{places::{List, Place}, s2cell::Cell, Scene, SceneTerrain};
@@ -219,7 +218,7 @@ impl FileId {
     }
 }
 
-/// `packaging/scenes.txt`, the scene pack the release carries, compiled in.
+/// `packaging/scenes.txt`, the list of the published scene files, compiled in.
 pub(crate) const PACK_LIST: &str = include_str!("../../../packaging/scenes.txt");
 
 /// The number of the scene pack whose file `name` is, by its checksum `sum`: the list's

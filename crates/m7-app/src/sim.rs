@@ -140,8 +140,14 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             .into_iter()
             .map(|s| s.0)
             .collect()),
-        // (`--at X,Z` only, for now)
-        SceneId::World => Ok(Vec::new()),
+        // (an address given to the run is not asked for its names here)
+        SceneId::World if crate::world_fetch::own_side() == crate::world_fetch::Side::Online => {
+            Err("the bricks are read from an address".into())
+        }
+        SceneId::World => {
+            let w = crate::world_store::world()?;
+            Ok(crate::scene::places(&w).unwrap_or_default().into_iter().map(|p| p.name).collect())
+        }
         _ => crate::scene::place_names(id).map(|names| {
             let mut v = crate::road_course::start_names(id.key());
             v.extend(names);

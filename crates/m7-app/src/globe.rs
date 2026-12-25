@@ -3236,9 +3236,24 @@ mod tests {
     /// looked up and gone through, the world opened where there is one, the globe opened and
     /// read, a zip and a folder read. The first address asked for is the online bricks' index,
     /// once the switch is set to online; there is no other place a host is asked
-    /// (`world_fetch`'s `call`, refused in the tests).
+    /// (`world_fetch`'s `call`, refused in the tests). In a process of its own: the list of
+    /// the hosts asked and the world opened last are the process's.
     #[test]
     fn no_host_is_asked_before_the_switch_is_set_to_online() {
+        use bevy::ecs::system::RunSystemOnce;
+        const ALONE: &str = "M7_TEST_NO_HOST";
+        if std::env::var_os(ALONE).is_none() {
+            let mut run = std::process::Command::new(std::env::current_exe().unwrap());
+            run.args(["--exact", "globe::tests::no_host_is_asked_before_the_switch_is_set_to_online", "--nocapture"]);
+            run.env(ALONE, "1").env_remove("M7_GLOBE_SOURCE");
+            if std::env::var("M7_WORLD").is_ok_and(|w| w.starts_with("http")) {
+                run.env_remove("M7_WORLD");
+            }
+            let out = run.output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&out.stderr));
+            return;
+        }
         use crate::scene::SceneId;
         use crate::world_fetch::asked::hosts;
         assert_eq!(crate::world_fetch::own_side(), Side::Local, "M7_WORLD is a folder or a zip, or not set");
@@ -3252,7 +3267,22 @@ mod tests {
                 sim.advance(1.0 / 60.0, &Default::default());
             }
         }
-        let _ = SceneId::Lot.next();
+        // Go to the coast run and the next-scene key, from the lot.
+        let list = crate::challenge_list::list();
+        let coast = list.iter().find(|e| e.on_earth()).expect("the coast run");
+        for key in [false, true] {
+            sim.set_scene(SceneId::Lot).unwrap();
+            let mut runs = crate::course_run::Runs::for_tests();
+            let said = if key {
+                crate::input::next_scene(&mut sim, &runs, &mut Default::default()).map(|_| ())
+            } else {
+                // (as the shipped game: a road's ground is the world's bricks)
+                crate::course_run::go_with(&mut runs, &mut sim, coast, false)
+            };
+            let want = if said.is_ok() { SceneId::World } else { SceneId::Lot };
+            assert_eq!(sim.scene, want, "refused with nothing changed, or there: {said:?}");
+            println!("{}: {said:?}, in {}", if key { "G" } else { "Go" }, sim.scene.label());
+        }
         let mut w = globe_world_of(start_side());
         w.init_resource::<ButtonInput<KeyCode>>();
         w.init_resource::<crate::globe_jump::Jump>();

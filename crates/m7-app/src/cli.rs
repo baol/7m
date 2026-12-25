@@ -1485,15 +1485,15 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("URL"),
         group: Group::Tools,
         about: "Where the world scene's bricks are read from: an http(s) address, a folder\n\
-                or a zip of scene bricks (--zip-bricks)\n\
-                (the world scene is a beta: this option offers it with the others, G).\n\
+                or a zip of scene bricks (--zip-bricks). An address is asked from the\n\
+                start of the run; without one no host is, until online is chosen on the\n\
+                globe.\n\
                 The bricks of every area are in one folder, v11/: a bucket's address or a\n\
                 folder holding v11/ is read in its v11/, an address ending in /v11 or a folder\n\
                 holding the bricks' index.m7i itself as given. Older versions are refused. Wins\n\
-                over M7_WORLD (read the same way) and over the address compiled in from\n\
-                packaging/world.txt.",
+                over M7_WORLD (read the same way) and over the game's own bricks.",
         values: none,
-        default: "packaging/world.txt's address, in its v11/",
+        default: "assets/world/v11, here or by the program",
         needs: None,
         check: |v| {
             if let Some(e) = crate::world_fetch::wrong_version(v) {
@@ -2267,8 +2267,8 @@ mod tests {
             &[][..],
             &["--car", "piera", "--scene", "lot", "--at", "-80,0,90"],
             &["--at", "-120.5,40,15,free"],
-            &["--scene", "tusa-cefalu", "--at", "castel-di-tusa"],
-            &["--scene", "tusa-cefalu", "--at", "12000"],
+            &["--scene", "world", "--at", "castel-di-tusa"],
+            &["--scene", "world", "--at", "12000"],
             &["--bench"],
             &["--bench", "--scene", "lot"],
             &["--bench", "20", "--bench-off", "msaa,hud"],
@@ -2308,7 +2308,7 @@ mod tests {
             "{m}"
         );
         let m = wrong(&["--scene", "moon"]);
-        assert!(m.contains("not one of: lot, tusa-cefalu"), "{m}");
+        assert!(m.contains("not one of: lot, world"), "{m}");
         let m = wrong(&["--quality", "ultra"]);
         assert!(m.contains("low, medium, high, auto"), "{m}");
         let m = wrong(&["--frames", "12x"]);

@@ -131,9 +131,9 @@ top, for checking; `--compare-sitr` adds the lidar vs SITR comparison to the rep
 with `--views`, a difference map). The bake takes
 about a minute and 5.2 GB of memory (the lidar of the whole 27 x 5 km window at 2 m);
 it is deterministic (same input, same bytes) and prints a progress line per stage and
-what they found and decided. The game looks for the file in
-`$M7_SCENES/`, `assets/scenes/` in the working directory or next to the executable, and
-`scenes/` in the user folder. The only scene-specific settings (road number, the two end
+what they found and decided. The game
+drives the scene bricks cut from it ([Chosen bricks](#chosen-bricks)); the tests read the file, in
+`$M7_SCENES/` or `assets/scenes/`. The only scene-specific settings (road number, the two end
 points or the length, the start, how far the side roads are drivable) are in
 `crates/m7-scene/src/bake/spec.rs`; everything else follows from the data by rules. Where
 the road number has a gap in OSM (an unnumbered bridge or a through-town section), the
@@ -746,16 +746,9 @@ into the folder; it never overwrites the full scene. The railway's level comes f
 full scene baked before (`assets/scenes/tusa-cefalu.m7scene`, or `--reference FILE`).
 Inside the box the result matches the full bake (roads, terrain, buildings, walls,
 props); the far field is cut down to the box plus 400 m, and side roads leaving it end at
-its edge. Then look at it without opening a window:
-
-```sh
-echo "/tmp/seafront.png -68019,-36356,0,free look -67969,7,-36369,-68059,0,-36349" > /tmp/shots.txt
-M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shots.txt
-```
-
-(one line per picture: output file, `--at` pose, `look` and eye/target `EX,EY,EZ,TX,TY,TZ`.)
-`7m --scene tusa-village` also drives it. When the edit looks right, bake the full scene as
-above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another feature file.
+its edge. A region is for the baker's own checks (its report, `--views`, the tests); to see an
+edit in the game, bake the bricks it touches (below). `--features FILE` bakes with another
+feature file.
 
 The presets are `village` (Castel di Tusa, written as `tusa-village`, about 9 s) and
 `cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s). A region baked before

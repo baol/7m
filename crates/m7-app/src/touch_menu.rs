@@ -1258,7 +1258,7 @@ mod tests {
     fn items_in_order() {
         let items = menu_items(CarKind::Camoscio, |_| true, false);
         let mut want: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
-        want.extend(SceneId::ALL.into_iter().map(MenuItem::Scene));
+        want.extend(SceneId::PLAYED.into_iter().map(MenuItem::Scene));
         want.extend([
             MenuItem::Globe,
             MenuItem::Replay,

@@ -4,8 +4,9 @@
 //! the scene bricks (`v11/`, `m7_scene::bricks::FOLDER`), checked.
 //!
 //! - The source is `--baked-url`, else `M7_WORLD` (a folder, or an `http(s)://` address),
-//!   else a baked world in `assets/world` (here, or beside the program: a developer's), else
-//!   the `base = URL` line of `packaging/world.txt`, compiled in. A bucket's base or a folder
+//!   else the scene bricks in `assets/world` (here, or beside the program: a package's). The
+//!   `base = URL` line of `packaging/world.txt`, compiled in, is the online side's: read once
+//!   the player chooses it on the globe, never on its own (`side`). A bucket's base or a folder
 //!   holding `v11/` is read in its `v11/`; an address ending in `/v11`, or a folder holding
 //!   the bricks' index itself, is read as given (`version_url`, `version_root`). Another
 //!   version is refused (`wrong_version`). Every area is in that one folder.

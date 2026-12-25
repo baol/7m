@@ -62,8 +62,8 @@ pub fn retry_wait(tries: u32) -> f64 {
 pub type Reader = Arc<dyn Fn(&Path, &str) -> Result<Vec<u8>, String> + Send + Sync>;
 
 /// The version folder this run's world is read from (`world_fetch::home`): a baked folder
-/// (`--baked-url` or `$M7_WORLD`, else `assets/world` here or by the program), else the
-/// cache of the download (an http(s) address, else the bucket of `packaging/world.txt`).
+/// (`--baked-url` or `$M7_WORLD`, else `assets/world` here or by the program), or the cache
+/// of the download from an address given.
 pub fn folder() -> Option<PathBuf> {
     crate::world_fetch::home()
 }

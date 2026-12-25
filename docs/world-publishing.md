@@ -76,10 +76,12 @@ The first that is set:
 
 1. `--baked-url`, then `M7_WORLD`: a folder, a zip of scene bricks (`7m --zip-bricks`), or an
    `http(s)://` address;
-2. a baked world in `assets/world`, here or beside the program (a developer's: the
-   packages carry none): its `v11/`;
-3. the `base = URL` line of `packaging/world.txt`, compiled into the game: the bucket, in
-   its `v11/`.
+2. the scene bricks in `assets/world`, here or beside the program (the packages carry them):
+   their `v11/`.
+
+The `base = URL` line of `packaging/world.txt`, compiled into the game, is the bucket (in its
+`v11/`). It is read only once the player sets the globe's switch to online: no run asks it on
+its own.
 
 An address or a folder given (1.) names the version folder or what holds it
 (`world_fetch::version_url`, `version_root`): a bucket's base, or a folder holding `v11/`,
@@ -128,10 +130,9 @@ to is not found.*
 else by a range request (`Range: bytes=-n`, 206; checked on the bucket), unchecked and not
 cached. The globe reads a far or mid object's list of children so (140 bytes of each).
 
-`world_fetch::ready()` says whether the world can be opened without waiting for the
-network (a folder, or the bricks' index and one of its lists in the cache; the index alone is not
-enough): the scene
-key offers the world only then. `--scene world` and the globe open it regardless.
+`world_fetch::ready()` says whether this run has a world of its own to open: a folder with its
+index, a zip that opens, or an address given to the run. The scene key offers the world then,
+or once a world has been opened; else it says why there is none.
 
 ### 1.2 Downloads
 

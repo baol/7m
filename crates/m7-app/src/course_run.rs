@@ -1092,6 +1092,16 @@ fn region_of(w: &crate::world_store::World, place: Place) -> Option<String> {
     }
 }
 
+/// The scene Go opens for a ground: a road's own file where such files are driven (`files`,
+/// the tests), else the world, whose bricks hold every road.
+fn ground_scene(id: crate::scene::SceneId, files: bool) -> crate::scene::SceneId {
+    if id.played() || files {
+        id
+    } else {
+        crate::scene::SceneId::World
+    }
+}
+
 /// The words of a Go to an entry whose ground is no scene of the game.
 fn no_scene_text(e: &crate::challenge_list::Entry) -> String {
     format!(
@@ -1154,6 +1164,16 @@ pub fn go(
     sim: &mut crate::sim::Sim,
     e: &crate::challenge_list::Entry,
 ) -> Result<(), String> {
+    go_with(runs, sim, e, crate::scene::FILE_SCENES)
+}
+
+/// `go`, a road's own scene file opened for its ground where `files` (`ground_scene`).
+pub(crate) fn go_with(
+    runs: &mut Runs,
+    sim: &mut crate::sim::Sim,
+    e: &crate::challenge_list::Entry,
+    files: bool,
+) -> Result<(), String> {
     if let Some(why) = go_refused(runs, sim, e) {
         return Err(why);
     }
@@ -1163,14 +1183,16 @@ pub fn go(
     let mut switched = None;
     if sim.world.is_none() && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
         let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| no_scene_text(e))?;
-        // (a road's ground is the world's bricks)
-        let id = if id.played() || crate::scene::FILE_SCENES { id } else { crate::scene::SceneId::World };
+        let id = ground_scene(id, files);
+        if id == crate::scene::SceneId::World {
+            // (whether its folder holds the run's region, before the scene is changed)
+            let w = crate::world_store::world()?;
+            if place_of(e).and_then(|p| region_of(&w, p)).is_none() {
+                return Err(no_run_text(e));
+            }
+        }
         crate::input::choose_scene(sim, runs, id)?;
         switched = Some(id);
-        // (in the world: whether its folder holds the run's region)
-        if let Some(why) = go_refused(runs, sim, e).filter(|_| sim.world.is_some()) {
-            return Err(why);
-        }
         if sim.world.is_none() && !place_of(e).is_some_and(|p| builds(sim, p)) {
             return Err(format!(
                 "{}: {} loaded, but no run on its ground yet: the car is at its start",

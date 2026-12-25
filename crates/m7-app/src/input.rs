@@ -668,8 +668,9 @@ pub(crate) fn choose_scene(
 
 /// The next-scene key: in a scene of bricks the next place, whose name is returned (in
 /// another area of the folder: what the screen says while it opens, `going`); else
-/// the next scene: parking lot -> Tusa-Cefalù (those that are baked). During a timed run
-/// neither (`choose_scene`'s rule and words).
+/// the next scene: the parking lot, then the world where this run has one to open; without one
+/// the lot stays as it is and why is returned. During a timed run neither (`choose_scene`'s
+/// rule and words).
 pub(crate) fn next_scene(
     sim: &mut crate::sim::Sim,
     runs: &crate::course_run::Runs,
@@ -688,6 +689,9 @@ pub(crate) fn next_scene(
         return crate::globe_jump::go_to(sim, &stop).map(Some);
     }
     let next = sim.scene.next();
+    if next == sim.scene {
+        return Err(crate::world_fetch::no_world());
+    }
     choose_scene(sim, runs, next).map(|_| None)
 }
 
@@ -1525,17 +1529,23 @@ mod tests {
         assert_eq!(sim.cars[0].resets, resets.wrapping_add(1));
     }
 
-    /// G goes to the next available scene (the road when it is baked, else the lot again)
-    /// with no toast; loading the road takes a few seconds here when it is baked.
+    /// G goes to the world where there is one to open, with no toast; without one the lot
+    /// stays as it is and a toast says why. (Another test may open a world meanwhile.)
     #[test]
     fn g_key_takes_the_next_available_scene() {
         let mut w = world(moved());
-        let want = SceneId::Lot.next();
+        let gen = w.resource::<crate::SimRes>().0.scene_gen;
         press(&mut w, bevy::prelude::KeyCode::KeyG);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.scene, want);
-        assert!(at_start(sim));
-        assert!(w.resource::<crate::control::ControlUi>().toasts.is_empty());
+        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        if sim.scene == SceneId::World {
+            assert!(at_start(sim));
+            assert!(toasts.is_empty());
+        } else {
+            assert_eq!((sim.scene, sim.scene_gen), (SceneId::Lot, gen));
+            assert_eq!(toasts.len(), 1);
+            assert_eq!(toasts[0].0, crate::world_fetch::no_world());
+        }
     }
 
     /// G during a timed run: the scene and the run stay, and a toast says why and the way
@@ -1577,8 +1587,12 @@ mod tests {
         w.run_system_once(update_runs).unwrap();
         assert!(w.resource::<Runs>().run.is_none(), "ended");
         press(&mut w, KeyCode::KeyG);
-        assert_ne!(w.resource::<crate::SimRes>().0.scene_gen, gen);
-        assert_eq!(w.resource::<crate::control::ControlUi>().toasts.len(), 1);
+        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        if w.resource::<crate::SimRes>().0.scene_gen == gen {
+            assert_eq!(toasts.last().unwrap().0, crate::world_fetch::no_world(), "no world here");
+        } else {
+            assert_eq!(toasts.len(), 1);
+        }
     }
 
     // Characterisation of the J, L, V and N paths, written before they were shared with

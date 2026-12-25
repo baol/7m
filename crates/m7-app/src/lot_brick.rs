@@ -618,7 +618,6 @@ fn sea(
             scene,
             terrain,
             path: std::path::PathBuf::new(),
-            modified: None,
             file: Default::default(),
         },
         heights,
