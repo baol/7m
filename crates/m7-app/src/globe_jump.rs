@@ -33,13 +33,6 @@ use m7_scene::places::Place;
 use m7_scene::s2cell;
 use m7_scene::roads::{Roads, Which};
 
-/// A place farther than this from an area's frame's point is not jumped to in a world of
-/// format v10 (each area in a frame of its own) [m]: the frame's metres and the drawn
-/// 32-bit positions are good to about 16 km from it (the world scene's design, 5.2 and
-/// 14). A folder of scene bricks reaches as far as its bricks, anywhere in its level-5
-/// cell (`world_store::AreaFrame::holds`): their pictures are drawn relative to each
-/// brick (`meshes::with_origin`).
-pub const FRAME_REACH: f64 = 16_000.0;
 /// The car goes onto the nearest road no farther than this from the place [m]: the tiles
 /// within it are read before the road is chosen. Inside the store's own reach round the
 /// car (`world_store::TILE_WANT`, 2 km), so it reads them all.
@@ -251,11 +244,9 @@ pub fn start(sim: &mut crate::sim::Sim, root: &std::path::Path, latlon: [f64; 2]
     Ok(p)
 }
 
-/// The area a place is in: of the world's areas that hold it
-/// (`world_store::AreaFrame::holds`: a folder of scene bricks where its bricks lie, an
-/// area of format v10 within [`FRAME_REACH`] of its frame's point), a folder of scene
-/// bricks first, else the area whose frame's point is nearest; with the place in that
-/// frame's metres.
+/// The area a place is in: of the world's areas with a brick there
+/// (`world_store::AreaFrame::holds`) the one whose frame's point is nearest, with the place
+/// in that frame's metres.
 pub fn area_for(
     areas: &[crate::world_store::AreaFrame],
     latlon: [f64; 2],
@@ -263,19 +254,13 @@ pub fn area_for(
     let xyz = s2cell::xyz_of_latlon(latlon[0], latlon[1]);
     areas
         .iter()
-        .filter_map(|a| a.holds(xyz).map(|p| (a.name.clone(), p, a.bricks.is_none())))
-        .min_by(|a, b| (a.2, a.1[0].hypot(a.1[1])).partial_cmp(&(b.2, b.1[0].hypot(b.1[1]))).unwrap_or(std::cmp::Ordering::Equal))
-        .map(|(n, p, _)| (n, p))
+        .filter_map(|a| a.holds(xyz).map(|p| (a.name.clone(), p)))
+        .min_by(|a, b| a.1[0].hypot(a.1[1]).total_cmp(&b.1[0].hypot(b.1[1])))
 }
 
 /// `area_for`, or that the place is in none.
 pub fn area_of_place(areas: &[crate::world_store::AreaFrame], latlon: [f64; 2]) -> Result<(String, [f64; 2]), String> {
-    area_for(areas, latlon).ok_or_else(|| {
-        format!(
-            "that place is in no area of the world: no ground of the world there (an area of format v10 reaches {:.0} km from its middle)",
-            FRAME_REACH / 1000.0
-        )
-    })
+    area_for(areas, latlon).ok_or_else(|| "that place is in no area of the world: no ground of the world there".into())
 }
 
 /// The yaw in the world's frame of a car at `p` that faces the compass bearing `deg`.
@@ -462,20 +447,16 @@ pub(crate) mod tests {
         crate::world_store::open_at(&root, Some(&area)).ok()
     }
 
-    /// A place goes to the area whose frame's point is nearest, within the reach of one
-    /// frame; a place beyond every area's reach to none.
+    /// A place goes to the area with bricks there, of two the one whose frame's point is
+    /// nearest; a place no area has bricks at to none.
     #[test]
     fn a_place_goes_to_its_own_area() {
-        use crate::world_store::AreaFrame;
-        let frame = |lat: f64, lon: f64| m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::new(lat, lon));
-        let areas = [
-            AreaFrame { name: "tusa-cefalu".into(), frame: frame(38.02, 14.137), bricks: None },
-            AreaFrame { name: "etna".into(), frame: frame(37.7, 15.0), bricks: None },
-            AreaFrame { name: "busa".into(), frame: frame(45.885, 10.842), bricks: None },
-        ];
+        use crate::world_store::tests::area_round;
+        let areas = [area_round("coast", [38.02, 14.137]), area_round("hills", [37.95, 14.3]), area_round("etna", [37.7, 15.0]), area_round("busa", [45.885, 10.842])];
         let (a, p) = area_for(&areas, [38.03, 14.2]).unwrap();
-        assert_eq!(a, "tusa-cefalu");
+        assert_eq!(a, "coast");
         assert!(p[0] > 5000.0 && p[0] < 6000.0 && p[1].abs() < 2000.0, "{p:?}");
+        assert_eq!(area_for(&areas, [37.96, 14.29]).unwrap().0, "hills");
         assert_eq!(area_for(&areas, [37.72, 14.98]).unwrap().0, "etna");
         assert_eq!(area_for(&areas, [45.9, 10.85]).unwrap().0, "busa");
         // Rome is no area's; nor is the other side of the earth.

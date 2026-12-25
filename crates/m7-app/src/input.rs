@@ -720,7 +720,7 @@ pub(crate) fn choose_scene(
     }
 }
 
-/// The next-scene key: in a scene of bricks the next place, whose name is returned (in
+/// The next-place key (`next_scene` in the keyboard file): in a scene of bricks the next place, whose name is returned (in
 /// another area of the folder: what the screen says while it opens, `going`); else
 /// the next scene: the parking lot, then the world where this run has one to open; without one
 /// the lot stays as it is and why is returned. During a timed run neither (`choose_scene`'s

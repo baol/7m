@@ -1205,8 +1205,7 @@ the option wins). If the car reaches ground not read yet, the game stands still 
 is there, and after a second a line on the screen says it is reading the ground. A brick
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
 then every 30 seconds, and the line says so and when the next try is; the game goes on by
-itself once it is read. In the world scene G goes from place to place instead of from
-scene to scene: to the next town, village or challenge start whose ground is baked (a challenge's only
+itself once it is read. In the world scene G goes from place to place: to the next town, village or challenge start whose ground is baked (a challenge's only
 where its run is in the world),
 always in the same order, each beside the last on the map where it can be, and its name
 shows for three seconds. With several scenes in one folder or zip (the coast road and
@@ -1247,7 +1246,7 @@ nearest road among those read, or onto the ground at the place; a station, or a 
 a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
-of another version of the bricks (`.../v10`) is refused at the start with the version this
+of another version of the bricks (`.../v9`) is refused at the start with the version this
 build reads (`v11`).
 
 ### The globe
@@ -1488,7 +1487,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
-| next scene (in the world scene: next place; not during a timed run) | G |
+| next place (from the parking lot: the world's start; not during a timed run) | G |
 | open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
 | camera / body view | C / B |
 | pause and replay | P |

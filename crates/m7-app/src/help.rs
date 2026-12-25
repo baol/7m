@@ -195,7 +195,7 @@ pub const CAR: Section = Section {
         row(&[Act(Function::Reset)], "reset"),
         row(&[Act(Function::BackToStart)], "back to the start"),
         row(&[Act(Function::RestartRun)], "restart the timed run"),
-        row(&[Act(Function::NextScene)], "next scene"),
+        row(&[Act(Function::NextScene)], "next place"),
     ],
 };
 

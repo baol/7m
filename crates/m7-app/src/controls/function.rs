@@ -320,7 +320,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "body view", "body: solid / translucent / frame"),
         // One for the game.
         row(F::NextScene, "next_scene", Press, Shared, DRIVING,
-            "next scene", "next scene"),
+            "next place", "next place"),
         row(F::Globe, "globe", Press, Shared, When::DRIVING_AND_GLOBE,
             "globe", "open / close the globe"),
         row(F::ChooseScene, "choose_scene", Choice, Shared, CARD,

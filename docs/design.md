@@ -3676,8 +3676,6 @@ reach of the side roads).
     spot (`each_view_has_its_own_detail_of_the_same_bricks`). Skid marks off the road are laid on
     the near ground, so far behind the car they can stand up to 1.5 m over the mid one. The
     detail follows the car, not the camera: a camera set down elsewhere sees the mid detail.
-    The stored pictures of the older world format (v10) have no bricks and stay in the mid
-    detail on `low`.
   - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
     picture what the ground hides from its camera, and from its shadow maps what is hidden
     along with the ground its shadow falls on, or is farther from the camera than the rules

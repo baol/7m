@@ -15,15 +15,13 @@
 //! the sea are blended layers drawn in that order whatever their depth; the sea's depth
 //! hides the far side of each.
 //!
-//! What exists comes from the world itself (`globe_world`: its directories, followed
-//! down to the tiles), read in the background from one of two sources (`world_fetch::Side`):
+//! What exists comes from the world itself (`globe_world`: the lists of its scene
+//! bricks), read in the background from one of two sources (`world_fetch::Side`):
 //! the bricks on this machine, or the online ones with their cache. It starts on the side
 //! this run reads its world from; the plate under the legend, clicked, or Space shows the
 //! other one ([`switch_side`]). That changes the globe alone: the car moves to the other
 //! source's ground when a place there is driven to. The tiles listed, those on this disk, the
 //! places' names and where each area starts. Close in, the places are named; a ring marks an area's start.
-//! Without such a folder the list is a stand-in: the cells the world areas' windows cover
-//! (`cloud_stand_in`).
 //!
 //! Close in, the tiles on this disk show the map: pictures of the world from straight
 //! above, baked from its own objects (`globe_top`, `m7_scene::topview`).
@@ -301,87 +299,14 @@ fn cell_km(level: u8) -> f64 {
 pub struct GlobeTiles {
     pub cloud: BTreeSet<Cell>,
     pub disk: BTreeSet<Cell>,
-    /// The checksum each listed tile's object is named by (none in the stand-in).
-    pub sums: std::collections::BTreeMap<Cell, u64>,
     /// Whether a tile that is not on this disk can be fetched (the source is a download).
     pub fetches: bool,
-    /// Listed from a folder of scene bricks: no tile objects to look for on this disk.
-    pub bricks: bool,
 }
 
 /// The tile level (the world scene's felt tiles).
 pub const TILE: u8 = 13;
 
-/// The stand-in for the cloud's list until the world's directory objects exist: the
-/// tiles each world area's lidar window touches (`data/<area>/window.json`, a square of
-/// UTM metres), found from points 100 m apart over it and 10 m apart along its edge.
-pub fn cloud_stand_in() -> BTreeSet<Cell> {
-    const WINDOWS: [&str; 1] = [include_str!("../../../data/busa/window.json")];
-    let mut out = BTreeSet::new();
-    for w in WINDOWS {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(w) else {
-            continue;
-        };
-        let b: Vec<f64> = v["bbox"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
-            .unwrap_or_default();
-        // (the frame is ETRS89 / UTM: EPSG:258 and the zone)
-        let zone = v["crs"]
-            .as_str()
-            .and_then(|c| c.strip_prefix("EPSG:258"))
-            .and_then(|z| z.parse::<u32>().ok());
-        let (Some(zone), &[e0, n0, e1, n1]) = (zone, &b[..]) else {
-            continue;
-        };
-        let mut see = |e: f64, n: f64| {
-            let [lat, lon] = m7_scene::geo::utm_to_latlon(e, n, zone);
-            out.insert(Cell::of_latlon(lat, lon, TILE));
-        };
-        let steps = |a: f64, b: f64, d: f64| {
-            let n = ((b - a) / d).ceil().max(1.0) as usize;
-            (0..=n).map(move |i| a + (b - a) * i as f64 / n as f64)
-        };
-        for e in steps(e0, e1, 100.0) {
-            for n in steps(n0, n1, 100.0) {
-                see(e, n);
-            }
-        }
-        for e in steps(e0, e1, 10.0) {
-            see(e, n0);
-            see(e, n1);
-        }
-        for n in steps(n0, n1, 10.0) {
-            see(e0, n);
-            see(e1, n);
-        }
-    }
-    out
-}
-
-/// The tiles whose files are in a folder laid out as the world's bucket and the game's
-/// cache are (a version folder's `13/<token>.<checksum>.m7t`), by their names: for a folder with tiles but
-/// no directory (`m7-bake --cut-world` writes such a one), where nothing lists them.
-pub fn tiles_in_folder(dir: &std::path::Path) -> BTreeSet<Cell> {
-    let mut out = BTreeSet::new();
-    let Ok(entries) = std::fs::read_dir(dir.join(TILE.to_string())) else {
-        return out;
-    };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.ends_with(".m7t") {
-            continue;
-        }
-        let token = name.split('.').next().unwrap_or("");
-        if let Some(c) = Cell::from_token(token).filter(|c| c.level == TILE) {
-            out.insert(c);
-        }
-    }
-    out
-}
-
-/// The places and areas the globe knows (from the world's directories).
+/// The places and areas the globe knows (from the world's bricks).
 #[derive(Resource, Default, Clone)]
 pub struct GlobeWorld {
     pub places: Vec<Place>,
@@ -397,77 +322,42 @@ impl GlobeWorld {
     }
 }
 
-/// What exists, read through `reader`. With a directory: what the directories reach
-/// (`globe_world::list`): every tile listed is in the cloud's colour, those on this disk in
-/// the disk's. Without one: the stand-in, and the tiles' files of the folder by their
-/// names (none for a download or bricks that cannot be read: nothing is known of them).
+/// What exists, read through `reader` (`globe_world::list`): the tiles of the bricks
+/// listed are in the cloud's colour, those on this disk in the disk's. Where the bricks
+/// cannot be read, nothing is known and nothing is lit.
 /// Also returned: the listing (for the pictures), and what was found in words.
 pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, String) {
     let mut l = crate::globe_world::list(reader);
     let unread = match l.unread.len() {
         0 => String::new(),
-        n => format!(
-            "; {n} not read (what is under them is not known), the first: {}",
-            l.unread[0]
-        ),
+        n => format!("; {n} not read (what is under them is not known), the first: {}", l.unread[0]),
     };
-    if !l.dirs.is_empty() {
-        let said = format!(
-            "{}: {} directories, {} tiles listed, {} of them on this disk, {} pictures from above, {} places, {} areas{unread}",
-            reader.name(),
-            l.dirs.len(),
-            l.tiles.len(),
-            l.on_disk.len(),
-            l.pictures.len(),
-            l.places.len(),
-            l.areas.len(),
-        );
-        let tiles = GlobeTiles {
-            cloud: l.tiles.keys().copied().collect(),
-            disk: l.on_disk.clone(),
-            sums: l.tiles.clone(),
-            fetches: l.fetches,
-            bricks: l.bricks,
-        };
-        let runs = match reader.home().map(|h| crate::world_store::areas_of(&h)) {
-            Some(Ok(areas)) => crate::course_run::built_in(&areas),
-            Some(Err(e)) => {
-                warn!("globe: {e}: no challenge's ring");
-                l.unread.push(e);
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
-        let world = GlobeWorld {
-            places: important(l.places.clone(), NAMED),
-            areas: l.areas.clone(),
-            runs,
-        };
-        return (tiles, world, l, said);
-    }
-    if l.fetches || l.bricks {
+    if l.dirs.is_empty() {
         let said = format!("{}: nothing could be read{unread}", reader.name());
         return (GlobeTiles::default(), GlobeWorld::default(), l, said);
     }
-    let disk = reader
-        .home()
-        .map(|f| tiles_in_folder(&f))
-        .unwrap_or_default();
-    let mut cloud = cloud_stand_in();
-    // (a tile on disk exists, whatever the list says)
-    cloud.extend(disk.iter().copied());
     let said = format!(
-        "{}: no directory; the stand-in's {} tiles, {} tiles' files there{unread}",
+        "{}: {} regions, {} tiles listed, {} of them on this disk, {} pictures from above, {} places, {} areas{unread}",
         reader.name(),
-        cloud.len(),
-        disk.len()
+        l.dirs.len(),
+        l.tiles.len(),
+        l.on_disk.len(),
+        l.pictures.len(),
+        l.places.len(),
+        l.areas.len(),
     );
-    let tiles = GlobeTiles {
-        cloud,
-        disk,
-        ..default()
+    let tiles = GlobeTiles { cloud: l.tiles.clone(), disk: l.on_disk.clone(), fetches: l.fetches };
+    let runs = match reader.home().map(|h| crate::world_store::areas_of(&h)) {
+        Some(Ok(areas)) => crate::course_run::built_in(&areas),
+        Some(Err(e)) => {
+            warn!("globe: {e}: no challenge's ring");
+            l.unread.push(e);
+            Vec::new()
+        }
+        None => Vec::new(),
     };
-    (tiles, GlobeWorld::default(), l, said)
+    let world = GlobeWorld { places: important(l.places.clone(), NAMED), areas: l.areas.clone(), runs };
+    (tiles, world, l, said)
 }
 
 /// What reads a side of the switch: this run's two sources (`globe_world::reader_of`); a
@@ -621,35 +511,6 @@ fn receive(
         globe.said = Some("no answer from the network: the world shown may be out of date".into());
     } else if listing.unread.is_empty() {
         source.listing = Some(listing);
-    }
-}
-
-/// Which listed tiles are on this disk, asked again once a second while the globe is open:
-/// a drive or a jump fetches tiles into the cache.
-fn on_disk_now(
-    source: Res<Source>,
-    mut globe: ResMut<Globe>,
-    mut tiles: ResMut<GlobeTiles>,
-    time: Res<Time<Real>>,
-    mut next: Local<f64>,
-) {
-    let now = time.elapsed_secs_f64();
-    if !globe.open || !globe.loaded || now < *next || tiles.sums.is_empty() || tiles.bricks {
-        return;
-    }
-    let Some(reader) = &source.reader else {
-        return;
-    };
-    *next = now + 1.0;
-    let disk: BTreeSet<Cell> = tiles
-        .sums
-        .iter()
-        .filter(|(c, s)| reader.has(&crate::globe_world::tile_name(**c, **s)))
-        .map(|(c, _)| *c)
-        .collect();
-    if disk != tiles.disk {
-        tiles.disk = disk;
-        globe.drawn = None;
     }
 }
 
@@ -866,7 +727,6 @@ impl Plugin for GlobePlugin {
                     (toggle, (setup, first_read).run_if(first_opened)).chain(),
                     (
                         receive,
-                        on_disk_now,
                         apply_open,
                         fit_image,
                         taps,
@@ -2687,16 +2547,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_busa_stands_in_for_the_cloud() {
-        // The Busa's window: 104 tiles (the world scene's design, 4.2), all of level 13,
-        // the start's among them.
-        let cloud = cloud_stand_in();
-        assert_eq!(cloud.len(), 104);
-        assert!(cloud.iter().all(|c| c.level == TILE && c.face == 2));
-        assert!(cloud.contains(&Cell::of_latlon(45.885, 10.842, TILE)));
-    }
-
-    #[test]
     fn view_values() {
         assert_eq!(
             View::parse("45.885, 10.842, 12"),
@@ -2774,11 +2624,7 @@ mod tests {
         );
         // The rings are the side's own: an area round the middle of the run holds all of it;
         // one round its start does not reach the finish, and the Busa's holds nothing of it.
-        let area = |at: [f64; 2]| crate::world_store::AreaFrame {
-            name: "area".into(),
-            frame: m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::new(at[0], at[1])),
-            bricks: None,
-        };
+        let area = |at: [f64; 2]| crate::world_store::tests::area_round("area", at);
         let side = |areas: &[crate::world_store::AreaFrame]| GlobeWorld { runs: crate::course_run::built_in(areas), ..default() };
         let (start, middle, busa) = (area(at), area([38.024, (at[1] + 14.020) / 2.0]), area([45.885, 10.842]));
         for (areas, ring) in [(vec![middle.clone()], true), (vec![busa.clone(), middle], true), (vec![start], false), (vec![busa], false), (vec![], false)] {
@@ -2938,7 +2784,8 @@ mod tests {
 
     #[test]
     fn lit_cells_share_out_cloud_and_disk() {
-        let cloud = cloud_stand_in();
+        // (104 tiles of one level-9 cell, round the Busa)
+        let cloud: BTreeSet<Cell> = Cell::of_latlon(45.885, 10.842, 9).children(4).take(104).collect();
         let disk: BTreeSet<Cell> = cloud.iter().copied().take(26).collect();
         let tiles = GlobeTiles {
             cloud,
@@ -3184,46 +3031,14 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_without_a_directory_gets_the_stand_in() {
+    fn a_folder_without_bricks_lights_nothing() {
         let dir = std::env::temp_dir().join(format!("m7-globe-load-{}", std::process::id()));
-        let tiles = dir.join("13");
-        std::fs::create_dir_all(&tiles).unwrap();
-        // A tile's file outside the stand-in: on disk, and so existing.
-        let out = Cell::of_latlon(46.5, 11.3, TILE);
-        std::fs::write(
-            tiles.join(format!("{}.0000000000000001.m7t", out.token())),
-            b"",
-        )
-        .unwrap();
-        let (t, w, _, said) = load_world(&crate::globe_world::Folder(dir.clone()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (t, w, l, said) = load_world(&crate::globe_world::Folder(dir.clone()));
         std::fs::remove_dir_all(&dir).ok();
-        assert_eq!((t.cloud.len(), t.disk.len()), (105, 1));
-        assert!(t.cloud.contains(&out) && t.disk.contains(&out));
+        assert!(t.cloud.is_empty() && t.disk.is_empty());
         assert!(w.places.is_empty() && w.areas.is_empty());
-        assert!(said.contains("no directory"), "{said}");
-    }
-
-    #[test]
-    fn tiles_on_disk_are_named_by_their_cells() {
-        let dir = std::env::temp_dir().join(format!("m7-globe-test-{}", std::process::id()));
-        let tiles = dir.join("13");
-        std::fs::create_dir_all(&tiles).unwrap();
-        let a = Cell::of_latlon(45.885, 10.842, 13);
-        let b = Cell::of_latlon(45.9, 10.86, 13);
-        for name in [
-            format!("{}.0123456789abcdef.m7t", a.token()),
-            format!("{}.fedcba9876543210.m7t", b.token()),
-            // not tiles: another level's cell, another kind of file, no token
-            format!("{}.0123456789abcdef.m7t", a.parent(11).token()),
-            format!("{}.0123456789abcdef.low.m7m", a.token()),
-            "notes.txt".to_string(),
-        ] {
-            std::fs::write(tiles.join(name), b"").unwrap();
-        }
-        let found = tiles_in_folder(&dir);
-        std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(found, [a, b].into_iter().collect());
-        assert!(tiles_in_folder(&dir.join("nowhere")).is_empty());
+        assert!(said.contains("nothing could be read") && l.unread.len() == 1, "{said}");
     }
 
     /// The world read of `reader`, as `receive` hands it to the globe.
@@ -3463,7 +3278,7 @@ mod tests {
         // (a port nothing listens on: bound, and let go again)
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         w.resource_mut::<Globe>().side = Side::Online;
-        shown(&mut w, Ok(reader(crate::world_fetch::Source::Http(format!("http://127.0.0.1:{port}/v10")), &base)));
+        shown(&mut w, Ok(reader(crate::world_fetch::Source::Http(format!("http://127.0.0.1:{port}/{}", m7_scene::bricks::FOLDER)), &base)));
         assert_eq!(w.resource::<Globe>().said.as_deref(), Some("the online bricks could not be read"));
         assert!(w.resource::<GlobeTiles>().cloud.is_empty());
         std::fs::remove_dir_all(base).ok();
@@ -3584,28 +3399,22 @@ mod tests {
     fn space_and_the_plate_switch_sides() {
         use bevy::ecs::system::RunSystemOnce;
         use crate::globe_world::Folder;
-        /// A folder read only once it is let go.
+        /// A folder of bricks whose list of pictures is read only once it is let go.
         struct Slow(Folder, Arc<Mutex<()>>, Arc<std::sync::atomic::AtomicUsize>);
         impl Reader for Slow {
-            fn directories(&self) -> Result<Vec<(Cell, Vec<u8>)>, String> {
-                self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                drop(self.1.lock());
-                self.0.directories()
-            }
             fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
+                // (asked for once in a reading of the one region's one cell)
+                if rel.ends_with(".top.m7l") {
+                    self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    drop(self.1.lock());
+                }
                 self.0.whole(rel)
-            }
-            fn tail(&self, rel: &str, n: usize) -> Result<Vec<u8>, String> {
-                self.0.tail(rel, n)
-            }
-            fn has(&self, rel: &str) -> bool {
-                self.0.has(rel)
             }
             fn fetches(&self) -> bool {
                 false
             }
             fn home(&self) -> Option<std::path::PathBuf> {
-                None
+                self.0.home()
             }
             fn name(&self) -> String {
                 "slow".into()
@@ -3613,8 +3422,11 @@ mod tests {
         }
         let gate = Arc::new(Mutex::new(()));
         let held = gate.lock().unwrap();
-        let base = std::env::temp_dir().join(format!("m7-globe-switch-{}", std::process::id()));
-        std::fs::create_dir_all(base.join("5")).unwrap();
+        let base = crate::world_bricks::tests::scratch("switch").join(m7_scene::bricks::FOLDER);
+        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
+        let q = t.latlon_to_local(37.98, 14.23);
+        let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
+        crate::world_bricks::bake_road(&road, &h, &f, &base, None).unwrap();
         let mut w = globe_world_of(Side::Local);
         w.init_resource::<ButtonInput<KeyCode>>();
         w.init_resource::<crate::globe_jump::Jump>();

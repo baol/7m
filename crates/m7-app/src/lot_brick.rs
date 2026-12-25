@@ -1565,11 +1565,9 @@ pub(crate) mod tests {
         // (the globe's own gate, Enter, and its list of the tiles on this disk)
         let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));
         let g = crate::globe::GlobeTiles {
-            cloud: l.tiles.keys().copied().collect(),
+            cloud: l.tiles.clone(),
             disk: l.on_disk.clone(),
-            sums: l.tiles.clone(),
             fetches: false,
-            bricks: true,
         };
         assert_eq!(
             crate::globe::can_drive_to(&g, w.frame.xyz(spawn[0], spawn[1])),

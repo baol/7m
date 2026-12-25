@@ -265,7 +265,7 @@ mod tests {
 
     /// The tiles round the places, as the globe lists them.
     fn listed(root: &std::path::Path) -> BTreeSet<Cell> {
-        let regions = crate::world_bricks::regions(root).unwrap().unwrap();
+        let regions = crate::world_bricks::regions(root).unwrap();
         let cells = regions.iter().flat_map(|r| r.brick_cells()).filter_map(Cell::from_id);
         cells.flat_map(|c| c.children(crate::globe::TILE - c.level).collect::<Vec<_>>()).collect()
     }

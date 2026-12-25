@@ -106,7 +106,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -500,15 +500,11 @@ Points that hold the design together:
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of
-  version 3 to 8 still load; version 10 is version 9 with the world scene's records, its
-  scene sections and their directories). The world scene's bricks live in one folder per
-  format version (`v10/`, named from that constant), every baked area in it: below the
-  level-5 directories each object is named by its checksum, and a directory holds one
-  part per area reaching its cell (`m7_scene::world::AreaParts`), merged when an area is
-  added (`world_merge`, `7m --merge-world`; `scripts/publish-world.sh` for the bucket).
-  The game opens one area at a time on that area's own frame (`world_store`). The scene
-  bricks of format v11 (`v11/`, `world_bricks`: what the game reads; `v10/` is what the older tools write) hold
-  the scene's own data instead of finished pictures, in two sets of files by licence
+  version 3 to 8 still load; version 10 is version 9 with the world scene's records). The
+  world scene is read from scene bricks (`v11/`, `m7_scene::bricks`, `world_bricks`), every
+  place in one folder, each object named by its checksum; the game opens one area at a time
+  on that area's own frame (`world_store`). The bricks hold
+  the scene's own data, from which the game builds its pictures, in two sets of files by licence
   (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
   larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
@@ -559,12 +555,10 @@ Points that hold the design together:
   (`world_store::take_in`) and the dive starts once `world_view` has drawn it. Every read of an open world goes by its own folder
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
-  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`, its map's pictures from the lists `globe_top::bake` wrote): every brick's tiles,
-  on this disk, with no per-second disk check. `World` and `world_view` read such a folder
+  (`globe_world::list` → `world_bricks::regions` → `list_bricks`, its map's pictures from the lists `globe_top::bake` wrote): every brick's tiles,
+  on this disk. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
-  builder of `world_bake`) and the distant views from the bricks; its measurements of
-  where they differ from the reference bake (`7m --bake-world`) are
-  tests of their own (`world_bricks_diag.rs`). The game
+  builder of `world_bake`) and the distant views from the bricks. The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region

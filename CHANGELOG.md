@@ -7,7 +7,7 @@
   this machine's bricks, and without any the parking lot is the one scene.
 - The real roads are driven in the world scene only, from scene bricks: `--scene world`, with
   `--at castel`, `--at arco` and the other places. `--scene tusa-cefalu`, `--scene busa`, the
-  region scenes and `--watch-scene` are gone, G goes between the parking lot and the world,
+  region scenes and `--watch-scene` are gone, G goes from the parking lot into the world and on from place to place,
   and the packages carry the bricks in place of the scene files. The web version has the
   parking lot alone until it reads bricks.
 - The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
@@ -62,6 +62,11 @@
   Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
   edge; only a building of which a road leaves less than 3 m² or 1 m
   of depth is left out.
+- For developers: scene bricks (`v11/`) are the one format the tools write, check and publish.
+  `7m --bake-world FILE --bake-out DIR` cuts a scene into them, and `7m --bake-top DIR` then
+  draws the globe's pictures. `--world-format`, `--check-world`, `--merge-world`,
+  `--check-bricks --against`, `m7-bake --world` and `m7-bake --cut-world` are gone: any
+  number of scenes are baked into one folder, and `7m --check-bricks DIR` checks it.
 - For developers: `m7-bake` refuses a data folder whose window, photo list or map differ from
   the repository's `data/NAME` (`--own-inputs` bakes from it all the same; the Busa's and Etna's map files are also held to the
   checksums in the folder's `window.json`), and `m7-bake
