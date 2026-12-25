@@ -407,9 +407,9 @@ def main():
         e.empty_display_size = .06; e.parent = parent or root; bpy.context.view_layer.update()
         e.matrix_world = Matrix.Translation(V(at)) @ Matrix.Rotation(-math.radians(lean), 4, "X")
         for k, v in props.items(): e[k] = v
-    mark("seat_driver", (-.24, .46, .375), lean=3, m7_outfit="racer")
+    mark("seat_driver", (-.24, .48, .376), lean=11, m7_outfit="racer")
     mark("seat_passenger", (.24, .46, .375), lean=3, m7_outfit="suit")
-    mark("foot_l", (-.15, -.34, .22)); mark("foot_r", (-.31, -.34, .22))
+    mark("foot_l", (-.157, -.334, .224)); mark("foot_r", (-.312, -.337, .224))
     mark("foot_l_passenger", (.31, -.34, .22)); mark("foot_r_passenger", (.17, -.34, .22))
     sw = ob["steering_wheel"]; bpy.context.view_layer.update(); r = .93 * max(abs(v.co.x) for v in sw.data.vertices)
     rim = sorted((sw.matrix_world @ V((s * r, 0, 0)) for s in (1, -1)), key=lambda p: -p.x)      # the car's left first

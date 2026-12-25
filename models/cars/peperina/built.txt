@@ -1,11 +1,11 @@
 blender 5.3.1
-in   1af3cd2b11e53e60ddeea21e5ae433f0182b68975ee5411b1118e3bef84abdc0  models/build.sh
+in   f4cbd75e2a6eea910179934454f0c643043446c5ed92bc5d841611f42bf9bd66  models/build.sh
 in   f61b7c7681e2e76d947099c152dcb614f4ff9bee3fbfd24c03031755f577bed0  models/cars/peperina/build/001-build.py
-in   3cb3e36a68be3ed30978fa5b2e9cb710df784372665a4b7d519487e5d89e9e1d  models/cars/peperina/build/002-people.py
+in   23feaeca6b9da2094479c0aea66ee1af0651c4b398a511e9315a48722cd4e1be  models/cars/peperina/build/002-people.py
 in   fa4f7f44e09f0600eb2757e3c3e7eec0c28922fe9596ee37274271ab2be385ec  models/cars/peperina/start.glb
 in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   d64d19573c880035fe4fb637937fa390b5be44c968274b395514d398d2b1da89  models/shared/people.py
+in   e7d46342e072db918e52b7badaea42d281973f6c1f558487c1acd2b2403d5983  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  2409adc423dda76824d0092e1b07ab3f8ad70b17c7bc3dfdc2289840686770dd  assets/models/cars/peperina.glb
+out  5b428ad33c8ec96e0dbe4a8847f3ac42052d887bb91b18420f83f76ce8e8cb3d  assets/models/cars/peperina.glb
