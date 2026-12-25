@@ -65,9 +65,7 @@ pub fn menu_items(
             .filter(|s| available(*s))
             .map(MenuItem::Scene),
     );
-    if Function::Globe.in_this_build() {
-        v.push(MenuItem::Globe);
-    }
+    v.push(MenuItem::Globe);
     if can_start {
         v.push(MenuItem::StartRun);
     }

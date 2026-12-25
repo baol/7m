@@ -184,13 +184,12 @@ another format keeps its own (an older game's `v10/` is left as it is, not delet
 
 ### 1.4 The web build
 
-`get` cannot wait for the network in a browser. There it never blocks: it hands over an
-object that has arrived, otherwise asks for it (`fetch`, with the browser's HTTP cache, which
-follows the bucket's Cache-Control) and fails with an error that `world_fetch::is_pending`
-recognises: ask again on a later frame. Objects are checked as on native builds. The source
-is `packaging/world.txt` only (no environment in a browser). *Compiled for wasm32; never
-run: the world store uses threads and does not run in the browser yet, and the browser's `get`
-still knows the older objects' names only.*
+The browser build runs the same code: it finds no folder of bricks, so the world, G and the
+globe say what they say on any machine without one. Two things are its own: work beside the
+game runs in its turn, a browser having no threads (`aside`), and the request itself
+(`world_fetch::net`), which is *not written yet* and says so when online is chosen. A
+browser's request answers in a later frame, and the readers here wait for theirs: that is
+what the world in the browser still needs.
 
 ### 1.5 Tests
 

@@ -1962,7 +1962,8 @@ force feedback) is built by hand with a script, not in CI:
     python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
 
 `web/dist/` holds the page, the JS and wasm. It drives the parking lot: the world scene's
-bricks are not read in the browser yet, and `?scene=world` says so. wasm-opt is used when it is installed
+bricks are not read in the browser yet, and `?scene=world` stops with the words `--scene world`
+has on a machine without bricks. wasm-opt is used when it is installed
 (`WASM_OPT=0` skips it). Serve the folder from any static web server.
 
 Options go in the address: `?quality=low|medium|high`
@@ -1977,8 +1978,8 @@ thread only when something the browser does not have asks for it (the world's re
 when a world is first shown, `world_view::Readers`), and take the time from
 `bevy::platform::time::Instant`. The test `browser_tests` reads the source as the web build
 has it and fails at every such line that is not listed there with the reason it is never
-reached. The world scene is not in the web build: `?scene=world` starts in the parking lot,
-the loading line saying why.
+reached. No condition on the web build decides what the game does: work beside the frame goes
+through `aside`, a request through `world_fetch::net`, and the rest is the same code.
 
 ## iPad build
 

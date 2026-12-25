@@ -4,8 +4,8 @@
 //! (default the parking lot), `?quality=low|medium|high|auto` (default auto, with the
 //! governor), and `?car=camoscio`, `?car=piera`, `?car=peperina`, `?car=paciosa` or `?car=bus`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
 //! `--at` (without `?car=` the car last chosen in the game, kept in the browser). The cars are
-//! drawn from the model files in the game (`models`). The world scene is not in
-//! the web build yet: asked for, the start is in the lot, and the page says so. User files go to the browser's storage (`store`).
+//! drawn from the model files in the game (`models`). What cannot be done stops the start with
+//! the game's own words on the page, as on the command line. User files go to the browser's storage (`store`).
 
 use bevy::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -96,22 +96,9 @@ pub fn start() {
     let query = web_sys::window()
         .and_then(|w| w.location().search().ok())
         .unwrap_or_default();
-    let mut args = args_from_query(&query);
+    let args = args_from_query(&query);
     wasm_bindgen_futures::spawn_local(async move {
-        // (the world scene's bricks are not read in the browser yet: `world_fetch`'s `no_store`)
-        let scene = args.iter().position(|a| a == "--scene").and_then(|i| args.get(i + 1)).filter(|n| *n != crate::scene::SceneId::Lot.key()).cloned();
-        match scene {
-            Some(name) => {
-                status(&format!("{name} is not in the web build yet; starting in the parking lot"));
-                // (and `--at`: a place on that road is no place in the lot)
-                for opt in ["--scene", "--at"] {
-                    while let Some(i) = args.iter().position(|a| a == opt) {
-                        args.drain(i..(i + 2).min(args.len()));
-                    }
-                }
-            }
-            None => status("starting..."),
-        }
+        status("starting...");
         repaint().await;
         crate::run(args);
     });

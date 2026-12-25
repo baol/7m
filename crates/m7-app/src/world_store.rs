@@ -224,7 +224,6 @@ pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     if let Some(z) = crate::world_fetch::zip(root) {
         return z?.read(rel);
     }
-    #[cfg(not(target_arch = "wasm32"))]
     if let Some(f) = crate::world_fetch::fetched_at(root) {
         return f.get(rel);
     }
@@ -873,10 +872,7 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
     }
     let root = folder.to_path_buf();
     let dir_level = crate::world_bake::DIR_LEVEL;
-    #[cfg(not(target_arch = "wasm32"))]
     let fetched = crate::world_fetch::fetched_at(folder).map(|f| f.directories(&crate::world_fetch::seeds()));
-    #[cfg(target_arch = "wasm32")]
-    let fetched: Option<Result<Vec<(Cell, Vec<u8>)>, String>> = None;
     let objects: Vec<(Cell, Vec<u8>)> = if let Some(found) = fetched {
         found?
     } else {

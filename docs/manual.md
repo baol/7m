@@ -1275,7 +1275,9 @@ globe says so, and Space goes back.
 
 On a touch screen one finger drags the earth, two zoom, a tap chooses a place, and the
 buttons at the bottom right are **Drive there** and **Close**. (No finger has tried this yet: it was
-checked by its tests only.) The browser version has no globe and leaves Cmd-G to the browser.
+checked by its tests only.) A browser keeps Cmd-G for itself: there the globe opens from the touch menu, or with a key of your
+own (the drawer's Keyboard tab), and says that it finds no bricks: the browser version does not
+read them yet.
 
 ## Guard rails
 
@@ -1463,7 +1465,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next scene (in the world scene: next place; not during a timed run) | G |
-| open / close the globe (world scene, beta; not in the browser) | Cmd-G (Ctrl-G on Windows and Linux) |
+| open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
 | camera / body view | C / B |
 | pause and replay | P |
 | input aids on / off | T |
@@ -1953,7 +1955,7 @@ It opens on the current car. Its rows:
 - **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
-- **Globe** (not in the browser): opens the globe of the world scene (see
+- **Globe**: opens the globe of the world scene (see
   [Where you start](#where-you-start)), not during a timed run.
 - **Start the run**: listed only while a start is possible (stopped in a start box on the
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its

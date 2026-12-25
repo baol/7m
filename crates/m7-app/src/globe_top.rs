@@ -428,7 +428,11 @@ pub struct Tops {
 
 impl Tops {
     /// The pictures of a listing, read through `reader` on threads of their own.
+    /// None: no reader started.
     pub fn new(reader: Arc<dyn Reader>, l: &Listing) -> Tops {
+        if l.pictures.is_empty() {
+            return Tops::default();
+        }
         let (ask, asked) = channel::<(Cell, u64)>();
         let (give, got) = channel::<(Cell, Option<TopPicture>)>();
         let asked = Arc::new(Mutex::new(asked));

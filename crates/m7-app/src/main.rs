@@ -5,6 +5,7 @@
 //!
 //! User files (bindings, setups, last drive) live in a per-user folder, see `paths`.
 
+mod aside;
 mod audio;
 mod bench;
 #[cfg(test)]
@@ -1156,17 +1157,14 @@ fn run(args: Vec<String>) {
         vehicles::install_show(&mut app, &v);
     }
     // The world scene's globe, which its key opens; `--globe [LAT,LON,KM[,jump]]`: open over
-    // the game from the start. Nothing of it is made before it opens. (No bricks in the
-    // browser, and no globe.)
-    if !cfg!(target_arch = "wasm32") {
-        let (view, jump) = arg_value(&args, "--globe")
-            .and_then(|v| globe::View::parse_option(&v).ok())
-            .unwrap_or((globe::View::START, false));
-        app.add_plugins(globe::GlobePlugin {
-            open: args.iter().any(|a| a == "--globe").then_some(view),
-            jump,
-        });
-    }
+    // the game from the start. Nothing of it is made before it opens.
+    let (view, jump) = arg_value(&args, "--globe")
+        .and_then(|v| globe::View::parse_option(&v).ok())
+        .unwrap_or((globe::View::START, false));
+    app.add_plugins(globe::GlobePlugin {
+        open: args.iter().any(|a| a == "--globe").then_some(view),
+        jump,
+    });
 
     app.add_systems(
         bevy_egui::EguiPrimaryContextPass,

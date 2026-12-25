@@ -465,14 +465,14 @@ struct Source {
 struct Left(Option<(Source, GlobeTiles, GlobeWorld)>);
 
 impl Source {
-    /// Begins to read `reader` on a thread of its own (of a download it is some seconds of
+    /// Begins to read `reader` beside the game (of a download it is some seconds of
     /// requests; until it is done the globe shows the earth alone). What another reading
     /// still finds is dropped.
     fn read(reader: Result<Arc<dyn Reader>, String>) -> Result<Source, String> {
         let reader = reader?;
         let (give, loading) = std::sync::mpsc::channel::<Loaded>();
         let for_thread = reader.clone();
-        std::thread::spawn(move || {
+        crate::aside::spawn(move || {
             let _ = give.send(load_world(&*for_thread));
         });
         Ok(Source { reader: Some(reader), loading: Mutex::new(Some(loading)), listing: None })

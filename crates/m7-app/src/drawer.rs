@@ -2083,7 +2083,7 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, map: &mut KeyMap, persist: 
     for (title, functions) in KEYBOARD_GROUPS {
         ui.add_space(6.0);
         ui.label(egui::RichText::new(title).color(DIM));
-        for &a in functions.iter().filter(|f| f.in_this_build()) {
+        for &a in functions {
             ui.horizontal(|ui| {
                 // (Left-aligned in a fixed column, so the key slots line up.)
                 ui.allocate_ui_with_layout(

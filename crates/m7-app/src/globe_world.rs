@@ -113,10 +113,8 @@ impl Reader for Folder {
 }
 
 /// A source of `world_fetch`: a baked folder, a zip, or a download with its cache.
-#[cfg(not(target_arch = "wasm32"))]
 pub struct Fetched(pub std::sync::Arc<crate::world_fetch::Fetcher>);
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Reader for Fetched {
     fn directories(&self) -> Result<Vec<(Cell, Vec<u8>)>, String> {
         self.0.directories(&crate::world_fetch::seeds())
@@ -156,10 +154,7 @@ impl Reader for Fetched {
 
 /// What reads a side of the globe's switch, or why it cannot be read.
 pub fn reader_of(side: crate::world_fetch::Side) -> Result<std::sync::Arc<dyn Reader>, String> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return Ok(std::sync::Arc::new(Fetched(crate::world_fetch::side(side)?)));
-    #[cfg(target_arch = "wasm32")]
-    return Err(format!("no bricks in the browser ({side:?})"));
+    Ok(std::sync::Arc::new(Fetched(crate::world_fetch::side(side)?)))
 }
 
 /// A named place (a town, a village, ...).
@@ -265,18 +260,6 @@ pub fn top_lists(object: &[u8], cell: Cell) -> Result<Vec<(String, TopList)>, St
         out.push((area, list));
     }
     Ok(out)
-}
-
-/// `jobs` done side by side, at most eight at once, in their order.
-fn side_by_side<T: Send + Sync, R: Send>(jobs: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let mut out = Vec::with_capacity(jobs.len());
-    for batch in jobs.chunks(8) {
-        std::thread::scope(|sc| {
-            let asks: Vec<_> = batch.iter().map(|j| sc.spawn(|| f(j))).collect();
-            out.extend(asks.into_iter().map(|h| h.join().unwrap()));
-        });
-    }
-    out
 }
 
 /// What the directories reach, down to the tiles: of every area.
@@ -421,7 +404,7 @@ pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
     // download each is a request).
     let far_rel = |&(c, s): &(Cell, u64)| format!("{}/{}.{s:016x}.far.m7m", c.level, c.token());
     let mid_rel = |&(c, s): &(Cell, u64)| format!("{}/{}.{s:016x}.mid.m7m", c.level, c.token());
-    let read = side_by_side(&fars, |f| {
+    let read = crate::aside::side_by_side(&fars, |f| {
         children_at_end(reader, &far_rel(f), count(MID_LEVEL - FAR_LEVEL))
     });
     let mut mids: Vec<(Cell, u64)> = Vec::new();
@@ -435,7 +418,7 @@ pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
             Err(e) => l.unread.push(e),
         }
     }
-    let read = side_by_side(&mids, |m| {
+    let read = crate::aside::side_by_side(&mids, |m| {
         children_at_end(reader, &mid_rel(m), count(TILE_LEVEL - MID_LEVEL))
     });
     for (&(mc, ms), kids) in mids.iter().zip(read) {

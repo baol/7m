@@ -1,15 +1,20 @@
 # Licence of the baked scenes
 
-This covers the baked real-road scenes: the scene bricks in the packages and online (which
-carry their own credits, `osm/LICENCE.txt` and `open/LICENCE.txt`) and the scene files they
-are cut from (`tusa-cefalu.m7scene`, `busa.m7scene`). It does not cover the
-game's code. The code is under the MIT or Apache 2.0 licence (see the README).
+This covers the baked real-road scenes, not the game's code. The code is under the MIT or
+Apache 2.0 licence (see the README).
 
-Each is a database made by the baker (`m7-bake`) from the sources below. It is
-derived from OpenStreetMap data, so it is made available under the
-[Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/). You may
-copy, share and adapt it as long as you keep these credits and offer any database you
-derive from it under the same licence.
+The scenes come as scene bricks: in the scene pack (in every release package) and
+online. They are databases made by the baker (`m7-bake`, and `7m --bake-world` for the
+bricks) from the sources below, kept in two sets, each with its own licence file:
+
+- **`osm/`**, the map set (roads, junctions, structures, buildings, trees, land cover, the
+  roads' carving, the pictures from above): derived from OpenStreetMap data, so it is made
+  available under the [Open Database License (ODbL)
+  1.0](https://opendatacommons.org/licenses/odbl/1-0/). You may copy, share and adapt it as
+  long as you keep these credits and offer any database you derive from it under the same
+  licence.
+- **`open/`**, the heights set: the ground as measured, only resampled, with nothing from the
+  map in it, under its sources' own licences.
 
 ## Sources and credits
 
@@ -51,8 +56,9 @@ are not surveys of the real objects.
 
 ## Open point
 
-The terrain is CC BY 4.0 data inside an ODbL database. Both licences are honoured here by
-the credits above, but whether CC BY 4.0 material may be relicensed as part of an ODbL
-database without the source's agreement is not settled. If the Ministry, the Province or
-INGV objects, the terrain layer of its scene is the part to take out or to license
-separately.
+The map set (`osm/`) holds content made from CC BY 4.0
+elevation data inside an ODbL database: the heights of roads, buildings and trees. Both licences are honoured here by the credits above,
+but whether CC BY 4.0 material may be relicensed as part of an ODbL database without the
+source's agreement is not settled. If the Ministry, the Province or INGV objects, what is
+made from its data is the part to take out or to license separately. The heights set
+(`open/`) is apart for this reason.

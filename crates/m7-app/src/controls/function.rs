@@ -431,11 +431,6 @@ impl Function {
         &ROWS[self.idx()]
     }
 
-    /// Whether this build has it: the browser's has no globe, and leaves its key alone.
-    pub fn in_this_build(self) -> bool {
-        self != Function::Globe || !cfg!(target_arch = "wasm32")
-    }
-
     /// Acts both driving and in the replay.
     pub fn acts_always(self) -> bool {
         self.def().when.always()

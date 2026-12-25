@@ -30,11 +30,8 @@
 //!   open world goes on reading from its own (`fetched_at`).
 //! - The cache is kept under `CACHE_LIMIT` by deleting the files used longest ago (their
 //!   modification time is set when they are used), never one used in this run.
-//! - The web build: the browser's `fetch` and its HTTP cache; `get` never blocks there (see
-//!   `web`).
-
-// (the web build has no world store yet: what only the store uses is not used there)
-#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+//! - The browser build runs all of this too: no folder is found there, and its download
+//!   (`net`) is not written yet, so each source says so as on any machine without bricks.
 
 use m7_scene::s2cell::Cell;
 use std::path::PathBuf;
@@ -90,7 +87,6 @@ pub fn zip(root: &std::path::Path) -> Option<Result<std::sync::Arc<Zip>, String>
 /// The source of this run: `--baked-url`, else `M7_WORLD`, else a baked world in
 /// `assets/world`. The online bricks are not among them unless their address was given: they
 /// are read once the player chooses them on the globe (`side`).
-#[cfg(not(target_arch = "wasm32"))]
 pub fn source() -> Option<Source> {
     own_source(given().as_deref(), local_world())
 }
@@ -100,7 +96,6 @@ fn own_source(given: Option<&str>, local: Option<PathBuf>) -> Option<Source> {
 }
 
 /// The source given for this run: `--baked-url`, else `M7_WORLD`.
-#[cfg(not(target_arch = "wasm32"))]
 fn given() -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
     crate::cli::value(&args, "--baked-url").or_else(|| std::env::var("M7_WORLD").ok())
@@ -143,7 +138,6 @@ pub fn wrong_version(given: &str) -> Option<String> {
 /// A baked world beside the game: `assets/world` here, or next to (or above) the program, or
 /// a package's (`Contents/Resources/world` of the app, `usr/share/7m/world`); the first holding
 /// `v11/index.m7i`; its `v11`.
-#[cfg(not(target_arch = "wasm32"))]
 fn local_world() -> Option<PathBuf> {
     let mut c = vec![PathBuf::from("assets/world")];
     if let Ok(exe) = std::env::current_exe() {
@@ -160,7 +154,6 @@ fn local_world() -> Option<PathBuf> {
 }
 
 /// The scene bricks of the first of `folders` that holds them (their index in its `v11`).
-#[cfg(not(target_arch = "wasm32"))]
 fn baked_in(folders: Vec<PathBuf>) -> Option<PathBuf> {
     folders.iter().map(|p| p.join(FOLDER)).find(|p| holds_bricks(p))
 }
@@ -211,7 +204,6 @@ impl Side {
 }
 
 /// Which side this run's own source is (`source`).
-#[cfg(not(target_arch = "wasm32"))]
 pub fn own_side() -> Side {
     side_of(source().as_ref())
 }
@@ -234,13 +226,11 @@ fn source_of_side(side: Side, own: Option<Source>, local: Option<PathBuf>, list:
 }
 
 /// The sources read beside this run's own: made when first asked for, kept for the run.
-#[cfg(not(target_arch = "wasm32"))]
 static BESIDE: std::sync::Mutex<Vec<std::sync::Arc<Fetcher>>> = std::sync::Mutex::new(Vec::new());
 
 /// What reads `side`; making it asks nothing of the network. The online side's is made when
 /// the player chooses it: before that, a run with no address given has no reader of an
 /// address at all, and so asks no host.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn side(side: Side) -> Result<std::sync::Arc<Fetcher>, String> {
     if source().is_some_and(|s| side_of(Some(&s)) == side) {
         return fetcher();
@@ -259,14 +249,12 @@ pub fn side(side: Side) -> Result<std::sync::Arc<Fetcher>, String> {
 }
 
 /// The folder of the caches' version folders.
-#[cfg(not(target_arch = "wasm32"))]
 fn cache_folder() -> PathBuf {
     crate::paths::dirs().data.join("scenes").join("world")
 }
 
 /// The download whose cache `folder` is, if it is one's: what is read from it is to be
 /// fetched (`Fetcher::get`), not only read.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn fetched_at(folder: &std::path::Path) -> Option<std::sync::Arc<Fetcher>> {
     let is = |f: &std::sync::Arc<Fetcher>| matches!(f.source(), Source::Http(_)) && f.home() == folder;
     if let Some(f) = fetcher().ok().filter(is) {
@@ -283,27 +271,23 @@ pub fn beside(f: Fetcher) {
 
 /// The version folder this run reads: the source's when it is a folder, the cache's when
 /// it is a download.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn home() -> Option<PathBuf> {
     fetcher().ok().map(|f| f.home())
 }
 
 /// Whether `folder` is the cache of a download (`fetched_at`).
-#[cfg(not(target_arch = "wasm32"))]
 pub fn is_fetched(folder: &std::path::Path) -> bool {
     fetched_at(folder).is_some()
 }
 
 /// Of a download's cache, whether a directory was taken from it because the network did not
 /// answer (the world may be out of date); None: `folder` is no download's.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn download_at(folder: &std::path::Path) -> Option<bool> {
     fetched_at(folder).map(|f| f.out_of_date())
 }
 
 /// Whether this run's own source has a world to open: a folder with its index, a zip that
 /// opens, or an address given for the run.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn ready() -> bool {
     fetcher().is_ok_and(|f| match f.source() {
         Source::Zip(file) => zip(file).is_some_and(|z| z.is_ok()),
@@ -313,7 +297,6 @@ pub fn ready() -> bool {
 }
 
 /// Why there is no world to open: the source given is refused, or none is known.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn no_world() -> String {
     fetcher().err().unwrap_or_else(|| "no world".into())
 }
@@ -332,7 +315,6 @@ pub fn directory_name(c: Cell) -> String {
     format!("{}/{}.m7t", c.level, c.token())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
     static F: std::sync::OnceLock<Result<std::sync::Arc<Fetcher>, String>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
@@ -344,40 +326,6 @@ fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
     })
     .clone()
 }
-
-/// The web build has no world store yet: what the store asks beyond `get` is not there.
-#[cfg(target_arch = "wasm32")]
-mod no_store {
-    use super::*;
-    pub fn home() -> Option<PathBuf> {
-        None
-    }
-    pub fn is_fetched(_: &std::path::Path) -> bool {
-        false
-    }
-    pub fn download_at(_: &std::path::Path) -> Option<bool> {
-        None
-    }
-    pub fn ready() -> bool {
-        false
-    }
-    pub fn no_world() -> String {
-        NOT.into()
-    }
-    pub fn source() -> Option<Source> {
-        None
-    }
-    pub fn own_side() -> Side {
-        side_of(None)
-    }
-}
-#[cfg(target_arch = "wasm32")]
-#[allow(unused_imports)]
-pub use no_store::*;
-
-#[cfg(target_arch = "wasm32")]
-#[allow(unused_imports)] // (called by the world store once it runs in the browser)
-pub use web::{get, is_pending};
 
 /// An object's name under the version folder, checked.
 #[derive(Clone, Debug, PartialEq)]
@@ -562,8 +510,7 @@ pub fn choose_source(given: Option<&str>, local: Option<PathBuf>, list: &str) ->
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use native::Fetcher;
+pub use reading::Fetcher;
 
 /// The tests' own guard on the one place a host is asked: every address is noted, and one
 /// outside this machine is refused, so that no test reaches a host.
@@ -587,8 +534,80 @@ pub mod asked {
     }
 }
 
+/// The request itself: the one part of the reading that is a platform's own.
 #[cfg(not(target_arch = "wasm32"))]
-mod native {
+mod net {
+    use super::reading::Fail;
+    use std::time::Duration;
+
+    /// What a host answered; its body for a 200 or 206 only.
+    pub struct Answer {
+        pub status: u16,
+        pub etag: Option<String>,
+        pub body: Vec<u8>,
+    }
+
+    pub struct Agent(ureq::Agent);
+
+    impl Agent {
+        pub fn new() -> Agent {
+            let tls = ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::Rustls)
+                .root_certs(ureq::tls::RootCerts::WebPki)
+                .build();
+            let config = ureq::Agent::config_builder()
+                .tls_config(tls)
+                .timeout_connect(Some(Duration::from_secs(10)))
+                .timeout_global(Some(Duration::from_secs(30)))
+                .http_status_as_error(false)
+                .user_agent(format!("7m/{}", env!("CARGO_PKG_VERSION")));
+            Agent(config.build().new_agent())
+        }
+
+        pub fn get(&self, url: &str, header: Option<(&str, &str)>) -> Result<Answer, Fail> {
+            let again = |e: ureq::Error| Fail::Again(e.to_string());
+            let req = self.0.get(url);
+            let req = match header {
+                Some((name, value)) => req.header(name, value),
+                None => req,
+            };
+            let mut resp = req.call().map_err(again)?;
+            let status = resp.status().as_u16();
+            let etag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_string);
+            let body = match status {
+                200 | 206 => resp.body_mut().with_config().limit(super::MAX_OBJECT).read_to_vec().map_err(again)?,
+                _ => Vec::new(),
+            };
+            Ok(Answer { status, etag, body })
+        }
+    }
+}
+
+/// The browser's: *not written yet*. Its requests answer in a later frame, which the reading
+/// here does not wait for.
+#[cfg(target_arch = "wasm32")]
+mod net {
+    use super::reading::Fail;
+
+    pub struct Answer {
+        pub status: u16,
+        pub etag: Option<String>,
+        pub body: Vec<u8>,
+    }
+
+    pub struct Agent;
+
+    impl Agent {
+        pub fn new() -> Agent {
+            Agent
+        }
+        pub fn get(&self, _: &str, _: Option<(&str, &str)>) -> Result<Answer, Fail> {
+            Err(Fail::Final("no download in the browser yet".into()))
+        }
+    }
+}
+
+mod reading {
     use super::*;
     use std::collections::HashSet;
     use std::path::Path;
@@ -605,7 +624,7 @@ mod native {
         limit: u64,
         /// The pauses between tries of one object (three tries).
         pub(super) waits: Vec<Duration>,
-        agent: ureq::Agent,
+        agent: net::Agent,
         state: Mutex<State>,
         /// Downloads under way (at most `DOWNLOADS`).
         busy: (Mutex<usize>, Condvar),
@@ -630,7 +649,7 @@ mod native {
         NotModified,
     }
 
-    enum Fail {
+    pub(super) enum Fail {
         /// Worth another try (no connection, a cut transfer, a server error, damaged bytes).
         Again(String),
         /// Not (the server says the object is not there, or not to be had).
@@ -646,24 +665,12 @@ mod native {
                 Source::Folder(p) => p.file_name().map(|n| n.to_string_lossy().to_string()).filter(|n| is_version_folder(n)).unwrap_or(FOLDER.into()),
                 Source::Zip(_) => FOLDER.to_string(),
             });
-            let tls = ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::Rustls)
-                .root_certs(ureq::tls::RootCerts::WebPki)
-                .build();
-            let agent = ureq::Agent::config_builder()
-                .tls_config(tls)
-                .timeout_connect(Some(Duration::from_secs(10)))
-                .timeout_global(Some(Duration::from_secs(30)))
-                .http_status_as_error(false)
-                .user_agent(format!("7m/{}", env!("CARGO_PKG_VERSION")))
-                .build()
-                .new_agent();
             Fetcher {
                 source,
                 cache,
                 limit,
                 waits: vec![Duration::from_secs(1), Duration::from_secs(2)],
-                agent,
+                agent: net::Agent::new(),
                 state: Mutex::default(),
                 busy: (Mutex::new(0), Condvar::new()),
             }
@@ -860,18 +867,10 @@ mod native {
         }
 
         fn ask_tail(&self, url: &str, n: usize) -> Result<Vec<u8>, Fail> {
-            let mut resp = self.call(url, Some(("Range", &format!("bytes=-{n}"))))?;
-            match resp.status().as_u16() {
+            let got = self.call(url, Some(("Range", &format!("bytes=-{n}"))))?;
+            match got.status {
                 // (206: the range; 200: a server that sends the whole object anyway)
-                200 | 206 => {
-                    let b = resp
-                        .body_mut()
-                        .with_config()
-                        .limit(MAX_OBJECT)
-                        .read_to_vec()
-                        .map_err(|e| Fail::Again(e.to_string()))?;
-                    Ok(b[b.len().saturating_sub(n)..].to_vec())
-                }
+                200 | 206 => Ok(got.body[got.body.len().saturating_sub(n)..].to_vec()),
                 s @ (408 | 429 | 500..) => Err(Fail::Again(format!("HTTP {s}"))),
                 s => Err(Fail::Final(format!("HTTP {s}"))),
             }
@@ -916,14 +915,7 @@ mod native {
             // published before it), the walk from the seeds below.
             match self.get(m7_scene::world::INDEX_NAME).and_then(|b| m7_scene::world::WorldIndex::from_bytes(&b)) {
                 Ok(index) => {
-                    let got: Vec<(Cell, Result<Vec<u8>, String>)> = std::thread::scope(|sc| {
-                        let asks: Vec<_> = index
-                            .dirs
-                            .iter()
-                            .map(|&c| sc.spawn(move || (c, self.get(&directory_name(c)))))
-                            .collect();
-                        asks.into_iter().map(|h| h.join().unwrap()).collect()
-                    });
+                    let got: Vec<(Cell, Result<Vec<u8>, String>)> = crate::aside::side_by_side(&index.dirs, |&c| (c, self.get(&directory_name(c))));
                     let mut first_error = None;
                     for (c, r) in got {
                         match r {
@@ -973,13 +965,7 @@ mod native {
                     .flat_map(|c| c.neighbours().into_iter().flatten())
                     .filter(|c| asked.insert(*c))
                     .collect();
-                let got: Vec<(Cell, Result<Vec<u8>, String>)> = std::thread::scope(|sc| {
-                    let asks: Vec<_> = next
-                        .iter()
-                        .map(|&c| sc.spawn(move || (c, self.get(&directory_name(c)))))
-                        .collect();
-                    asks.into_iter().map(|h| h.join().unwrap()).collect()
-                });
+                let got: Vec<(Cell, Result<Vec<u8>, String>)> = crate::aside::side_by_side(&next, |&c| (c, self.get(&directory_name(c))));
                 wave.clear();
                 for (c, r) in got {
                     match r {
@@ -1095,34 +1081,16 @@ mod native {
         }
 
         /// The one place the game asks a host for anything.
-        fn call(&self, url: &str, header: Option<(&str, &str)>) -> Result<ureq::http::Response<ureq::Body>, Fail> {
+        fn call(&self, url: &str, header: Option<(&str, &str)>) -> Result<net::Answer, Fail> {
             #[cfg(test)]
             asked::allow(url).map_err(Fail::Final)?;
-            let req = self.agent.get(url);
-            let req = match header {
-                Some((name, value)) => req.header(name, value),
-                None => req,
-            };
-            req.call().map_err(|e| Fail::Again(e.to_string()))
+            self.agent.get(url, header)
         }
 
         fn ask(&self, url: &str, tag: Option<&str>) -> Result<Got, Fail> {
-            let mut resp = self.call(url, tag.map(|t| ("If-None-Match", t)))?;
-            match resp.status().as_u16() {
-                200 => {
-                    let tag = resp
-                        .headers()
-                        .get("etag")
-                        .and_then(|v| v.to_str().ok())
-                        .map(str::to_string);
-                    let b = resp
-                        .body_mut()
-                        .with_config()
-                        .limit(MAX_OBJECT)
-                        .read_to_vec()
-                        .map_err(|e| Fail::Again(e.to_string()))?;
-                    Ok(Got::Body(b, tag))
-                }
+            let got = self.call(url, tag.map(|t| ("If-None-Match", t)))?;
+            match got.status {
+                200 => Ok(Got::Body(got.body, got.etag)),
                 304 => Ok(Got::NotModified),
                 s @ (408 | 429 | 500..) => Err(Fail::Again(format!("HTTP {s}"))),
                 s => Err(Fail::Final(format!("HTTP {s}"))),
@@ -1268,81 +1236,6 @@ mod native {
             *self.0 .0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
             self.0 .1.notify_one();
         }
-    }
-}
-
-/// The web build: `get` never blocks. It hands over an object that has arrived; otherwise it
-/// asks the browser for it (`fetch`, the browser's HTTP cache honouring the bucket's
-/// Cache-Control) and answers an error `is_pending` says is only a wait: ask again on a
-/// later frame. *Compiled, not run: the world store does not run in the browser yet.*
-#[cfg(target_arch = "wasm32")]
-mod web {
-    use super::*;
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-
-    const PENDING: &str = "on its way";
-
-    enum Slot {
-        Pending,
-        Ready(Vec<u8>),
-        Failed(String),
-    }
-
-    thread_local! {
-        static OBJECTS: RefCell<HashMap<String, Slot>> = RefCell::new(HashMap::new());
-    }
-
-    /// Whether `get`'s error only means the object has not arrived yet.
-    pub fn is_pending(e: &str) -> bool {
-        e.ends_with(PENDING)
-    }
-
-    pub fn get(rel: &str) -> Result<Vec<u8>, String> {
-        let name = Name::parse(rel)?;
-        let Some(Source::Http(base)) = choose_source(None, None, LIST) else {
-            return Err("no world source: packaging/world.txt names no bucket".into());
-        };
-        OBJECTS.with(|o| {
-            let mut o = o.borrow_mut();
-            match o.remove(rel) {
-                Some(Slot::Ready(b)) => return Ok(b),
-                Some(Slot::Failed(e)) => return Err(e),
-                Some(Slot::Pending) => {}
-                None => {
-                    let (rel, url) = (rel.to_string(), format!("{base}/{rel}"));
-                    wasm_bindgen_futures::spawn_local(async move {
-                        let got = fetch(&url).await.and_then(|b| verify(&name, &b).map(|_| b));
-                        let slot = match got {
-                            Ok(b) => Slot::Ready(b),
-                            Err(e) => Slot::Failed(format!("{rel}: {e}")),
-                        };
-                        OBJECTS.with(|o| o.borrow_mut().insert(rel, slot));
-                    });
-                }
-            }
-            o.insert(rel.to_string(), Slot::Pending);
-            Err(format!("{rel}: {PENDING}"))
-        })
-    }
-
-    async fn fetch(url: &str) -> Result<Vec<u8>, String> {
-        let err = |v: wasm_bindgen::JsValue| v.as_string().unwrap_or_else(|| format!("{v:?}"));
-        let window = web_sys::window().ok_or("no window")?;
-        let resp: web_sys::Response = JsFuture::from(window.fetch_with_str(url))
-            .await
-            .map_err(err)?
-            .dyn_into()
-            .map_err(err)?;
-        if !resp.ok() {
-            return Err(format!("HTTP {}", resp.status()));
-        }
-        let buf = JsFuture::from(resp.array_buffer().map_err(err)?)
-            .await
-            .map_err(err)?;
-        Ok(js_sys::Uint8Array::new(&buf).to_vec())
     }
 }
 

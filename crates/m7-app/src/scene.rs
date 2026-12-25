@@ -92,9 +92,6 @@ impl SceneId {
     /// Whether this scene can be loaded (the lot always; a road scene when its file exists).
     pub fn available(self) -> bool {
         if self == SceneId::World {
-            #[cfg(target_arch = "wasm32")]
-            return false;
-            #[allow(unreachable_code)]
             // (this machine's bricks, an address given to the run, or the world open last: the
             // online bricks are not looked for before they are chosen)
             return crate::world_store::is_open() || crate::world_fetch::ready();
@@ -288,11 +285,8 @@ fn in_pack(file: &str) -> bool {
 }
 
 /// The names of a road scene's places (`--at NAME`, `--help`), read from its baked file
-/// (no physics surface built; in the browser from the scene handed over).
+/// (no physics surface built).
 pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
-    #[cfg(target_arch = "wasm32")]
-    return road(id).map(|r| r.scene.places.iter().map(|p| p.name.clone()).collect());
-    #[allow(unreachable_code)]
     let Some(file) = id.file() else {
         return Err("the parking lot is not a road scene".into());
     };
