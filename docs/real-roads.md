@@ -98,7 +98,18 @@ argument, and the paths in `window.json` are relative to it (the panorama is loo
 `../panorama/copernicus/` beside it). Keeping one folder with a subfolder per scene, and
 linking the checkout's `data/` folders to it, lets every branch bake the same inputs
 without network access. The small files tracked in git (`window.json`, `osm*.json`,
-`ortho.json`) stay the reference; copy them there when they change.
+`ortho.json`) stay the reference; copy them there when they change. The baker compares the two
+and stops if one differs or is missing, naming it: `--own-inputs` bakes from the folder's own
+files, for a trial with an edited map. Files `window.json` lists under `osm_content` are held to
+those checksums. The checkout's own `data/NAME` is taken as it is, edited or not; with
+`--watch` the comparison is made at the start only.
+
+After a bake into scene bricks, `m7-bake --scene NAME DATA_DIR --count-buildings BRICKS_DIR`
+sets the map's buildings against the bricks', brick by brick: mapped, outside the baked window,
+left out for a reason (a landmark stands for it, or it is under 3 m2), missing, drawn, and drawn
+without being mapped (from the lidar). It ends with an error that lists the missing ones with
+their places. `--but WAY,WAY` names those known to lie on a road whole: on the coast 1088983379,
+a 30 m2 hut.
 
 The lidar tiles are geographic, but their pixels are a nearest-neighbour copy of a 2 m
 UTM grid; the baker finds that grid and uses its nodes, then resamples to the scene's 2 m

@@ -1,6 +1,6 @@
 //! The buildings of the map against those of the scene bricks baked from it, brick by brick
-//! (`m7-bake --count-buildings`): each mapped building is found in the bricks by the corners of
-//! its outline, or it is named with the reason it has none.
+//! (`m7-bake --count-buildings`): each mapped building is found in the bricks by its outline,
+//! or counted with the reason it is not there; one without a reason is named.
 
 use super::{feature_file, features, input, spec::Spec};
 use crate::bricks::{self, Kind, List, Object};
@@ -8,7 +8,7 @@ use crate::format::Building;
 use crate::geo::{LocalFrame, Tangent};
 use crate::s2cell::Cell;
 use crate::Scene;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 type P2 = [f64; 2];
@@ -89,73 +89,44 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
             home.token()
         ));
     }
-    let square = |p: P2| {
-        (
-            (p[0] / SQUARE).floor() as i64,
-            (p[1] / SQUARE).floor() as i64,
-        )
-    };
+    let (ways, _) = input::read_osm_all(dir, &frame)?;
+    let ways: Vec<&input::Way> = ways
+        .iter()
+        .filter(|w| w.tag("building").is_some_and(|b| b != "no"))
+        .collect();
+    let replaced = feature_file::for_bake(spec.name, None)?
+        .0
+        .replaced_buildings;
     let all: Vec<(&String, &Building)> = drawn
         .iter()
         .flat_map(|(t, bs)| bs.iter().map(move |b| (t, b)))
         .collect();
-    let mut at: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-    for (i, (_, b)) in all.iter().enumerate() {
-        for q in b.pts.iter().map(|p| square(*p)).collect::<HashSet<_>>() {
-            at.entry(q).or_default().push(i);
-        }
-    }
-    let (ways, _) = input::read_osm_all(dir, &frame)?;
-    let replaced = feature_file::for_bake(spec.name, None)?
-        .0
-        .replaced_buildings;
+    let outlines: Vec<&[P2]> = ways.iter().map(|w| w.pts.as_slice()).collect();
+    let pieces: Vec<&[P2]> = all.iter().map(|b| b.1.pts.as_slice()).collect();
+    let (found, mapped) = matched(&outlines, &pieces);
     let mut rows: BTreeMap<String, Row> =
         drawn.keys().map(|t| (t.clone(), Row::default())).collect();
-    let mut of_a_way = vec![false; all.len()];
     let mut missing = Vec::new();
-    for w in ways
-        .iter()
-        .filter(|w| w.tag("building").is_some_and(|b| b != "no"))
-    {
+    for (w, found) in ways.iter().zip(found) {
         let token = brick_of(features::centroid(&w.pts));
-        let inside_window = w.pts.iter().map(|p| frame.to_utm(*p)).all(|u| {
+        let in_window = w.pts.iter().map(|p| frame.to_utm(*p)).all(|u| {
             u[0] > m.bbox[0] + EDGE
                 && u[0] < m.bbox[2] - EDGE
                 && u[1] > m.bbox[1] + EDGE
                 && u[1] < m.bbox[3] - EDGE
         });
-        let near: HashSet<usize> = outline(&w.pts)
-            .iter()
-            .flat_map(|p| at.get(&square(*p)).into_iter().flatten().copied())
-            .collect();
-        let mut found = false;
-        for i in near {
-            // (three corners: a neighbour shares two at most, on the wall between them)
-            if all[i]
-                .1
-                .pts
-                .iter()
-                .filter(|p| on_outline(&w.pts, **p))
-                .count()
-                >= 3
-            {
-                of_a_way[i] = true;
-                found = true;
-            }
-        }
+        let brick = drawn.contains_key(&token);
         let row = rows.entry(token.clone()).or_default();
         row.mapped += 1;
         if found {
-            continue;
-        }
-        if !inside_window {
+        } else if !in_window {
             row.outside += 1;
         } else if features::building_shape(w).is_none()
             || replaced.iter().any(|r| r.way == w.id)
             || but.contains(&w.id)
         {
             row.left_out += 1;
-        } else {
+        } else if brick {
             row.missing += 1;
             let ll = frame.local_to_latlon(features::centroid(&w.pts));
             missing.push(format!(
@@ -167,10 +138,10 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
             ));
         }
     }
-    for (i, (t, _)) in all.iter().enumerate() {
+    for ((t, _), mapped) in all.iter().zip(mapped) {
         let row = rows.get_mut(*t).unwrap();
         row.drawn += 1;
-        row.others += !of_a_way[i] as usize;
+        row.others += !mapped as usize;
     }
     let mut said =
         String::from("brick     mapped  outside  left out  missing   drawn  not of the map\n");
@@ -189,7 +160,7 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
             if drawn.contains_key(t) {
                 ""
             } else {
-                "  (no such brick)"
+                "  (brick not in the folder)"
             }
         );
         for (a, b) in [
@@ -218,25 +189,165 @@ pub fn buildings(folder: &Path, spec: &Spec, dir: &Path, but: &[u64]) -> Result<
     }
 }
 
-/// Points along an outline, no farther apart than half a square.
-fn outline(pts: &[P2]) -> Vec<P2> {
-    pts.windows(2)
-        .flat_map(|q| {
-            let n = ((q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1]) / (0.5 * SQUARE))
-                .ceil()
-                .max(1.0) as usize;
-            (0..=n).map(move |k| {
-                let f = k as f64 / n as f64;
-                [
-                    q[0][0] + f * (q[1][0] - q[0][0]),
-                    q[0][1] + f * (q[1][1] - q[0][1]),
-                ]
-            })
-        })
-        .collect()
+/// Which of the mapped `outlines` (closed) have a building among `pieces`, and which pieces are
+/// of an outline. The baker only takes away from an outline, so a piece is of the outline that
+/// holds it whole, with a wall on it; of the smallest, where a mapped building stands in
+/// another's outline. A neighbour's house shares corners, not its inside.
+fn matched(outlines: &[&[P2]], pieces: &[&[P2]]) -> (Vec<bool>, Vec<bool>) {
+    let square = |p: P2| p.map(|v| (v / SQUARE).floor() as i64);
+    let mut at: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+    for (i, p) in pieces.iter().enumerate() {
+        at.entry(square(p[0])).or_default().push(i);
+    }
+    let mut of: Vec<Vec<(usize, f64)>> = vec![Vec::new(); pieces.len()];
+    for (k, w) in outlines.iter().enumerate() {
+        let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
+        for p in w.iter() {
+            let q = square([p[0] - NEAR, p[1] - NEAR]);
+            let r = square([p[0] + NEAR, p[1] + NEAR]);
+            for a in 0..2 {
+                lo[a] = lo[a].min(q[a]);
+                hi[a] = hi[a].max(r[a]);
+            }
+        }
+        for x in lo[0]..=hi[0] {
+            for z in lo[1]..=hi[1] {
+                for &i in at.get(&[x, z]).into_iter().flatten() {
+                    if holds(w, pieces[i]) {
+                        of[i].push((k, features::area_ccw(w).abs()));
+                    }
+                }
+            }
+        }
+    }
+    let mut found = vec![false; outlines.len()];
+    for ks in &of {
+        let least = ks.iter().map(|k| k.1).fold(f64::INFINITY, f64::min);
+        // (one building mapped twice: both)
+        for (k, _) in ks.iter().filter(|k| k.1 < 1.01 * least) {
+            found[*k] = true;
+        }
+    }
+    (found, of.iter().map(|k| !k.is_empty()).collect())
 }
 
-fn on_outline(pts: &[P2], p: P2) -> bool {
-    pts.windows(2)
-        .any(|q| features::seg_dist(q[0], q[1], p) < NEAR)
+/// Whether `piece` is what a cut left of the closed outline `w`: no corner of it outside, two
+/// or more on the outline, and its inside in `w`'s.
+fn holds(w: &[P2], piece: &[P2]) -> bool {
+    let on = |p: &P2| {
+        w.windows(2)
+            .any(|q| features::seg_dist(q[0], q[1], *p) < NEAR)
+    };
+    let mut touching = 0;
+    for p in piece {
+        if on(p) {
+            touching += 1;
+        } else if !features::inside(w, *p) {
+            return false;
+        }
+    }
+    touching >= 2 && inner_point(piece).is_some_and(|p| features::inside(w, p))
+}
+
+/// A point well inside an outline: the middle of its largest ear.
+fn inner_point(r: &[P2]) -> Option<P2> {
+    let n = r.len();
+    (0..n)
+        .map(|i| [r[i], r[(i + 1) % n], r[(i + 2) % n]])
+        .map(|t| (features::area_ccw(&t).abs(), features::centroid(&t)))
+        .filter(|(_, c)| features::inside(r, *c))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|t| t.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn closed(mut r: Vec<P2>) -> Vec<P2> {
+        r.push(r[0]);
+        r
+    }
+
+    fn rect(x: P2, z: P2) -> Vec<P2> {
+        vec![[x[0], z[0]], [x[1], z[0]], [x[1], z[1]], [x[0], z[1]]]
+    }
+
+    fn of(outlines: &[Vec<P2>], pieces: &[Vec<P2>]) -> (Vec<bool>, Vec<bool>) {
+        let slices = |v: &[Vec<P2>]| v.iter().map(|r| r.to_vec()).collect::<Vec<_>>();
+        let (o, p) = (slices(outlines), slices(pieces));
+        matched(
+            &o.iter().map(|r| r.as_slice()).collect::<Vec<_>>(),
+            &p.iter().map(|r| r.as_slice()).collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn a_building_is_found_as_mapped_cut_or_in_two() {
+        let house = closed(rect([0.0, 12.0], [0.0, 9.0]));
+        for pieces in [
+            vec![rect([0.0, 12.0], [0.0, 9.0])],
+            vec![rect([0.0, 12.0], [0.0, 5.2])],
+            vec![rect([0.0, 12.0], [0.0, 3.0]), rect([0.0, 12.0], [6.0, 9.0])],
+        ] {
+            let (found, mapped) = of(std::slice::from_ref(&house), &pieces);
+            assert!(found[0] && mapped.iter().all(|m| *m), "{pieces:?}");
+        }
+        // (a house from the lidar on its ground: turned, or larger)
+        for other in [
+            rect([2.0, 9.0], [2.0, 7.0]),
+            rect([-1.0, 13.0], [-1.0, 10.0]),
+        ] {
+            assert_eq!(
+                of(std::slice::from_ref(&house), &[other]),
+                (vec![false], vec![false])
+            );
+        }
+    }
+
+    /// The neighbour that fills the notch of an L has three corners on its outline, and a yard
+    /// house all four: the L is still missing when it alone is not drawn.
+    #[test]
+    fn a_neighbour_does_not_stand_for_a_missing_building() {
+        let l = closed(vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 8.0],
+            [8.0, 8.0],
+            [8.0, 20.0],
+            [0.0, 20.0],
+        ]);
+        let notch = rect([8.0, 20.0], [8.0, 20.0]);
+        assert_eq!(
+            of(&[l.clone(), closed(notch.clone())], &[notch]),
+            (vec![false, true], vec![true])
+        );
+        let u = closed(vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 20.0],
+            [14.0, 20.0],
+            [14.0, 6.0],
+            [6.0, 6.0],
+            [6.0, 20.0],
+            [0.0, 20.0],
+        ]);
+        let yard = rect([6.0, 14.0], [6.0, 20.0]);
+        assert_eq!(
+            of(&[u, closed(yard.clone())], &[yard]),
+            (vec![false, true], vec![true])
+        );
+        // (a small building mapped in the corner of a large one)
+        let small = rect([0.0, 4.0], [0.0, 4.0]);
+        assert_eq!(
+            of(
+                &[
+                    closed(rect([0.0, 20.0], [0.0, 20.0])),
+                    closed(small.clone())
+                ],
+                &[small]
+            ),
+            (vec![false, true], vec![true])
+        );
+    }
 }

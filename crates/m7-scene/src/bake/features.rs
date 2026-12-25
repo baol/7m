@@ -836,21 +836,37 @@ fn house_gap(t: &SceneTerrain, p: P2, area: bool) -> f64 {
     }
 }
 
-/// Steps along a footprint's sides where they are asked for a road, and the grid a footprint
-/// that lies on one is cut on (`off_the_roads`) [m].
-const ROAD_STEP: f64 = 0.2;
+/// The grid a footprint that lies on a road is cut on (`off_the_roads`) [m]: the coarse one, and
+/// the fine one where that leaves a side on the road (a road's corner between two of its lines).
+const CUT_GRID: [f64; 2] = [0.2, 0.05];
+/// Steps along a footprint's sides where they are asked for a road [m].
+const ROAD_STEP: f64 = 0.05;
 /// A side cut along a road stands this far from its edge [m]; its line follows the edge
-/// within half of that, so no side comes back onto the road.
+/// within half of that.
 const ROAD_CLEAR: f64 = 0.06;
 /// Least depth of what a road leaves of a house [m]: anything thinner is a sliver.
 const HOUSE_DEPTH: f64 = 1.0;
+/// Spacing of the points inside a footprint that are asked for a road [m]: under the width of
+/// the narrowest street.
+const INSIDE_STEP: f64 = 2.0;
+
+/// What the roads leave of a footprint.
+#[derive(Debug, PartialEq)]
+enum Left {
+    /// No road lies on it: as mapped.
+    Whole,
+    /// A road lies wholly inside it, touching no side (a yard's, or one that passes under it):
+    /// as mapped, and named in the report.
+    RoundARoad,
+    /// The pieces beside the roads: two or more where a road runs through it, none if nothing
+    /// the size of a house is left.
+    Pieces(Vec<Vec<P2>>),
+}
 
 /// A footprint (counter-clockwise) cut along the roads' edges where it lies on them (`gap`
-/// negative): the pieces left, corners off the roads as mapped. Two or more where a road runs
-/// through it. It looks at the footprint and the roads at it alone, so a house comes out the
-/// same whatever is baked round it. None if no side lies on a road; empty if nothing the size
-/// of a house is left.
-fn off_the_roads(pts: &[P2], gap: &dyn Fn(P2) -> f64) -> Option<Vec<Vec<P2>>> {
+/// negative), its corners off the roads as mapped. It looks at the footprint and the roads at
+/// it alone, so a house comes out the same whatever is baked round it.
+fn off_the_roads(pts: &[P2], gap: &dyn Fn(P2) -> f64) -> Left {
     let on_road = |r: &[P2]| {
         (0..r.len()).any(|i| {
             let (a, b) = (r[i], r[(i + 1) % r.len()]);
@@ -858,15 +874,23 @@ fn off_the_roads(pts: &[P2], gap: &dyn Fn(P2) -> f64) -> Option<Vec<Vec<P2>>> {
             (0..k).any(|j| gap(lerp2(a, b, j as f64 / k as f64)) < 0.0)
         })
     };
-    if !on_road(pts) && gap(centroid(pts)) >= 0.0 {
-        return None;
+    if !on_road(pts) {
+        let b = pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |a, p| [a[0].min(p[0]), a[1].max(p[0]), a[2].min(p[1]), a[3].max(p[1])]);
+        let n = [b[1] - b[0], b[3] - b[2]].map(|l| (l / INSIDE_STEP) as usize);
+        let road_inside = (0..=n[0]).any(|i| {
+            (0..=n[1]).any(|j| {
+                let p = [b[0] + (i as f64 + 0.5) * INSIDE_STEP, b[2] + (j as f64 + 0.5) * INSIDE_STEP];
+                inside(pts, p) && gap(p) < 0.0
+            })
+        });
+        return if road_inside { Left::RoundARoad } else { Left::Whole };
     }
     let free = |p: P2| inside(pts, p) && gap(p) >= ROAD_CLEAR;
     // The corners of what is left: the mapped ones, and where a mapped side meets a road's edge.
     let mut corners: Vec<P2> = pts.iter().copied().filter(|p| gap(*p) >= ROAD_CLEAR).collect();
     for (i, &a) in pts.iter().enumerate() {
         let b = pts[(i + 1) % pts.len()];
-        let k = (line::dist(a, b) / ROAD_STEP).ceil().max(1.0) as usize;
+        let k = (line::dist(a, b) / CUT_GRID[0]).ceil().max(1.0) as usize;
         for j in 0..k {
             let (mut p, mut q) = (lerp2(a, b, j as f64 / k as f64), lerp2(a, b, (j + 1) as f64 / k as f64));
             if (gap(p) >= ROAD_CLEAR) == (gap(q) >= ROAD_CLEAR) {
@@ -877,23 +901,36 @@ fn off_the_roads(pts: &[P2], gap: &dyn Fn(P2) -> f64) -> Option<Vec<Vec<P2>>> {
             }
             for _ in 0..14 {
                 let m = lerp2(p, q, 0.5);
-                if gap(m) >= ROAD_CLEAR { p = m } else { q = m }
+                if gap(m) >= ROAD_CLEAR {
+                    p = m;
+                } else {
+                    q = m;
+                }
             }
             corners.push(p);
         }
     }
     let mut out = Vec::new();
-    for ring in outlines(pts, &free) {
-        // (a coarse line with its corners put back; if that touches a road, the line as found)
-        let mut r = simplified(&ring, &corners, 0.5 * ROAD_CLEAR);
-        if on_road(&r) {
-            r = simplified(&ring, &[], 0.1 * ROAD_CLEAR);
+    for step in CUT_GRID {
+        out.clear();
+        let mut clean = true;
+        for ring in outlines(pts, &free, step) {
+            // (a coarse line with the corners put back; if that touches a road, one nearer the
+            // line as found; last without the corners)
+            let tries = [(&corners[..], 0.5), (&corners[..], 0.1), (&[][..], 0.1)];
+            let lines = tries.map(|(c, tol)| simplified(&ring, c, tol * ROAD_CLEAR, 1.5 * step));
+            let good = lines.iter().position(|r| r.len() >= 3 && !on_road(r));
+            let r = lines[good.unwrap_or(2)].clone();
+            if r.len() >= 3 && area_ccw(&r) >= 3.0 && min_rect(&r).2 >= HOUSE_DEPTH {
+                clean &= good.is_some();
+                out.push(r);
+            }
         }
-        if r.len() >= 3 && area_ccw(&r) >= 3.0 && min_rect(&r).2 >= HOUSE_DEPTH {
-            out.push(r);
+        if clean {
+            break;
         }
     }
-    Some(out)
+    Left::Pieces(out)
 }
 
 fn lerp2(a: P2, b: P2, f: f64) -> P2 {
@@ -901,9 +938,9 @@ fn lerp2(a: P2, b: P2, f: f64) -> P2 {
 }
 
 /// The outer outlines, counter-clockwise, of the part of a footprint where `free` holds:
-/// marching squares on a grid `ROAD_STEP` fine along the footprint's own direction, each
+/// marching squares on a grid `step` fine along the footprint's own direction, each
 /// crossing found by halving.
-fn outlines(pts: &[P2], free: &dyn Fn(P2) -> bool) -> Vec<Vec<P2>> {
+fn outlines(pts: &[P2], free: &dyn Fn(P2) -> bool, step: f64) -> Vec<Vec<P2>> {
     // (`min_rect`'s angle turns towards -Z)
     let (sin, cos) = (-min_rect(pts).0).sin_cos();
     let c = centroid(pts);
@@ -917,9 +954,9 @@ fn outlines(pts: &[P2], free: &dyn Fn(P2) -> bool) -> Vec<Vec<P2>> {
         }
     }
     // (half a step out, so that no straight side runs along the grid's lines)
-    let n = [0, 1].map(|k| ((hi[k] - lo[k]) / ROAD_STEP).ceil() as usize + 3);
+    let n = [0, 1].map(|k| ((hi[k] - lo[k]) / step).ceil() as usize + 3);
     let at = |i: usize, j: usize| -> P2 {
-        let q = [lo[0] + (i as f64 - 0.7) * ROAD_STEP, lo[1] + (j as f64 - 0.7) * ROAD_STEP];
+        let q = [lo[0] + (i as f64 - 0.7) * step, lo[1] + (j as f64 - 0.7) * step];
         [c[0] + q[0] * cos - q[1] * sin, c[1] + q[0] * sin + q[1] * cos]
     };
     let is: Vec<bool> = (0..n[0] * n[1]).map(|k| free(at(k % n[0], k / n[0]))).collect();
@@ -928,7 +965,11 @@ fn outlines(pts: &[P2], free: &dyn Fn(P2) -> bool) -> Vec<Vec<P2>> {
         let (mut p, mut q) = (at(a.0, a.1), at(b.0, b.1));
         for _ in 0..14 {
             let m = lerp2(p, q, 0.5);
-            if free(m) { p = m } else { q = m }
+            if free(m) {
+                p = m;
+            } else {
+                q = m;
+            }
         }
         p
     };
@@ -966,9 +1007,8 @@ fn outlines(pts: &[P2], free: &dyn Fn(P2) -> bool) -> Vec<Vec<P2>> {
 }
 
 /// A closed outline with the points left out that lie within `tol` of the line through those
-/// kept; each of `corners` that it passes within a grid step and a half is put back in it.
-fn simplified(ring: &[P2], corners: &[P2], tol: f64) -> Vec<P2> {
-    let near = 1.5 * ROAD_STEP;
+/// kept; each of `corners` that it passes within `near` is put back in it.
+fn simplified(ring: &[P2], corners: &[P2], tol: f64, near: f64) -> Vec<P2> {
     let n = ring.len();
     let mut fixed: Vec<Option<P2>> = vec![None; n];
     for &c in corners {
@@ -1015,7 +1055,7 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
     let mut out = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut n_lidar = 0;
-    let (mut skipped, mut outside, mut trimmed) = (Vec::new(), 0, Vec::new());
+    let (mut skipped, mut outside, mut trimmed, mut round_a_road) = (Vec::new(), 0, Vec::new(), Vec::new());
     let g = t.grid();
     for w in ways {
         let Some(mut b) = building_shape(w) else { continue };
@@ -1030,16 +1070,20 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
         // mapped outline and the road's edge disagree by a hand or a metre.
         let gap = |p: P2| house_gap(t, p, area(p));
         let mut houses = Vec::new();
+        let (a, c) = (area_ccw(&b.pts), centroid(&b.pts));
+        let named = format!("{} ({:.0}, {:.0}) {a:.0} m2", w.id, c[0], c[1]);
         match off_the_roads(&b.pts, &gap) {
-            None => houses.push(b),
-            Some(pieces) => {
-                let (a, c) = (area_ccw(&b.pts), centroid(&b.pts));
-                let left: f64 = pieces.iter().map(|p| area_ccw(p)).sum();
-                let what = format!("{} ({:.0}, {:.0}) {a:.0} m2, {left:.1} m2 left in {}", w.id, c[0], c[1], pieces.len());
+            Left::Whole => houses.push(b),
+            Left::RoundARoad => {
+                round_a_road.push(named);
+                houses.push(b);
+            }
+            Left::Pieces(pieces) => {
                 if pieces.is_empty() {
-                    skipped.push(what);
+                    skipped.push(named);
                 } else {
-                    trimmed.push(what);
+                    let left = pieces.iter().map(|p| area_ccw(p)).sum::<f64>();
+                    trimmed.push(format!("{named}, {left:.1} m2 left in {}", pieces.len()));
                 }
                 for pts in pieces {
                     let (ridge, _, short) = min_rect(&pts);
@@ -1052,43 +1096,43 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
             }
         }
         for mut b in houses {
-        let samples = footprint_samples(&b.pts);
-        let hs: Vec<f64> = samples.iter().map(|p| t.height_at(p[0], p[1])).collect();
-        b.foot = hs.iter().copied().fold(f64::INFINITY, f64::min);
-        b.floor = hs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let mut note = String::from("defaults / tags");
-        if let Some(f) = ndsm {
-            let floor = b.floor;
-            let over_floor = |x: f64, z: f64| f(x, z) + t.height_at(x, z) - floor;
-            match (footprint_ndsm(&b.pts, f), footprint_ndsm(&b.pts, &over_floor)) {
-                (Some(above), Some(q)) => {
-                    let (h0, r0) = (b.height, b.roof_h);
-                    let untagged = w.tag("height").is_none() && w.tag("building:levels").is_none();
-                    // (A cathedral stands above the houses' 25 m: the median of its footprint's
-                    // tops is the nave's roof, the porch being apart, halfway up its rise.)
-                    let used = if untagged && w.tag("building") == Some("cathedral") && q[1] > b.roof_h + 3.0 {
-                        b.height = q[1] - 0.5 * b.roof_h;
-                        true
-                    } else {
-                        untagged && lidar_heights(&mut b, above, q)
-                    };
-                    n_lidar += used as usize;
-                    note = format!(
-                        "lidar above ground p10 {:.1} / p50 {:.1} / p90 {:.1} m, above the floor p90 {:.1} m: {}",
-                        above[0],
-                        above[1],
-                        above[2],
-                        q[2],
-                        if used { format!("used (default was walls {h0:.1} + roof {r0:.1})") } else { "not used (tagged, or nothing above 2 m: not there in 2008?)".into() }
-                    );
+            let samples = footprint_samples(&b.pts);
+            let hs: Vec<f64> = samples.iter().map(|p| t.height_at(p[0], p[1])).collect();
+            b.foot = hs.iter().copied().fold(f64::INFINITY, f64::min);
+            b.floor = hs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let mut note = String::from("defaults / tags");
+            if let Some(f) = ndsm {
+                let floor = b.floor;
+                let over_floor = |x: f64, z: f64| f(x, z) + t.height_at(x, z) - floor;
+                match (footprint_ndsm(&b.pts, f), footprint_ndsm(&b.pts, &over_floor)) {
+                    (Some(above), Some(q)) => {
+                        let (h0, r0) = (b.height, b.roof_h);
+                        let untagged = w.tag("height").is_none() && w.tag("building:levels").is_none();
+                        // (A cathedral stands above the houses' 25 m: the median of its footprint's
+                        // tops is the nave's roof, the porch being apart, halfway up its rise.)
+                        let used = if untagged && w.tag("building") == Some("cathedral") && q[1] > b.roof_h + 3.0 {
+                            b.height = q[1] - 0.5 * b.roof_h;
+                            true
+                        } else {
+                            untagged && lidar_heights(&mut b, above, q)
+                        };
+                        n_lidar += used as usize;
+                        note = format!(
+                            "lidar above ground p10 {:.1} / p50 {:.1} / p90 {:.1} m, above the floor p90 {:.1} m: {}",
+                            above[0],
+                            above[1],
+                            above[2],
+                            q[2],
+                            if used { format!("used (default was walls {h0:.1} + roof {r0:.1})") } else { "not used (tagged, or nothing above 2 m: not there in 2008?)".into() }
+                        );
+                    }
+                    _ => note = "no lidar points inside".into(),
                 }
-                _ => note = "no lidar points inside".into(),
             }
+            notes.push(note);
+            out.push(b);
         }
-        notes.push(note);
-        out.push(b);
     }
-        }
     let count = |r: u8| out.iter().filter(|b| b.roof == r).count();
     let mut rep = vec![format!(
         "buildings: {} built (gable {}, hip {}, flat {}, ruins {}, shelters {}), {} skipped (nothing the size of a house left beside the road: {:?}), {} outside the terrain",
@@ -1102,7 +1146,7 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
         skipped,
         outside
     )];
-    rep.push(format!("  heights from the lidar for {n_lidar} of them; {} footprints end at a road's edge: {trimmed:?}", trimmed.len()));
+    rep.push(format!("  heights from the lidar for {n_lidar} of them; {} footprints end at a road's edge: {trimmed:?}; {} stand round a road: {round_a_road:?}", trimmed.len(), round_a_road.len()));
     for (b, note) in out.iter().zip(&notes) {
         let c = centroid(&b.pts);
         rep.push(format!(
@@ -3459,7 +3503,7 @@ pub(super) mod tests {
             }
             assert!((area_ccw(b) - 12.0 * (10.0 - ROAD_CLEAR)).abs() < 0.1);
         }
-        // Half a metre from the verge: untouched.
+        // 20 cm from the verge: untouched.
         let near = square(3, [40.0, 52.0], [-14.0, -4.2]);
         assert_eq!(buildings(std::slice::from_ref(&near), &t, None, &|_| false, &[]).0[0].pts, building_shape(&near).unwrap().pts);
     }
@@ -3476,6 +3520,41 @@ pub(super) mod tests {
         assert_eq!(areas.len(), 2, "{rep:?}");
         assert!((areas[0] - 12.0 * 5.94).abs() < 0.2 && (areas[1] - 12.0 * 7.94).abs() < 0.2, "{areas:?}");
         assert!(rep[0].contains("1 skipped") && rep[0].contains("77 ("), "{}", rep[0]);
+    }
+
+    /// A yard's road wholly inside a building: the building stays as mapped, and is named.
+    #[test]
+    fn a_building_round_a_road_stays_and_is_named() {
+        let pts = building_shape(&square(1, [0.0, 30.0], [0.0, 30.0])).unwrap().pts;
+        let yard = |p: P2| (p[0] - 22.0).hypot(p[1] - 9.0) - 3.0;
+        assert_eq!(off_the_roads(&pts, &yard), Left::RoundARoad);
+        assert_eq!(off_the_roads(&pts, &|_| 1.0), Left::Whole);
+    }
+
+    /// Two roads meet in a sharp corner that reaches into a house: no side is left on them,
+    /// looked at every centimetre, and the house's far corners stay as mapped.
+    #[test]
+    fn a_sharp_road_corner_in_a_house_leaves_no_side_on_the_road() {
+        let pts = building_shape(&square(1, [0.0, 12.0], [0.0, 9.0])).unwrap().pts;
+        for k in 0..40 {
+            // (the roads fill the wedge with its tip at `tip`, 40 to 80 degrees wide)
+            let (tip, half) = ([4.0 + 0.031 * k as f64, 3.0 + 0.017 * k as f64], (20.0 + 0.5 * k as f64).to_radians());
+            let gap = |p: P2| {
+                let d = [p[0] - tip[0], p[1] - tip[1]];
+                let side = |s: f64| s * d[0] * half.cos() + d[1] * half.sin();
+                side(1.0).max(side(-1.0))
+            };
+            let Left::Pieces(out) = off_the_roads(&pts, &gap) else { panic!("cut") };
+            assert_eq!(out.len(), 1);
+            let r = &out[0];
+            for i in 0..r.len() {
+                let (a, b) = (r[i], r[(i + 1) % r.len()]);
+                let n = (line::dist(a, b) / 0.01).ceil() as usize;
+                let worst = (0..=n).map(|j| gap(lerp2(a, b, j as f64 / n as f64))).fold(f64::INFINITY, f64::min);
+                assert!(worst > -0.01, "tip {tip:?}: {:.3} m on the road", -worst);
+            }
+            assert!(r.contains(&[0.0, 9.0]) && r.contains(&[12.0, 9.0]), "{r:?}");
+        }
     }
 
     /// A house set at an angle, its corner on the road: the corner is cut off along the edge.
