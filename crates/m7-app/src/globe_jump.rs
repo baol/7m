@@ -17,9 +17,8 @@
 //!
 //! A jump to a challenge on the earth (its ring on the globe clicked) lands the car
 //! exactly in its start box instead, facing the run's way (the list's compass bearing,
-//! `challenge_list::Entry::start`, turned into the world frame's yaw), stopped. Nothing is
-//! accepted on arrival: the world scene has no runs (the coast run is on the tusa-cefalu
-//! scene of the pack), so the box is where a run will start once it has one there.
+//! `challenge_list::Entry::start`, turned into the world frame's yaw), stopped: the
+//! run waits for the start key there, as after a Go (`course_run`).
 //!
 //! G in a scene of bricks goes from place to place ([`next_stop`], [`go_to`]): the car's start becomes
 //! the next listed place, and the simulation waits for its ground (`Sim::place`).

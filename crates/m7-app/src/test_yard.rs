@@ -119,10 +119,9 @@ pub struct TestYard {
     pub parked: Vec<([f64; 2], f64)>,
     /// The start box (x0, x1, z0, z1): the run starts when the car leaves it.
     pub start_box: [f64; 4],
-    /// The start line (the start box's exit edge) and the finish line (the mouth of the
-    /// gap between the parked cars), both painted chequered (`circuit_view::chequer`),
-    /// not in `lines`.
-    pub start_line: [[f64; 2]; 2],
+    /// The finish line (the mouth of the gap between the parked cars), painted chequered
+    /// (`circuit_view::chequer`), not in `lines`. (The start line is the start box's exit
+    /// edge, drawn with the start, `world::spawn_start`.)
     pub finish_line: [[f64; 2]; 2],
     pub challenges: Vec<Challenge>,
     /// The wet pad's centre and the cone ring's radius (for the tests).
@@ -170,15 +169,15 @@ impl TestYard {
 
         // 1. Start box inside the gate, facing south.
         let start_box = [xg - 3.0, xg + 3.0, 66.0, 72.0];
-        // Its sides painted plain, but the exit edge (south): that is the start line,
-        // chequered.
+        // Its sides but the exit edge (south), the start line: on the entrance board's plan.
+        // On the ground the box, its line and its START are the start's, drawn by
+        // `world::spawn_start` (`test_yard_view` leaves these out).
         let [bx0, bx1, bz0, bz1] = start_box;
         lines.extend([
             ([bx0, bz0], [bx1, bz0]),
             ([bx0, bz0], [bx0, bz1]),
             ([bx1, bz0], [bx1, bz1]),
         ]);
-        let start_line = [[bx0, bz1], [bx1, bz1]];
         labels.push(([xg, 64.0], south, "START"));
         ch.push(Challenge {
             key: "start",
@@ -435,7 +434,6 @@ impl TestYard {
             lines,
             parked,
             start_box,
-            start_line,
             finish_line,
             challenges: ch,
             pad: (pc, ring),

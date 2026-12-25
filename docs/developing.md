@@ -431,13 +431,13 @@ macOS may add when Finder opens the app, is ignored.
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
-| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
+| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
-| `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
+| `--at lampare` | on `tusa-cefalu`, and in the world scene where its bricks hold the coast run: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
 | `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the records pane does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
@@ -1694,8 +1694,13 @@ marks that stand at its start before it is accepted: the start box (`start`: its
 and the run's way) and the flag (`flag`: its pole and the way its cloth flies). On the
 earth a point is a latitude and longitude and a way a compass bearing (`heading_deg`); on
 the lot a point is the lot's metres and a way a car's yaw (`yaw_deg`). Nothing of a
-challenge is baked into a scene: every entry on a scene stands its box and flag, and the
-parked cars keep clear of them when the scene loads (`parking::clear_of_starts`). The
+challenge is baked into a scene: an entry's box and flag stand only where its course is
+built on the ground (`course_run::built`, the courses the run reads; an entry with no
+course file has none), drawn by one path on every ground (`world::spawn_start`): on the
+lot and its deck at sea the loop's and the yard's box stands where the list's `start`
+puts it, of the size its course gives (`Course::start_box`, until `circuit.json` and
+`yard.json` carry it), and the coast run's where its file's `box` does; and the parked cars keep clear of the coast run's when its road
+scene loads (`parking::clear_of_starts`). The
 coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the
 log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is
@@ -1705,7 +1710,8 @@ reads the copies of the list and of `coast.json` again a second after they are s
 (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
 is checked against the coast road's scene when that is the one driven, and the scene is
 rebuilt round the car (`Sim::reload_scene`, as `--watch-scene` does), so the painted
-boxes, the flags and the course's marks move to where the files now put them. What is
+boxes, the flags and the course's marks move to where the files now put them. The boxes of the Scrub Loop and the Test Yard, on the lot and on its deck in the
+bricks, keep the place they were drawn at until the next launch. What is
 built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next

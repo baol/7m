@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
+  box, the climb, every split, the finish, the hint cones, R at 10 s, the same best times
+  and ghosts. The records pane's Go and the globe's ring at Lampare reach it from anywhere
+  in the world scene, the lot's deck and the Busa included.
+- A challenge's start box, flag, START board, minimap dot and arrow, and its ring on the
+  globe, are shown only where its run is. The records pane's Go is greyed where the challenge has
+  no run on the ground ("LAMPARE - CEFALÙ: no run on this ground yet", shown when you point
+  at it), and from the world scene it never opens another scene. A list entry with a box
+  and no course is no longer drawn, and its Go is greyed.
+- Every challenge's start box is drawn the same way on every ground, where its files put
+  it: the Scrub Loop's and the Test Yard's from the list of challenges, the coast run's
+  from its run file. The Test Yard's box is painted with the loop's wider lines (30 cm).
+  A box in the world scene has its minimap dot and arrow, and its flag is lowered during a
+  run there, as on the lot.
 - The cars and the parked cars are drawn from their models: every cabin has its modelled
   steering wheel, seats, dials and lever, and the bodies their modelled shapes. The models
   are files in the game, built from their sources in the repository (`models/build.sh`;

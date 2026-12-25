@@ -324,12 +324,10 @@ pub enum PropKind {
 pub struct Circuit {
     pub area: Area,
     pub stations: Vec<Station>,
-    /// Painted lines on the ground (the start box's sides): ends, world.
-    pub lines: Vec<([f64; 2], [f64; 2])>,
     /// Start/finish posts (also obstacles).
     pub posts: [[f64; 2]; 2],
-    /// The start/finish line between the posts, painted chequered
-    /// (`circuit_view::chequer`), not in `lines`.
+    /// The start/finish line between the posts, painted chequered with the start
+    /// (`world::spawn_start`).
     pub start_line: [[f64; 2]; 2],
     /// The lap's length along the centre line [m] (checked by the tests only).
     #[cfg(test)]
@@ -1285,17 +1283,10 @@ impl Circuit {
                 }
             })
             .collect();
-        // The start/finish line (painted chequered, not among `lines`) and the start
-        // box, painted as the yard's.
+        // The start/finish line (painted chequered with the start box,
+        // `world::spawn_start`).
         let s0 = &stations[0];
         let start_line = [s0.a, s0.b];
-        let [x0, x1, z0, z1] = START_BOX;
-        let lines = vec![
-            ([x0, z0], [x1, z0]),
-            ([x1, z0], [x1, z1]),
-            ([x1, z1], [x0, z1]),
-            ([x0, z1], [x0, z0]),
-        ];
         let posts = [
             [START[0] - WIDE - 1.5, START[1]],
             [START[0] + WIDE + 1.5, START[1]],
@@ -1334,7 +1325,6 @@ impl Circuit {
         Circuit {
             area: Area::with_field(field, BOUNDS, infield()),
             stations,
-            lines,
             posts,
             start_line,
             #[cfg(test)]
@@ -1672,7 +1662,8 @@ mod tests {
     }
 
     /// The start box: on the home straight's track, before the line, level with the gate,
-    /// the "circuit" start point at its middle, its four sides painted.
+    /// the "circuit" start point at its middle; drawn (`world::lot_start`, the one path's
+    /// placing) with all four of its sides painted plain, the start line being the posts'.
     #[test]
     fn the_start_box_is_on_the_home_straight() {
         let c = Circuit::new();
@@ -1701,13 +1692,26 @@ mod tests {
         let centre = [0.5 * (x0 + x1), 0.5 * (z0 + z1)];
         assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 0.2, "{p:?}");
         assert!((yaw + std::f64::consts::FRAC_PI_2).abs() < 0.01, "{yaw}");
+        let starts = crate::world::lot_starts();
+        let s = starts
+            .iter()
+            .find(|s| s.place == crate::challenges::Place::Circuit)
+            .expect("the loop's start drawn");
+        let drawn: Vec<_> = crate::world::plain_sides(s)
+            .into_iter()
+            .map(|d| d.2)
+            .collect();
+        assert_eq!(drawn.len(), 4, "{drawn:?}");
         for side in [
-            ([x0, z0], [x1, z0]),
-            ([x1, z0], [x1, z1]),
-            ([x1, z1], [x0, z1]),
-            ([x0, z1], [x0, z0]),
+            [[x0, z0], [x1, z0]],
+            [[x1, z0], [x1, z1]],
+            [[x1, z1], [x0, z1]],
+            [[x0, z1], [x0, z0]],
         ] {
-            assert!(c.lines.contains(&side), "{side:?} painted");
+            assert!(
+                drawn.iter().any(|&d| crate::world::same_segment(d, side)),
+                "{side:?} painted"
+            );
         }
     }
 }

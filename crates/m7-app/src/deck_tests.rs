@@ -18,7 +18,7 @@ use m7_physics::nalgebra::Point3;
 use std::sync::Arc;
 
 /// Where the driver is: the lot scene (none) or the deck (its placement).
-type On = Option<Placement>;
+pub(crate) type On = Option<Placement>;
 
 /// The platform's world for the deck placed at `at`, opened anew for each simulation (a
 /// world keeps what it has put in one layout: two simulations do not share one): baked in
@@ -42,7 +42,7 @@ fn joined_at() -> Placement {
 
 /// A simulation on the lot (`None`) or in the world with the lot's deck (its placement),
 /// the car `kind` standing at the lot's point `p` facing `yaw`, settled.
-fn sim_at(on: On, kind: CarKind, p: [f64; 2], yaw: f64) -> Sim {
+pub(crate) fn sim_at(on: On, kind: CarKind, p: [f64; 2], yaw: f64) -> Sim {
     let mut sim = Sim::new();
     if let Some(at) = on {
         let w = world(at);
@@ -525,4 +525,40 @@ fn deck_courses_cones_and_ground() {
     let run = r.run.as_ref().expect("a run");
     assert_eq!(r.courses[run.0].place, Place::Yard);
     assert_eq!(run.1.phase, Phase::Ready, "waiting for the start key");
+}
+
+/// Go in a world for the coast run's entry where no region holds the coast road (these
+/// bricks are the deck's alone): refused in plain words, no scene file is opened and the car
+/// stays where it was; the yard on the deck is offered, from the same spot. (With the coast
+/// road in the bricks Go reaches the box: `road_bricks_tests`.)
+#[test]
+fn deck_go_to_the_coast_is_refused_in_a_world_without_it() {
+    let at = placement();
+    let mut sim = sim_at(
+        Some(at),
+        CarKind::Scheggia,
+        crate::layout::Layout::parking_lot().spawn.0,
+        0.0,
+    );
+    let mut r = Runs::for_tests();
+    step(&mut r, &mut sim, false);
+    let list = crate::challenge_list::read(
+        "list.json",
+        include_str!("../../../assets/challenges/list.json"),
+    )
+    .unwrap();
+    let entry = |id: &str| list.iter().find(|e| e.id == id).unwrap();
+    let (coast, yard) = (entry("coast"), entry("yard"));
+    let want = course_run::no_run_text(coast);
+    assert_eq!(want, "LAMPARE - CEFALÙ: no run on this ground yet");
+    let (scene, gen, before) = (sim.scene, sim.scene_gen, own(&sim, Some(at)));
+    assert_eq!(course_run::go_refused(&r, &sim, coast), Some(want.clone()));
+    assert_eq!(course_run::go(&mut r, &mut sim, coast), Err(want));
+    assert_eq!(
+        (sim.scene, sim.scene_gen),
+        (scene, gen),
+        "no scene file opened from the world"
+    );
+    assert_eq!(own(&sim, Some(at)), before, "the car not moved");
+    assert_eq!(course_run::go_refused(&r, &sim, yard), None);
 }

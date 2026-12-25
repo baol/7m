@@ -8,7 +8,7 @@
 //! A triangle is cut into smaller ones in its own plane where the colours need it (the
 //! track's driving lines, the land's patches): the surface stays the physics' own.
 
-use crate::circuit::{Circuit, PropKind, BOUNDS, FORD_D, GATE_Z, HUT, RAIL, START, START_BOX};
+use crate::circuit::{Circuit, PropKind, BOUNDS, FORD_D, GATE_Z, HUT, RAIL, START};
 use crate::ground_look::{self, lines, FlatMesh, Grid};
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scenery_view::{glyph, text_cols};
@@ -16,7 +16,7 @@ use crate::training_view::{ground_arrow, ground_text};
 use bevy::prelude::*;
 use m7_physics::Terrain;
 
-const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
+pub(crate) const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 
 /// The circuit's ground into `b`: every triangle of its field, cut for its colours
 /// (`coarse`, the `low` preset's lighter geometry: as the physics has them).
@@ -263,29 +263,11 @@ fn bank_furniture(b: &mut MeshBuilder, t: &dyn Terrain) {
     );
 }
 
-/// A painted line on the ground from `a` to `c` (heights from the terrain).
-fn paint(b: &mut MeshBuilder, t: &dyn Terrain, a: [f64; 2], c: [f64; 2], w: f32) {
-    let (va, vc) = (
-        Vec2::new(a[0] as f32, a[1] as f32),
-        Vec2::new(c[0] as f32, c[1] as f32),
-    );
-    let d = (vc - va).normalize_or_zero();
-    let n = Vec2::new(-d.y, d.x) * (0.5 * w);
-    let p = |v: Vec2| Vec3::new(v.x, t.height(v.x as f64, v.y as f64) as f32 + 0.006, v.y);
-    b.quad(
-        p(va + n),
-        p(vc + n),
-        p(vc - n),
-        p(va - n),
-        Some(p(va) - Vec3::Y),
-    );
-}
-
 /// Side of a chequered line's squares [m] (a drawing choice: read as squares from the
 /// driver's seat a few car lengths away).
 pub const CHEQUER: f64 = 0.5;
 /// A chequered line's black (the white is the paint's).
-const CHEQUER_BLACK: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
+pub(crate) const CHEQUER_BLACK: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
 /// A chequered line over the ground [m]: over the plain paint (4 to 6 mm), whose ends
 /// it meets at a box's corners.
 const CHEQUER_OVER: f32 = 0.008;
@@ -345,9 +327,9 @@ fn flag(b: &mut MeshBuilder, p: Vec3, fwd: Vec3, colour: [f32; 4]) {
 }
 
 /// All of the circuit that stands on its ground or is painted on it, into `b`: the
-/// props, the bank's rail and hut, the start/finish gate and its chequered line, the
-/// start box and its mark, the stations' flags, the lettering on the lot before the
-/// gate. The gate's floor in the wall line is
+/// props, the bank's rail and hut, the start/finish gate's posts and banner, the
+/// stations' flags, the lettering on the lot before the gate (the start box, its mark and
+/// the chequered line are the start's, `world::spawn_start`). The gate's floor in the wall line is
 /// returned as an indexed mesh of its own.
 pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain, coarse: bool) -> FlatMesh {
     let mut flat = FlatMesh::default();
@@ -362,20 +344,9 @@ pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain, coarse: bool) ->
         |_, z| ground_look::loop_tone(&c.geo, Vec3::new(BOUNDS[0] as f32 + 0.3, 0.0, z), Vec3::Y),
     );
     gate.emit(&mut flat, 0.0, |_, _| true);
-    // The start box's sides.
+    // (The start box's sides, its START mark and the start/finish line between the posts
+    // are the challenge's start, drawn by `world::spawn_start` on every ground.)
     b.colour = PAINT;
-    for &(a, e) in &c.lines {
-        paint(b, t, a, e, 0.3);
-    }
-    // The start/finish line between the posts, chequered.
-    chequer(b, t, c.start_line[0], c.start_line[1]);
-    // The start box's mark: 2 m before it, read by a car coming down the straight (as
-    // the yard's).
-    let sb = START_BOX;
-    let (xm, zm) = (0.5 * (sb[0] + sb[1]), sb[2] - 2.0);
-    let ym = t.height(xm, zm) as f32 + 0.004;
-    let px = (5.5 / text_cols("START") as f32).min(0.2);
-    ground_text(b, Vec3::new(xm as f32, ym, zm as f32), Vec3::Z, "START", px);
     // Start/finish gate: two posts and a chequered banner across the track.
     let (pa, pb) = (c.posts[0], c.posts[1]);
     b.colour = [0.85, 0.85, 0.85, 1.0];
@@ -500,28 +471,41 @@ mod tests {
 
     /// Goal 12: each place has one chequered start line and one chequered finish line
     /// (the loop's are the same line), of half-metre squares, with no plain line under
-    /// them.
+    /// them: the start lines as the starts are drawn (`world::lot_start`, the one path's
+    /// placing; `world::plain_sides`, the box's plain sides), the yard's finish in its
+    /// ground's paint.
     #[test]
     fn each_place_has_a_chequered_start_and_finish_line() {
         use crate::test_yard::{Check, TestYard};
         let same = |l: &([f64; 2], [f64; 2]), s: [[f64; 2]; 2]| {
             (l.0 == s[0] && l.1 == s[1]) || (l.0 == s[1] && l.1 == s[0])
         };
+        use crate::challenges::Place;
+        use crate::world::{plain_sides, same_segment};
+        let starts = crate::world::lot_starts();
+        let drawn = |p: Place| *starts.iter().find(|s| s.place == p).expect("drawn");
         // The yard: the start line is the box's exit edge (the car leaves it southwards).
         let y = TestYard::shared();
         let b = y.start_box;
-        assert_eq!(y.start_line, [[b[0], b[3]], [b[1], b[3]]]);
+        let ys = drawn(Place::Yard);
+        let yard_line = ys.line.expect("the yard's start line");
         assert!(
-            !y.lines.iter().any(|l| same(l, y.start_line)),
+            same_segment(yard_line, [[b[0], b[3]], [b[1], b[3]]]),
+            "{yard_line:?}"
+        );
+        let sides: Vec<_> = plain_sides(&ys).into_iter().map(|d| d.2).collect();
+        assert!(
+            !sides.iter().any(|&d| same_segment(d, yard_line)),
             "not doubled"
         );
-        // (The box's other three sides are still painted.)
+        // (The box's other three sides are painted plain.)
+        assert_eq!(sides.len(), 3, "{sides:?}");
         for side in [
             [[b[0], b[2]], [b[1], b[2]]],
             [[b[0], b[2]], [b[0], b[3]]],
             [[b[1], b[2]], [b[1], b[3]]],
         ] {
-            assert!(y.lines.iter().any(|l| same(l, side)), "{side:?}");
+            assert!(sides.iter().any(|&d| same_segment(d, side)), "{side:?}");
         }
         // Its finish: across the mouth of the last bay, between the two parked cars.
         let park = y.challenges.last().unwrap();
@@ -538,7 +522,7 @@ mod tests {
         assert_eq!(xs.len(), 2);
         assert!(xs[0] < y.finish_line[0][0] && xs[1] > y.finish_line[1][0]);
         assert!(!y.lines.iter().any(|l| same(l, y.finish_line)));
-        assert_ne!(y.start_line, y.finish_line);
+        assert!(!same_segment(yard_line, y.finish_line));
         // The loop: one line for both, between its posts at the start.
         let c = Circuit::shared();
         let line = c.start_line;
@@ -550,7 +534,12 @@ mod tests {
             "{line:?}"
         );
         assert!(c.posts[0][0] < line[0][0] && c.posts[1][0] > line[1][0]);
-        assert!(!c.lines.iter().any(|l| same(l, line)), "not doubled");
+        let cs = drawn(Place::Circuit);
+        assert_eq!(cs.line, Some(line), "the loop's start drawn at its line");
+        assert!(
+            !plain_sides(&cs).iter().any(|d| same_segment(d.2, line)),
+            "not doubled"
+        );
         // The timing line the run uses is the one painted.
         let course = crate::courses::Course::circuit(c, 0);
         let crate::courses::Start::Line(l) = course.start else {
@@ -560,7 +549,7 @@ mod tests {
         // The squares: two rows of half-metre squares (near enough), black and white in
         // turn, covering the line's length.
         for (what, l) in [
-            ("yard start", y.start_line),
+            ("yard start", yard_line),
             ("yard finish", y.finish_line),
             ("loop", line),
         ] {

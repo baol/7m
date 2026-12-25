@@ -338,8 +338,28 @@ Points that hold the design together:
   and notes back whether a finish or lap card is up (the player's scene changes wait for a
   run and its card, `course_run::scene_held`, asked in `input::choose_scene`), and
   `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
-  on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
-  are saved in game runs only, never by a tool run.
+  on the minimaps, from the `world::StartSpot`s the start markers leave in the world. The
+  courses of the ground open are built in two parts, `course_run::lot_courses` (the lot
+  scene, the lot's deck in a world) and `course_run::earth_courses` (the coast run on its
+  road scene and in the world's region that holds it: `road_course` places the run file's
+  lines by latitude and longitude, measures along them, and asks `m7_scene::roads::Roads`
+  only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a
+  challenge (`course_run::built`): its start box, flag, START board, minimap dot and
+  arrow, its ring on the globe and its Go are there only for a course built on the
+  ground; elsewhere Go is refused in plain words (`course_run::go_refused`, which the
+  records pane's greyed Go shows too), and from a world of bricks it never opens a scene
+  file. A start is drawn by one path on every ground, `world::spawn_start`, from a placed
+  box (`world::PlacedStart`: middle, turn, size, start line, START word, board, flag) on
+  that ground's `course_view::Ground`: the box's outline, its line and word as a mesh of
+  their own, then the flag, the board and the `StartSpot`. The places come from the
+  challenges' files, not from the ground meshes: the coast run's from `coast.json`'s box
+  (`course_view::StartBox::placed`, drawn by `world::spawn_road_starts` on the road scene
+  and `course_view::world_starts` on bricks), the loop's and the yard's middle and turn
+  from their entries' start in `list.json` (`world::lot_start`, on the lot and on its
+  deck), their size still from `Course::start_box` until `circuit.json` and `yard.json`
+  give it in the next stage. No chunk, brick or place mesh (`circuit_view`,
+  `test_yard_view`) paints a start box. Times are saved in game runs only, never by a
+  tool run.
 - **A drawn car is a root with what it shows.** `car_view::spawn_kind` draws a car of any
   kind; its root carries `Shown`, one instant of a car (`rewind::View`: poses and the
   driver's channels), and every part of it goes where that says. Three sources fill it: the
@@ -533,15 +553,23 @@ Points that hold the design together:
   `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
   reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
   car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
-  (`course_view`; in a world scene of bricks, `course_view::world_starts` through
-  `challenge_list::in_world`, the entries whose box lies on the open world's ground, drawn
-  on a `course_view::Ground` as a scene file's are, the bricks' tiles answering for the
-  file's terrain), the globe's rings (`globe`, whose jump lands in a challenge's box,
-  `globe_jump`) and the records pane (`road_board`, whose Go is `course_run::go`: the entry's scene loaded, then `Sim::put_in_box`, the globe's way into a box too).
+  (`course_view::course_marks`, on a scene file and on bricks alike: each line, sign, flag
+  and post once its own ground is in memory; in a world scene of bricks, the start boxes by
+  `course_view::world_starts` through
+  `challenge_list::in_world`, the entries whose box lies on the open world's ground and
+  whose course `course_run::Runs` has built there, drawn by `world::spawn_start` on a
+  `course_view::Ground` as a scene file's are, the bricks' tiles answering for the file's
+  terrain), the globe's rings
+  (`globe`, those of the courses built, whose jump lands in a challenge's box,
+  `globe_jump`) and the records pane (`road_board`, whose Go is `course_run::go`: refused
+  where the course is not built, else the entry's scene loaded, then `Sim::put_in_box`,
+  the globe's way into a box too).
   With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
   the coast run's file again when they change, moves `challenge_list`'s generation on (by
-  which `course_view::marks` and `road_course::for_scene` build again) and hands the same
-  scene to `Sim::reload_scene`, once no coast run is under way. A place's own pieces the map lacks are code in the baker, one module per place
+  which `course_view::marks` and `road_course::here` build again) and hands the same
+  scene to `Sim::reload_scene`, once no timed run is under way. The lot's two starts
+  (`world::lot_start`) are drawn once, when the lot is spawned, and follow the files at the
+  next launch. A place's own pieces the map lacks are code in the baker, one module per place
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
