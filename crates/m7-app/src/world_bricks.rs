@@ -1356,6 +1356,22 @@ impl Bricks {
         out
     }
 
+    /// What tile `c` looks like from straight above: its brick's pieces at full geometry and
+    /// its water, as objects to draw. From the brick and its margin alone, so the same
+    /// whatever else the folder holds.
+    pub fn seen_from_above(&self, c: Cell) -> Result<Vec<MeshObject>, String> {
+        let mut out: Vec<MeshObject> = self.build_chunks(c, false)?.into_values().collect();
+        for o in &mut out {
+            let origin = world_bake::build_origin(&self.frame, o.cell);
+            let unknown = world_bake::expand(o, origin);
+            if unknown > 0 {
+                return Err(format!("tile {}: {unknown} records this build cannot draw", c.token()));
+            }
+        }
+        out.push(world_bake::waters_of(&self.drawn(c.parent(BRICK_LEVEL))?.road, &self.frame, c));
+        Ok(out)
+    }
+
     /// The picture of level-15 cell `c` (an empty object where nothing is drawn).
     pub fn chunk(&self, c: Cell, kind: Kind) -> Result<MeshObject, String> {
         let all = self.chunks(c.parent(TILE_LEVEL), kind == Kind::ChunkLow)?;

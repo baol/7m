@@ -133,6 +133,28 @@ impl TopPicture {
         format!("{}/{}.{sum:016x}.top.m7p", cell.level, cell.token())
     }
 
+    /// The same picture at a smaller size (`size` divides its own): the mean of its pixels.
+    pub fn mosaic_same(p: &TopPicture, size: u32) -> TopPicture {
+        let mut out = TopPicture { cell: p.cell, size, rgba: Vec::with_capacity(4 * (size * size) as usize) };
+        let (k, n) = ((p.size / size) as usize, size as usize);
+        for y in 0..n {
+            for x in 0..n {
+                let (mut sum, mut seen, mut alpha) = ([0u32; 3], 0u32, 0u32);
+                for i in 0..k * k {
+                    let q = &p.rgba[4 * ((y * k + i / k) * p.size as usize + x * k + i % k)..][..4];
+                    alpha += q[3] as u32;
+                    if q[3] > 0 {
+                        seen += 1;
+                        (0..3).for_each(|c| sum[c] += q[c] as u32);
+                    }
+                }
+                out.rgba.extend(sum.map(|s| ((s + seen / 2) / seen.max(1)) as u8));
+                out.rgba.push((alpha / (k * k) as u32) as u8);
+            }
+        }
+        out
+    }
+
     /// The picture of a cell from its descendants' of one level: each made smaller (the
     /// mean of its pixels, see-through ones not counted) and put in its place. `size`
     /// must be a multiple of the cells along the parent's side.

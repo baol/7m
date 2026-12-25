@@ -320,6 +320,13 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
             l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
         }
         add_places(&mut l, &b.area, &dir, false);
+        // (a folder without pictures from above is whole: its bricks are shown plain)
+        for &c in &b.cells {
+            let list = reader.whole(&format!("{}/{}", m7_scene::bricks::OSM, TopList::path(c)));
+            if let Ok(list) = list.and_then(|b| TopList::from_bytes(&b)) {
+                l.pictures.extend(list.pictures);
+            }
+        }
     }
     // (a brick's tile has no object of its own: no checksum, 0)
     for c in regions.iter().flat_map(|b| b.brick_cells()).filter_map(Cell::from_id) {

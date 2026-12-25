@@ -100,11 +100,7 @@ pub fn bake(folder: &Path) -> Result<Baked, String> {
     let root = crate::world_bake::v10_root(folder);
     let all: Listing = crate::globe_world::list(&Folder(root.clone()));
     if all.bricks {
-        return Err(format!(
-            "{}: a folder of scene bricks ({}): its globe pictures are made from the bricks, not baked",
-            root.display(),
-            m7_scene::bricks::FOLDER
-        ));
+        return bake_bricks(&root, &all);
     }
     if all.dirs.is_empty() {
         return Err(format!(
@@ -133,20 +129,7 @@ pub fn bake(folder: &Path) -> Result<Baked, String> {
         written.insert(rel);
         out.lists += 1;
     }
-    // Pictures and lists that are not of this bake: gone.
-    for level in LEVELS.into_iter().chain([DIR_LEVEL]) {
-        let dir = root.join(level.to_string());
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            let ours = name.ends_with(".top.m7p") || name.ends_with(".top.m7l");
-            if ours
-                && !written.contains(&format!("{level}/{name}"))
-                && std::fs::remove_file(e.path()).is_ok()
-            {
-                out.removed += 1;
-            }
-        }
-    }
+    out.removed = remove_others(&root, &written);
     Ok(out)
 }
 
@@ -155,6 +138,96 @@ fn put_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(file.parent().unwrap())
         .map_err(|e| format!("{}: {e}", file.display()))?;
     std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// The pictures of a folder of scene bricks: each tile's from its own brick
+/// (`Bricks::seen_from_above`), each brick's from its tiles', each level-9 cell's from its
+/// bricks'; one list for each level-5 cell. In the map's set (`osm/`).
+fn bake_bricks(root: &Path, all: &Listing) -> Result<Baked, String> {
+    if let Some(e) = all.unread.first() {
+        return Err(e.clone());
+    }
+    let regions = crate::world_bricks::regions(root).ok_or("not a folder of bricks")??;
+    // The tiles brick by brick, on every core.
+    let mut todo: Vec<(usize, Cell)> = Vec::new();
+    for (k, r) in regions.iter().enumerate() {
+        let mut bricks: Vec<Cell> = r.brick_cells().into_iter().filter_map(Cell::from_id).collect();
+        bricks.sort();
+        todo.extend(bricks.iter().flat_map(|b| b.children(TILE_LEVEL - b.level)).map(|t| (k, t)));
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: Mutex<Vec<Result<TopPicture, String>>> = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(todo.len()) {
+            s.spawn(|| loop {
+                let Some(&(k, c)) = todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) else { break };
+                let p = regions[k].seen_from_above(c).map(|objects| {
+                    let mut canvas = Canvas::new(c, regions[k].frame, SIZE);
+                    for o in &objects {
+                        canvas.draw(o, drawn_group);
+                    }
+                    canvas.finish()
+                });
+                done.lock().unwrap().push(p);
+            });
+        }
+    });
+    let mut out = Baked::default();
+    let mut below: BTreeMap<Cell, TopPicture> = BTreeMap::new();
+    for p in done.into_inner().unwrap() {
+        let p = p?;
+        if p.is_empty() {
+            out.empty += 1;
+        } else {
+            below.insert(p.cell, p);
+        }
+    }
+    let set = root.join(m7_scene::bricks::OSM);
+    let mut written: HashSet<String> = HashSet::new();
+    let mut lists: BTreeMap<Cell, Vec<(Cell, u64)>> = BTreeMap::new();
+    for (k, level) in LEVELS.into_iter().enumerate() {
+        if k > 0 {
+            let mut groups: BTreeMap<Cell, Vec<&TopPicture>> = BTreeMap::new();
+            for p in below.values() {
+                groups.entry(p.cell.parent(level)).or_default().push(p);
+            }
+            below = groups.into_iter().map(|(c, kids)| (c, TopPicture::mosaic(c, kids, SIZE))).collect();
+        }
+        for p in below.values() {
+            let bytes = p.to_bytes();
+            let sum = TopPicture::checksum(&bytes);
+            let rel = TopPicture::path(p.cell, sum);
+            put_file(&set, &rel, &bytes)?;
+            written.insert(rel);
+            out.pictures[k] += 1;
+            out.bytes[k] += bytes.len();
+            lists.entry(p.cell.parent(DIR_LEVEL)).or_default().push((p.cell, sum));
+        }
+    }
+    for (cell, mut pictures) in lists {
+        pictures.sort();
+        let rel = TopList::path(cell);
+        put_file(&set, &rel, &TopList { cell, pictures }.to_bytes())?;
+        written.insert(rel);
+        out.lists += 1;
+    }
+    out.removed = remove_others(&set, &written);
+    Ok(out)
+}
+
+/// Pictures and lists under `root` that are not of this bake (`written`): gone.
+fn remove_others(root: &Path, written: &HashSet<String>) -> usize {
+    let mut removed = 0;
+    for level in LEVELS.into_iter().chain([DIR_LEVEL]) {
+        for e in std::fs::read_dir(root.join(level.to_string())).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let ours = name.ends_with(".top.m7p") || name.ends_with(".top.m7l");
+            if ours && !written.contains(&format!("{level}/{name}")) && std::fs::remove_file(e.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
 }
 
 /// One area's pictures (`l`: its listing), written; its lists, by directory, returned.
@@ -325,12 +398,14 @@ impl Tops {
         let asked = Arc::new(Mutex::new(asked));
         for _ in 0..READERS {
             let (asked, give, reader) = (asked.clone(), give.clone(), reader.clone());
+            // (a folder of scene bricks keeps them in the map's set)
+            let set = if l.bricks { format!("{}/", m7_scene::bricks::OSM) } else { String::new() };
             std::thread::spawn(move || loop {
                 let Ok((c, sum)) = asked.lock().unwrap().recv() else {
                     return;
                 };
                 let p = reader
-                    .whole(&TopPicture::path(c, sum))
+                    .whole(&format!("{set}{}", TopPicture::path(c, sum)))
                     .and_then(|b| TopPicture::from_bytes(&b))
                     .ok()
                     .filter(|p| p.cell == c);

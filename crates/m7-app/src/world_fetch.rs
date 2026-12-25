@@ -618,7 +618,9 @@ mod native {
             let of_five = |end: &str| rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(end)).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
             let places = of_five(".places");
             let fixed = rel == bricks::INDEX || places || of_five(".list");
-            if named.is_none() && !fixed {
+            // (PROTOTYPE: the pictures from above, of a folder only)
+            let top = rel.ends_with(".top.m7p") || rel.ends_with(".top.m7l");
+            if named.is_none() && !fixed && !(top && matches!(self.source, Source::Folder(_))) {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
             let base = match &self.source {
