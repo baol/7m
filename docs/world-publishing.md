@@ -446,7 +446,8 @@ picture's file says how to read it, so the game needs no setting.
 
 Measured on 25 December 2026, drawn in 50 s on an M5 Max; with the lot's deck and the far
 ground's colours of the same day the default makes 17.9 MB. From 6 km up a 256-pixel side is
-plainly softer; JPEG 75 is not told apart from `lossless` from 6 and from 40 km.
+plainly softer; JPEG 75 is not told apart from `lossless` from 6 and from 40 km. So the
+default, JPEG 75 at full resolution, is the setting the scene's pictures are made with.
 
 ## 3. What it costs
 
