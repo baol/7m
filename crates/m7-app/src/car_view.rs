@@ -2446,7 +2446,8 @@ mod tests {
             }
             let mut q = w.query::<(&DialNeedle, &Transform)>();
             let (n, t) = q.single(w).unwrap();
-            let want_n = dial_transform(n, (tl.speed * 3.6) as f32);
+            // (Backwards it reads the speed too: `update_dials`.)
+            let want_n = dial_transform(n, (tl.speed * 3.6).abs() as f32);
             assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: needle {t:?}, wanted {want_n:?} at {} km/h", tl.speed * 3.6);
             let up = t.rotation * Vec3::Y;
             // Its angle from straight up the dial (60 km/h) is the scale's.

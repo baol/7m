@@ -1404,9 +1404,13 @@ mod tests {
                 put(&[x.centre, x.axis], x.base);
             }
             if let Some(x) = e.get::<GearLeverVis>() {
-                let gate: Vec<_> = (-1..6).map(|g| x.gate.at(g)).collect();
-                key.push(format!("lever {gate:?}"));
+                key.push("lever".into());
                 put(&[x.pivot, x.lean.extend(0.0)], x.base);
+                // (Compared as numbers: the file says 14.4 degrees where a law in code has 2.4
+                // times 6, a last digit apart.)
+                for g in -1..6 {
+                    put(&[Vec2::from(x.gate.at(g)).extend(0.0)], Quat::IDENTITY);
+                }
             }
             if let Some(x) = e.get::<ShiftLamp>() {
                 key.push(format!("lamp at {}", x.rpm));

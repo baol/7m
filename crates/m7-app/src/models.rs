@@ -2444,6 +2444,8 @@ pub(crate) mod tests {
                     let rim = match kind {
                         VehicleKind::Piera => 92,
                         VehicleKind::Peperina => 12,
+                        // (Six panes of four edges, each 8 to 20 mm off the modelled body.)
+                        VehicleKind::Camoscio => 48,
                         _ => 0,
                     };
                     assert_eq!((more - n) / 3, rim, "{kind:?}: the rim");
