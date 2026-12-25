@@ -46,9 +46,9 @@ A folder's name is the car's key, and so are the name of the finished file and o
 the game looks for a car it drives as `cars/<key>.glb` and for a parked kind that is no car of
 its own as `parked/<key>.glb`, and asks for the key on the root. The game draws
 the cars from `assets/models/` ("Car models as GLB files" in
-[docs/developing.md](../docs/developing.md)). The game reads the whole file of il Camoscio, la
-Peperina, la Paciosa and the bus; for la Scheggia, la Piera, la Codamozza and la Lepre the
-car's last script writes the file as the reader takes it today. The game does not have la Zeppa
+[docs/developing.md](../docs/developing.md)). The game reads the whole file of la Scheggia, il
+Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; for la Piera,
+la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
 and la Scatoletta yet.
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
