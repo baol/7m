@@ -448,8 +448,11 @@ the help overlay, in [SCENE-LICENCE.md](../SCENE-LICENCE.md)):
   Database License 1.0 with these credits.
 
 **Lakes** (`bake/water.rs`). A scene may have lakes and reservoirs, each a body of water at
-its own level, beside the sea or without one (the Busa has no sea: `sea_level` is then
-`format::NO_SEA` and no sea is drawn).
+its own level, beside the sea or without one. A scene has a sea when its window has a
+coastline or its far view reaches the open sea, as Etna's does (the Busa has none:
+`sea_level` is then `format::NO_SEA` and no sea is drawn). A scene without a coastline that
+has ground below 0, such as reclaimed land, gets no sea from its far view: the sea has one
+level and would be drawn over that ground.
 
 - *Which.* OSM's water areas, without flowing water (rivers, streams, canals) and
   anything under a hectare. An area touching a larger one (a marina mapped on its own) is
@@ -627,7 +630,12 @@ and in Sarro).
 - In the pictures from above the lava fields and the bare ground at the top are as
   green as the woods below them: the ground colours have not been worked on here.
 - The panorama has no Copernicus tile N38 E015: its far north-east corner (from about
-  30 km away, the land north of 38 N and east of 15 E) is missing.
+  30 km away, the land north of 38 N and east of 15 E) is missing and shows as sea,
+  as does the lowest metre and a half of the plain of Catania.
+- G stops at Sarro, on a level shoulder of the road 330 m along from the village's old stop,
+  and not at
+  Zafferana Etnea, where the road climbs at 6 % right at the end barrier; the jump from the
+  globe reaches it.
 - Zafferana's streets are not drivable beyond 260 m from the route.
 
 ## The lot at sea
