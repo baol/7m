@@ -185,6 +185,34 @@ pub fn osm_content(v: &serde_json::Value) -> u64 {
     crate::format::fnv1a(&parts.into_iter().flat_map(|p| p.2).collect::<Vec<u8>>())
 }
 
+/// Check a data folder against the inputs of its scene that are kept in the repository
+/// (`data/<scene>/` of the checkout this baker was built in): the window, the photo's tiles and
+/// the map must be the same files, so a bake is of what the repository describes. An error names
+/// each file that differs or is missing. The files compared, or none without that checkout.
+pub fn check_tracked(dir: &Path, scene: &str) -> Result<Vec<String>, String> {
+    same_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data").join(scene), dir)
+}
+
+/// Every file of `tracked` is in `dir`, with the same bytes.
+fn same_files(tracked: &Path, dir: &Path) -> Result<Vec<String>, String> {
+    let mut files: Vec<_> = std::fs::read_dir(tracked).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    files.sort();
+    let (mut same, mut differ) = (Vec::new(), Vec::new());
+    for f in files {
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        let want = std::fs::read(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+        match std::fs::read(dir.join(&name)) {
+            Ok(b) if b == want => same.push(name),
+            Ok(_) => differ.push(format!("{name} differs")),
+            Err(_) => differ.push(format!("{name} is missing")),
+        }
+    }
+    if differ.is_empty() {
+        return Ok(same);
+    }
+    Err(format!("{}: not the inputs kept in {} ({}); give the scene's own data folder, or --own-inputs to bake from these", dir.display(), tracked.display(), differ.join(", ")))
+}
+
 /// Check the OSM files of a data folder against the checksums its `window.json` lists
 /// (`Manifest::osm_content`): a file fetched from the Overpass API holds the map as it was
 /// at the date in its query only if the query was not changed and the service kept its
@@ -835,6 +863,38 @@ mod osm_content_tests {
             assert!(text.contains(from), "{from}");
             let c: serde_json::Value = serde_json::from_str(&text.replacen(from, to, 1)).unwrap();
             assert_ne!(osm_content(&c), sum, "{from} -> {to}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tracked_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_with_another_window_is_refused() {
+        let at = std::env::temp_dir().join(format!("m7-tracked-{}", std::process::id()));
+        let (kept, other) = (at.join("kept"), at.join("other"));
+        for d in [&kept, &other] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("window.json"), "{\"tiles\": 210}").unwrap();
+            std::fs::write(d.join("osm.json"), "{}").unwrap();
+        }
+        std::fs::write(other.join("notes.txt"), "a file of its own").unwrap();
+        assert_eq!(same_files(&kept, &other).unwrap(), ["osm.json", "window.json"]);
+        std::fs::write(other.join("window.json"), "{\"tiles\": 163}").unwrap();
+        std::fs::remove_file(other.join("osm.json")).unwrap();
+        let e = same_files(&kept, &other).unwrap_err();
+        assert!(e.contains("window.json differs") && e.contains("osm.json is missing"), "{e}");
+        assert!(same_files(&at.join("none"), &other).unwrap().is_empty());
+        std::fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn every_scene_keeps_its_window_in_the_repository() {
+        for s in crate::bake::spec::ALL {
+            let tracked = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data").join(s.name);
+            assert!(check_tracked(&tracked, s.name).unwrap().contains(&"window.json".to_string()), "{}", s.name);
         }
     }
 }
