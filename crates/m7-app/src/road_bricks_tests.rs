@@ -56,6 +56,15 @@ pub(crate) fn in_world(root: &std::path::Path, area: Option<&str>) -> Sim {
     sim
 }
 
+/// `in_world` in the region of `M7_WORLD`'s bricks that holds the coast run (the world the
+/// tests share may be open in another test's region or bricks). None: no such region.
+pub(crate) fn on_the_coast() -> Option<Sim> {
+    let root = crate::world_store::folder()?;
+    let first = crate::world_store::World::open(&root, None).ok()?;
+    let coast = crate::road_course::region(&first)?;
+    Some(in_world(&root, Some(&coast)))
+}
+
 impl Ground {
     /// The car in the start box, by `--at`'s words.
     fn of(mut sim: Sim) -> Ground {

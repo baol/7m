@@ -3543,11 +3543,7 @@ mod tests {
                 "the world from bricks on the coast",
                 || {
                     std::env::var_os("M7_WORLD")?;
-                    // (Opened for this test: the shared world is another test's.)
-                    let root = crate::world_store::folder()?;
-                    let first = crate::world_store::World::open(&root, None).ok()?;
-                    let coast = crate::road_course::region(&first)?;
-                    let mut s = crate::road_bricks_tests::in_world(&root, Some(&coast));
+                    let mut s = crate::road_bricks_tests::on_the_coast()?;
                     let at = crate::road_course::here(&s).expect("the coast run").box_at.0;
                     s.world.clone()?.read_round(at, &mut s.layout);
                     Some(s)

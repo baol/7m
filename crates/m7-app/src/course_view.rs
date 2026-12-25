@@ -1002,8 +1002,7 @@ mod tests {
             eprintln!("no bricks (M7_WORLD) or no coast scene (M7_SCENES): skipped");
             return;
         }
-        let mut bricks = Sim::new();
-        bricks.set_scene(SceneId::World).expect("the bricks");
+        let mut bricks = crate::road_bricks_tests::on_the_coast().expect("the coast's bricks");
         let r = road_course::here(&bricks).expect("the coast run on these bricks");
         let a = start_box(&file.road.clone().unwrap()).expect("the file's start box");
         let w = bricks.world.clone().unwrap();
