@@ -1,7 +1,7 @@
 //! What the driver of a car sees from the seat, measured on the car's file: the road over the
 //! dashboard, the dial through the steering wheel and over the HUD, a cabin with no hole in it,
-//! no two faces fighting for the same pixels. The cars drawn from their files alone
-//! (`car_view::Body::File`) whose cabins were held to these checks when they were built in code.
+//! no two faces fighting for the same pixels. Il Bus, la Paciosa, la Peperina and la Piera; the
+//! other cars' cabins are looked at in `car_view::tests`.
 //!
 //! All in the model's frame and the game's axes (X ahead, Y up, Z right).
 
@@ -627,4 +627,97 @@ fn la_peperinas_lever_leans_into_its_gears() {
     assert!(first.1 < 0.0 && second.1 < 0.0 && fifth.1 > 0.0);
     assert!(third.1 == 0.0 && fourth.1 == 0.0);
     assert!(reverse.0 < 0.0 && reverse.1 == fifth.1);
+}
+
+/// La Piera's road is in view over the dashboard and the short nose: from the driver's eyes,
+/// straight ahead, a level road shows from 5.8 m ahead of the eyes on (4.1 m ahead of the front
+/// bumper), over the dashboard's top; the body alone would show it from 5.6 m, the steering wheel
+/// from 5.4 m. The test prints the figures.
+#[test]
+fn la_pieras_road_shows_over_the_dashboard() {
+    let seat = Seat::of(CarKind::Piera);
+    let body = seat.faces(&["body"]);
+    let cabin = seat.faces(&[
+        "cabin_closed",
+        "cabin_closed_trim",
+        "steering_wheel",
+        "needle_speed",
+    ]);
+    let (d, p) = seat.road_first_seen(&[&body[..], &cabin[..]].concat());
+    let nose = (body.iter().flat_map(|(_, t)| t)).fold(f32::MIN, |a, q| a.max(q.x));
+    println!(
+        "la Piera: road first seen {d:.2} m ahead of the eyes ({:.2} m ahead of the front bumper), over {p:?}",
+        d - (nose - seat.eye.x)
+    );
+    assert!((5.5..6.1).contains(&d), "{d}");
+    assert!((0.70..0.77).contains(&p.x), "{p:?}");
+    let (d_body, q) = seat.road_first_seen(&body);
+    let (d_wheel, r) = seat.road_first_seen(&seat.faces(&["steering_wheel"]));
+    println!(
+        "la Piera: the body alone {d_body:.2} m, over {q:?}; the wheel {d_wheel:.2} m, over {r:?}"
+    );
+    assert!(d_body < d - 0.1, "{d_body} against {d}, at {q:?}");
+    assert!(d_wheel < d - 0.2, "{d_wheel} against {d}");
+}
+
+/// La Piera's driver has room: the eyes on the left, under the closed roof with a head's height to
+/// spare, and nothing over them under the open one; the wheel, 400 mm across, within reach on a
+/// column that rises to the driver, its rim's top under the eyes; the lever's knob within reach,
+/// right of the wheel; the dial facing the eyes, over the wheel's hub and read under the top of
+/// its rim. And both cabins stay inside the body.
+#[test]
+fn la_pieras_driver_fits() {
+    let seat = Seat::of(CarKind::Piera);
+    let eye = seat.eye;
+    assert!(eye.z < 0.0, "left-hand drive");
+    for part in ["roof_fabric", "cabin_closed"] {
+        let roof = nearest(eye, Vec3::Y, &seat.faces(&[part]), false);
+        println!("la Piera: {part} {roof:.3} m over the eyes");
+        assert!((0.17..0.30).contains(&roof), "{part}: {roof}");
+    }
+    let open = seat.faces(&["cabin_open", "cabin_open_2", "cabin_open_trim"]);
+    let over = nearest(eye, Vec3::Y, &open, false);
+    assert_eq!(over, f32::MAX, "over the eyes under the open roof");
+    let closed = seat.faces(&["cabin_closed", "cabin_closed_trim"]);
+    for p in open.iter().chain(&closed).flat_map(|(_, t)| t) {
+        let along = (-1.07..0.94).contains(&p.x);
+        let up = (0.18..1.33).contains(&p.y);
+        assert!(along && up && p.z.abs() < 0.66, "{p:?}");
+    }
+    let wheel = seat.pivot("steering_wheel");
+    let radius = seat.radius("steering_wheel");
+    assert!((radius - 0.200).abs() < 1e-3, "{radius}");
+    assert!((wheel.at.z - eye.z).abs() < 1e-6 && wheel.axis.x < 0.0 && wheel.axis.y > 0.0);
+    let reach = wheel.at.distance(eye);
+    assert!((0.45..0.65).contains(&reach), "{reach}");
+    let top = wheel.at + radius * wheel.up;
+    assert!(top.y < eye.y - 0.08, "{top}");
+    let knob = seat.knob();
+    assert!(
+        knob.z > wheel.at.z + radius && knob.distance(eye) < 0.80,
+        "{knob}"
+    );
+    let dial = seat.pivot("needle_speed");
+    let faces = dial.axis.dot((eye - dial.at).normalize());
+    assert!(faces > 0.98, "{faces}");
+    // How steeply down from the eyes a point is seen: the needle's highest reach is under the
+    // rim's top, and the dial's middle over the hub.
+    let slope = |p: Vec3| (p.y - eye.y) / (p.x - eye.x);
+    let tip = dial.at + seat.radius("needle_speed") * dial.up;
+    assert!(
+        slope(tip) < slope(top),
+        "the dial is read through the wheel"
+    );
+    assert!(slope(dial.at) > slope(wheel.at) && dial.at.x > wheel.at.x);
+}
+
+/// La Piera's lever leans the right way in each of the four gears and in reverse: first and second
+/// on the driver's side, third and fourth beside them, the odd gears forwards; reverse outside
+/// first, back.
+#[test]
+fn la_pieras_lever_leans_into_its_gears() {
+    let [reverse, first, second, third, fourth] = Seat::of(CarKind::Piera).gate();
+    assert!(first.0 > 0.0 && second.0 < 0.0 && third.0 > 0.0 && fourth.0 < 0.0);
+    assert!(first.1 < 0.0 && second.1 < 0.0 && third.1 > 0.0 && fourth.1 > 0.0);
+    assert!(reverse.0 < 0.0 && reverse.1 < first.1);
 }

@@ -641,20 +641,12 @@ mod tests {
             let model: Vec3 = model.iter().sum::<Vec3>() / 4.0;
             Vec3::new(phys.x - model.x, phys.y - model.y, 0.0)
         };
-        let (pos, offset): (Vec<Vec3>, Vec3) = match kind.def().body {
-            crate::car_view::Body::Vehicle(vk, cabin) => {
-                let offset = on_wheels(vk);
-                let (vm, _) = (cabin.build)(vk, 0, offset);
-                (vm.body.pos.iter().map(|p| Vec3::from(*p)).collect(), offset)
-            }
-            crate::car_view::Body::File(vk) => {
-                let s = crate::glb::read(crate::model_files::car(kind));
-                let faces = crate::glb::faces(&s, &|n| n == "body");
-                // (The kind's wheels on the physics', or where its file says.)
-                let own = || crate::models::own_car(kind).own_frame;
-                (faces.into_iter().flat_map(|(_, t)| t).collect(), vk.map_or_else(own, on_wheels))
-            }
-        };
+        let s = crate::glb::read(crate::model_files::car(kind));
+        let faces = crate::glb::faces(&s, &|n| n == "body");
+        let pos: Vec<Vec3> = faces.into_iter().flat_map(|(_, t)| t).collect();
+        // (The kind's wheels on the physics', or where its file says.)
+        let own = || crate::models::own_car(kind).own_frame;
+        let offset = kind.def().body.vehicle().map_or_else(own, on_wheels);
         let shape = kind.shape();
         let ahead = shape.pieces[1].1.max(shape.pieces[2].1) as f32;
         let low = pos
@@ -667,12 +659,13 @@ mod tests {
 
     /// Each car's front lower edge (the fifth figure of its body piece) is its drawn
     /// body's (`drawn_front_edge`), within 5 mm (the settled car against the figures the
-    /// outline is built from). Five are known misses, held here so that they do not grow: their
+    /// outline is built from). Six are known misses, held here so that they do not grow: their
     /// outlines are of bodies built in code, and the modelled bodies' edges are elsewhere. Il
     /// Camoscio's is 45 mm higher (outline 0.285 m; 0.345 m in the file), la Scheggia's 9 mm
     /// higher (outline 0.12 m; 0.140 m in the file, whose ground is 11 mm under the chassis'),
     /// la Peperina's 15 mm higher (outline 0.169 m; 0.190 m in the file, 6 mm lower on the car),
-    /// la Paciosa's 50 mm lower (outline 0.399 m; 0.370 m in the file, the number plate's lower
+    /// la Piera's 78 mm higher (outline 0.225 m; 0.318 m in the file, the bumper's lower edge,
+    /// 15 mm lower on the car), la Paciosa's 50 mm lower (outline 0.399 m; 0.370 m in the file, the number plate's lower
     /// edge, 21 mm lower on the car), il Bus's 86 mm lower (outline 0.386 m; 0.314 m in the
     /// file, the floor's front edge behind the bumper, 14 mm lower on the car).
     #[test]
@@ -691,6 +684,7 @@ mod tests {
                 CarKind::Camoscio => 0.045,
                 CarKind::Scheggia => 0.009,
                 CarKind::Peperina => 0.015,
+                CarKind::Piera => 0.078,
                 CarKind::Paciosa => -0.050,
                 CarKind::Bus => -0.086,
                 _ => 0.0,

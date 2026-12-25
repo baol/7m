@@ -58,7 +58,7 @@ mod tests {
     use serde_json::Value;
     use std::collections::HashSet;
 
-    /// Every model built in code, as the export writes it: its name under a models folder
+    /// Every model as the export writes it: its name under a models folder
     /// and its scene.
     fn all() -> Vec<(String, glb::Scene)> {
         let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), driven_scene(k)));
@@ -265,7 +265,7 @@ mod tests {
         assert!(!alike(name, &here, &data), "the root's data");
     }
 
-    /// Every number of the 13 models built in code, written and read as the game reads it,
+    /// Every number of the 13 models, written and read as the game reads it,
     /// has the bits of the f32 it was written from: the places, turns, colours, cameras and
     /// properties, which are text in the file (`glb`'s shortest), and the corners, which are
     /// not. So nothing moves by being written.

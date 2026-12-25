@@ -406,8 +406,8 @@ impl CarKind {
         self.def().setups_subdir
     }
 
-    /// The vehicle model it is drawn from (`vehicles`), and in which palette colour; None:
-    /// its own model (`car_view`).
+    /// The kind of parked vehicle it is (`vehicles`), and in which palette colour; None: it is
+    /// parked nowhere.
     pub fn prop(self) -> Option<(VehicleKind, usize)> {
         let kind = self.def().body.vehicle()?;
         Some((kind, self.paint()))

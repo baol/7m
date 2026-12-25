@@ -1632,8 +1632,9 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   tyres from the ground) up, except ahead of the front wheels, where the body's lower
   edge is its front lower edge (the fifth figure of the piece: the drawn body's lowest
   point there across the middle 0.8 m of its width, measured on each car's mesh, from
-  0.12 m on la Scheggia to 0.40 m on la Paciosa; five are off their modelled bodies: il
-  Camoscio's, 0.285 m, is 45 mm under it, la Peperina's, 0.169 m, 15 mm and la Scheggia's 9 mm;
+  0.12 m on la Scheggia to 0.40 m on la Paciosa; six are off their modelled bodies: la
+  Piera's, 0.225 m, is 78 mm under it, whose lowest part there is the bumper, il
+  Camoscio's, 0.285 m, 45 mm, la Peperina's, 0.169 m, 15 mm and la Scheggia's 9 mm;
   la Paciosa's, 0.399 m, is
   50 mm over it, whose number plate hangs lower, and il Bus's, 0.386 m, 86 mm, whose floor
   reaches forward to the bumper). It meets the cone with a face (a rim
@@ -1811,7 +1812,15 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   la Piera's shelf and la Paciosa's were moved to the glass's foot. A test casts the
   picture's rays from the turned eye (half-way and all the way) and counts those that
   reach the outside through painted metal (`car_view::tests::
-  looking_back_no_cabin_is_see_through`, with what is left as ceilings).
+  looking_back_no_cabin_is_see_through`: 2 of 14,400 at most).
+- **La Piera's cloth roof** (`cloth_roof`) is the one part of a car's body whose shape code
+  makes, for it changes as it moves: 0.6 s from closed to folded
+  (`car_view::SUNROOF_SECONDS`), eased at both ends. The cloth lies on the roof's surface as the
+  city car built in code has it, between 0.34 m ahead of the middle of her footprint and 0.42 m behind, and folds up in three
+  at the rear. Under the open roof each point of the cabin is brightened by the share of the sky it
+  sees through that opening (its form factor), up to 2.5 times: the full sky's gain is an
+  assumption. The opening in her modelled body lies 80 mm further forward (0.42 to -0.34 m), and the
+  cabin under the closed roof has the strip in between lined in the cloth's colour.
 - HUD: speedometer and rev counter as twin dials with the gear, a clock (the sky's time
   and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is

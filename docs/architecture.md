@@ -265,12 +265,9 @@ Points that hold the design together:
   are set for the driver alone.
 - **Car models leave the game as files.** `7m --export-models` (and `--export-vehicle`,
   `--export-car`) writes them as GLB for Blender. `model_export` takes a parked kind from
-  its builder in `vehicles`, and a driven car from the entities `car_view` spawns for it in
-  an app without a window (`car_view::windowless`), each named by its marker component: a
-  new part of a car is in the file by being drawn, and a new marker gets its name in
-  `model_export::what_is`. `glb` writes the file and holds the one step between the game's
-  axes and glTF's (`glb::axes`). A car that only its file has (`car_view::Body::File`: la
-  Scheggia, il Camoscio, la Peperina, la Paciosa, il Bus) is written as that file, byte for byte. The names
+  its builder in `vehicles`, and writes a driven car's own file (`model_files`), byte for byte.
+  `glb` writes the parked ones and holds the one step between the game's
+  axes and glTF's (`glb::axes`). The names
   are a contract with whoever edits the files, listed in
   [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the one table of them.
 - **Every run draws the cars from their files.** `models` reads the game's own files once
@@ -320,27 +317,25 @@ Points that hold the design together:
   trim's parts are measured with it.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
   the car's own physics. `car_view::spawn_kind` is the one place that takes it
-  (given by `DrawnAs`, for the cars of the run and for a ghost), and `model_car` then spawns the file's nodes with the marker components the
-  code path gives its parts, so the systems that move, show and hide them are the same. The
+  (given by `DrawnAs`, for the cars of the run and for a ghost), and `model_car` then spawns the
+  file's nodes with the marker components by which `car_view`'s systems move, show and hide them. The
   node is the pivot and the axis, and what a part does there is said by the file too, in its
   custom properties: a needle's scale, the lever's gate, how far under the
   limiter a shift lamp lights, the rods tied to the axle, how clear
   the glass is, whether the cabin takes the roof's shadow. `model_extras` is the one table of
-  them, for the reader and the export. The driver's eye is the file's `camera_forward`; the
+  them. The driver's eye is the file's `camera_forward`; the
   spawn leaves it on the car's root (`car_view::DriversEye`), where `camera` finds it. The HUD's
   dials take their tops from the same scales (`CarKind::dials`).
-  The links, the frame and la Piera's cloth roof are built in code in both cases.
-- **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for la
-  Scheggia, il Camoscio, la Peperina, la Paciosa and il Bus: the file has all that is drawn, and
-  the table has the last four's `VehicleKind`, for their dimensions and their parked selves. La Scheggia is no
-  parked kind (`None`):
+  Code draws the links, the frame and the contact shadow from the physics, and la Piera's cloth
+  roof with the daylight through it (`cloth_roof`), which `model_car` spawns for a file that has a
+  cabin under a closed roof and one under an open roof.
+- **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for
+  every car: the file has all that is drawn, and the table has the car's `VehicleKind`, for its
+  dimensions and its parked self. La Scheggia is no parked kind (`None`):
   her file says where her model sits on the chassis (`m7_chassis_origin`), and what colour her
-  paint is. Where a run has no files installed (the tests, the export)
-  `car_view::spawn_kind` draws such a car from the game's own (`models::own_car`), and a test holds
-  what is drawn to the file's faces, read by a second reader (`glb::read`). The others are
-  `Body::Vehicle` with a `Cabin`: they have a builder in code too, which the game's runs do not
-  draw. The tests spawn each of those both ways, drive both, and compare every entity on every
-  frame.
+  paint is. Where a run has no files installed (the tests)
+  `car_view::spawn_kind` draws a car from the game's own file (`models::own_car`), and a test holds
+  what is drawn to the file's faces, read by a second reader (`glb::read`).
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
   placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
   in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the

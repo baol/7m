@@ -1580,7 +1580,7 @@ pub fn install(over: Option<&str>) -> Result<(), String> {
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
-    use crate::model_export::{driven_scene, driven_scene_whole, parked_scene};
+    use crate::model_export::{driven_scene, parked_scene};
     use serde_json::{json, Value};
 
     /// How far a colour may be from the code's [sRGB]: the file keeps the linear colour in
@@ -1666,7 +1666,7 @@ pub(crate) mod tests {
 
     /// What of a kind follows the colour's number in code, beside the paint: a file has the
     /// one it was written with.
-    pub(crate) fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
+    fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
         match kind {
             VehicleKind::Piera => {
                 let (a, b, c) = vehicles::piera_variant(colour);
@@ -2461,7 +2461,6 @@ pub(crate) mod tests {
                     let mut got = got;
                     let (n, more) = (want[1].pos.len(), got.glass.pos.len());
                     let rim = match kind {
-                        VehicleKind::Piera => 92,
                         // (Six panes of four edges, each 8 to 20 mm off the modelled body.)
                         VehicleKind::Camoscio => 48,
                         _ => 0,
@@ -2713,8 +2712,7 @@ pub(crate) mod tests {
     }
 
     /// What stands on the body is drawn, in the paint, and is no part of the size, in a kind's
-    /// own file and in a car's; and a car's file that has it all in the body gives the same
-    /// parked car.
+    /// own file and in a car's.
     #[test]
     fn attachments_are_drawn_and_not_measured() {
         let _lock = cars_lock();
@@ -2735,16 +2733,6 @@ pub(crate) mod tests {
         assert!(high(&all) > 1.79 && high(&bare) < 1.5);
         let said = says(kind, &far);
         assert!(!said.contains("figures"), "{said}");
-
-        for (kind, car) in tied() {
-            let of = |s| as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).0;
-            let (split, whole) = (of(driven_scene(car)), of(driven_scene_whole(car)));
-            same_vehicle(
-                &split.vehicle(3, true),
-                &whole.vehicle(3, true),
-                kind.name(),
-            );
-        }
     }
 
     /// What a trim adds is drawn with the body and counted, and it is measured with it, in a

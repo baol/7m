@@ -3,9 +3,9 @@
 //! strain-coloured frame from `deformed_nodes` / `tube_strain` (the roadster's spaceframe, the
 //! others' unibody as its equivalent beam frame).
 //!
-//! The roadster, the hatchback 4x4, the saloon and the bus are drawn from their model files
-//! alone (`Body::File`, `model_car`), and so is the cup hatchback; the other car, the city car,
-//! has a body and a cabin in code too (`Body::Vehicle`).
+//! Every car's body and cabin come from its model file (`Body::File`, `model_car`). In code are
+//! what the physics shows (the rods, the frame, the contact shadow) and the city car's cloth
+//! roof as it slides (`cloth_roof`).
 
 use crate::camera::{CamState, MainCamera};
 use crate::figure::LimbRule;
@@ -333,8 +333,9 @@ pub(crate) struct DialScale {
 }
 
 impl DialScale {
-    /// The scale of every dial built in code: from 0 at the lower left to `max` at the lower
-    /// right, over 270 degrees.
+    /// A scale from 0 at the lower left to `max` at the lower right, over 270 degrees: the
+    /// cars' dials, for the tests.
+    #[cfg(test)]
     pub(crate) const fn to(max: f32) -> DialScale {
         DialScale {
             values: [0.0, max],
@@ -355,12 +356,6 @@ impl DialScale {
     }
 }
 
-/// Where a needle points at `value` on a scale to `max` (`DialScale::to`): what the dials built
-/// in code put their marks by.
-pub(crate) fn dial_angle(value: f32, max: f32) -> f32 {
-    DialScale::to(max).angle(value)
-}
-
 /// A gear lever: leans about its `pivot` (chassis frame) into the gear's
 /// place in the gate, moving there over a moment (`lean`: forwards, to the right).
 #[derive(Component)]
@@ -373,26 +368,19 @@ pub(crate) struct GearLeverVis {
     pub(crate) gate: Gate,
 }
 
-/// Where a gear lever leans in each gear (forwards, to the right) [rad]. Gear 0 is neutral,
-/// a negative one reverse.
+/// Where a gear lever leans in each gear (forwards, to the right) [rad], from the car's file
+/// (`model_extras::GATE` on its `gear_lever`): reverse first, then each gear. Gear 0 is neutral,
+/// a negative one reverse; neutral is upright, and so is a gear the table does not have.
 #[derive(Clone)]
-pub(crate) enum Gate {
-    /// A car's own law in code (`piera_cabin::lever_lean`).
-    Law(fn(i32) -> (f32, f32)),
-    /// From the car's file (`model_extras::GATE` on its `gear_lever`): reverse first, then each
-    /// gear. Neutral is upright, and so is a gear the table does not have.
-    Table(Vec<(f32, f32)>),
-}
+pub(crate) struct Gate(pub(crate) Vec<(f32, f32)>);
 
 impl Gate {
     pub(crate) fn at(&self, gear: i32) -> (f32, f32) {
-        match self {
-            Gate::Law(law) => law(gear),
-            Gate::Table(leans) => match gear {
-                0 => (0.0, 0.0),
-                g if g < 0 => leans.first().copied().unwrap_or_default(),
-                g => leans.get(g as usize).copied().unwrap_or_default(),
-            },
+        let leans = &self.0;
+        match gear {
+            0 => (0.0, 0.0),
+            g if g < 0 => leans.first().copied().unwrap_or_default(),
+            g => leans.get(g as usize).copied().unwrap_or_default(),
         }
     }
 }
@@ -413,20 +401,6 @@ pub(crate) struct DriversEye {
     pub(crate) car: crate::cars::CarKind,
     /// In the chassis frame.
     pub(crate) at: Vec3,
-}
-
-/// A mesh in two: the painted, ivory and bright parts, and the black trim (carpet, vinyl,
-/// rubber: every triangle that is dark at all three corners), which is drawn dull.
-pub(crate) fn split_trim(b: MeshBuilder) -> (MeshBuilder, MeshBuilder) {
-    let (mut painted, mut trim) = (MeshBuilder::new(), MeshBuilder::new());
-    let dark = |c: &[f32; 4]| c[0].max(c[1]).max(c[2]) < 0.12;
-    for t in (0..b.pos.len()).step_by(3) {
-        let to = if b.col[t..t + 3].iter().all(dark) { &mut trim } else { &mut painted };
-        to.pos.extend_from_slice(&b.pos[t..t + 3]);
-        to.nor.extend_from_slice(&b.nor[t..t + 3]);
-        to.col.extend_from_slice(&b.col[t..t + 3]);
-    }
-    (painted, trim)
 }
 
 /// The city car's fabric roof as drawn: how far open it is (0 closed, 1 folded right
@@ -492,8 +466,7 @@ pub(crate) struct CarAssets {
     pub(crate) offset: Vec3,
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
-    /// A cabin with a material of its own (the city car's), see-through with the body.
-    /// The city car's cabin materials (paint and bright parts; black trim).
+    /// The materials of the other parts (the cabin's, the figures'), see-through with the body.
     pub(crate) cabin_mat: Vec<Handle<StandardMaterial>>,
     frame_mesh: Handle<Mesh>,
     nodes: Vec<Point3<f64>>,
@@ -575,11 +548,11 @@ fn spawn_car(
 }
 
 /// The car drawn as the game draws it, just put down, in an app with no window and no
-/// renderer, with the options of a tool run (as `main` starts one, no flag given): what
-/// `model_export` reads. `drawn`: from which files, and in which paint. (Two frames: on the
+/// renderer, with the options of a tool run (as `main` starts one, no flag given), for the
+/// tests. `drawn`: from which files, and in which paint. (Two frames: on the
 /// first the body mode shows every part of the body, the shift lamps with them, and the next
 /// puts those out.)
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
@@ -613,18 +586,11 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
 }
 
 /// What the one car drawn in `w` was drawn from.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn assets_of(w: &World) -> &CarAssets {
     w.try_query::<&CarAssets>()
         .and_then(|mut q| q.single(w).ok())
         .expect("one drawn car")
-}
-
-/// `windowless_as` with no files given, in its own paint: built in code, or from the game's own
-/// file for a car that only that has.
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) fn windowless(kind: crate::cars::CarKind) -> App {
-    windowless_as(kind, DrawnAs::default())
 }
 
 /// Draw car `i` of the simulation.
@@ -642,10 +608,9 @@ fn draw_sim_car(
 }
 
 /// Draw a car like `car` with this look, from its file among `files`: its root. (Without
-/// `files`, in tests and the export, a car that is still built in code is, and one that is not
-/// comes from the game's own file.) The model's frame goes where `car`'s wheels are now, or at
-/// `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as the
-/// driver's own does, and the driver's eye, which goes with it, stays).
+/// `files`, in tests, from the game's own file.) The model's frame goes where `car`'s wheels are
+/// now, or at `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as
+/// the driver's own does, and the driver's eye, which goes with it, stays).
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_kind(
     commands: &mut Commands,
@@ -657,16 +622,9 @@ pub fn spawn_kind(
     materials: &mut Assets<StandardMaterial>,
 ) -> Entity {
     let root = commands.spawn_empty().id();
-    match (files.and_then(|f| f.car(car.kind)), &car.kind.def().body) {
-        (Some(file), _) => file.spawn(commands, root, car, place, look, meshes, materials),
-        (None, Body::Vehicle(kind, cabin)) => {
-            spawn_prop_car(commands, root, car, place, meshes, materials, *kind, cabin, look)
-        }
-        (None, Body::File(_)) => {
-            let file = crate::models::own_car(car.kind);
-            file.spawn(commands, root, car, place, look, meshes, materials)
-        }
-    }
+    let given = files.and_then(|f| f.car(car.kind));
+    let file = given.unwrap_or_else(|| crate::models::own_car(car.kind));
+    file.spawn(commands, root, car, place, look, meshes, materials);
     let shown = Shown {
         view: live_view(car),
         lock_deg: lock_deg(car),
@@ -826,177 +784,13 @@ pub(crate) fn spawn_scheggia_links(
     });
 }
 
-/// A car drawn from its vehicle model: body and glass on the chassis pose (the model's
-/// frame moved so its wheel centres sit on the physics model's), a plain cabin inside, a
-/// steering wheel, four wheels and the rigid rear axle on the wheel poses, the suspension
-/// links, the strain-coloured equivalent frame.
-#[allow(clippy::too_many_arguments)]
-fn spawn_prop_car(
-    commands: &mut Commands,
-    root: Entity,
-    sim_car: &SimCar,
-    place: Option<Vec3>,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    kind: crate::vehicles::VehicleKind,
-    cabin: &Cabin,
-    look: Look,
-) {
-    use crate::vehicles;
-    let car = &sim_car.car;
-    let pose = car.chassis_pose();
-    let sp = vehicles::spec(kind);
-    // The model's frame (ground, footprint centre) in the chassis frame: its wheel centres
-    // on the physics model's (mean of the four, as they stand now).
-    let phys: Vec3 = (0..4)
-        .map(|i| {
-            let w = car.wheel_pose(i);
-            p3(&pose.inverse_transform_point(&Point3::from(w.translation.vector)))
-        })
-        .sum::<Vec3>()
-        / 4.0;
-    let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
-    let offset = place.unwrap_or(Vec3::new(phys.x - model.x, phys.y - model.y, 0.0));
-    // (The cabin's own parts come with the body: the city car's fabric roof, which opens.)
-    let (vm, extra) = (cabin.build)(kind, look.paint, offset);
-    let glass_tint = vm.tint;
-    let paint = vehicles::PALETTE[look.paint % vehicles::PALETTE.len()].1;
-    let body_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.5,
-        ..default()
-    });
-    // Glass one-sided (clear from inside), see-through from outside.
-    let glass_mat = materials.add(StandardMaterial {
-        base_color: glass_tint.colour(BodyMode::Solid),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.12,
-        reflectance: 0.7,
-        ..default()
-    });
-    let vcol_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.6,
-        ..default()
-    });
-    let wheel_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.55,
-        ..default()
-    });
-    let wheel = (cabin.wheel_place)();
-    // A cabin with materials of its own (the city car's): a little
-    // glossy for the painted metal and the ivory and bright parts, dull for the black trim
-    // (carpet, vinyl, rubber), and lit as if the roof cast no shadow into it (the shell is
-    // one-sided and the sun would leave it black), so the body-colour dashboard reads as
-    // paint.
-    let cabin_mats: Vec<Handle<StandardMaterial>> = if cabin.own_materials {
-        [0.45, 0.95]
-            .map(|perceptual_roughness| {
-                materials.add(StandardMaterial {
-                    base_color: Color::WHITE,
-                    perceptual_roughness,
-                    ..default()
-                })
-            })
-            .into()
-    } else {
-        Vec::new()
-    };
-    commands
-        .entity(root)
-        .insert((
-            CarRoot,
-            CarVisual(root),
-            iso_to_transform(&pose),
-            Visibility::default(),
-        ))
-        .with_children(|p| {
-            let at = Transform::from_translation(offset);
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(vm.body.build())),
-                MeshMaterial3d(body_mat.clone()),
-                at,
-            ));
-            p.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(vm.glass.build())),
-                MeshMaterial3d(glass_mat.clone()),
-                at,
-            ));
-            (cabin.spawn)(
-                p,
-                CabinParts {
-                    car: sim_car,
-                    meshes: &mut *meshes,
-                    body_mat: &body_mat,
-                    cabin_mats: &cabin_mats,
-                    offset,
-                    at,
-                    wheel,
-                    paint,
-                    extra,
-                },
-            );
-            p.spawn((
-                FrameVis,
-                Mesh3d(meshes.add(MeshBuilder::placeholder())),
-                MeshMaterial3d(vcol_mat.clone()),
-                Visibility::Hidden,
-            ));
-        });
-    // Wheels: left ones with their outer face to -Z (the wheel pose's Z points right).
-    for i in 0..4 {
-        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-        let mut part = vehicles::wheel_part_driven(kind, paint, side);
-        if let Some((r, w)) = look.tyre {
-            // (The prop's wheels are smaller than the physics' tyres: drawn at their size.)
-            let k = Vec3::new(r / sp.axle_height(), r / sp.axle_height(), w / sp.tyre_section);
-            for p in &mut part.pos {
-                *p = (Vec3::from(*p) * k).to_array();
-            }
-            for n in &mut part.nor {
-                *n = (Vec3::from(*n) / k).normalize_or_zero().to_array();
-            }
-        }
-        let m = meshes.add(part.build());
-        commands.spawn((
-            CarVisual(root),
-            WheelVis(i),
-            Mesh3d(m),
-            MeshMaterial3d(wheel_mat.clone()),
-            iso_to_transform(&car.wheel_pose(i)),
-        ));
-    }
-    if let Some(axle) = vm.axle {
-        commands.spawn((
-            CarVisual(root),
-            AxleVis,
-            Mesh3d(meshes.add(axle.build())),
-            MeshMaterial3d(vcol_mat.clone()),
-            Transform::default(),
-        ));
-    }
-    let body = DrawnBody {
-        offset,
-        glass_tint,
-        tied: &vm.tied,
-        hidden_links: vm.hidden_links,
-        body_mat,
-        glass_mat,
-        cabin_mats,
-    };
-    spawn_links(commands, root, sim_car, meshes, materials, body);
-}
-
-/// What the drawn car's links and its `CarAssets` take from its body (`spawn_prop_car`,
-/// `model_car::DrivenCar::spawn`).
+/// What the drawn car's links and its `CarAssets` take from its body
+/// (`model_car::DrivenCar::spawn`).
 pub(crate) struct DrawnBody<'a> {
     /// The model's frame in the chassis frame.
     pub(crate) offset: Vec3,
     pub(crate) glass_tint: crate::vehicles::GlassTint,
-    /// `vehicles::VehicleMesh`'s, or what its file says (`model_extras`).
+    /// What its file says (`model_extras`).
     pub(crate) tied: &'a [(Vec3, Vec3, f32)],
     pub(crate) hidden_links: &'a [usize],
     pub(crate) body_mat: Handle<StandardMaterial>,
@@ -1064,58 +858,18 @@ pub(crate) fn spawn_links(
 
 /// How a car is drawn (`cars::CarDef::body`).
 pub enum Body {
-    /// From a vehicle model (`vehicles`) on the physics' wheel centres, with this cabin.
-    Vehicle(crate::vehicles::VehicleKind, &'static Cabin),
-    /// From its file alone (`model_car`), on the physics' wheel centres: nothing of it is built
-    /// in code. The kind has its dimensions, and is what it is when parked (None: a car that is
-    /// not parked anywhere, whose file says where it sits on the chassis).
+    /// From its file alone (`model_car`), on the physics' wheel centres. The kind has
+    /// its dimensions, and is what it is when parked (None: a car that is not parked anywhere,
+    /// whose file says where it sits on the chassis).
     File(Option<crate::vehicles::VehicleKind>),
 }
 
 impl Body {
     /// The kind of vehicle it is, if it is one of those that are parked.
     pub fn vehicle(&self) -> Option<crate::vehicles::VehicleKind> {
-        match self {
-            Body::Vehicle(kind, _) => Some(*kind),
-            Body::File(kind) => *kind,
-        }
+        let Body::File(kind) = self;
+        *kind
     }
-
-    /// Whether only its file has it.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn is_a_file(&self) -> bool {
-        matches!(self, Body::File(_))
-    }
-}
-
-/// A driven vehicle model's cabin (`Body::Vehicle`): how the body is built with the cabin's
-/// own parts (the model's kind, its palette colour and the model's frame in the chassis
-/// frame), where the steering wheel sits, whether the cabin has materials of its own, and
-/// what is spawned inside.
-pub struct Cabin {
-    pub build: fn(
-        crate::vehicles::VehicleKind,
-        usize,
-        Vec3,
-    ) -> (crate::vehicles::VehicleMesh, Option<MeshBuilder>),
-    pub wheel_place: fn() -> (Vec3, Vec3, Quat),
-    pub own_materials: bool,
-    pub spawn: fn(&mut ChildSpawnerCommands, CabinParts),
-}
-
-/// What a cabin is spawned with: the body's material, the cabin's own (glossy, dull), the
-/// model's frame in the chassis frame (`offset`, `at`), the steering wheel's place, the
-/// paint, and the cabin's part built with the body.
-pub struct CabinParts<'a> {
-    pub car: &'a SimCar,
-    pub meshes: &'a mut Assets<Mesh>,
-    pub body_mat: &'a Handle<StandardMaterial>,
-    pub cabin_mats: &'a [Handle<StandardMaterial>],
-    pub offset: Vec3,
-    pub at: Transform,
-    pub wheel: (Vec3, Vec3, Quat),
-    pub paint: [f32; 4],
-    pub extra: Option<MeshBuilder>,
 }
 
 fn rod_transform(a: Vec3, b: Vec3, r: f32) -> Transform {
@@ -1393,7 +1147,7 @@ fn update_sunroof(
             let at = sunroof_eased(open);
             for (h, m) in [
                 (&roof.moving, crate::vehicles::piera_fabric(at)),
-                (&roof.lining, crate::piera_cabin::fabric_lining(at)),
+                (&roof.lining, crate::cloth_roof::lining(at)),
             ] {
                 if let Some(mut existing) = meshes.get_mut(h) {
                     *existing = m.build();
@@ -1499,19 +1253,12 @@ mod tests {
     /// meets nothing drawn at all, the outside shows through the metal. (A housing of the
     /// body's that stands a little into the cabin in front of a lining is crossed from
     /// behind too, and is no hole.) Every ray of a 1600 x 900 picture's 10 pixel grid, for
-    /// every car drawn from a vehicle model, and il Camoscio, la Peperina and la Paciosa from
+    /// il Camoscio, la Peperina, la Paciosa and la Piera under her closed roof, measured on
     /// their files (the roadster is its frame and panels; the bus's cabin has its own test in every
     /// direction, the turned eye among its eyes).
     #[test]
     fn looking_back_no_cabin_is_see_through() {
         use crate::cars::CarKind;
-        use crate::vehicles;
-        let tris = |m: &MeshBuilder| -> Vec<[Vec3; 3]> {
-            m.pos
-                .chunks(3)
-                .map(|t| [0, 1, 2].map(|k| Vec3::from(t[k])))
-                .collect()
-        };
         // The distance along the ray to a triangle, and whether its front is seen.
         let ray_hit = |o: Vec3, d: Vec3, t: &[Vec3; 3]| -> Option<(f32, bool)> {
             let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
@@ -1530,47 +1277,34 @@ mod tests {
             let dist = e2.dot(q) / det;
             (dist > 1e-4).then_some((dist, e1.cross(e2).dot(d) < 0.0))
         };
-        let paint = vehicles::PALETTE[0].1;
-        // The metal that hides the outside: the body without its bright trims, which
-        // stand outside the glass on its edges (a window's frame is lifted off the
-        // shell with its glass, and the eye sees past its inner half as it does
-        // through the glass).
-        let built = |vm: &vehicles::VehicleMesh, cab: &MeshBuilder| {
-            let body = tris(&vm.body);
-            let bright = vm.body.col.chunks(3).map(|c| c[0] == vehicles::CHROME);
-            let metal = body.iter().zip(bright).filter(|(_, b)| !b).map(|(t, _)| *t).collect();
-            [body, metal, tris(&vm.glass), tris(cab)]
-        };
-        // (From a car's file: the same, by the names of its nodes and materials, and the eyes.)
+        // The body, the glass and the cabin, by the names of the file's nodes, and the eyes; and
+        // the metal that hides the outside: the body (a closed cloth roof with it) without its
+        // bright trims, which stand outside the glass on its edges (a window's frame is lifted
+        // off the shell with its glass, and the eye sees past its inner half as it does through
+        // the glass).
         let filed = |kind: CarKind| {
             let s = crate::glb::read(crate::model_files::car(kind));
             let eye = s.nodes.iter().find(|n| n.name == "camera_forward").unwrap();
             let eye = Vec3::from(crate::glb::axes::vector_back(eye.translation));
             let of = |which: &dyn Fn(&str) -> bool| crate::glb::faces(&s, which);
             let all = |v: Vec<(usize, [Vec3; 3])>| v.into_iter().map(|(_, t)| t).collect::<Vec<_>>();
-            let body = of(&|n| n.starts_with("body") || crate::model_contract::attachment(n));
+            let body = of(&|n| {
+                let cloth = n == "roof_fabric";
+                n.starts_with("body") || cloth || crate::model_contract::attachment(n)
+            });
             let bright = |m: usize| s.materials[m].name.starts_with("chrome");
             let metal = body.iter().filter(|(m, _)| !bright(*m)).map(|(_, t)| *t).collect();
-            let [glass, cab] = ["glass", "cabin"].map(|part| all(of(&|n| n.starts_with(part))));
+            let glass = all(of(&|n| n.starts_with("glass")));
+            let cab = all(of(&|n| n.starts_with("cabin") && !n.starts_with("cabin_open")));
             (kind, [all(body), metal, glass, cab], eye)
         };
         // (the car, its body, its metal, its glass and its cabin, the eyes in the model's frame)
-        let (piera, _) = vehicles::build_driven_piera(0);
-        let cars = [
-            filed(CarKind::Camoscio),
-            filed(CarKind::Peperina),
-            filed(CarKind::Paciosa),
-            (
-                CarKind::Piera,
-                built(&piera, &crate::piera_cabin::cabin(paint)),
-                crate::piera_cabin::EYE,
-            ),
-        ];
+        let cars = [CarKind::Camoscio, CarKind::Peperina, CarKind::Paciosa, CarKind::Piera];
         // A lining may lie a little beyond the skin it lines (the 4x4's trims lean out
         // to the glass): within 5 cm it lines it.
         const LINED: f32 = 0.05;
         let mut worst: Vec<(CarKind, f32, usize)> = Vec::new();
-        for (kind, [body, metal, glass, cab], eye) in cars {
+        for (kind, [body, metal, glass, cab], eye) in cars.map(filed) {
             let cc = crate::cars::CarCamera {
                 eye: eye.to_array(),
                 ..kind.camera()
@@ -1621,20 +1355,10 @@ mod tests {
                 worst.push((kind, e, open.len()));
             }
         }
-        // What is left, as ceilings (rays of 14,400; measured in December 2026, each with a
-        // little room). The cars from their files are closed all the way round. The city car
-        // keeps 129, along the edges of its windows, most at the wide rear one: its panes stand
-        // off the shell (10 mm at the back) and the eye sees past a pane's edge between it and
-        // the shell. Half-way through the turn the eye passes the front cabin's own seams
-        // (pillar feet, door tops), which the forward view never shows: 234 rays, in passing. A
-        // lining that comes apart shows as hundreds more (the city car's shelf alone was 1240).
-        let ceiling = |kind: CarKind, e: f32| match (kind, e == 1.0) {
-            (CarKind::Piera, true) => 138,
-            (CarKind::Piera, false) => 245,
-            _ => 2,
-        };
+        // (Closed all the way round: 2 rays of 14,400 are room for a ray along an edge. A lining
+        // that comes apart shows as hundreds.)
         for (kind, e, n) in worst {
-            assert!(n <= ceiling(kind, e), "{kind:?} turned {e}: {n} rays see through");
+            assert!(n <= 2, "{kind:?} turned {e}: {n} rays see through");
         }
     }
 
@@ -1892,7 +1616,7 @@ mod tests {
             let count = |p: RoofPart| shown.iter().filter(|&&s| s == p).count();
             (open, cloth.0, cloth.1, [RoofPart::Fabric, RoofPart::Lining, RoofPart::CabinClosed, RoofPart::CabinOpen].map(count))
         };
-        let closed_n = crate::vehicles::build_driven_piera(cars::piera_colour()).1.pos.len();
+        let closed_n = crate::vehicles::piera_fabric_closed().pos.len();
         let open_n = crate::vehicles::piera_fabric(1.0).pos.len();
         let mut app = new();
         assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
@@ -1949,12 +1673,11 @@ mod tests {
     /// brake): no physics faults; every frame its four wheels are drawn at the physics'
     /// poses, so the rear wheels lean as their swinging arms move (the camber the physics
     /// reports is the camber drawn, and it changes with the load in the turn) and the
-    /// front ones steer; its body is on the chassis, the model's frame where
-    /// `piera_cabin::MODEL_OFFSET` says; the steering wheel turns with the steering, the
+    /// front ones steer; its body is on the chassis, its eyes and its steering wheel where its
+    /// file has them there; the steering wheel turns with the steering, the
     /// speedometer's needle shows the road speed, the gear lever goes where the gearbox is.
     #[test]
     fn piera_drawn_where_physics_says() {
-        use crate::piera_cabin as cc;
         let mut app = app(CarKind::Piera);
         let count = |app: &mut App| {
             let w = app.world_mut();
@@ -1970,16 +1693,35 @@ mod tests {
             (wheels, axles, steering, needles, q.iter(w).count())
         };
         assert_eq!(count(&mut app), (4, 0, 1, 1, 1));
-        // The model's frame on the chassis: the steering wheel is where the cabin puts it.
+        // The model's frame on the chassis: the steering wheel is where the file has it, and so
+        // are the eyes, which are the descriptor's too.
+        let file = crate::glb::read(crate::model_files::car(CarKind::Piera));
+        let node = |name: &str| file.nodes.iter().find(|n| n.name == name).unwrap();
         {
             let w = app.world_mut();
+            let place = |name: &str| Vec3::from(crate::glb::axes::vector_back(node(name).translation));
+            let mut q = w.query::<&CarAssets>();
+            let offset = q.single(w).unwrap().offset;
             let mut q = w.query::<&SteeringWheelVis>();
-            let sw = q.single(w).unwrap();
-            let off = sw.centre - cc::wheel_place().0;
-            assert!((off.x - crate::piera_cabin::MODEL_OFFSET[0]).abs() < 0.004 && (off.y - crate::piera_cabin::MODEL_OFFSET[1]).abs() < 0.004 && off.z == 0.0, "{off:?}");
-            let eye = Vec3::from_array(crate::piera_cabin::CHASSIS_EYE) - Vec3::new(crate::piera_cabin::MODEL_OFFSET[0], crate::piera_cabin::MODEL_OFFSET[1], 0.0);
-            assert!((eye - cc::EYE).length() < 1e-6);
+            let hub = q.single(w).unwrap().centre;
+            assert!((hub - place("steering_wheel") - offset).length() < 1e-6, "{hub:?}");
+            let mut q = w.query::<&DriversEye>();
+            let eye = q.single(w).unwrap().at;
+            assert!((eye - place("camera_forward") - offset).length() < 1e-6, "{eye:?}");
+            let own = Vec3::from_array(CarKind::Piera.camera().eye);
+            assert!((eye - own).length() < 1e-5, "{eye:?}, the descriptor's {own:?}");
         }
+        // The lever's lean in a gear, forwards and to the right [rad], from the gate in the file
+        // (reverse first, then each gear).
+        let says = node("gear_lever").extras.as_ref().unwrap();
+        let leans = says[crate::model_extras::GATE].as_array().unwrap().clone();
+        let lever_lean = |gear: i32| {
+            let of = |k: usize| (leans[k].as_f64().unwrap() as f32).to_radians();
+            match gear {
+                0 => (0.0, 0.0),
+                g => (of(2 * g.max(0) as usize), of(2 * g.max(0) as usize + 1)),
+            }
+        };
         // Camber of a drawn wheel against the drawn body [rad]: its axle's lean out of
         // the body's floor plane (positive: top of the wheel leaning to the car's right).
         let lean = |wheel: &Transform, body: &Transform| {
@@ -2065,15 +1807,16 @@ mod tests {
             let want_n = dial_transform(n, (tl.speed * 3.6).abs() as f32);
             assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: needle {t:?}, wanted {want_n:?} at {} km/h", tl.speed * 3.6);
             let up = t.rotation * Vec3::Y;
-            // Its angle from straight up the dial (60 km/h) is the scale's.
+            // Its angle from straight up the dial (60 km/h) is the scale's: 135 degrees at 0 and
+            // at 120, evenly between.
             let shown = up.angle_between(n.base * Vec3::Y).to_degrees();
-            let scale = cc::speedo_angle((tl.speed * 3.6) as f32).abs().to_degrees();
+            let scale = 135.0 * ((tl.speed * 3.6).abs().min(120.0) as f32 / 60.0 - 1.0).abs();
             assert!((shown - scale).abs() < 0.05, "frame {frame}: needle {shown} deg from upright at {:.1} km/h, scale {scale}", tl.speed * 3.6);
             let mut q = w.query::<(&GearLeverVis, &Transform)>();
             let (l, t) = q.single(w).unwrap();
             // (It eases to its place: always within the gate, and nearer every frame.)
-            let (fore, side) = cc::lever_lean(gear);
-            let gate = cc::lever_lean(1);
+            let (fore, side) = lever_lean(gear);
+            let gate = lever_lean(1);
             assert!(l.lean.x.abs() <= gate.0.abs() + 1e-4 && l.lean.y.abs() <= gate.1.abs() + 1e-4, "frame {frame}: lever at {:?}", l.lean);
             in_gear = if gears.last() == Some(&gear) { in_gear + 1 } else { 0 };
             let away = (l.lean - Vec2::new(fore, side)).length();

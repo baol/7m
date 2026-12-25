@@ -45,13 +45,6 @@ pub mod axes {
     pub fn scale(s: Vec3) -> Vec3 {
         Vec3::new(s.z, s.y, s.x)
     }
-
-    /// How a camera is turned, in glTF's axes. The game's cameras and glTF's both look
-    /// along their own -Z with +Y up, so the camera's own axes stay and only the frame it
-    /// stands in turns.
-    pub fn camera(q: Quat) -> Quat {
-        Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2) * q
-    }
 }
 
 /// A model in glTF's axes. Meshes, materials, cameras and parents are named by index.
@@ -120,6 +113,7 @@ pub struct Material {
 }
 
 /// A perspective camera, looking along its node's -Z with +Y up.
+#[cfg_attr(not(test), allow(dead_code))] // (in the cars' files, which the tests write again)
 #[derive(Clone)]
 pub struct Camera {
     pub name: String,
@@ -584,8 +578,6 @@ mod tests {
             for v in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(0.3, -1.2, 2.5)] {
                 let (a, b) = (axes::rotation(q) * conv(v), conv(q * v));
                 assert!((a - b).length() < 1e-6, "{q} {v}: {a} {b}");
-                let (a, b) = (axes::camera(q) * v, conv(q * v));
-                assert!((a - b).length() < 1e-6, "camera {q} {v}: {a} {b}");
             }
         }
     }

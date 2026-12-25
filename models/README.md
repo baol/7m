@@ -96,9 +96,9 @@ driver's places):
   it lights, and a rod tied to nothing.
 
 The names are read in `crates/m7-app/src/model_extras.rs`; "Car models as GLB files" in
-[docs/developing.md](../docs/developing.md) has every check. A test compares the game's files
-with the HUD, the engines' limiters and the cars still built in code
-(`cargo test -p m7-app the_games_files_say`).
+[docs/developing.md](../docs/developing.md) has every check. A test compares the needles' scales
+in the game's files with the HUD and the engines' limiters
+(`cargo test -p m7-app the_games_files_have`).
 
 ## The driver's place
 
