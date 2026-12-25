@@ -8,8 +8,8 @@
 #   (cd assets/models && shasum -a 256 cars/*.glb parked/*.glb people/*.glb)
 #
 835ed28769e3186dc5e792de21ead5558f11923fd3bd9db7b3eaa271ce12e2f3  cars/bus.glb
-420790542aa23a320a5a2f94997b223595908141d3f320bdf2172177a2caa7c9  cars/camoscio.glb
-7045a5005b84b099779a72eb51808951dab5cfdccf596e1d2711539946555daa  cars/paciosa.glb
+e2d4b21b14aedc03778221bcd9233c7ed9975feffdc8b3f39aff2d41ca836f11  cars/camoscio.glb
+653d16fee3fc67e0cbeb3f09146b0b209248a48a4336b4659a29244989763545  cars/paciosa.glb
 5b428ad33c8ec96e0dbe4a8847f3ac42052d887bb91b18420f83f76ce8e8cb3d  cars/peperina.glb
 272a9d669f1bebbfa78e5e5e80cc50acd9a2e33d06bb51264cc6cc75774787b3  cars/piera.glb
 ad986b3225501cfc175a5d3bafb8052f83de991947b2227d8abaeb4be459d694  cars/scheggia.glb

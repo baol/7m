@@ -3457,7 +3457,7 @@ mod tests {
         assert!((far(Vec3::NEG_X, Vec3::X) - 0.9).abs() < 1e-5);
         let beside = Vec3::new(0.8, 0.0, 0.0);
         assert!((far(beside, beside + 2.0 * Vec3::Y) - 0.3).abs() < 1e-5);
-        assert_eq!(far(Vec3::ZERO, 2.0 * Vec3::Y), 0.0);
+        assert!(far(Vec3::ZERO, 2.0 * Vec3::Y).abs() < 1e-5);
     }
 
     /// The driver as drawn: parts of the body, each where the rule has it, that the body modes

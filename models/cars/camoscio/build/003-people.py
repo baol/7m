@@ -5,5 +5,5 @@
 # floor. Estimate, flagged: nothing but that geometry sets where along the floor the feet stand.
 import bpy, sys, os
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "people.py")).read())
-place_driver(seat=(.330, .287, .622), feet=((.395, -.410, .351), (.265, -.410, .351)), outfit="suit", lean=3, hands=31)
+place_driver(seat=(.330, .287, .622), feet=((.395, -.410, .351), (.265, -.410, .351)), outfit="suit", lean=3, hands=22)
 write(sys.argv[sys.argv.index("--") + 1:])
