@@ -178,9 +178,49 @@ pub const SUMMARY_STILL_S: f64 = 3.0;
 pub struct ResetAsk(pub bool);
 
 /// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`): on
-/// the ground of one of the lot's challenges (`challenges::Challenge::area`).
+/// the ground of one of the lot's challenges (`challenges::Challenge::area`). `p` in the
+/// lot's own metres (`Sim::lot_point`).
 pub fn in_a_place(p: [f64; 2]) -> bool {
     Place::lot().any(|(_, c)| (c.area)().holds(p[0], p[1]))
+}
+
+/// The lot placed at sea (the world scene's deck, `layout::LotProps`, the piece named
+/// `lot_brick::LOT`): its courses are the lot's, in the lot's own metres, and the car, the
+/// cones and the car's moves go through this one placement; R's spots are judged on the
+/// piece's own ground. (Stage 4a has one platform.)
+#[derive(Clone)]
+pub struct OnDeck {
+    pub at: crate::lot_brick::Placement,
+    pub ground: std::sync::Arc<crate::training::LotTerrain>,
+}
+
+impl Runs {
+    /// The scene's (x, z) in the courses' metres: the lot's own on the deck, as it is
+    /// elsewhere.
+    pub fn own(&self, p: [f64; 2]) -> [f64; 2] {
+        match &self.deck {
+            Some(d) => [p[0] - d.at.offset[0], p[1] - d.at.offset[1]],
+            None => p,
+        }
+    }
+
+    /// The courses' (x, z) in the scene's metres (`own`'s way back).
+    pub fn scene(&self, p: [f64; 2]) -> [f64; 2] {
+        match &self.deck {
+            Some(d) => d.at.to_frame(p),
+            None => p,
+        }
+    }
+}
+
+/// What the run sees of the car now (`observe`), in the courses' metres (`Runs::own`).
+fn seen(runs: &Runs, sim: &crate::sim::Sim) -> Obs {
+    let mut o = observe(sim);
+    if runs.deck.is_some() {
+        o.pos = runs.own(o.pos);
+        o.nose = runs.own(o.nose);
+    }
+    o
 }
 
 #[derive(Resource)]
@@ -230,8 +270,12 @@ pub struct Runs {
     /// A line the coast road's readout shows for a while (a split, the finish, a run
     /// ended): (text, until sim time).
     note: Option<(String, f64)>,
-    /// The scene the courses were built for (`Sim::scene_gen`).
-    built: Option<u32>,
+    /// The scene the courses were built for (`Sim::scene_gen`), and whether the lot's
+    /// props were in its layout then (a world scene's deck comes with its brick, after).
+    built: Option<(u32, bool)>,
+    /// The lot at sea whose courses these are (the world scene's deck); none on the lot
+    /// scene and on a road.
+    pub deck: Option<OnDeck>,
     /// The coast road's course as found in the scene (None off it).
     pub coast: Option<std::sync::Arc<Resolved>>,
     /// The coast road's records and the driver's name they are kept under.
@@ -330,6 +374,7 @@ impl Runs {
             now: 0.0,
             note: None,
             built: None,
+            deck: None,
             coast: None,
             records: Records::default(),
             driver: road_records::DEFAULT_DRIVER.to_string(),
@@ -542,11 +587,18 @@ pub fn observe(sim: &crate::sim::Sim) -> Obs {
 }
 
 /// The course's cones as the run sees them, into `out`: moved from the spot [m], axis up
-/// component (a cone that is not out: on its spot, upright).
-pub fn cone_states(sim: &crate::sim::Sim, c: &Course, out: &mut Vec<(f64, f64)>) {
+/// component (a cone that is not out: on its spot, upright). `at`: where the course's
+/// metres lie in the scene (the deck's placement; none: the scene's own).
+pub fn cone_states(
+    sim: &crate::sim::Sim,
+    c: &Course,
+    at: Option<crate::lot_brick::Placement>,
+    out: &mut Vec<(f64, f64)>,
+) {
     out.clear();
     out.extend(c.cones.iter().enumerate().map(|(k, spot)| {
         let i = c.cone_offset + k;
+        let spot = at.map_or(*spot, |a| a.to_frame(*spot));
         match sim.cones.get(i).filter(|_| sim.cones_out[i]) {
             Some(cone) => {
                 let moved = (cone.x.x - spot[0]).hypot(cone.x.z - spot[1]);
@@ -816,15 +868,17 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     step_with(runs, sim, restart, Frame::default());
 }
 
-/// The courses of the scene the car is in: the lot's two, the coast road's when the
-/// scene has it, else none. What the scene before left goes with it: the run, its cones'
+/// The courses of the scene the car is in: the lot's two (on the lot, or on its deck at
+/// sea once its brick is read: `OnDeck`), the coast road's when the scene has it, else
+/// none. What the scene before left goes with it: the run, its cones'
 /// state, the visit with no summary, and the cards on screen (once, if a run was seen:
 /// the pop-ups are gone within their 1.5 s).
 fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     if runs.live.is_some() && runs.built.is_some() {
         info!("timed run: ended, the scene changed");
     }
-    runs.built = Some(sim.scene_gen);
+    runs.built = Some(built_key(sim));
+    runs.deck = None;
     runs.run = None;
     runs.was_on = None;
     runs.note = None;
@@ -847,8 +901,20 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
         runs.hud.push(HudEvent::Clear);
     }
     match &sim.road {
-        // (the world scene has no road scene and no courses yet)
-        None if !sim.in_lot() => {}
+        // (the world scene: the lot's courses on its deck, its cones where its props start)
+        None if !sim.in_lot() => {
+            let lp = sim.layout.lot_props;
+            let deck = sim
+                .world
+                .as_ref()
+                .zip(lp)
+                .and_then(|(w, lp)| w.lot_piece(&lp));
+            if let (Some(lp), Some((_, ground))) = (lp, deck) {
+                runs.courses = courses::courses(lp.courses_from());
+                runs.deck = Some(OnDeck { at: lp.at, ground });
+                info!("timed runs: the lot's on its deck at {:?}", lp.at.offset);
+            }
+        }
         None => runs.courses = courses::courses(sim.layout.lot_cones),
         // (Reported once, by `road_course::for_scene`, when it does not fit.)
         Some(road) => {
@@ -887,8 +953,10 @@ pub fn go(
 ) -> Result<(), String> {
     // (The marks of a road scene are found once it is open: a failure after the switch
     // says the scene was loaded, and the car stands at its start, as after G.)
+    // (In a world with the lot on its deck, a lot entry is reached there, from anywhere.)
+    let on_deck = sim.world.is_some() && sim.layout.lot_props.is_some() && !e.on_earth();
     let mut switched = None;
-    if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
+    if !on_deck && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
         let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| {
             format!(
                 "{}: its ground \"{}\" is no scene of this game",
@@ -927,8 +995,18 @@ pub fn marks_here(
     sim: &crate::sim::Sim,
     e: &crate::challenge_list::Entry,
 ) -> Option<crate::challenge_list::Marks> {
-    // (a world scene: wherever the world has ground under the box, `challenge_list::in_world`)
+    // (a world scene: wherever the world has ground under the box, `challenge_list::in_world`;
+    // the lot's on its deck, placed)
     if let Some(w) = &sim.world {
+        if !e.on_earth() {
+            let at = sim.layout.lot_props?.at;
+            let m = e.marks(None)?;
+            return Some(crate::challenge_list::Marks {
+                box_at: at.to_frame(m.box_at),
+                flag_at: at.to_frame(m.flag_at),
+                ..m
+            });
+        }
         return crate::challenge_list::world_marks(w, e);
     }
     if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
@@ -950,17 +1028,24 @@ pub fn place_of(e: &crate::challenge_list::Entry) -> Option<Place> {
     Place::ALL.into_iter().find(|p| p.key() == e.id)
 }
 
-/// The ground the car is on as the list names grounds: `lot`, or the road scene's key
-/// (`scene.name`); none in the world scene, which has no runs.
+/// The ground the car is on as the list names grounds: `lot` (the lot scene, or the
+/// lot's deck in a world scene), or the road scene's key (`scene.name`); none elsewhere in
+/// a world scene.
 pub fn ground_here(sim: &crate::sim::Sim) -> Option<String> {
-    if sim.in_lot() {
+    let c = sim.cars[0].car.chassis_pose().translation;
+    if sim.lot_point(c.x, c.z).is_some() {
         return Some("lot".into());
     }
     sim.road.as_ref().map(|r| r.scene.name.clone())
 }
 
+/// What the courses are built for (`Runs::built`).
+fn built_key(sim: &crate::sim::Sim) -> (u32, bool) {
+    (sim.scene_gen, sim.layout.lot_props.is_some())
+}
+
 fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
-    if runs.built != Some(sim.scene_gen) {
+    if runs.built != Some(built_key(sim)) {
         build_courses(runs, sim);
         // (debug and pictures: `M7_HINT_CONES=1` puts the route hints out with no run
         // going)
@@ -975,7 +1060,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
         }
         return;
     }
-    let o = observe(sim);
+    let o = seen(runs, sim);
     let coast = runs.coast.is_some();
     let stamp = (sim.cars[0].resets, sim.cars[0].car_gen, sim.scene_gen);
     if runs.was_on.is_some_and(|w| w.1 != stamp) {
@@ -1023,7 +1108,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
                 sim.teleport_level(0, p, yaw, level);
             } else {
                 let (p, yaw) = runs.courses[k].home;
-                sim.teleport(0, p, yaw);
+                sim.teleport(0, runs.scene(p), yaw);
             }
             sim.reset_cones();
             if runs.live.is_some() {
@@ -1217,18 +1302,20 @@ fn advance(
                 || now.road != live.class.road;
         }
     }
+    let at = runs.deck.as_ref().map(|d| d.at);
+    let car = runs.scene(o.pos);
     let Some((k, run)) = runs.run.as_mut() else {
         return;
     };
     let course = &runs.courses[*k];
     let mut cones = std::mem::take(&mut runs.cones);
-    cone_states(sim, course, &mut cones);
+    cone_states(sim, course, at, &mut cones);
     let events = run.update(course, o, &cones);
     if events.contains(&Event::Started) {
         // A new run or lap: the place's cones up again, away from the car.
         let r = course.cone_offset..course.cone_offset + course.cones.len();
-        sim.reset_cones_in(r, o.pos, KEEP_CONES);
-        cone_states(sim, course, &mut cones);
+        sim.reset_cones_in(r, car, KEEP_CONES);
+        cone_states(sim, course, at, &mut cones);
         run.take_cones(&cones);
     }
     runs.cones = cones;
@@ -1541,21 +1628,27 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         return;
     };
     let course = &runs.courses[k];
+    // (The cones out: one put away before a start is not in the way. In the courses'
+    // metres, on the deck's own ground there.)
+    let cones: Vec<[f64; 2]> = (course.cone_offset..course.cone_offset + course.cones.len())
+        .filter(|&i| sim.cones_out.get(i).copied().unwrap_or(true))
+        .filter_map(|i| sim.cones.get(i))
+        .map(|c| runs.own([c.x.x, c.x.z]))
+        .collect();
     let run = runs.run.as_mut().filter(|r| r.0 == k).map(|r| &mut r.1);
     let step = run
         .as_ref()
         .filter(|r| r.phase == Phase::Running)
         .map(|r| r.step);
-    // (The cones out: one put away before a start is not in the way.)
-    let cones: Vec<[f64; 2]> = (course.cone_offset..course.cone_offset + course.cones.len())
-        .filter(|&i| sim.cones_out.get(i).copied().unwrap_or(true))
-        .filter_map(|i| sim.cones.get(i))
-        .map(|c| [c.x.x, c.x.z])
-        .collect();
     let was_on = runs.was_on.map(|w| w.0);
-    let spot = course.safe_spot(sim.terrain.as_ref(), at, step, &cones, was_on);
+    let ground: &dyn m7_physics::Terrain = match &runs.deck {
+        Some(d) => d.ground.as_ref(),
+        None => sim.terrain.as_ref(),
+    };
+    let spot = course.safe_spot(ground, at, step, &cones, was_on);
+    let at_deck = runs.deck.as_ref().map(|d| d.at);
     match spot {
-        Some((p, yaw, _)) => sim.teleport(0, p, yaw),
+        Some((p, yaw, _)) => sim.teleport(0, at_deck.map_or(p, |a| a.to_frame(p)), yaw),
         None => sim.reset_in_place(0),
     }
     let own = run.is_some();
@@ -1573,7 +1666,7 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         sim.scene_gen,
         sim.cars[0].resets_in_place,
     ));
-    runs.last_pos = Some(observe(sim).pos);
+    runs.last_pos = Some(seen(runs, sim).pos);
     if own {
         runs.out_since = None;
     }

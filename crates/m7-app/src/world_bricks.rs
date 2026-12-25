@@ -204,6 +204,21 @@ pub fn bake(file: &str, out: &str) -> Result<String, String> {
 /// every brick of the scene, or with `section` only those bricks (and the coarse cells
 /// round them).
 pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, section: Option<&[Cell]>) -> Result<String, String> {
+    bake_road_with(road, heights, f, root, section, &Extra::default())
+}
+
+/// What a bake writes beyond what its scene gives (`lot_brick::bake`): sections of their
+/// own in bricks' objects of the map's set (brick, tag, bytes: the exact ground and
+/// the fixed obstacles, `lot_brick`), and the region's name in its headers (the area
+/// the game knows it by; none: [`AREA`] for a folder's first, else its cell).
+#[derive(Default)]
+pub struct Extra {
+    pub sections: Vec<(Cell, [u8; 4], Vec<u8>)>,
+    pub name: Option<String>,
+}
+
+/// `bake_road` with `extra`.
+pub fn bake_road_with(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, section: Option<&[Cell]>, extra: &Extra) -> Result<String, String> {
     let t0 = std::time::Instant::now();
     let (road, f, root) = (road, *f, root.to_path_buf());
     let whole = &road.scene;
@@ -233,7 +248,14 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
                 c.token(),
                 cell(&b.frame),
                 cell(&f),
-                if cell(&b.frame) == cell(&f) { "a frame of an older bake: bake the folder's bricks again with this baker, or this scene into another folder" } else { "another scene's ground reaches there: bake this one into another folder" }
+                if cell(&b.frame) == cell(&f) {
+                    "a frame of an older bake: bake the folder's bricks again with this baker, or this scene into another folder"
+                } else if b.area == crate::lot_brick::LOT {
+                    // (the lot's platform joins the frame of a region already there, `lot_brick::frame_for`, not the other way)
+                    "the lot's platform is there in a frame of its own: bake the lot last (this scene into a folder without it, then 7m --bake-lot into that folder)"
+                } else {
+                    "another scene's ground reaches there: bake this one into another folder"
+                }
             ))
         }
     };
@@ -322,6 +344,9 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
         let mut osm = brick_of(c, cut, &carve, &over);
         osm.put(LOOK, look.to_bytes());
         osm.put(PARK, park_bytes(own.iter()));
+        for (_, tag, b) in extra.sections.iter().filter(|x| x.0 == c) {
+            osm.put(tag, b.clone());
+        }
         let mut open = Object::new(BKind::Heights, c);
         open.put(HGTS, hg.to_bytes(true));
         objects.push(osm);
@@ -379,6 +404,9 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
             head = head_over(&Scene::from_bytes(b)?, head, fine)?;
         }
         without_single_points(&mut head);
+        if let Some(n) = &extra.name {
+            head.name = n.clone();
+        }
         let mine = vec![(*PCRV, pc.to_bytes(false)), (*HEAD, head.to_bytes())];
         objects.push(coarse_over(BKind::Coarse, c, was.as_deref(), mine, own)?);
         objects.push(coarse_over(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), vec![(*PHGT, pm.to_bytes(true))], own)?);
@@ -801,6 +829,8 @@ pub struct Full {
     pub scene: Scene,
     pub look: crate::scenery_view::Look,
     pub parked: Vec<crate::parking::Parked>,
+    /// Its exact ground and fixed obstacles, placed (`lot_brick`), if it carries them.
+    pub placed: Option<Arc<crate::lot_brick::Placed>>,
 }
 
 /// How many bricks made ready to draw a run keeps (estimate: the brick under
@@ -934,9 +964,20 @@ pub struct Bricks {
     full: Mutex<Vec<(Cell, Arc<Full>)>>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
     chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
-    /// Its directory, put together from its headers, once all could be read.
-    dir: Mutex<Option<Arc<Scene>>>,
+    /// Its directory and its seas put together from its headers (`directory_seas`), and
+    /// whether every header could be read (else it is put together again when asked).
+    dir: Mutex<Option<Made>>,
 }
+
+/// A region's directory and seas, as put together from its headers, and whether all
+/// were read.
+type Made = (Arc<Scene>, Seas, bool);
+
+/// The level-9 cells whose header could be read, each with its sea level
+/// (`format::NO_SEA`: none): the sea is the header's own, as its bake gave it, so a region
+/// whose bakes differ (an inland area with the lot's platform at sea in its frame) has it
+/// where it is, not everywhere.
+pub type Seas = Arc<[(Cell, f64)]>;
 
 /// The folders opened this run, each with its regions.
 static OPEN: Mutex<Vec<(PathBuf, Arc<[Arc<Bricks>]>)>> = Mutex::new(Vec::new());
@@ -1041,7 +1082,13 @@ impl Bricks {
                 Err(e) => return Err(e),
             };
             let k = out.iter().position(|b| same_frame(&b.frame, &frame)).unwrap_or_else(|| {
-                let area = if out.is_empty() { AREA.to_string() } else { c.token() };
+                // (a region its headers name is known by that name, `Extra::name`; of the
+                // others the first is [`AREA`], so a named one put beside them renames none)
+                let area = match head.name.as_str() {
+                    "" if !out.iter().any(|b| b.area == AREA) => AREA.to_string(),
+                    "" => c.token(),
+                    n => n.to_string(),
+                };
                 out.push(Bricks {
                     root: root.to_path_buf(),
                     area,
@@ -1129,7 +1176,8 @@ impl Bricks {
         }
         let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
         let parked = park_of(osm.get(PARK).unwrap_or_default())?;
-        let f = Arc::new(Full { scene, look, parked });
+        let placed = crate::lot_brick::read(|t| osm.get(t).map(|b| b.to_vec())).map_err(|e| format!("brick {}: {e}", b.token()))?.map(Arc::new);
+        let f = Arc::new(Full { scene, look, parked, placed });
         let mut held = self.full.lock().unwrap();
         held.retain(|(c, _)| *c != b);
         held.push((b, f.clone()));
@@ -1384,21 +1432,59 @@ impl Bricks {
     /// points), the routes' outlines, the credits of all, the frame, the first start (by name) as the folder's,
     /// its far cells listed by identity.
     pub fn directory(&self) -> Arc<Scene> {
-        let mut dir = self.dir.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(d) = &*dir {
-            return d.clone();
-        }
-        let (d, whole) = self.make_directory();
-        let d = Arc::new(d);
-        if whole {
-            *dir = Some(d.clone());
-        }
-        d
+        self.directory_seas(true).0
     }
 
-    /// The directory, and whether every header could be read.
-    fn make_directory(&self) -> (Scene, bool) {
+    /// The directory, the seas of its headers, and whether every header could be read:
+    /// those put together last, unless one could not be read and `again`, when they are
+    /// put together anew (its headers read again).
+    pub fn directory_seas(&self, again: bool) -> Made {
+        let mut dir = self.dir.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = dir.as_ref().filter(|m| m.2 || !again) {
+            return m.clone();
+        }
+        let (d, seas, whole) = self.make_directory();
+        let m = (Arc::new(d), seas, whole);
+        *dir = Some(m.clone());
+        m
+    }
+
+    /// The region's directories for `World`, one per level-5 cell its far cells lie in:
+    /// `directory` for the cell of its start first, then the same with its cell and its far
+    /// cells for each of the others. (A region that reaches past its start's level-5 cell,
+    /// such as the Busa's with the lot's platform in cell 477c, has its far objects
+    /// listed there too, so its ground there is read.)
+    pub fn directories(&self) -> Vec<Scene> {
+        let d = self.directory();
+        let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
+        let home = d.world.tile.as_ref().map(|t| Cell { face: t.face, level: t.level, i: t.i, j: t.j });
+        let mut cells: Vec<Cell> = ids.keys().map(|c| c.parent(world_bake::DIR_LEVEL)).collect();
+        cells.sort();
+        cells.dedup();
+        let mut out = vec![(*d).clone()];
+        for c in cells.into_iter().filter(|&c| Some(c) != home) {
+            let mut o = (*d).clone();
+            o.world.tile = Some(m7_scene::format::TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: String::new(), margin: 0.0, bake: 0 });
+            o.world.kids = c.children(FAR_LEVEL - c.level).map(|k| ids.get(&k).copied().unwrap_or(0)).collect();
+            out.push(o);
+        }
+        out
+    }
+
+    /// The start at the first place G stops at in the region's lists (x, z, yaw): where a
+    /// region whose headers name no start begins (one without roads: the platform's).
+    fn first_stop(&self) -> Option<[f64; 3]> {
+        let p = self.places.iter().flat_map(|(_, l)| l.places(&[])).find(|p| p.stop)?;
+        let to_local = |la: f64, lo: f64| self.frame.local_of(m7_scene::s2cell::xyz_of_latlon(la, lo));
+        let q = to_local(p.at[0], p.at[1]);
+        let yaw = p.heading_deg.map_or(0.0, |deg| crate::challenge_file::bearing_yaw(&to_local, p.at[0], p.at[1], deg));
+        Some([q[0], q[1], yaw])
+    }
+
+    /// The directory, the seas, and whether every header could be read.
+    fn make_directory(&self) -> (Scene, Seas, bool) {
         let mut whole = true;
+        let mut seas = Vec::new();
         let mut d = self.head.clone();
         d.places = Vec::new();
         let mut starts: Vec<m7_scene::format::Place> = Vec::new();
@@ -1407,12 +1493,12 @@ impl Bricks {
                 whole = false;
                 continue;
             };
+            seas.push((c, h.sea_level));
             for a in h.attribution {
                 if !d.attribution.contains(&a) {
                     d.attribution.push(a);
                 }
             }
-            d.sea_level = d.sea_level.max(h.sea_level);
             for (r, p) in h.roads.into_iter().zip(h.world.roads) {
                 add_route(&mut d, r, p);
             }
@@ -1427,16 +1513,19 @@ impl Bricks {
             }
         }
         starts.sort_by(|a, b| a.name.cmp(&b.name).then(a.p[0].total_cmp(&b.p[0])).then(a.p[1].total_cmp(&b.p[1])));
-        d.start = starts.first().and_then(|p| p.start).unwrap_or([0.0; 3]);
+        d.start = starts.first().and_then(|p| p.start).or_else(|| self.first_stop()).unwrap_or([0.0; 3]);
         d.places.extend(starts);
         let start = d.start;
+        // (its sea, the one of the far cell nearest the start: each level-9 header keeps its
+        // own, read where it is, `Seas`)
+        d.sea_level = seas.iter().map(|&(c, sea)| (crate::world_store::dist_to(&self.frame, c, [start[0], start[1]]), sea)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(m7_scene::format::NO_SEA, |x| x.1);
         // (where the sky's sun and stars are seen from: the start's latitude and longitude)
         d.origin_latlon = m7_scene::s2cell::latlon_of_xyz(self.frame.xyz(start[0], start[1]));
         let dc = self.frame.cell(start[0], start[1], world_bake::DIR_LEVEL);
         let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
         d.world.tile = Some(m7_scene::format::TileRec { face: dc.face, level: dc.level, i: dc.i, j: dc.j, area: String::new(), margin: 0.0, bake: 0 });
         d.world.kids = dc.children(FAR_LEVEL - dc.level).map(|k| ids.get(&k).copied().unwrap_or(0)).collect();
-        (d, whole)
+        (d, seas.into(), whole)
     }
 }
 
@@ -3439,6 +3528,23 @@ pub(crate) mod tests {
         assert!(faults.is_empty(), "{} squares differ:\n{}", faults.len(), faults.join("\n"));
     }
 
+    /// A region whose far cells lie in one level-5 cell has one directory, its own.
+    #[test]
+    fn a_one_cell_region_has_its_directory_alone() {
+        let (ta, qa, _) = two_places();
+        let (road, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let base = scratch("one-cell");
+        let root = base.join(m7_scene::bricks::FOLDER);
+        bake_road(&road, &h, &f, &root, None).unwrap();
+        let b = Bricks::open_uncached(&root).unwrap();
+        let cells: std::collections::BTreeSet<Cell> = b.far_cells().iter().map(|(c, _)| c.parent(world_bake::DIR_LEVEL)).collect();
+        assert_eq!(cells.len(), 1, "the made-up area's far cells in one level-5 cell");
+        let dirs = b.directories();
+        assert_eq!(dirs.len(), 1);
+        assert!(dirs[0].to_bytes() == b.directory().to_bytes(), "the region's directory");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
     /// starts; a jump onto a brick's tile is allowed and one beside the bricks is not; the
     /// folder, or one holding it as `v11/`, is what `--baked-url` takes and reads.
@@ -3947,7 +4053,7 @@ pub(crate) mod tests {
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
     }
 
-    fn copy_dir(from: &Path, to: &Path) {
+    pub(crate) fn copy_dir(from: &Path, to: &Path) {
         for e in std::fs::read_dir(from).unwrap().flatten() {
             let t = to.join(e.file_name());
             if e.file_type().unwrap().is_dir() {

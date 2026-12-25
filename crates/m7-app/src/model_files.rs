@@ -419,7 +419,10 @@ mod tests {
         // the cars built in code).
         let (_, now, code) = crate::models::lot_triangles(&files);
         let more = now.saturating_sub(code);
-        assert!(more <= crate::models::LOT_ROOM, "the lot's parked cars: {more} more");
+        assert!(
+            more <= crate::models::LOT_ROOM,
+            "the lot's parked cars: {more} more"
+        );
         for (_, tris) in over {
             assert!(tris <= 3486, "{tris}");
         }
