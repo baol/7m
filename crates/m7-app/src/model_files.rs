@@ -434,8 +434,8 @@ mod tests {
         }
     }
 
-    /// The triangles of a driven car's file, the driver apart: 3,000, a little over the most of
-    /// the five plain cars (la Peperina's 2,841 on 25 December 2026), and 9,000 for la Piera,
+    /// The triangles of a driven car's file, the driver apart: `models::DRIVEN_BUDGET` (the most
+    /// of the five plain cars is la Peperina's 2,841 on 25 December 2026), and 9,000 for la Piera,
     /// whose cabin is in the file twice, under the closed roof and the open one (8,516). Both
     /// are assumptions, to find a model that grows unseen: no frame rate was measured for them.
     #[test]
@@ -447,7 +447,7 @@ mod tests {
             let all: usize = s.nodes.iter().filter_map(|n| n.mesh).flat_map(of).sum();
             let most = match kind {
                 CarKind::Piera => 9000,
-                _ => 3000,
+                _ => crate::models::DRIVEN_BUDGET,
             };
             println!("{}: {all} triangles of {most}", kind.key());
             if all > most {

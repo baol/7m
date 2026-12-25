@@ -1245,6 +1245,39 @@ mod drawn_tests;
 mod tests {
     use super::*;
 
+    /// A needle given a value that is no number stands at its scale's start, and so does one
+    /// given less than that; the speedometer shows the speed without its sign, so reversing is
+    /// read off it as going ahead is.
+    #[test]
+    fn a_needle_without_a_number_and_in_reverse() {
+        let scale = DialScale::to(120.0);
+        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -30.0] {
+            assert_eq!(scale.angle(v), scale.angle(0.0), "{v}");
+        }
+        assert_eq!(scale.angle(200.0), scale.angle(120.0));
+
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut app = windowless_as(crate::cars::CarKind::Piera, DrawnAs::default());
+        // (As a ghost is: what is put in `Shown` stays there.)
+        let w = app.world_mut();
+        let mut q = w.query_filtered::<Entity, With<CarRoot>>();
+        let root = q.single(w).unwrap();
+        w.entity_mut(root).remove::<SimCarOf>();
+        for (speed, reads) in [(60.0, 60.0), (-60.0, 60.0), (f32::NAN, 0.0)] {
+            let w = app.world_mut();
+            let mut q = w.query::<&mut Shown>();
+            q.single_mut(w).unwrap().view.ch[ch::SPEED] = speed;
+            app.update();
+            let w = app.world_mut();
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
+            let (n, at) = q.single(w).unwrap();
+            assert_eq!(n.source, DialSource::Speed);
+            assert_eq!(*at, dial_transform(n, reads), "{speed} km/h");
+        }
+    }
+
     /// Looking back from the driver's seat (`camera::cockpit_seat`, turned half way and
     /// all the way), no cabin is see-through. The shells are one-sided, so from inside a
     /// painted panel of the body is not drawn: wherever the picture's ray has crossed

@@ -108,7 +108,8 @@ fn just<const N: usize>(n: &Node, key: &str, what: &str) -> Result<[f32; N], Str
         })
 }
 
-/// A needle's scale.
+/// A needle's scale. It starts at 0: the HUD's dials do, and take only the top of theirs from
+/// the file (`CarKind::dials`).
 pub(crate) fn dial(n: &Node) -> Result<DialScale, String> {
     let values = just::<2>(
         n,
@@ -126,6 +127,13 @@ pub(crate) fn dial(n: &Node) -> Result<DialScale, String> {
             "node \"{}\": a scale from {} to {} over the angles {} to {} is none: the second \
              value is to be the larger, and the needle to turn by 1 to 360 degrees",
             n.name, values[0], values[1], deg[0], deg[1]
+        ));
+    }
+    if values[0] != 0.0 {
+        return Err(format!(
+            "node \"{}\": `{DIAL_VALUES}` starts at {}: a dial is to start at 0, as the HUD's dial \
+             of the same car does",
+            n.name, values[0]
         ));
     }
     Ok(DialScale { values, deg })
@@ -318,10 +326,10 @@ mod tests {
         };
         let d = said(json!([0, 160]), json!([-135, 135])).unwrap();
         assert_eq!(d, DialScale::to(160.0));
-        // (A dial that starts at 20 and goes round the other way.)
-        let d = said(json!([20.0, 120.0]), json!([90.0, -90.0])).unwrap();
-        assert!((d.angle(20.0).to_degrees() - 90.0).abs() < 1e-4);
-        assert!(d.angle(70.0).abs() < 1e-6);
+        // (A dial that goes round the other way.)
+        let d = said(json!([0.0, 120.0]), json!([90.0, -90.0])).unwrap();
+        assert!((d.angle(0.0).to_degrees() - 90.0).abs() < 1e-4);
+        assert!(d.angle(60.0).abs() < 1e-6);
         assert_eq!(d.angle(500.0), d.angle(120.0));
         for (values, deg) in [
             (json!([0]), json!([-135, 135])),
@@ -333,6 +341,14 @@ mod tests {
         ] {
             let e = said(values, deg).unwrap_err();
             assert!(e.contains("needle_speed"), "{e}");
+        }
+        // (The HUD's dial starts at 0, and would show another than the cabin's.)
+        for start in [20.0, -20.0] {
+            let e = said(json!([start, 120.0]), json!([-135, 135])).unwrap_err();
+            assert!(
+                e.contains("needle_speed") && e.contains("is to start at 0"),
+                "{e}"
+            );
         }
         let e = dial(&node("needle_revs", json!({}))).unwrap_err();
         assert!(e.contains(DIAL_VALUES) && e.contains("not there"), "{e}");

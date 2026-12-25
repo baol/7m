@@ -951,8 +951,10 @@ run draws it, a digest of its body and one of the physics shown (the links, the 
 contact shadow): just put down, seen through, and moved to a place set by hand. It folds what is
 drawn (places, meshes, colours, materials, what is hidden), so it tells whether a change of the
 code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
-only with a deliberate change to that car's file: put zeros in it, run the test, and copy the
-table it prints. It is compared on a macOS build on Apple silicon, where it is recorded.
+with a deliberate change to what it is drawn from: that car's file, its physics at rest (where the
+wheels, the links and the body on them stand), or the lot's start point, where it is put down. Then
+put zeros in it, run the test, and copy the table it prints. It is compared on a macOS build on
+Apple silicon, where it is recorded; on any other the test says `NOT COMPARED` and checks nothing.
 
 ```sh
 cargo test --release -p m7-app -- what_each_car_draws --nocapture
@@ -1189,7 +1191,7 @@ file with the daylight in its colours would have it twice.
 | `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the lit shift lamps) |
 | `m7_lit_below_limiter` | a `shift_lamp_` node | how far below the engine's limiter the lamp lights [rpm], 0 to 2800: with 400 it lights at 6800 rpm on an engine limited to 7200, at 7100 on one limited to 7500 |
 | `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. |
-| `m7_dial_values` | a needle | the values at the two ends of its scale, in km/h or rpm: `[0, 160]` |
+| `m7_dial_values` | a needle | the values at the two ends of its scale, the first 0, in km/h or rpm: `[0, 160]` |
 | `m7_dial_deg` | a needle | where the needle points there, in degrees clockwise from straight up as the driver sees it: `[-135, 135]` |
 | `m7_unshadowed` | a cabin (`cabin...`) | true: the cabin, with all that moves or sits in it, is lit as if the roof cast no shadow into it. One cabin node says it for all |
 | `m7_see_through` | the material `glass` | the glass' opacity in the see-through body modes. Without it, 0.15/0.62 of its own (`model_extras::FAINTER`) |
@@ -1200,13 +1202,12 @@ file with the daylight in its colours would have it twice.
 | `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
 | `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |
 
-Left out, as the game draws them from the physics each frame: the suspension links, la
-Scheggia's de Dion tube, the strain-coloured frame and the
-contact shadow. La Piera's cloth is built as it moves (`cloth_roof`). Of the
-game's materials the files carry colour, opacity, roughness and double sides, and not: that
-the shift lamps are drawn at full brightness whatever the light (`unlit`), the reflectance
-(0.7 on the glass of the driven cars but la Scheggia, the engine's 0.5 elsewhere), and `metallic` (0 on
-every part written, and written as 0).
+Left out, as the game draws them from the physics each frame: the suspension links, la Scheggia's de
+Dion tube, the strain-coloured frame and the contact shadow. La Piera's cloth is built as it moves
+(`cloth_roof`). Of the game's materials the files carry colour, opacity, roughness and double sides,
+and not: that the shift lamps are drawn at full brightness whatever the light (`unlit`), the
+reflectance (0.7 on the glass of the driven cars but la Scheggia, the engine's 0.5 elsewhere), and
+`metallic` (0 on every part written, and written as 0).
 
 To work on a model in an open Blender window together with a coding session, run
 `tools/blender-bridge.py` once in that window (Scripting tab, or
@@ -1261,15 +1262,15 @@ mkdir -p my-models/parked && cp assets/models/parked/lepre.glb my-models/parked/
 7m --models my-models --show-vehicle paciosa,mustard --orbit 30,15,8
 ```
 
-The export options write the parked kinds as built in code and the cars' files as the game has
-them (`--models` with one of them is refused; `M7_MODELS` is not read there). `--replay`, `--where`, `--check-world`,
-`--merge-world`, `--ffb-test` and `--ffb-trace` draw nothing and do not read the models.
-`--selftest` draws nothing either, and before its verdict reads the game's own model files
-as a start does (its `models:` line), so a package whose files are refused fails it.
-`--bake-world` and `--check-bricks` build pictures with parked cars in them and read the
-models as a run does. The colliders and the wheels' places come from the kind's
-figures (`vehicles::spec`), not from the file. The code is `crates/m7-app/src/models.rs`;
-the names are `model_contract.rs`'s, which the export uses too.
+The export options write the parked kinds as built in code and the cars' files as the game has them
+(`--models` with one of them is refused; `M7_MODELS` is not read there). `--replay`, `--where`,
+`--check-world`, `--merge-world`, `--ffb-test` and `--ffb-trace` draw nothing and do not read the
+models. `--selftest` draws nothing either, and before its verdict reads the game's own model files
+as a start does (its `models:` line), so a package whose files are refused fails it. `--bake-world`
+and `--check-bricks` build pictures with parked cars in them and read the models as a run does. The
+colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.
+The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s, which the export
+uses too.
 
 The files are read once at the start, a line each with the triangles and the time taken. A
 `.glb` in `DIR/parked` that is not a kind's name (`salon.glb`, `Paciosa.glb`) or in
@@ -1348,10 +1349,10 @@ built in code are, though the file's nodes carry the driven car's camber and toe
 as is its limit of 5 degrees (`models::UPRIGHT`; the cars have 3 at most), past which a node
 counts as turned on purpose and stays as it is.
 
-The colour and the opacity of `glass` in a file are the driven car's see-through glass, as it
-is drawn with the body solid. In the see-through body modes it is fainter, by a share the game
-has or as `m7_see_through` on the material says. All the glass of a file is of one kind. Parked, glass is drawn
-solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`), the
+The colour and the opacity of `glass` in a file are the driven car's see-through glass, as it is
+drawn with the body solid. In the see-through body modes it is fainter, by a share the game has or
+as `m7_see_through` on the material says. All the glass of a file is of one kind. Parked, glass is
+drawn solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`), the
 same for a kind from code or from a file.
 
 Driven, glass is drawn from the front of its faces only (la Scheggia's from both), so the
@@ -1364,14 +1365,13 @@ Two separate sheets back to back are not a closed pane: both are drawn. The rule
 closed piece in `glass` for a window, which is why nothing else may be in it. Parked, all the
 faces are drawn: solid glass hides its own inner ones.
 
-A sheet of glass that stands off the body over its opening (il Camoscio's, 8 to 20 mm) lets
-the sun through the step when the car is parked: lines of light in its shadow. So a parked
-car taken from a full file gets a rim on such a sheet, 20 mm inwards from each edge that the
-glass does not share with the body (`models::rim`; the depth is an assumption, twice the
-largest step of the models built in code). It is 48 triangles on il Camoscio and none on the
-others. Closed panes need none, and of two sheets back to back the one that
-faces out gets it. With it the lines are closed; one faint speck of a few pixels remains in
-la Piera's shadow, its cause not found.
+A sheet of glass that stands off the body over its opening (il Camoscio's, 8 to 20 mm) lets the sun
+through the step when the car is parked: lines of light in its shadow. So a parked car taken from a
+full file gets a rim on such a sheet, 20 mm inwards from each edge that the glass does not share
+with the body (`models::rim`; the depth is an assumption, twice the largest step of the models built
+in code). It is 48 triangles on il Camoscio and none on the others. Closed panes need none, and of
+two sheets back to back the one that faces out gets it. With it the lines are closed; one faint
+speck of a few pixels remains in la Piera's shadow, its cause not found.
 
 Refused, and the run stops: what is said above of names, structure, figures that are no
 numbers, scales and turns; a part without triangles; faces of glass or see-through faces in
@@ -1449,20 +1449,17 @@ How the game knows what is what:
 | whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a model moved as a whole, or four wheels moved alike, is found. (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
 | where the cameras are | the cockpit camera stands at `camera_forward`, carried with the model as it stands on the chassis (`car_view::DriversEye`): moving the node moves the eye. Looking back it goes over the shoulder by the car's own figures (`CarCamera::look_back`), and the line printed at the start says how far `camera_back` is from there. The cameras outside are code (`CarDef`'s) |
 
-From the file: every mesh with its colours and roughness, the glass' colour and how clear it
-is, the driver's eye, the places and turns of the steering wheel, needles, lever and shift
-lamps, the dials' scales and the lever's gate, the rods tied to the axle, which springs do not
-show, and whether the cabin is lit without the roof's shadow. Still from code: the suspension
-links, the strain-coloured frame, the contact shadow, la Piera's cloth roof and the
-daylight through it (`cloth_roof`, built as it moves;
-the file's `roof_fabric` and `roof_lining` are read and checked, and drawn only parked: the
-closed cloth, not the lining), and what is shown when (the roof's cabins, the lamps, the body
-modes). The start prints that in one
-line, and one line for each file: nodes, triangles, the driver's eye, the seats that have a
-marker (`seats: driver, passenger`), what it is parked as,
-and the time taken, nearly all of it building the car's physics to check the wheels against:
-0.1 to 0.2 s a car,
-and 0.2 s for all six, which are read side by side (on an Apple laptop).
+From the file: every mesh with its colours and roughness, the glass' colour and how clear it is, the
+driver's eye, the places and turns of the steering wheel, needles, lever and shift lamps, the dials'
+scales and the lever's gate, the rods tied to the axle, which springs do not show, and whether the
+cabin is lit without the roof's shadow. Still from code: the suspension links, the strain-coloured
+frame, the contact shadow, la Piera's cloth roof and the daylight through it (`cloth_roof`, built as
+it moves; the file's `roof_fabric` and `roof_lining` are read and checked, and drawn only parked:
+the closed cloth, not the lining), and what is shown when (the roof's cabins, the lamps, the body
+modes). The start prints that in one line, and one line for each file: nodes, triangles, the
+driver's eye, the seats that have a marker (`seats: driver, passenger`), what it is parked as, and
+the time taken, nearly all of it building the car's physics to check the wheels against: 0.1 to 0.2
+s a car, and 0.2 s for all six, which are read side by side (on an Apple laptop).
 
 The common checks of the table above hold (names, faces, scales, turns, textures,
 materials), with the car's own parts in place of the kind's six; a `cabin` and a
@@ -1470,9 +1467,11 @@ materials), with the car's own parts in place of the kind's six; a `cabin` and a
 (`body`, `glass`, the cabins) may come in pieces, `body_2`, `body_3`, each with a roughness
 of its own (but for the glass). The driven car may be of any size; as a parked kind the same
 file's size is compared with the kind's figures and said (above). A file of more than 1,000,000
-corners is refused (`models::CORNERS`, parked kinds too). The game's own files have a budget,
-which a test holds: 3,000 triangles a car and 9,000 for la Piera, whose cabin is in her file
-twice (`model_files`; an assumption, not a measured cost). Besides:
+corners is refused (`models::CORNERS`, parked kinds too). A driven car's budget is 3,000 triangles,
+the driver apart (`models::DRIVEN_BUDGET`; an assumption, not a measured cost). A file of the
+folder over it is drawn, and its line says `WARNING: 8516 triangles, a driven car's budget is 3000`;
+la Piera's says so as she is, her cabin being in her file twice. A test holds the game's own files
+to the same figure, and hers to 9,000 (`model_files`). Besides:
 
 | What is checked | Message |
 |---|---|
@@ -1482,7 +1481,7 @@ twice (`model_files`; an assumption, not a measured cost). Besides:
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
 | no faces on `camera_forward`, `camera_back` or a rod's node | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
 | a lever with a gate: `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1 | `node "gear_lever" has no `m7_gate_deg`: give the node ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
-| a needle with a scale: two values, the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there` |
+| a needle with a scale: two values, the first 0 (the HUD's dials start there) and the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there`; `... starts at 20: a dial is to start at 0, as the HUD's dial of the same car does` |
 | a shift lamp with its place under the limiter, 0 to 2800 rpm (an assumption, to find a lamp that says the engine speed itself) | `node "shift_lamp_2": `m7_lit_below_limiter` is to be the lamp's distance below the limiter in rpm; it is not there`; `... is to be from 0 to 2800 rpm; it is 6050` |
 | a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_rear); it is "axle"` |
 | glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
@@ -1494,12 +1493,12 @@ twice (`model_files`; an assumption, not a measured cost). Besides:
 | both feet for each seat | `no node "foot_l", for "seat_driver"` |
 | `glass` on the `glass` node and nowhere else | `node "body" has faces of glass: they belong in the node "glass"` |
 
-The extras matter, and Blender drops all of them when Custom Properties is off: a needle
-without its scale, a lever without its gate and a rod without its end are refused. Without `m7_figure` the figure every
-car shares sits there, without `m7_outfit` in its first outfit, and a driver's hand
-marker that stands on the root is refused without its `m7_parent`. Where
-`m7_chassis_origin` or `m7_hidden` is there and disagrees with what the game finds, the file's line says so and the run goes on:
-`m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
+The extras matter, and Blender drops all of them when Custom Properties is off: a needle without its
+scale, a lever without its gate and a rod without its end are refused. Without `m7_figure` the
+figure every car shares sits there, without `m7_outfit` in its first outfit, and a driver's hand
+marker that stands on the root is refused without its `m7_parent`. Where `m7_chassis_origin` or
+`m7_hidden` is there and disagrees with what the game finds, the file's line says so and the run
+goes on: `m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
 "cabin_open" is not what the game does`.
 
 A moving part the file leaves out is said in its line too, so that a still part is known at

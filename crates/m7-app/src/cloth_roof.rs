@@ -151,6 +151,57 @@ mod tests {
         b
     }
 
+    /// Her file's cabin under the open roof: the opening's edge is a closed band round the hole
+    /// (`cabin_open_2`), 13 to 20 mm deep in the middle, that faces the hole; and nothing is left
+    /// over the hole, no lining, no trim and no roof of the body, where the cabin under the closed
+    /// roof is covered.
+    #[test]
+    fn nothing_is_left_over_the_open_roof() {
+        let s = glb::read(crate::model_files::car(CarKind::Piera));
+        let band = part(&s, "cabin_open_2");
+        let most = |k: usize, sign: f32| {
+            let along = band.pos.iter().map(|p| sign * p[k]);
+            sign * along.fold(f32::MIN, f32::max)
+        };
+        let (front, rear, half) = (most(0, 1.0), most(0, -1.0), most(2, 1.0));
+        println!("the opening from {front:.3} to {rear:.3} m, {half:.3} m to each side");
+        assert!(front - rear > 0.7 && half > 0.35);
+        let centre = |t: &[[f32; 3]]| t.iter().map(|p| Vec3::from(*p)).sum::<Vec3>() / 3.0;
+        let mid = Vec3::new(0.5 * (front + rear), 1.28, 0.0);
+        // (Round the hole its triangles hang together: the open edges are the upper rim's and the
+        // lower rim's alone, one for each triangle.)
+        let mut edges = std::collections::HashMap::<[[u32; 3]; 2], usize>::new();
+        for (t, n) in band.pos.chunks(3).zip(band.nor.chunks(3)) {
+            let c = centre(t);
+            assert!(Vec3::from(n[0]).dot(mid - c) > 0.0, "the edge at {c}");
+            for k in 0..3 {
+                let mut e = [t[k], t[(k + 1) % 3]].map(|p| p.map(|x| (x + 0.0).to_bits()));
+                e.sort_unstable();
+                *edges.entry(e).or_default() += 1;
+            }
+        }
+        let open = edges.values().filter(|n| **n == 1).count();
+        assert_eq!((open, edges.len()), (band.pos.len() / 3, 2 * open));
+        for x in [front, rear] {
+            let here = |p: &&[f32; 3]| (p[0] - x).abs() < 1e-4 && p[2].abs() < 1e-4;
+            let ys = || band.pos.iter().filter(here).map(|p| p[1]);
+            let deep = ys().fold(f32::MIN, f32::max) - ys().fold(f32::MAX, f32::min);
+            assert!((0.012..0.022).contains(&deep), "{deep} m deep at {x}");
+        }
+        let over = |name: &str| {
+            let faces = part(&s, name);
+            // (A millimetre in from the edge, whose own faces stand on it.)
+            let inside = |c: Vec3| {
+                c.x < front - 1e-3 && c.x > rear + 1e-3 && c.z.abs() < half - 1e-3 && c.y > 1.2
+            };
+            faces.pos.chunks(3).filter(|t| inside(centre(t))).count()
+        };
+        for name in ["cabin_open", "cabin_open_trim", "body"] {
+            assert_eq!(over(name), 0, "{name}");
+        }
+        assert!(over("cabin_closed") > 50);
+    }
+
     /// The daylight on her file's cabin under the open roof: the seats' tops gain (1.6 times at
     /// the most), what faces down gains next to nothing, nothing gets darker or brighter than
     /// white, and the black trim stays black.

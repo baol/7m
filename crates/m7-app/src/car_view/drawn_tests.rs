@@ -285,8 +285,10 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
 /// places, normals, colours and indices, its material, whether it is shown, whether shadows
 /// fall on it, and its render layers. The order of the entities does not count.
 ///
-/// A row changes only with a deliberate change to that car's file (or, in its second digest, to
-/// how the physics is shown), never because code that built the car is taken away.
+/// A row changes with a deliberate change to what it is drawn from: that car's file; its physics
+/// at rest, which say where the wheels, the links and the body on them stand; the lot's start
+/// point, where it is put down; and, in its second digest, how the physics is shown. It never
+/// changes because code is moved or taken away.
 ///
 /// To record: put zeros in the row, run it, and copy the table it prints. It prints the parts
 /// of every row that is not as recorded, one to a line: those of two builds, side by side, show
@@ -385,7 +387,10 @@ fn what_each_car_draws() {
     assert!(gone.is_empty(), "rows of no car: {gone:?}");
     let here = cfg!(all(target_os = "macos", target_arch = "aarch64"));
     if !here {
-        println!("recorded on macOS arm64: printed here, not compared");
+        println!(
+            "NOT COMPARED: the table is recorded on macOS arm64 and this is another platform, so \
+             nothing was checked here; what is printed above is this build's own"
+        );
         return;
     }
     assert!(

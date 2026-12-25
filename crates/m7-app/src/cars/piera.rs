@@ -1,8 +1,7 @@
 //! The city car: the small rear-engined city car of the 1960s (`m7_physics::cars::piera`),
 //! drawn from its file (`car_view::Body::File`) with a fabric roof that opens
-//! (`cloth_roof`). Its
-//! options: who changes gear on its gearbox without synchromesh, its tyres, its paint
-//! (one of the period colours) and its roof.
+//! (`cloth_roof`). Its options: who changes gear on its gearbox without synchromesh, its
+//! tyres, its paint (one of the period colours) and its roof.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};

@@ -1207,6 +1207,17 @@ enum Bytes {
     Here(&'static [u8]),
 }
 
+impl Bytes {
+    /// Whether they are a file of a folder that is tried, not one of the game's own.
+    fn tried(&self) -> bool {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Bytes::In(_) => true,
+            Bytes::Here(_) => false,
+        }
+    }
+}
+
 /// The files of a folder, each of which must be named in `names`.
 #[cfg(not(target_arch = "wasm32"))]
 fn found_in(dir: &Path, names: &[&str], wrong: &mut Vec<String>) -> Vec<Found> {
@@ -1468,9 +1479,50 @@ pub fn load_over(dir: &Path) -> Result<Registry, String> {
     registry(parked, cars, people, wrong)
 }
 
+/// The most triangles a driven car's file may have, the driver apart, before the run says so at
+/// its start: one figure for every car, a little over the most of the five plain cars in the game
+/// (`model_files::tests::a_driven_car_is_within_its_triangles`, which holds the game's own files
+/// to it and has the one exception). An assumption, to find a model that grows unseen: no frame
+/// rate was measured for it.
+pub(crate) const DRIVEN_BUDGET: usize = 3000;
+
+/// What is said of a driven car's file with more triangles than `DRIVEN_BUDGET`; it is drawn all
+/// the same.
+fn over_budget(f: &ModelFile) -> Option<String> {
+    let all: usize = f.nodes.iter().map(|n| n.mesh.pos.len() / 3).sum();
+    (all > DRIVEN_BUDGET)
+        .then(|| format!("WARNING: {all} triangles, a driven car's budget is {DRIVEN_BUDGET}"))
+}
+
+/// A car's file: the driven car, the kinds that are parked from it (not those of `own`, which
+/// have files of their own), and what to print of it. `tried`: the file is one of a folder, whose
+/// triangles are held to the budget (`over_budget`).
+#[allow(clippy::type_complexity)]
+fn car_from(
+    car: CarKind,
+    name: &str,
+    bytes: &[u8],
+    own: &[VehicleKind],
+    tried: bool,
+) -> Result<((DrivenCar, Vec<(VehicleKind, Parked)>), String), ModelError> {
+    let f = read(name, bytes, &contract::driven(car))?;
+    let (driven, mut said) = driven_from(car, &f)?;
+    if let Some(over) = over_budget(&f).filter(|_| tried) {
+        said += &format!("; {over}");
+    }
+    let mut as_parked = Vec::new();
+    let is_it = |k: &VehicleKind| k.car() == Some(car) && !own.contains(k);
+    for kind in VehicleKind::ALL.into_iter().filter(is_it) {
+        let (p, more) = Parked::from_car(kind, &f, Some(driven.wheels))?;
+        said += &format!("; {more}");
+        as_parked.push((kind, p));
+    }
+    Ok(((driven, as_parked), said))
+}
+
 /// A driven car's file, `f`. It says where its driver sits: a car is never drawn with nobody at
-/// the wheel. (Asked here and not in `DrivenCar::new`: a car built in code and exported has no
-/// such marker until it gets one in Blender.)
+/// the wheel. (Asked here and not in `DrivenCar::new`, which reads whatever seats a file has, none
+/// too: the tests of the markers put their own into a car without any.)
 fn driven_from(kind: CarKind, f: &ModelFile) -> Result<(DrivenCar, String), ModelError> {
     let made = DrivenCar::new(kind, f);
     let seat = figure_contract::seat(figure_contract::DRIVER);
@@ -1505,18 +1557,11 @@ fn registry(
         cars: Vec::new(),
     };
     let own: Vec<VehicleKind> = out.parked.iter().map(|(k, _)| *k).collect();
+    let tried: Vec<usize> = (cars.iter().filter(|f| f.bytes.tried()))
+        .map(|f| f.index)
+        .collect();
     let both = load_each(cars, &mut wrong, |i, name, bytes| {
-        let car = CarKind::ALL[i];
-        let f = read(name, bytes, &contract::driven(car))?;
-        let (driven, mut said) = driven_from(car, &f)?;
-        let mut as_parked = Vec::new();
-        let is_it = |k: &VehicleKind| k.car() == Some(car) && !own.contains(k);
-        for kind in VehicleKind::ALL.into_iter().filter(is_it) {
-            let (p, more) = Parked::from_car(kind, &f, Some(driven.wheels))?;
-            said += &format!("; {more}");
-            as_parked.push((kind, p));
-        }
-        Ok(((driven, as_parked), said))
+        car_from(CarKind::ALL[i], name, bytes, &own, tried.contains(&i))
     });
     let read = |_: usize, name: &str, bytes: &[u8]| figure::read(name, bytes);
     let mut people = load_each(people, &mut wrong, read);
@@ -2632,6 +2677,34 @@ pub(crate) mod tests {
             said.contains("length 4.3") && said.contains("budget is 1500"),
             "{said}"
         );
+    }
+
+    /// A driven car's file with too many triangles is said to have them, and is drawn: la
+    /// Scheggia's too, which is no parked kind. Not one within the budget, and not the game's own.
+    #[test]
+    fn a_heavy_file_of_a_driven_car_is_said() {
+        let _lock = cars_lock();
+        for kind in [CarKind::Paciosa, CarKind::Scheggia] {
+            let mut s = driven_scene(kind);
+            let said = |s: &glb::Scene, tried: bool| {
+                let made = car_from(kind, "test.glb", &glb::write(s), &[], tried);
+                made.unwrap_or_else(|e| panic!("{e}")).1
+            };
+            let budget = "a driven car's budget is 3000";
+            assert!(!said(&s, true).contains(budget), "{kind:?}");
+            let mesh = node(&mut s, "body").mesh.unwrap();
+            let p = &mut s.meshes[mesh].primitives[0];
+            let (first, times) = (p.pos.len() / 3, DRIVEN_BUDGET * 3 / p.pos.len() + 2);
+            (p.pos, p.nor) = (p.pos.repeat(times), p.nor.repeat(times));
+            let heavy = said(&s, true);
+            println!("{heavy}");
+            assert!(first * times > DRIVEN_BUDGET, "{kind:?}");
+            assert!(
+                heavy.contains("WARNING: ") && heavy.contains(budget),
+                "{heavy}"
+            );
+            assert!(!said(&s, false).contains(budget), "{kind:?}");
+        }
     }
 
     /// Door mirrors, on both sides or one, are not the car's width; a side, an arch or a body

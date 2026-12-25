@@ -1,9 +1,8 @@
 //! The cup hatchback: the five-door front-drive supermini of about 2000 prepared for club
 //! circuit racing (`m7_physics::cars::peperina`), drawn from its file
 //! (`car_view::Body::File`), its bare cabin with it (a race seat, a cage, a rev counter with
-//! shift lights). Its options: its
-//! tyres and engine, which it keeps from one choice of it to the next (`Holder::Kept`),
-//! and its livery.
+//! shift lights). Its options: its tyres and engine, which it keeps from one choice of it to
+//! the next (`Holder::Kept`), and its livery.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};

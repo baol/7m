@@ -75,7 +75,7 @@ driver's places):
 
 | Call | What it writes | Needed |
 |---|---|---|
-| `say_dial("needle_speed", 160)` | the needle's scale: `m7_dial_values`, the values at its two ends (km/h or rpm), and `m7_dial_deg`, the angles it has there, clockwise from straight up as the driver sees it (-135 and 135 where nothing else is said) | for every needle |
+| `say_dial("needle_speed", 160)` | the needle's scale: `m7_dial_values`, the values at its two ends (km/h or rpm; the first is 0, where the HUD's dials start), and `m7_dial_deg`, the angles it has there, clockwise from straight up as the driver sees it (-135 and 135 where nothing else is said) | for every needle |
 | `say_gate([-9, -14, 9, -7, ...])` | `m7_gate_deg` on `gear_lever`: its lean towards the nose and to the car's right, in degrees, in reverse and then in each gear | for a lever |
 | `say_rod("shaft", body, end, radius)` | an empty `rod_shaft` where a round rod meets the body, with `m7_tied_to` (`axle_rear`), `m7_tied_at` (the rod's end in that node's frame) and `m7_radius`: a leaf spring, a propeller shaft. The game draws it from one to the other as the axle moves | where the car has one |
 | `say_unshadowed("cabin", "cabin_trim")` | `m7_unshadowed`: the cabin is lit as if the roof cast no shadow into it. A shell whose faces look outwards only would leave it black | under a closed roof |
@@ -96,9 +96,9 @@ driver's places):
   it lights, and a rod tied to nothing.
 
 The names are read in `crates/m7-app/src/model_extras.rs`; "Car models as GLB files" in
-[docs/developing.md](../docs/developing.md) has every check. A test compares the needles' scales
-in the game's files with the HUD and the engines' limiters
-(`cargo test -p m7-app the_games_files_have`).
+[docs/developing.md](../docs/developing.md) has every check. A test compares the needles' scales in
+the game's files with the HUD and the engines' limiters (`cargo test -p m7-app
+the_games_files_have`).
 
 ## The driver's place
 
