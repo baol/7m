@@ -653,9 +653,6 @@ mod tests {
     use super::*;
     use crate::meshes::{wx, wz};
 
-    /// How far inside its cell a piece drawn finer for the border may lie [m].
-    const FINER_REACH: f64 = 8.0;
-
     /// The baked Busa, if at hand (`$M7_SCENES/busa.m7scene`).
     fn busa_area() -> Option<&'static (RoadScene, S2Frame, u8)> {
         static A: std::sync::OnceLock<Option<(RoadScene, S2Frame, u8)>> = std::sync::OnceLock::new();
@@ -714,10 +711,11 @@ mod tests {
     fn the_picture_is_the_game_s_partitioned() {
         // For square chunks of the Busa area, at both geometries: every triangle the game
         // builds for the chunk is in the split build, once (the ground's before clipping,
-        // the records drawn); at the low one but for a road's or a square's pieces across a
-        // border between cells, which the split build draws in their finest (`Tiles::apart`:
-        // the brick beside may be in the near detail). And the clipped ground covers what the game's did (plan area)
-        // with every piece inside its cell.
+        // the records drawn). At the low one a road's and a square's pieces across a border are
+        // drawn in their finest (`Tiles::apart`), and the two builds have different borders,
+        // the square's and the cells': here both are given both (`Tiles::with_borders`). And
+        // the clipped ground covers what the game's did (plan area) with every piece inside
+        // its cell.
         let Some((road, f, face)) = busa_area() else {
             eprintln!("busa.m7scene not in $M7_SCENES: skipped");
             return;
@@ -725,10 +723,7 @@ mod tests {
         let key = |p: [f32; 3], c: [f32; 4]| (p.map(f32::to_bits), c.map(f32::to_bits));
         let (m, mid) = middle(road);
         // (measured from a brick's corner, as the game's pictures are: `build_origin`)
-        let origin = build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL));
-        let _back = crate::meshes::origin_from(origin);
-        // (by layer: the triangles of one build alone, and the deepest inside its cell [m])
-        let mut finer: BTreeMap<u8, (usize, f64)> = BTreeMap::new();
+        let _back = crate::meshes::origin_from(build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL)));
         for low in [true, false] {
             // (this thread only: other tests share the process)
             road_view::LOW_HERE.with(|c| c.set(low));
@@ -737,9 +732,9 @@ mod tests {
             for n in 0..24i32 {
                 let k = (mid.0 - 8 + (n % 6) * 3, mid.1 - 9 + (n / 6) * 5);
                 let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
-                let game = road_view::chunk_tiles(road, &sh, k, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]));
-                let mut want: Vec<_> = game.into_layers().flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
-                let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: *face, level: CHUNK_LEVEL }));
+                let game = road_view::chunk_tiles(road, &sh, k, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]).with_borders(f, CHUNK_LEVEL));
+                let want: Vec<_> = game.into_layers().flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
+                let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: *face, level: CHUNK_LEVEL }).with_borders(f, CHUNK_LEVEL));
                 let mut ground = split.take_ground();
                 let grids = split.take_grids();
                 let calls = split.take_calls();
@@ -764,30 +759,14 @@ mod tests {
                 let mut got: Vec<_> = split.into_layers().flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
                 got.extend(ground.iter().chain(drawn.iter()).flat_map(|(&l, b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v])))));
                 tris += want.len() / 3;
-                if low {
-                    type Tri = [(u8, ([u32; 3], [u32; 4])); 3];
-                    let tris_of = |v: &[(u8, ([u32; 3], [u32; 4]))]| {
-                        let mut t: Vec<Tri> = v.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
-                        t.sort();
-                        t
-                    };
-                    let (a, b) = (tris_of(&want), tris_of(&got));
-                    let only = |x: &[Tri], y: &[Tri]| x.iter().filter(|t| y.binary_search(t).is_err()).copied().collect::<Vec<Tri>>();
-                    for t in only(&a, &b).into_iter().chain(only(&b, &a)) {
-                        let at = |i: usize| t.iter().map(|v| f32::from_bits(v.1 .0[i]) as f64).sum::<f64>() / 3.0;
-                        let (x, z) = (at(0) + origin[0], at(2) + origin[1]);
-                        // (from the nearer border: its cell's, or the square chunk's own)
-                        let square = [x - x0, x0 + CHUNK - x, z - z0, z0 + CHUNK - z].map(f64::abs).into_iter().fold(f64::INFINITY, f64::min);
-                        let deep = m7_scene::world::depth_in(f, f.cell(x, z, CHUNK_LEVEL), x, z).min(square);
-                        let e = finer.entry(t[0].0).or_insert((0usize, 0.0f64));
-                        *e = (e.0 + 1, e.1.max(deep));
-                    }
-                } else {
-                    want.sort();
-                    got.sort();
-                    assert_eq!(want.len(), got.len(), "chunk {k:?}");
-                    assert!(want == got, "chunk {k:?}: the split build's triangles are not the game's");
-                }
+                // (triangle by triangle: its layer and its corners' places and colours, bit for bit)
+                let sorted = |v: &[(u8, ([u32; 3], [u32; 4]))]| {
+                    let mut t: Vec<_> = v.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
+                    t.sort();
+                    t
+                };
+                assert_eq!(want.len(), got.len(), "chunk {k:?}, low {low}");
+                assert!(sorted(&want) == sorted(&got), "chunk {k:?}, low {low}: the split build's triangles are not the game's");
                 // The ground clipped: same plan area, every piece inside its cell.
                 let a0: f64 = ground.values().map(plan).sum();
                 assert!(gb_area <= a0);
@@ -831,8 +810,126 @@ mod tests {
             );
         }
         road_view::LOW_HERE.with(|c| c.set(false));
-        eprintln!("drawn finer across the borders, by layer (triangles, deepest [m]): {finer:?}");
-        assert!(finer.values().all(|e| e.1 < FINER_REACH), "{finer:?}");
+    }
+
+    /// The pieces drawn finer because they lie across a border (`Tiles::apart`) leave no hole
+    /// and lie on nothing drawn already. For the same chunks at the low geometry, with the
+    /// cells' borders and without: only roads' and squares' surfaces change, none of the new
+    /// pieces is there twice, and over every point of what changed lie as many surfaces as
+    /// with the coarse pieces or with the full geometry's (the two outlines differ by a
+    /// chord on a bend and by part of a lattice cell at a square's edge: a point only one of
+    /// them covers may go either way).
+    #[test]
+    fn finer_pieces_at_a_border_cover_the_same_ground() {
+        const STEP: f64 = 0.25; // between the points looked at [m]: half a square's lattice cell
+        const EDGE: f64 = 0.005; // a point so near a triangle's edge is left out [m]
+        const BIN: f64 = 4.0;
+        let Some((road, f, _)) = busa_area() else {
+            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
+            return;
+        };
+        let surfaces = [1, crate::junction_view::LAYER_JUNCTION, road_view::LAYER_SETTS];
+        type Tri = (u8, [[u32; 3]; 3], [[u32; 4]; 3]);
+        let tris = |t: Tiles| {
+            let mut v: Vec<Tri> = Vec::new();
+            for ((_, _, l), b) in t.into_layers() {
+                v.extend((0..b.pos.len() / 3).map(|t| (l, std::array::from_fn(|q| b.pos[3 * t + q].map(f32::to_bits)), std::array::from_fn(|q| b.col[3 * t + q].map(f32::to_bits)))));
+            }
+            v.sort();
+            v
+        };
+        // (a triangle's corners in plan, the scene's metres)
+        let flat = |t: &Tri| t.1.map(|p| [wx(f32::from_bits(p[0])), wz(f32::from_bits(p[2]))]);
+        let bin = |x: f64, z: f64| ((x / BIN).floor() as i64, (z / BIN).floor() as i64);
+        let bbox = |t: &[[f64; 2]; 3]| {
+            let (lo, hi) = (|k: usize| t.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min), |k: usize| t.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
+            [lo(0), hi(0), lo(1), hi(1)]
+        };
+        let binned = |v: &[Tri]| {
+            let mut m: BTreeMap<(i64, i64), Vec<[[f64; 2]; 3]>> = BTreeMap::new();
+            for t in v.iter().filter(|t| surfaces.contains(&t.0)).map(flat) {
+                let b = bbox(&t);
+                let (p, q) = (bin(b[0], b[2]), bin(b[1], b[3]));
+                for i in p.0..=q.0 {
+                    for j in p.1..=q.1 {
+                        m.entry((i, j)).or_default().push(t);
+                    }
+                }
+            }
+            m
+        };
+        // How deep in the triangle the point lies [m]; negative outside. A triangle seen from
+        // its edge (a kerb's face) has no inside.
+        let depth = |t: &[[f64; 2]; 3], p: [f64; 2]| {
+            let twice = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0]);
+            if twice.abs() < 1e-6 {
+                return f64::NEG_INFINITY;
+            }
+            (0..3)
+                .map(|e| {
+                    let (a, b) = (t[e], t[(e + 1) % 3]);
+                    let d = [b[0] - a[0], b[1] - a[1]];
+                    twice.signum() * (d[0] * (p[1] - a[1]) - d[1] * (p[0] - a[0])) / d[0].hypot(d[1])
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        // How many surfaces lie over the point; none told when it is on the edge of one.
+        let over = |m: &BTreeMap<(i64, i64), Vec<[[f64; 2]; 3]>>, p: [f64; 2]| {
+            let mut n = 0;
+            for t in m.get(&bin(p[0], p[1])).into_iter().flatten() {
+                match depth(t, p) {
+                    d if d.abs() < EDGE => return None,
+                    d => n += (d > 0.0) as usize,
+                }
+            }
+            Some(n)
+        };
+        let (m, mid) = middle(road);
+        let _back = crate::meshes::origin_from(build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL)));
+        let shared = [true, false].map(|low| {
+            road_view::LOW_HERE.with(|c| c.set(low));
+            road_view::shared(&road.terrain, &road.scene)
+        });
+        let (mut changed, mut looked) = (BTreeMap::<u8, usize>::new(), 0);
+        let (mut twice, mut wrong) = (Vec::new(), Vec::new());
+        for n in 0..24i32 {
+            let k = (mid.0 - 8 + (n % 6) * 3, mid.1 - 9 + (n / 6) * 5);
+            let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+            let build = |low: bool, borders: bool| {
+                road_view::LOW_HERE.with(|c| c.set(low));
+                let t = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
+                tris(road_view::chunk_tiles(road, &shared[!low as usize], k, if borders { t.with_borders(f, CHUNK_LEVEL) } else { t }))
+            };
+            let (coarse, finer, full) = (build(true, false), build(true, true), build(false, false));
+            let only = |x: &[Tri], y: &[Tri]| x.iter().filter(|t| y.binary_search(t).is_err()).copied().collect::<Vec<Tri>>();
+            let (gone, new) = (only(&coarse, &finer), only(&finer, &coarse));
+            twice.extend(new.windows(2).filter(|w| w[0] == w[1]).map(|w| (k, w[0].0, flat(&w[0]))));
+            let maps = [&coarse, &finer, &full].map(|v| binned(v));
+            let mut seen = std::collections::BTreeSet::new();
+            for t in gone.iter().chain(&new) {
+                *changed.entry(t.0).or_default() += 1;
+                let b = bbox(&flat(t));
+                for i in (b[0] / STEP).floor() as i64..=(b[1] / STEP).ceil() as i64 {
+                    for j in (b[2] / STEP).floor() as i64..=(b[3] / STEP).ceil() as i64 {
+                        // (off the lattice's own lines)
+                        let p = [(i as f64 + 0.37) * STEP, (j as f64 + 0.41) * STEP];
+                        if depth(&flat(t), p) <= 0.0 || !seen.insert((i, j)) {
+                            continue;
+                        }
+                        let [Some(c), Some(g), Some(u)] = [0, 1, 2].map(|q| over(&maps[q], p)) else { continue };
+                        looked += 1;
+                        if g < c.min(u) || g > c.max(u) {
+                            wrong.push((k, p, c, g, u));
+                        }
+                    }
+                }
+            }
+        }
+        road_view::LOW_HERE.with(|c| c.set(false));
+        eprintln!("drawn finer across the borders: {changed:?} triangles by layer, {looked} points looked at, {} wrong, {} twice", wrong.len(), twice.len());
+        assert!(!changed.is_empty() && changed.keys().all(|l| surfaces.contains(l)), "{changed:?}");
+        assert!(twice.is_empty(), "drawn twice: {:?}", &twice[..twice.len().min(10)]);
+        assert!(wrong.is_empty(), "(chunk, point, surfaces: coarse, finer, full): {:?}", &wrong[..wrong.len().min(20)]);
     }
 
     #[test]
