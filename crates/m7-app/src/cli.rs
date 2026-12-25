@@ -1288,8 +1288,9 @@ pub static OPTIONS: &[Opt] = &[
         about: "Bake the globe's map of a baked world folder: a picture from straight above of\n\
                 every tile in it, and of the cells above them, written beside them, with a list\n\
                 of them beside each directory (a part per area). DIR: a version folder (holding\n\
-                5/) or a folder holding one (v10/), or a finished folder of scene bricks (v11/):\n\
-                run it again after any of them is baked anew. No window.",
+                5/) or a folder holding one (v10/), or a finished folder of scene bricks or\n\
+                one holding it (v11/, taken first): run it again after any brick is baked anew.\n\
+                No window.",
         values: none,
         default: "",
         needs: None,

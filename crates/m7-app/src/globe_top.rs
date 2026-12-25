@@ -227,7 +227,8 @@ fn bake_bricks(root: &Path, all: &Listing, made: Made) -> Result<Baked, String> 
     for (cell, mut pictures) in lists {
         pictures.sort();
         let rel = TopList::path(cell);
-        put_file(&set, &rel, &TopList { cell, pictures, made: Some((made, of[&cell])) }.to_bytes())?;
+        let of = *of.get(&cell).ok_or(format!("{cell}: its bricks are in another cell's list"))?;
+        put_file(&set, &rel, &TopList { cell, pictures, made: Some((made, of)) }.to_bytes())?;
         written.insert(rel);
         out.lists += 1;
     }

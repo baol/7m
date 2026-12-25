@@ -345,6 +345,12 @@ impl TopList {
         Ok(TopList { cell, pictures, made })
     }
 
+    /// Whether the pictures were made from the bricks of this brick list (its bytes); a list
+    /// that does not say is taken as it is.
+    pub fn is_of(&self, bricks: &[u8]) -> bool {
+        self.made.is_none_or(|(_, of)| of == fnv1a(bricks))
+    }
+
     /// A directory's list's path under its format's folder (`world::version_folder`):
     /// `<level>/<token>.top.m7l`.
     pub fn path(cell: Cell) -> String {

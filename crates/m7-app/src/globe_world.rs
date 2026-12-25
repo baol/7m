@@ -325,7 +325,12 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
             let list = reader.whole(&format!("{}/{}", m7_scene::bricks::OSM, TopList::path(c)));
             let Ok(b) = list else { continue };
             match TopList::from_bytes(&b) {
-                Ok(list) if list.cell == c => l.pictures.extend(list.pictures),
+                Ok(list) if list.cell == c => {
+                    if reader.whole(&m7_scene::bricks::List::path(c)).is_ok_and(|b| !list.is_of(&b)) {
+                        bevy::log::warn!("{}: pictures of other bricks than these (7m --bake-top draws them again)", TopList::path(c));
+                    }
+                    l.pictures.extend(list.pictures);
+                }
                 Ok(_) => bevy::log::warn!("{}: another cell's list of pictures, not shown", TopList::path(c)),
                 Err(e) => bevy::log::warn!("{}: {e}: no pictures", TopList::path(c)),
             }

@@ -35,7 +35,6 @@
 use crate::road_view::{self, CHUNK};
 use crate::scene::RoadScene;
 use crate::world_bake::{self, CHUNK_LEVEL, FAR_CELL, FAR_LEVEL, MID_CELL, MID_LEVEL, MID_REACH};
-use m7_scene::format::fnv1a;
 use m7_scene::bricks::{self, Crop, IntLattice, Kind as BKind, List, Object, Row};
 use m7_scene::lattice::{Dense, Lattice};
 use m7_scene::meshfile::{Kind, MeshObject};
@@ -1769,7 +1768,7 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
         if root.join(&tops).is_file() {
             match read(&tops).and_then(|b| TopList::from_bytes(&b).map_err(|e| format!("{tops}: {e}"))) {
                 Ok(l) if l.cell == *c => {
-                    if read(&List::path(*c)).is_ok_and(|b| l.made.is_none_or(|(_, of)| of != fnv1a(&b))) {
+                    if read(&List::path(*c)).is_ok_and(|b| !l.is_of(&b)) {
                         faults.push(format!("{tops}: pictures of other bricks than the list's: draw them again (7m --bake-top)"));
                     }
                     for (cell, sum) in l.pictures {
@@ -3728,7 +3727,7 @@ pub(crate) mod tests {
         assert_eq!(l.pictures.len(), baked.pictures.iter().sum::<usize>());
         let tops = root.join(bricks::OSM).join(TopList::path(five));
         let list = std::fs::read(&tops).unwrap();
-        assert_eq!(TopList::from_bytes(&list).unwrap().made, Some((made, fnv1a(&std::fs::read(root.join(List::path(five))).unwrap()))));
+        assert_eq!(TopList::from_bytes(&list).unwrap().made, Some((made, m7_scene::format::fnv1a(&std::fs::read(root.join(List::path(five))).unwrap()))));
         check_whole(&folder).unwrap();
         assert_eq!(crate::globe_top::bake(&root, Some(made)).unwrap(), baked);
         assert_eq!(std::fs::read(&tops).unwrap(), list, "the same pictures from the same bricks");

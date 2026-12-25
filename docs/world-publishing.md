@@ -431,7 +431,8 @@ to sixteen bricks. So it is run last, on the finished folder, and again after an
 writes every picture and list and removes the older ones. The list keeps the checksum of the
 brick list it was made for: `--check-bricks` names pictures of other bricks, and
 `publish-world.sh` stops when the bucket has pictures and DIR has none. The bricks do not
-need them: a folder without pictures passes the check, and they can be uploaded later.
+need them: a folder without pictures passes the check, and
+they can be uploaded later when the bucket has none of its cells yet.
 
 `--top-picture HOW` says how they are written; the list keeps it (`topview::Made`), and each
 picture's file says how to read it, so the game needs no setting.

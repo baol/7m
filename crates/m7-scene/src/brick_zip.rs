@@ -82,12 +82,16 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
     let mut listed = BTreeSet::new();
     for c in bricks::index_of(&read(bricks::INDEX)?).map_err(|e| format!("{}: {e}", root.join(bricks::INDEX).display()))? {
         let rel = bricks::List::path(c);
-        let list = bricks::List::from_bytes(&read(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
+        let bytes = read(&rel)?;
+        let list = bricks::List::from_bytes(&bytes).map_err(|e| format!("{rel}: {e}"))?;
         listed.extend(list.rows.iter().map(|r| r.path()));
         // (the globe's pictures, where they are baked)
         let tops = format!("{}/{}", bricks::OSM, TopList::path(c));
         if root.join(&tops).is_file() {
             let l = TopList::from_bytes(&read(&tops)?).map_err(|e| format!("{tops}: {e}"))?;
+            if !l.is_of(&bytes) {
+                return Err(format!("{tops}: pictures of other bricks than the list's: draw them again (7m --bake-top)"));
+            }
             listed.extend(l.pictures.iter().map(|(c, sum)| format!("{}/{}", bricks::OSM, TopPicture::path(*c, *sum))));
         }
     }
@@ -263,7 +267,7 @@ mod tests {
         let five = c.parent(LIST_LEVEL);
         let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: 7 }, Row { id: c.id(), kind: Kind::Heights, sum: 8 }]);
         let picture = |sum: u64| format!("osm/{}", TopPicture::path(c, sum));
-        let tops = TopList { cell: five, pictures: vec![(c, 9)], made: Some((Default::default(), 0)) };
+        let tops = TopList { cell: five, pictures: vec![(c, 9)], made: Some((Default::default(), crate::format::fnv1a(&list.to_bytes()))) };
         let packed = [
             (INDEX.to_string(), index_bytes(&[five])),
             (path(Kind::Heights, c, 8), (0..3000u32).map(|v| (v * 7 % 251) as u8).collect()),
@@ -322,6 +326,11 @@ mod tests {
 
     #[test]
     fn a_folder_missing_a_listed_brick_is_not_packed() {
+        // (pictures of other bricks)
+        let (root, names) = folder("others");
+        std::fs::write(root.join(&names[3]), List::of(vec![Row { id: Cell::from_token("1317274").unwrap().id(), kind: Kind::Brick, sum: 7 }]).to_bytes()).unwrap();
+        assert!(pack(&root, &root.with_extension("zip")).unwrap_err().contains("pictures of other bricks"));
+        std::fs::remove_dir_all(root).unwrap();
         // (an object, and a picture from above)
         for gone in [1, 6] {
             let (root, names) = folder("missing");

@@ -14,9 +14,10 @@
 # Scene bricks (v11, what the game reads): DIR is the bricks' folder, or holds it as v11/, and
 # is the whole set to be online. What its lists name goes up, objects first (the globe's
 # pictures among them, where `7m --bake-top DIR` has made them), then each set's licence
-# (osm/, open/), the places, the pictures' lists, the lists and the index. A brick the bucket's lists hold
-# and DIR's do not stops the run: bake or copy it into DIR first. The rest below is said of
-# the older v10 objects; the reading back, the sizes and the order hold for both.
+# (osm/, open/), the places, the pictures' lists, the lists and the
+# index. A brick the bucket's lists hold and DIR's do not stops the run: bake or copy it into
+# DIR first; so do pictures of a cell the bucket has and DIR does not. The rest below is said
+# of the older v10 objects; the reading back, the sizes and the order hold for both.
 #
 # One folder per version of the world's objects: DIR/vN/ goes to vN/ in the bucket, N the
 # game's m7_scene::world::WORLD_VERSION (10 now). Every area of a version is in that one
