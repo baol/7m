@@ -2941,7 +2941,7 @@ mod tests {
                 // for the full scale.)
                 let rest = dial_transform(n, 0.0).rotation;
                 let swept = (t.rotation * rest.inverse()).to_axis_angle().1.to_degrees();
-                assert!((swept - 270.0 * (value / n.max).clamp(0.0, 1.0)).abs() < 0.05, "frame {frame}: {:?} {swept} deg at {value}", n.source);
+                assert!((swept - (n.scale.angle(value) - n.scale.angle(0.0)).to_degrees()).abs() < 0.05, "frame {frame}: {:?} {swept} deg at {value}", n.source);
             }
             max_rpm = max_rpm.max(tl.rpm as f32);
             max_kmh = max_kmh.max(kmh);
