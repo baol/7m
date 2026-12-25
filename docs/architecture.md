@@ -497,7 +497,7 @@ Points that hold the design together:
   `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
   for the others, and with no list, the headers' places are used.
   The globe lists such a folder through the same door
-  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
+  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`, its map's pictures from the lists `globe_top::bake` wrote): every brick's tiles,
   on this disk, with no per-second disk check. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The globe shows the ground of the new scene bricks close in: pictures from straight above
+  with the fields, roads, roofs, lakes and the sea, out to the edge of every brick, and the
+  lot's deck. `7m --bake-top DIR` makes them for a folder of bricks (`--top-picture` says how
+  they are written); a folder without them still opens, its bricks plain.
+- Ground no map covers has the same colours beyond a scene's edge as inside it, and all
+  ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
+  straight line and grey beyond it.
 - The world scene (beta) reads the new scene bricks (v11) online: `--scene world`, `--globe`
   and `--baked-url` with a bucket's address open the bucket's `v11/`. The older bricks (v10)
   are no longer read, and an address or a folder of them is refused with a plain message. What

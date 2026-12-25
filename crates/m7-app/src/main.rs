@@ -539,7 +539,8 @@ fn run(args: Vec<String>) {
     if let Some(i) = args.iter().position(|a| a == "--bake-top") {
         // The globe's map: pictures of a baked world folder from above (`globe_top`); no
         // window.
-        match globe_top::run(&args[i + 1]) {
+        let how = args.iter().position(|a| a == "--top-picture").map(|k| args[k + 1].as_str());
+        match globe_top::run(&args[i + 1], how) {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");

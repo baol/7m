@@ -189,7 +189,8 @@ each node (straight through roundabouts), until the number resumes.
   Torre Selichente's gravel drive to the tower's forecourt.
 - *Panorama.* Beyond the lidar, the Copernicus model to 32 km: drawn as a low-poly far
   field (64 m cells to 5 km from the car, 256 m beyond), coloured by land cover inside
-  the scene and by height and slope outside, fading into the horizon haze (exponential
+  the scene and outside it as the baker colours land nothing maps (scrub with patches of
+  wood and dry grass, rock where steep; all of it bare rock above 2,000 to 2,500 m), fading into the horizon haze (exponential
   distance fog, next to nothing within a few hundred metres) under a gradient sky (deep
   blue overhead, pale and a little warm at the horizon), a sea plane to the horizon
   and the earth's curvature approximated (land lowered by d^2 / 2R, R = 6371 km / 0.87

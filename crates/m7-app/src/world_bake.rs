@@ -609,7 +609,7 @@ impl Land<'_> {
             }
             acc
         } else {
-            crate::stream::far_base(y as f32)
+            crate::stream::far_base(x, z, y as f32, slope, c / 3.0)
         };
         let jit = 0.5 + 0.5 * (road_view::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);
         let col = road_view::hillside_detail(road_view::ground_colour(base, slope, y as f32, jit), base, slope, x, z, y as f32, f32::NAN);
@@ -940,7 +940,7 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     // The folder's index: its directories (after them).
     write_index(out)?;
     // The globe's map: every tile's picture from above, and the cells' above them.
-    println!("{}", crate::globe_top::run(&out.to_string_lossy())?);
+    println!("{}", crate::globe_top::run(&out.to_string_lossy(), None)?);
     let c = check_folder(out)?;
     println!("checked: {c}; all in {:.0} s", t0.elapsed().as_secs_f64());
     Ok(())

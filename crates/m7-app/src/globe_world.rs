@@ -323,8 +323,11 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
         // (a folder without pictures from above is whole: its bricks are shown plain)
         for &c in &b.cells {
             let list = reader.whole(&format!("{}/{}", m7_scene::bricks::OSM, TopList::path(c)));
-            if let Ok(list) = list.and_then(|b| TopList::from_bytes(&b)) {
-                l.pictures.extend(list.pictures);
+            let Ok(b) = list else { continue };
+            match TopList::from_bytes(&b) {
+                Ok(list) if list.cell == c => l.pictures.extend(list.pictures),
+                Ok(_) => bevy::log::warn!("{}: another cell's list of pictures, not shown", TopList::path(c)),
+                Err(e) => bevy::log::warn!("{}: {e}: no pictures", TopList::path(c)),
             }
         }
     }
@@ -649,6 +652,7 @@ pub(crate) mod tests {
         let pictures = TopList {
             cell: d,
             pictures: vec![(mid, 0x70), (tile, 0x71)],
+            made: None,
         };
         put(&dir, &TopList::path(d), &m7_scene::world::AreaParts::one("busa", pictures.to_bytes()).to_bytes());
 
@@ -754,7 +758,7 @@ pub(crate) mod tests {
             scene.world.tile.as_mut().unwrap().area = area.into();
             scene.start = [100.0 * k as f64, 0.0, 0.5];
             parts = parts.merged(&m7_scene::world::AreaParts::one(area, m7_scene::world::object_bytes(&scene.to_bytes())));
-            let list = TopList { cell: d, pictures: vec![(tile, 0x70 + k as u64)] };
+            let list = TopList { cell: d, pictures: vec![(tile, 0x70 + k as u64)], made: None };
             lists = lists.merged(&m7_scene::world::AreaParts::one(area, list.to_bytes()));
         }
         put(&dir, &format!("5/{}.m7t", d.token()), &parts.to_bytes());

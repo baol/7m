@@ -398,18 +398,20 @@ of files, one per licence, each with its `LICENCE.txt`:
 | `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
 | `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
 | `v11/osm/5/<token>.places` | the places of a level-5 cell (JSON, `m7_scene::places`), written with the bricks; asked for once as the bricks are opened, and an address that answers 404 has none: the places of the headers |
+| `v11/osm/<9\|11\|13>/<token>.<sum>.top.m7p` | the globe's pictures from above: of each felt tile, each brick and each level-9 cell; a JPEG, or without loss (`7m --bake-top DIR`, 2.7) |
+| `v11/osm/5/<token>.top.m7l` | which pictures there are in a level-5 cell, and how they were made; asked for once, and an address that answers 404 has none: its bricks are shown plain on the globe |
 | `v11/index.m7i` | the level-5 cells that have a list |
 | `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`) |
 
 Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name. Publishing writes the objects first, then
-the licences, the places, the lists and the index, which take the short Cache-Control
+the licences, the places, the pictures' lists, the lists and the index, which take the short Cache-Control
 (`v*/5/*` reaches `v11/osm/5/` too: a shell pattern's `*` passes a `/`).
 
 `scripts/publish-world.sh DIR` publishes them when DIR is the bricks' folder or holds it as
-`v11/`. It is checked first (`7m --check-bricks DIR`: the index, the lists, every object they name
-under its own checksum, the places, the licences). DIR is the whole set to be online: what its lists name goes up, an object no list
-names stays behind, and a cell the bucket's lists hold and DIR's do not stops the run before
+`v11/`. It is checked first (`7m --check-bricks DIR`: the index, the lists, every object
+they name under its own checksum, the places, the pictures and the licences). DIR is the
+whole set to be online: what its lists name goes up, an object no list names stays behind, and a cell the bucket's lists hold and DIR's do not stops the run before
 any upload. `--dry-run --public` asks the public address about each file instead of the S3
 endpoint and needs no credentials.
 
@@ -417,6 +419,33 @@ The game reads `v11/` from the bucket, or from what `M7_WORLD` or `--baked-url`
 gives (1.1); downloads go into the cache's `v11/` (each object checked against the checksum in
 its name and kept; the index and the lists asked once a run, the cache's copies used when
 the address does not answer).
+
+### 2.7 The globe's pictures of scene bricks
+
+`7m --bake-top DIR` draws them into a folder of bricks and touches nothing else there. A
+tile's picture comes from its brick and the coarse cells round it (`Bricks::draw_from_above`):
+the brick's own pieces, the middle view's coarse ground where the brick has no 2 m ground,
+the lakes and the sea, and the lot's deck, which the game draws and no brick stores. A
+brick's picture is its sixteen tiles' made smaller; a level-9 cell's is put together from up
+to sixteen bricks. So it is run last, on the finished folder, and again after any brick is baked anew: it
+writes every picture and list and removes the older ones. The list keeps the checksum of the
+brick list it was made for: `--check-bricks` names pictures of other bricks, and
+`publish-world.sh` stops when the bucket has pictures and DIR has none. The bricks do not
+need them: a folder without pictures passes the check, and they can be uploaded later.
+
+`--top-picture HOW` says how they are written; the list keeps it (`topview::Made`), and each
+picture's file says how to read it, so the game needs no setting.
+
+| `HOW` | Pictures of the coast, the Busa, Etna and the lot (124 MB of bricks) |
+|---|---|
+| `lossless` | 169.9 MB |
+| `lossless,256` | 48.5 MB |
+| `jpeg:75,512` (default) | 17.4 MB |
+| `jpeg:75,256` | 5.0 MB |
+
+Measured on 25 December 2026, drawn in 50 s on an M5 Max; with the lot's deck and the far
+ground's colours of the same day the default makes 17.9 MB. From 6 km up a 256-pixel side is
+plainly softer; JPEG 75 is not told apart from `lossless` from 6 and from 40 km.
 
 ## 3. What it costs
 
