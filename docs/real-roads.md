@@ -243,7 +243,7 @@ bridges at the Castelbuono junction a patch border still has steps of up to 1 cm
   Piano Straordinario di Telerilevamento (lidar), CC BY 4.0. Modified: resampled to the
   scene grid, roads carved in.
 - Roads, railway, coastline, buildings, land cover: © OpenStreetMap contributors (ODbL)
-- Road widths and ground types: measured on the AGEA orthophotos of 2019 (20 cm), seen through
+- Road widths and ground types: measured on the AGEA orthophotos of 2019 (20 cm), shown by
   the map service of the Regione Siciliana (SITR). No part of the pictures is distributed.
 - Panorama and lidar hole filling: "Contains modified Copernicus DEM data, © DLR e.V.
   2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
