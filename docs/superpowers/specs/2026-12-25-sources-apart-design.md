@@ -71,7 +71,9 @@ In both folders, by one rule (`crates/m7-cells/src/cut.rs`):
 The far view follows the same rule with its larger cells.
 
 **Limit: two level-5 cells.** Bricks of different level-5 cells (some 300 km wide) have frames of their own, so their nodes
-and cuts have different numbers, and their junction squares do not line up. How the game reads over such a line is open; no place of today lies near one.
+and cuts have different numbers, and their junction squares do not line up. A road that goes on more than
+20 km past the line has a number and a count of its own on each side, and a house within decimetres of it may be in both
+bricks or in neither. How the game reads over such a line is open; no road or house of today lies on one.
 
 ## The map's folder
 
@@ -85,7 +87,7 @@ Each brick (S2 level 11) holds what the map says there, seen from above, and not
 | Land, water | rings, the larger first |
 | Railways, streams, the coast, piers, cliffs, rows of trees | a line with its kind and tags |
 | Stop, give way, crossing, lamps, signs, gates, trees, masts | a point with its kind and tags |
-| Towns, villages, squares | a name at a point |
+| Towns, villages, hamlets | a name at a point |
 
 - **A tag is a key and a whole number**, a text a number in the brick's list of texts. Values that look and drive alike
   are one (`crates/m7-osm-format/src/says.rs` lists them).
@@ -94,7 +96,7 @@ Each brick (S2 level 11) holds what the map says there, seen from above, and not
 - **A road is one through its pieces.** It has a number and counts its points from its own start, so two bricks lay it out
   alike. Two things are the baker's: which ways are public roads, and which go on as one road. Changing those bakes
   the bricks again; changing any default does not.
-- **Everything is stored once** (below).
+- **Everything is stored once** (above).
 
 A shape has no height in this folder: the game gives it one.
 

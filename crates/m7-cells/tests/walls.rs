@@ -1,6 +1,6 @@
 //! The walls between the scene bricks' two folders, read from the crates' own dependency
 //! lists: `osm/` is written by the ODbL Baker (`m7-osm`) from the map alone, `open/` by the CC
-//! Baker (`m7-open`) from open data alone, and the game reads both and depends on neither.
+//! Baker (`m7-open`) from open data alone, and the game depends on neither.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -20,12 +20,13 @@ const WALLED: [(&str, &[&str]); 6] = [
     ("m7-open", &["m7-cells", "m7-inputs", "m7-open-format", "miniz_oxide"]),
 ];
 
-/// The game's side: of ours these, never a baker or its door; of others' what it needs.
+/// The game's side: of ours these, never a baker or its door; of others' what it needs. (It does
+/// not read the two folders yet, so their formats are not among them.)
 const GAME: [(&str, &[&str]); 4] = [
     ("m7-physics", &[]),
     ("m7-mcp", &[]),
-    ("m7-scene", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics"]),
-    ("m7-app", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics", "m7-scene"]),
+    ("m7-scene", &["m7-cells", "m7-physics"]),
+    ("m7-app", &["m7-cells", "m7-physics", "m7-scene"]),
 ];
 
 /// A package as `Cargo.lock` has it.
@@ -99,6 +100,8 @@ fn no_crate_crosses_the_walls() {
         ("m7-open-format", "m7-osm-format"),
         ("m7-scene", "m7-osm"),
         ("m7-app", "m7-open"),
+        ("m7-scene", "m7-osm-format"),
+        ("m7-app", "m7-open-format"),
         ("m7-app", "m7-inputs"),
     ] {
         assert_eq!(with(name, more).len(), 1, "{name} on {more}");
@@ -121,6 +124,9 @@ fn a_crate_behind_the_walls_is_built_from_its_src_alone() {
         let t = std::fs::read_to_string(at.join("Cargo.toml")).unwrap();
         for l in t.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
             lines += &format!("{name}: {l}\n");
+        }
+        for e in std::fs::read_dir(&at).unwrap().map(|e| e.unwrap().file_name()) {
+            assert!(["Cargo.toml", "src", "tests"].iter().any(|k| e == *k), "{name}: {e:?}: nothing looks at it");
         }
         for e in std::fs::read_dir(at.join("src")).unwrap() {
             let p = e.unwrap().path();
@@ -162,9 +168,16 @@ fn reaches_out(file: &str, l: &str) -> bool {
 /// that this test would not see it.
 fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
     let tight: String = t.chars().filter(|c| !c.is_whitespace()).collect();
-    for (w, what) in [("/*", "a comment a line does not show"), ("path=\"", "a module from elsewhere"), ("r#", "a name or a text in disguise")] {
+    for (w, what) in [("/*", "a comment a line does not show"), ("r#", "a name or a text in disguise"), ("#//", "an attribute in disguise")] {
         if tight.contains(w) {
             return Err(format!("{file}: {w}: {what}"));
+        }
+    }
+    // Attributes by a list: one that names a path takes in a module from elsewhere, and there are
+    // more ways to write it than to look for.
+    for a in tight.split("#[").skip(1).chain(tight.split("#![").skip(1)) {
+        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\""].iter().any(|k| a.starts_with(k)) {
+            return Err(format!("{file}: #[{}: an attribute this test does not know", a.chars().take(20).collect::<String>()));
         }
     }
     let Some((code, tests)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return Ok(t) };
@@ -193,7 +206,8 @@ fn only_the_door_opens_a_file() {
             let outside = code.split_whitespace().collect::<String>().matches("modoutside").count();
             let own = file.ends_with("/lib.rs") && code.contains("\n#[cfg(test)]\nmod outside;\n");
             assert_eq!(outside, own as usize, "{file}: the tests' file is taken in");
-            for l in code.lines().map(str::trim).filter(|l| !l.starts_with("//") && reaches_out(&file, l)) {
+            // (a line that begins as a comment and has a quote may be the end of a text, and code)
+            for l in code.lines().map(str::trim).filter(|l| (!l.starts_with("//") || l.contains('"')) && reaches_out(&file, l)) {
                 found.push(format!("{file}: {l}"));
             }
         }
@@ -214,15 +228,14 @@ fn only_the_door_opens_a_file() {
     ] {
         assert!(reaches_out("m7-open/x.rs", l), "{l}");
     }
-    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
+    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[path = r\"../x.rs\"]\npub mod x;\n", "#![allow(unused)]\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
         assert!(code("x", t).is_err(), "{t}");
     }
 }
 
 #[test]
 fn the_game_writes_neither_folder() {
-    // It may read both formats; what makes an object of one, or writes the folder, stays in
-    // that folder's baker.
+    // (It has neither format, above; nor may it write a folder of its own by their packing.)
     for name in ["m7-physics", "m7-mcp", "m7-scene", "m7-app"] {
         let mut todo = vec![crates().join(name)];
         while let Some(at) = todo.pop() {
@@ -231,7 +244,7 @@ fn the_game_writes_neither_folder() {
                     todo.push(p);
                 } else if p.extension().is_some_and(|x| x == "rs") {
                     let t = std::fs::read_to_string(&p).unwrap();
-                    for w in ["write_set", "Kind::Map", "Kind::Ground", "osm_format::write", "osm_format::compile", "open_format::write"] {
+                    for w in ["write_set", "m7_osm_format", "m7_open_format"] {
                         assert!(!t.contains(w), "{}: {w} is a baker's", p.display());
                     }
                 }
