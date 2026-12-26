@@ -1,4 +1,4 @@
-// The reference values of the S2 tests (crates/m7-scene/tests/data/s2_reference.txt),
+// The reference values of the S2 tests (crates/m7-cells/tests/data/s2_reference.txt),
 // from Google's S2 library for Go (github.com/golang/geo, version 70ef4d6e12e6 of
 // 18 December 2026). In a scratch folder:
 //
