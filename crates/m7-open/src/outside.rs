@@ -1,0 +1,675 @@
+//! The rule of `open/`, held from outside: it is made from the files of the CC Baker's own
+//! input folder and nothing else, and says what they say. A made-up slope by the coast at
+//! 38.03 N, 14.13 E.
+
+use crate::tiff::tests::geotiff;
+use crate::{geo, write, Region, Sources, COARSE, NATIONAL, REVIEWED, SOURCES, TRENTO};
+use m7_cells::object::{index_of, INDEX, LEVEL};
+use m7_cells::s2cell::Cell;
+use m7_inputs::{sha256, Form, Source, LIST};
+use m7_open_format::{frame_of, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const ZONE: u32 = 33;
+/// The Province's grids are in its zone, 32: the slope lies in it here, a zone off, for the
+/// tests that use its files.
+const PAT_ZONE: u32 = 32;
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A folder of this test's own.
+pub fn folder(name: &str) -> PathBuf {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let p = std::env::temp_dir().join(format!("m7-open-{}-{n}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+/// A file of an input folder: its path, its content, the source its line names.
+pub type File = (String, Vec<u8>, Source);
+
+/// The list of these files.
+fn list(all: &[File]) -> String {
+    all.iter().map(|(p, b, s)| format!("{p}\t{}\t{}\t{}\t{}\ta test\n", sha256(b), b.len(), s.name, s.licence)).collect()
+}
+
+/// An input folder of these files, and its list.
+fn laid(all: &[File]) -> (PathBuf, String) {
+    let (at, l) = (folder("in"), list(all));
+    for (p, b, _) in all {
+        std::fs::create_dir_all(at.join(p).parent().unwrap()).unwrap();
+        std::fs::write(at.join(p), b).unwrap();
+    }
+    std::fs::write(at.join(LIST), &l).unwrap();
+    (at, l)
+}
+
+/// The input folder of these files, its own list the reviewed one.
+pub fn sources(all: &[File]) -> Sources {
+    let (at, l) = laid(all);
+    Sources::held_to(&at, &l).unwrap()
+}
+
+fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(at) = todo.pop() {
+        for e in std::fs::read_dir(at).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                todo.push(p)
+            } else {
+                out.insert(p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// The slope's height [m] at a UTM position from the window's corner.
+fn slope(e: f64, n: f64) -> f64 {
+    80.0 + 0.05 * e - 0.03 * n
+}
+
+/// The window's south-west corner (whole metres).
+fn corner() -> [f64; 2] {
+    geo::latlon_to_utm(38.026, 14.130, PAT_ZONE).map(f64::round)
+}
+
+/// A region's files, paths from its folder: `side` metres of terrain from the corner moved east by
+/// `east`: a 2 m ASCII grid with a hole of 60 m in it and one of 10 m, which the surface
+/// model does not have, and a surface model with one tree 7 m tall.
+fn scene(side: usize, east: f64, plus: f64) -> Vec<File> {
+    scene_of(side, east, plus, &|e, m| (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0))
+}
+
+/// The same with this height over the ground at a position from the corner.
+fn scene_of(side: usize, east: f64, plus: f64, over: &dyn Fn(f64, f64) -> f64) -> Vec<File> {
+    scene_on(side, east, &|e, m| slope(e + east, m) + plus, over)
+}
+
+/// The same on this ground.
+fn scene_on(side: usize, east: f64, ground: &dyn Fn(f64, f64) -> f64, over: &dyn Fn(f64, f64) -> f64) -> Vec<File> {
+    let [e0, n0] = corner();
+    let e0 = e0 + east;
+    let n = side / 2;
+    let mut out = Vec::new();
+    for (kind, first) in [("ground", false), ("surface", true)] {
+        let mut t = format!("ncols {n}\nnrows {n}\nxllcorner {e0}\nyllcorner {n0}\ncellsize 2\nNODATA_value -9999\n");
+        for r in 0..n {
+            for c in 0..n {
+                let (e, m) = (2.0 * c as f64 + 1.0, 2.0 * (n - 1 - r) as f64 + 1.0);
+                let hole = ((200.0..260.0).contains(&e) && (200.0..260.0).contains(&m)) || (!first && (400.0..410.0).contains(&e) && (400.0..410.0).contains(&m));
+                let h = ground(e, m) + if first { over(e, m) } else { 0.0 };
+                t += &if hole { "-9999 ".to_string() } else { format!("{h:.3} ") };
+            }
+            t.push('\n');
+        }
+        out.push((format!("{kind}/a.asc"), t.into_bytes(), TRENTO));
+    }
+    out
+}
+
+/// The coarse model beside them, a slope of its own ([`coarse`]): posts on whole arc seconds
+/// from 38.2 N, 13.9 E, 0.3 degree each way (its pixels' corner lies half a pixel out).
+fn coarse_tile() -> File {
+    let (px, m) = (1.0 / 3600.0, 1080);
+    let post = |n: usize| (38.2 * 3600.0) as i64 - (n / m) as i64;
+    let h: Vec<f32> = (0..m * m).map(|n| coarse(post(n), (13.9 * 3600.0) as i64 + (n % m) as i64) as f32 / 100.0).collect();
+    ("copernicus/X_N38_00_E014_00_DEM.tif".into(), geotiff(m, m, &h, [px, px], [13.9 - 0.5 * px, 38.2 + 0.5 * px]), COARSE)
+}
+
+/// The files of these regions, `r0/`, `r1/` ..., and the coarse model.
+fn together(scenes: &[&Vec<File>]) -> Vec<File> {
+    let one = |(n, s): (usize, &&Vec<File>)| s.iter().map(move |f| (format!("r{n}/{}", f.0), f.1.clone(), f.2)).collect::<Vec<_>>();
+    scenes.iter().enumerate().flat_map(one).chain([coarse_tile()]).collect()
+}
+
+fn made(scenes: &[&Vec<File>]) -> Vec<Object> {
+    super::compile(&sources(&together(scenes)), &[]).unwrap().objects
+}
+
+/// The coarse model's height [cm] at its post `a` arc seconds north and `b` east.
+fn coarse(a: i64, b: i64) -> i32 {
+    (100 * (a - 38 * 3600) - 37 * (b - 14 * 3600)) as i32 + 500_000
+}
+
+fn ground(o: &[Object]) -> Vec<(Cell, Ground)> {
+    o.iter().filter(|o| o.kind == Kind::Ground).map(|o| (o.cell, Ground::of(&Object::from_bytes(&o.to_bytes()).unwrap()).unwrap())).collect()
+}
+
+#[test]
+fn the_lists_name_every_object_and_a_set_is_written_whole() {
+    let (s, x) = (sources(&together(&[&scene(600, 0.0, 0.0)])), folder("out"));
+    write(&s, &[], &x).unwrap();
+    let x = files(&x);
+    let mut named = vec![format!("open/{INDEX}"), "open/LICENCE.txt".to_string()];
+    for c in index_of(&x[&format!("open/{INDEX}")]).unwrap() {
+        named.push(List::path(c));
+        named.extend(List::from_bytes(&x[&List::path(c)]).unwrap().rows.iter().map(|r| r.path()));
+    }
+    named.sort();
+    assert_eq!(named, x.keys().cloned().collect::<Vec<_>>());
+    // A folder that has the set is refused.
+    let again = folder("again");
+    std::fs::create_dir_all(again.join("open")).unwrap();
+    assert!(write(&s, &[], &again).err().unwrap().contains("is there already"));
+}
+
+/// An object as another folder of ours has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct Theirs(u8);
+impl m7_cells::object::Kind for Theirs {
+    const ALL: &'static [Theirs] = &[];
+    const HOME: &'static str = "osm";
+    fn name(self) -> &'static str {
+        "theirs"
+    }
+    fn code(self) -> u8 {
+        self.0
+    }
+}
+
+#[test]
+fn nothing_of_the_map_comes_in_whatever_its_name_and_its_line_say() {
+    let good = together(&[&scene(100, 0.0, 0.0)]);
+    let brick = |kind: u8| {
+        let mut o = m7_cells::object::Object::new(Theirs(kind), Cell::from_token("13173bc").unwrap());
+        o.put(b"SCEN", vec![7; 40]);
+        o.to_bytes()
+    };
+    let map = std::fs::read(repo().join("data/tusa-cefalu/osm.json")).unwrap();
+    let (ours, bare) = ("a file compiled by this project", String::from_utf8_lossy(&map).replace("openstreetmap", "").replace("osm3s", ""));
+    let wrong: [(&str, Vec<u8>, &str); 9] = [
+        ("an extract of the map", map, "an extract of the map"),
+        ("the same without its header's words", bare.into_bytes(), "a file of no known form"),
+        ("a brick of osm/", brick(5), ours),
+        ("a brick of the mixed v11 set", brick(1), ours),
+        ("the heights of the mixed v11 set", brick(2), ours),
+        ("a brick of open/ itself", brick(6), ours),
+        ("a scene file", b"M7SCENE\0\x09\0\0\0".to_vec(), ours),
+        ("a photo", b"\xff\xd8\xff\xe0\0\x10JFIF".to_vec(), "a picture"),
+        ("a line of the map as text", b"14.02,38.01\n14.03,38.02\n".to_vec(), "a file of no known form"),
+    ];
+    for (what, b, says) in wrong {
+        for (path, source) in [("r0/ground/b.asc", TRENTO), ("r1/ground/b.tiff", NATIONAL), ("copernicus/X_N38_00_E015_00_DEM.tif", COARSE)] {
+            let mut all = good.clone();
+            all.push((path.into(), b.clone(), source));
+            // Beside the files of the list: named, and nothing is baked.
+            let (at, _) = laid(&all);
+            let l = list(&good);
+            std::fs::write(at.join(LIST), &l).unwrap();
+            let e = Sources::held_to(&at, &l).err().unwrap();
+            assert!(e.contains(&format!("{path}: not on the list ({says})")), "{what}: {e}");
+            // On the list under a source of ours, and on the reviewed one.
+            let (at, l) = laid(&all);
+            let e = Sources::held_to(&at, &l).err().unwrap();
+            assert!(e.contains(&format!("{path}: {says}, where '{}' gives", source.name)), "{what}: {e}");
+            // On the list as what it is.
+            all.last_mut().unwrap().2 = Source { name: "OpenStreetMap", licence: "ODbL 1.0", form: Form::MapExtract };
+            let (at, l) = laid(&all);
+            let e = Sources::held_to(&at, &l).err().unwrap();
+            assert!(e.contains(&format!("{path}: its source is 'OpenStreetMap', which is none of this baker's")), "{what}: {e}");
+            assert_eq!(e.matches("\n  ").count(), 1, "{e}");
+        }
+    }
+}
+
+#[test]
+fn a_region_is_one_lidars_ground_and_surface() {
+    let s = scene(100, 0.0, 0.0);
+    let fault = |all: Vec<File>| super::compile(&sources(&all), &[]).err().unwrap();
+    let with = |f: File| together(&[&s]).into_iter().chain([f]).collect::<Vec<_>>();
+    let tile = coarse_tile();
+    assert!(fault(with(("r0/other/a.asc".into(), s[0].1.clone(), TRENTO))).contains("r0/other/a.asc: a region's files are in"));
+    assert!(fault(with(("r0/ground/deep/a.asc".into(), s[0].1.clone(), TRENTO))).contains("a region's files are in"));
+    assert!(fault(with(("r0/ground/a.tif".into(), tile.1.clone(), NATIONAL))).contains("a region is one lidar's"));
+    assert!(fault(with(("r1/ground/a.tif".into(), tile.1.clone(), COARSE))).contains("a region is one lidar's"));
+    assert!(fault(with(("copernicus/a.asc".into(), s[0].1.clone(), TRENTO))).contains("copernicus/ is for"));
+    assert!(fault(with(("copernicus/a.tif".into(), tile.1.clone(), COARSE))).contains("no degree square"));
+    assert!(fault(vec![("r0/surface/a.asc".into(), s[1].1.clone(), TRENTO)]).contains("no terrain model"));
+    assert!(fault(vec![tile]).contains("0 regions"));
+}
+
+#[test]
+fn the_reviewed_list_is_of_this_bakers_sources() {
+    let rows: Vec<Vec<&str>> = REVIEWED.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect()).collect();
+    assert!(!rows.is_empty());
+    for r in rows {
+        assert!(r.len() == 6 && SOURCES.iter().any(|s| s.name == r[3] && s.licence == r[4]) && !r[5].is_empty(), "{r:?}");
+    }
+    // Heights and nothing else, whatever source is added.
+    assert!(SOURCES.iter().all(|s| matches!(s.form, Form::HeightTiff | Form::HeightGrid)));
+}
+
+#[test]
+fn every_reviewed_file_is_the_publishers() {
+    // The manifest was written when the files were fetched, with where each came from: the same
+    // file under the same source, or it is not what its line says.
+    let manifest = std::fs::read_to_string(repo().join("tools/data-manifest.txt")).unwrap();
+    let known: BTreeMap<&str, (&str, &str)> = (manifest.lines().filter(|l| !l.starts_with('#')))
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .map(|f| (f[2], (f[1], f[6])))
+        .collect();
+    let mut paths = std::collections::BTreeSet::new();
+    for l in REVIEWED.lines().filter(|l| !l.starts_with('#')) {
+        let r: Vec<&str> = l.split('\t').collect();
+        let says = match r[3] {
+            "Piano Straordinario di Telerilevamento" => "PST lidar",
+            "LiDAR PAT" => "LiDAR PAT",
+            "Copernicus DEM GLO-30" => "Copernicus",
+            other => panic!("{other}: say here what the manifest calls it"),
+        };
+        assert!(known.get(r[1]).is_some_and(|k| k.0 == r[2] && k.1.contains(says)), "{l}: not in tools/data-manifest.txt");
+        assert!(paths.insert(r[0]), "{}: twice", r[0]);
+    }
+}
+
+#[test]
+fn the_heights_are_the_files_and_a_wide_hole_is_a_hole() {
+    let dir = scene(600, 0.0, 0.0);
+    let all = made(&[&dir]);
+    let [e0, n0] = corner();
+    let (mut n, mut holes) = (0, 0);
+    for (c, g) in ground(&all) {
+        let (f, t) = (frame_of(c), geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL)));
+        let b = f.bbox(c).map(|v| (v / NODE) as i64);
+        for k in b[2]..=b[3] {
+            for i in b[0]..=b[1] {
+                let (x, z) = (i as f64 * NODE, k as f64 * NODE);
+                if f.cell(x, z, LEVEL) != c {
+                    continue;
+                }
+                let ll = t.local_to_latlon(x, z);
+                let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+                let (e, m) = (u[0] - e0, u[1] - n0);
+                let within = |v: f64, a: f64, b: f64| v > a && v < b;
+                if within(e, 4.0, 596.0) && within(m, 4.0, 596.0) {
+                    if within(e, 203.0, 257.0) && within(m, 203.0, 257.0) {
+                        assert_eq!(g.nodes.get(i, k), None, "a height in the hole at {e:.1}, {m:.1}");
+                        holes += 1;
+                        // The coarse model's posts stand round it.
+                        let (a, b) = ((ll[0] * 3600.0).floor() as i64, (ll[1] * 3600.0).floor() as i64);
+                        assert!([(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|d| g.posts.get(b + d.1, -(a + d.0)) == Some(coarse(a + d.0, b + d.1))));
+                    } else if !(within(e, 197.0, 263.0) && within(m, 197.0, 263.0)) {
+                        // Every other node has one, in the small hole and on the lines of nodes that no
+                        // source node fell on too (the mean of the source nodes in the node's square: within 1.42 m).
+                        let h = g.nodes.get(i, k).unwrap_or_else(|| panic!("no height at {e:.1}, {m:.1}"));
+                        assert!((h as f64 / 100.0 - slope(e, m)).abs() < 0.0584 * 1.42 + 0.01, "{h} at {e:.1}, {m:.1}");
+                        n += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(g.from, ["Copernicus DEM GLO-30", "LiDAR PAT"]);
+    }
+    // (592 m by 592 m every 2 m, less the hole and its rim)
+    assert!((86_000..87_000).contains(&n), "{n} nodes");
+    assert!((690..760).contains(&holes), "{holes} nodes in the hole");
+}
+
+#[test]
+fn a_tree_is_one_top() {
+    let dir = scene(600, 0.0, 0.0);
+    let tops: Vec<_> = ground(&made(&[&dir])).into_iter().flat_map(|(c, g)| g.tops.into_iter().map(move |t| (c, t))).filter(|t| !t.1.low).collect();
+    assert_eq!(tops.len(), 1, "{tops:?}");
+    let (c, t) = tops[0];
+    let ll = geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL)).local_to_latlon(t.i as f64 * NODE, t.k as f64 * NODE);
+    let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+    let [e0, n0] = corner();
+    assert!((u[0] - e0 - 101.0).hypot(u[1] - n0 - 101.0) < 3.0 && (50..=71).contains(&t.dm), "{t:?} at {u:?}");
+}
+
+#[test]
+fn everything_is_in_one_brick_and_a_cut_step_goes_on() {
+    // A wall 2 m high along the whole scene, which more than one brick has a part of.
+    let wall = |e: f64, m: f64| slope(e, m) + if m > 300.0 { 2.0 } else { 0.0 };
+    let [e0, n0] = corner();
+    let cell = |e: f64| {
+        let ll = geo::utm_to_latlon(e0 + e, n0 + 300.0, PAT_ZONE);
+        Cell::of_latlon(ll[0], ll[1], LEVEL)
+    };
+    let east = (0..100).map(|n| 100.0 * n as f64).find(|e| cell(e + 250.0) != cell(e + 350.0)).unwrap();
+    let all = made(&[&scene_on(600, east, &wall, &|_, _| 5.0)]);
+    let far: Vec<(Cell, Far)> = all.iter().filter(|o| o.kind == Kind::Far && o.cell.level == LEVEL).map(|o| (o.cell, Far::of(o).unwrap())).collect();
+    let all = ground(&all);
+    assert!(all.len() > 1, "a scene in one brick alone");
+    let nodes = |n: &Nodes| n.v.iter().enumerate().filter(|(_, h)| **h != NONE).map(|(m, _)| (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64)).collect::<Vec<_>>();
+    // Each node and each post in the brick whose cell holds it, so in one alone.
+    for (c, g) in &all {
+        for n in [&g.nodes, &g.stands, &g.flat] {
+            assert!(!n.is_empty() && nodes(n).iter().all(|n| f_in(*c, n.0, n.1)));
+        }
+        assert!(!g.posts.is_empty() && nodes(&g.posts).iter().all(|p| Cell::of_latlon(-p.1 as f64 / 3600.0, p.0 as f64 / 3600.0, LEVEL) == *c));
+        assert!(g.tops.iter().all(|t| f_in(*c, t.i, t.k)));
+    }
+    for (c, g) in &far {
+        assert!(!g.nodes.is_empty() && nodes(&g.nodes).iter().all(|n| f_in(*c, n.0 * 8, n.1 * 8)));
+    }
+    // No line of nodes is left out where two bricks meet: 592 m by 592 m every 2 m, less the hole.
+    let n: usize = all.iter().map(|g| nodes(&g.1.nodes).len()).sum();
+    assert!((86_000..90_500).contains(&n), "{n} nodes");
+    // The wall's parts: each goes on where the last one ends, at the same foot and top.
+    let steps: Vec<_> = all.iter().flat_map(|g| &g.1.steps).filter(|s| s.pts.len() > 1).collect();
+    let ends = |s: &m7_open_format::Step| [0, s.pts.len() - 1].map(|n| (s.pts[n], s.foot[n], s.top[n]));
+    let met = steps.iter().flat_map(|a| steps.iter().map(move |b| (a, b))).filter(|(a, b)| ends(a)[1] == ends(b)[0]).count();
+    assert!(met >= 1, "{steps:?}");
+    let long: f64 = steps.iter().flat_map(|s| s.pts.windows(2)).map(|w| ((w[1][0] - w[0][0]) as f64).hypot((w[1][1] - w[0][1]) as f64) / 100.0).sum();
+    assert!((480.0..600.0).contains(&long), "{long} m");
+    // (2 m less what the slope falls the other way over 6 m, 0.18 m)
+    assert!(steps.iter().all(|s| s.foot.iter().zip(&s.top).all(|(f, t)| (165..=200).contains(&(t - f)))), "{steps:?}");
+}
+
+#[test]
+fn what_stands_in_a_small_hole_is_there() {
+    // A house 6 m high all over the small hole of the ground.
+    let on = |e: f64, m: f64| (396.0..414.0).contains(&e) && (396.0..414.0).contains(&m);
+    let [e0, n0] = corner();
+    let mut n = 0;
+    for (c, g) in ground(&made(&[&scene_of(600, 0.0, 0.0, &|e, m| if on(e, m) { 6.0 } else { 0.0 })])) {
+        let t = geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL));
+        for (m, h) in g.stands.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
+            let (i, k) = (g.stands.i0 + (m % g.stands.ni) as i64, g.stands.k0 + (m / g.stands.ni) as i64);
+            let ll = t.local_to_latlon(i as f64 * NODE, k as f64 * NODE);
+            let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+            assert!((394.0..416.0).contains(&(u[0] - e0)) && (394.0..416.0).contains(&(u[1] - n0)) && (10..=25).contains(h), "{h}");
+            n += (f_in(c, i, k) && *h >= 23) as usize;
+        }
+    }
+    assert!((70..=90).contains(&n), "{n} nodes");
+}
+
+/// Whether a node lies in the brick's own cell.
+fn f_in(c: Cell, i: i64, k: i64) -> bool {
+    frame_of(c).cell(i as f64 * NODE, k as f64 * NODE, LEVEL) == c
+}
+
+#[test]
+fn a_deck_is_flat_nodes_and_a_tree_is_none() {
+    // A level deck 60 m by 12 m, 5 m over the slope at its middle, a tree beside it, and a
+    // kerb 1 m high.
+    let level = slope(330.0, 306.0) + 5.0;
+    let on = |e: f64, m: f64| (300.0..360.0).contains(&e) && (300.0..312.0).contains(&m);
+    let over = |e: f64, m: f64| {
+        if on(e, m) {
+            level - slope(e, m)
+        } else if (300.0..360.0).contains(&e) && (340.0..352.0).contains(&m) {
+            1.0
+        } else {
+            (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0)
+        }
+    };
+    let dir = scene_of(600, 0.0, 0.0, &over);
+    let [e0, n0] = corner();
+    let mut n = 0;
+    for (c, g) in ground(&made(&[&dir])) {
+        let t = geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL));
+        let f = &g.flat;
+        for k in f.k0..f.k0 + f.nk as i64 {
+            for i in f.i0..f.i0 + f.ni as i64 {
+                let ll = t.local_to_latlon(i as f64 * NODE, k as f64 * NODE);
+                let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+                let (e, m) = (u[0] - e0, u[1] - n0);
+                let Some(h) = f.get(i, k) else {
+                    assert!(!((302.0..358.0).contains(&e) && (302.0..310.0).contains(&m)), "nothing on the deck at {e:.1}, {m:.1}");
+                    continue;
+                };
+                assert!((298.0..362.0).contains(&e) && (298.0..314.0).contains(&m), "a flat node at {e:.1}, {m:.1}");
+                assert!((h as f64 / 100.0 - level).abs() < 0.011, "{h} at {e:.1}, {m:.1}");
+                n += 1;
+            }
+        }
+    }
+    assert!((130..230).contains(&n), "{n} nodes");
+}
+
+/// Whether a value lies on the rim of what a window has: a cell's grid has one more all round.
+fn beside(n: &Nodes, m: usize) -> bool {
+    let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
+    (-2..=2).any(|a| (-2..=2).any(|b| n.get(i + a, k + b).is_none()))
+}
+
+#[test]
+fn the_far_ground_is_there_all_round() {
+    let dir = scene(600, 0.0, 0.0);
+    let all = made(&[&dir]);
+    let far = |level: u8| all.iter().filter(move |o| o.kind == Kind::Far && o.cell.level == level).map(|o| (o.cell, Far::of(o).unwrap())).collect::<Vec<_>>();
+    // Every brick with ground has its far one, on every eighth node.
+    let near: BTreeMap<Cell, Ground> = ground(&all).into_iter().collect();
+    assert_eq!(far(LEVEL).iter().map(|f| f.0).collect::<Vec<_>>(), near.keys().copied().collect::<Vec<_>>());
+    let every = (FAR_NODE / NODE) as i64;
+    for (c, f) in far(LEVEL) {
+        let n = &f.nodes;
+        let mut same = 0;
+        for k in n.k0..n.k0 + n.nk as i64 {
+            for i in n.i0..n.i0 + n.ni as i64 {
+                if frame_of(c).cell(i as f64 * FAR_NODE, k as f64 * FAR_NODE, LEVEL) == c {
+                    assert_eq!(n.get(i, k), near[&c].nodes.get(i * every, k * every));
+                    same += 1;
+                }
+            }
+        }
+        assert!(same > 0 || n.is_empty());
+    }
+    // The coarse cells hold the coarse model alone, in decimetres.
+    let wide = far(FAR_LEVEL);
+    assert!(!wide.is_empty());
+    for (c, f) in wide {
+        assert_eq!(f.from, ["Copernicus DEM GLO-30"]);
+        let n = &f.nodes;
+        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
+            // The mean of two by two posts, which lies in the cell.
+            let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
+            let four: i32 = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|d| coarse(-2 * k + d.0, 2 * i + d.1)).sum();
+            assert!((h * 10 - four / 4).abs() <= 6, "{h} at mean {i}, {k}");
+            let at = Cell::of_latlon((-2 * k) as f64 / 3600.0, (2 * i) as f64 / 3600.0, FAR_LEVEL);
+            assert!(at == c || beside(n, m), "a mean of another cell in {}", c.token());
+        }
+    }
+}
+
+#[test]
+fn a_brick_is_the_same_whatever_else_is_baked() {
+    // A second folder 20 km to the east shares no brick with the first.
+    let (a, b) = (scene(400, 0.0, 0.0), scene(400, 20_000.0, 0.0));
+    let alone = made(&[&a]);
+    let beside = made(&[&b, &a]);
+    assert!(beside.len() > alone.len());
+    for o in &alone {
+        assert!(beside.contains(o), "{:?} {} differs", o.kind, o.cell.token());
+    }
+}
+
+#[test]
+fn a_brick_asked_for_is_the_same_as_in_the_whole() {
+    let s = sources(&together(&[&scene(400, 0.0, 0.0), &scene(400, 6000.0, 0.0), &scene(400, 20_000.0, 0.0)]));
+    let whole = super::compile(&s, &[]).unwrap().objects;
+    let bricks: Vec<Cell> = ground(&whole).into_iter().map(|g| g.0).collect();
+    assert!(bricks.len() >= 3);
+    for c in &bricks {
+        let one = super::compile(&s, &[*c]).unwrap();
+        assert_eq!(ground(&one.objects).iter().map(|g| g.0).collect::<Vec<_>>(), [*c]);
+        assert!(one.empty.is_empty() && one.objects.iter().all(|o| whole.contains(o)), "{}", c.token());
+        // Its ground from far, and the coarse cells round it.
+        assert!(one.objects.iter().filter(|o| o.kind == Kind::Far).count() > 1);
+    }
+    // One with nothing measured in it is said.
+    let sea = Cell::of_latlon(38.15, 14.13, LEVEL);
+    let none = super::compile(&s, &[sea]).unwrap();
+    assert!(none.objects.is_empty() && none.empty == [sea]);
+}
+
+#[test]
+fn a_brick_is_the_same_beside_a_folder_near_it() {
+    // The second folder lies 6 km to the east: no brick is shared, and the two are read as one
+    // ground. The first has growth right up to its edges, and a tree on its last column.
+    let tree = |e: f64, m: f64| 9.0 - 1.2 * (e - 399.0).hypot(m - 199.0);
+    let bush = |e: f64, m: f64| tree(e, m).max(1.0 + 6.0 * ((e / 2.0) as i64 % 5 == 4 && (m / 2.0) as i64 % 5 == 4) as i32 as f64 + 0.01 * (e + m) / 40.0);
+    let (a, b) = (scene_of(400, 0.0, 0.0, &bush), scene(400, 6000.0, 0.0));
+    assert_eq!(super::groups(&sources(&together(&[&a, &b])).regions().unwrap()).len(), 1);
+    let (alone, both) = (made(&[&a]), made(&[&a, &b]));
+    let bricks = |o: &[Object]| ground(o).len();
+    assert_eq!(bricks(&both), bricks(&alone) + bricks(&made(&[&b])));
+    for (c, g) in ground(&alone) {
+        let other = ground(&both).into_iter().find(|o| o.0 == c).unwrap().1;
+        assert_eq!(g.tops.len(), other.tops.len(), "tops of {}", c.token());
+        assert!(g == other, "{}", c.token());
+    }
+    let tall: usize = ground(&alone).iter().map(|(_, g)| g.tops.iter().filter(|t| !t.low).count()).sum();
+    assert_eq!(tall, 1, "the tree on the edge");
+}
+
+#[test]
+fn the_coarse_model_is_named_where_its_posts_stand() {
+    let lidar = || vec!["LiDAR PAT".to_string()];
+    assert_eq!(super::with_coarse(lidar(), &Default::default()), lidar());
+    let post = Nodes { i0: 0, k0: 0, ni: 1, nk: 1, v: vec![5] };
+    assert_eq!(super::with_coarse(lidar(), &post), [COARSE.name, "LiDAR PAT"]);
+}
+
+#[test]
+fn a_brick_with_a_corner_in_the_window_is_there() {
+    // Windows of 9 km, a node every 2 m along the edges, 1.3 km apart: the bricks
+    // that hold a node of an edge are named.
+    let t = geo::Tangent::of_cell(Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL));
+    let f = m7_cells::s2frame::S2Frame::of(&t);
+    let at = t.latlon_to_local(38.03, 14.13);
+    let mut clipped = 0;
+    for n in 0..60 {
+        let (x, z) = (at[0] + 1300.0 * (n % 8) as f64, at[1] + 1300.0 * (n / 8) as f64);
+        let b = [x, x + 9000.0, z, z + 9000.0];
+        let named: std::collections::BTreeSet<Cell> = super::cells_meeting(&f, b, LEVEL, 1000.0).into_iter().collect();
+        let edge = (0..=4500).flat_map(|m| {
+            let m = 2.0 * m as f64;
+            [[x + m, z], [x + m, z + 9000.0], [x, z + m], [x + 9000.0, z + m]]
+        });
+        let held: std::collections::BTreeSet<Cell> = edge.map(|p| f.cell(p[0], p[1], LEVEL)).collect();
+        assert!(held.is_subset(&named), "window {n}");
+        clipped += f.cells_in(b, LEVEL, 1000.0).iter().filter(|c| held.contains(c)).count().abs_diff(held.len());
+    }
+    // (some of them are missed by walking the box alone)
+    assert!(clipped > 0);
+}
+
+#[test]
+fn a_brick_names_the_sources_it_has() {
+    // The second folder lies inside the first, whose hole it has too: it gives nothing.
+    let (a, b) = (scene(600, 0.0, 0.0), scene(400, 0.0, 5.0));
+    let s = sources(&together(&[&a, &b]));
+    let r = s.regions().unwrap();
+    let c5 = Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL);
+    let [one, two] = [&[&r[0]][..], &[&r[0], &r[1]]].map(|r| super::joined(r, c5).unwrap());
+    let bits = |d: &crate::lidar::Dem| d.h.iter().map(|h| h.to_bits()).collect::<Vec<_>>();
+    assert!(bits(&one.dtm) == bits(&two.dtm) && bits(&one.dsm) == bits(&two.dsm) && one.whose == two.whose);
+    let (alone, both) = (made(&[&a]), made(&[&a, &b]));
+    assert!(alone == both, "a folder that gives nothing changes a brick");
+    // Its tree, 5 m higher up, is not there twice.
+    let trees: usize = ground(&both).iter().map(|(_, g)| g.tops.iter().filter(|t| !t.low).count()).sum();
+    assert_eq!(trees, 1);
+    // No hole, no post of the coarse model and no word of it.
+    for (_, g) in ground(&both) {
+        assert_eq!(g.from.iter().any(|n| n == COARSE.name), !g.posts.is_empty());
+    }
+}
+
+#[test]
+fn the_national_lidars_tiles_fill_the_other_folders_hole() {
+    // Geographic pixels of 2e-5 degree, each a copy of the nearest node of a 2 m UTM grid, as
+    // the national lidar's: the same slope 3 m higher, over 1 km round the first folder.
+    let a = scene(400, 0.0, 0.0);
+    let ([e0, n0], px, m) = (corner(), 2e-5, 700);
+    let [south, west] = geo::utm_to_latlon(e0 - 300.0, n0 - 300.0, PAT_ZONE);
+    let north = south + m as f64 * px;
+    let h: Vec<f32> = (0..m * m)
+        .map(|n| {
+            let (lat, lon) = (north - ((n / m) as f64 + 0.5) * px, west + ((n % m) as f64 + 0.5) * px);
+            let u = geo::latlon_to_utm(lat, lon, ZONE).map(|v| ((v - 1.0) / 2.0).round() * 2.0 + 1.0);
+            let ll = geo::utm_to_latlon(u[0], u[1], ZONE);
+            let p = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+            (slope(p[0] - e0, p[1] - n0) + 3.0) as f32
+        })
+        .collect();
+    let b = vec![("ground/a.tif".to_string(), geotiff(m, m, &h, [px, px], [west, north]), NATIONAL)];
+    let (lidar, national) = ("LiDAR PAT", "Piano Straordinario di Telerilevamento");
+    let (mut filled, mut between) = (0, 0);
+    for (c, g) in ground(&made(&[&a, &b])) {
+        let f = super::frame_of(c.parent(geo::FRAME_LEVEL));
+        let n = &g.nodes;
+        let (mut first, mut second) = (0, 0);
+        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
+            let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
+            let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz(i as f64 * 2.0, k as f64 * 2.0));
+            let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+            let over = *h as f64 / 100.0 - slope(u[0] - e0, u[1] - n0);
+            // (a node that neither gave is closed from both, where they meet)
+            assert!((-0.2..3.2).contains(&over), "{over} m at {i}, {k}");
+            between += (over.abs() > 0.2 && (over - 3.0).abs() > 0.2) as usize;
+            let theirs = over > 1.5;
+            let hole = (204.0..256.0).contains(&(u[0] - e0)) && (204.0..256.0).contains(&(u[1] - n0));
+            assert!(theirs || !hole, "a height in the hole from the folder that has it");
+            filled += hole as usize;
+            first += !theirs as usize;
+            second += theirs as usize;
+        }
+        // Whoever gave a height is named, and nobody else.
+        assert_eq!((g.from.iter().any(|s| s == lidar), g.from.iter().any(|s| s == national)), (first > 0, second > 0), "{:?}", g.from);
+    }
+    assert!(filled > 600 && between < 60, "{filled} nodes of the hole filled, {between} between");
+}
+
+#[test]
+fn regions_apart_are_read_apart() {
+    let at = |east: f64| scene(400, east, 0.0);
+    let all = [at(0.0), at(40_000.0), at(9_000.0), at(20_000.0), at(10_000.0)];
+    let s = sources(&together(&all.iter().collect::<Vec<_>>()));
+    // (0.1 degree is 8.8 km here: 0 and 9,000 are 8,600 m apart)
+    assert_eq!(super::groups(&s.regions().unwrap()), [vec![0, 2, 4], vec![1], vec![3]]);
+    // The same northwards, where 0.1 degree is 11.1 km, and in either order.
+    let s = sources(&together(&[&at(0.0), &at(0.0)]));
+    for (north, apart) in [(11_000.0, false), (-11_000.0, false), (12_000.0, true), (-12_000.0, true)] {
+        let mut w: Vec<Region> = s.regions().unwrap();
+        w[1].bbox[1] += north;
+        w[1].bbox[3] += north;
+        assert_eq!(super::groups(&w).len(), 1 + apart as usize, "{north}");
+    }
+}
+
+#[test]
+fn the_folder_named_first_has_the_word() {
+    // The second lies 200 m further east and says 5 m more.
+    let (a, b) = (scene(400, 0.0, 0.0), scene(400, 200.0, 5.0));
+    let one: BTreeMap<Cell, Ground> = ground(&made(&[&a])).into_iter().collect();
+    let two: BTreeMap<Cell, Ground> = ground(&made(&[&b])).into_iter().collect();
+    let (mut from_a, mut from_b, mut closed) = (0, 0, 0);
+    for (c, g) in ground(&made(&[&a, &b])) {
+        let n = &g.nodes;
+        for k in n.k0..n.k0 + n.nk as i64 {
+            for i in n.i0..n.i0 + n.ni as i64 {
+                let first = one.get(&c).and_then(|g| g.nodes.get(i, k));
+                let says = first.or_else(|| two.get(&c).and_then(|g| g.nodes.get(i, k)));
+                assert_eq!(n.get(i, k).is_some(), says.is_some());
+                // (a node that the first alone would close has the second's word here)
+                closed += (n.get(i, k) != says) as usize;
+                from_a += first.is_some() as usize;
+                from_b += (first.is_none() && n.get(i, k).is_some()) as usize;
+            }
+        }
+    }
+    assert!(from_a > 30_000 && from_b > 15_000 && closed < 300, "{from_a} {from_b} {closed}");
+}
+
+#[test]
+fn the_licence_names_every_source_and_not_the_map() {
+    for s in SOURCES {
+        assert!(LICENCE.contains(&format!("- {}", s.name)), "{}", s.name);
+    }
+    assert_eq!(LICENCE.lines().filter(|l| l.starts_with("- ")).count(), SOURCES.len(), "a credit for a source it does not have");
+    for other in ["OpenStreetMap", "ODbL", "Regione", "AGEA", "photo"] {
+        assert!(!LICENCE.contains(other), "the text of open/ names {other}");
+    }
+}

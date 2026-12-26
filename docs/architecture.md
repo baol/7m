@@ -40,18 +40,29 @@ flowchart LR
 
 ## 2. Containers
 
-Six crates: two programs a player runs (`7m`, `m7-mcp`), two developer tools (`m7-bake`,
-`m7-osm`), and the libraries under them. Dependencies go one way, game → scene → physics;
-nothing points back up. The scene bricks' folders hold one source each, and the map's folder
-has a crate of its own, `m7-osm`: it depends on no reader but the map's, so no height, photo
-or entry of ours can reach `osm/` (`crates/m7-osm/tests/outside.rs`;
-[design note](superpowers/specs/2026-12-25-sources-apart-design.md)).
+Ten crates: two programs a player runs (`7m`, `m7-mcp`), three developer tools (`m7-bake`, which
+made the bricks the game reads, and the two bakers that take its place, `m7-osm` and `m7-open`), and the
+libraries under them. Dependencies go one way, game → scene → physics; nothing points back up.
+
+**Every file the two bakers write holds sources of one licence group.** The **ODbL Baker** (`m7-osm`) reads
+OpenStreetMap alone and writes `osm/`; the **CC Baker** (`m7-open`) reads open elevation data alone and
+writes `open/`. The game does not read these two folders yet. What holds the wall between them
+([design note](superpowers/specs/2026-12-25-sources-apart-design.md)):
+
+- each folder's form (types, writer, reader) is a crate of its own, `m7-osm-format` and
+  `m7-open-format`, over `m7-cells`, which holds only what has no source; a baker depends on its own form, and
+  the game on no baker (`crates/m7-cells/tests/walls.rs` reads `Cargo.lock`);
+- a baker reads files only through `m7-inputs`: an input folder of its own, each file on a reviewed
+  list (`packaging/inputs/`) with its source, licence, origin and checksum, and of its source's form
+  by content. Anything else stops the bake.
 
 ```mermaid
 flowchart TB
     driver(["Driver + wheel"])
     ai(["AI assistant"])
     raw[("data/<br/><i>raw map data, not in git</i>")]
+    rawosm[("for-osm/<br/><i>the map's files,<br/>not in git</i>")]
+    rawopen[("for-open/<br/><i>elevation files,<br/>not in git</i>")]
 
     subgraph ws["7m workspace"]
         direction TB
@@ -59,8 +70,12 @@ flowchart TB
         mcp["<b>m7-mcp</b><br/>stdio MCP server, serde_json only"]
         scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, the ground set<br/>+ the bake module"]
         bake["<b>m7-bake</b> (bin in m7-scene)<br/>raw data → .m7scene<br/>(roads, ground, villages, lakes)"]
-        osm["<b>m7-osm</b> (lib + bin)<br/>the map's files → osm/<br/>and no way to another source"]
-        cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists,<br/>lines and areas in bricks"]
+        osm["<b>m7-osm</b> (lib + bin)<br/>the ODbL Baker"]
+        open["<b>m7-open</b> (lib + bin)<br/>the CC Baker"]
+        inputs["<b>m7-inputs</b> (lib)<br/>the door to an input folder:<br/>lists, checksums, content"]
+        fosm["<b>m7-osm-format</b> (lib)<br/>osm/: types, writer, reader"]
+        fopen["<b>m7-open-format</b> (lib)<br/>open/: types, writer, reader"]
+        cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists"]
         phys["<b>m7-physics</b> (lib)<br/>nalgebra only, f64, no I/O<br/>FEM frame, linkages, tyres, driveline, RK4"]
         files[("assets/scenes/*.m7scene<br/><i>from a scenes-N release,<br/>checksums in packaging/scenes.txt<br/>(compiled into the game: the HUD<br/>names the pack by them)</i>")]
         user[("User folder<br/><i>controls, setups, car.json,<br/>best times and records,<br/>telemetry.csv, notes;<br/>web: localStorage</i>")]
@@ -73,10 +88,13 @@ flowchart TB
     game -- "loads Scene, SceneTerrain;<br/>draws the ground set's chunks" --> scene
     game -- "Car::step at 1 kHz" --> phys
     scene -- "implements Terrain" --> phys
-    scene -- "the map's reader" --> osm
     scene --> cells
-    osm --> cells
-    raw -- "osm*.json only" --> osm
+    osm --> fosm --> cells
+    open --> fopen --> cells
+    osm --> inputs
+    open --> inputs
+    rawosm --> osm
+    rawopen --> open
     game -- "reads" --> files
     game -- "reads / writes" --> user
     raw --> bake
@@ -90,9 +108,12 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
-| `m7-cells` | library | `miniz_oxide` | about 1 800 |
-| `m7-osm` | library + `m7-osm` | `m7-cells`, `serde_json`; a test holds it to these two | about 130 |
-| `m7-scene` | library + `m7-bake` | `m7-physics`, `m7-cells`, `m7-osm`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 46 000, of which `bake/` about 25 000 and the ground set (`ground.rs`) about 3 800 |
+| `m7-cells` | library | `miniz_oxide` | about 1 700 |
+| `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 1 750 together |
+| `m7-inputs` | library | nothing | about 430 |
+| `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 1 950 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`, `miniz_oxide` (GeoTIFF tiles) | about 3 300 |
+| `m7-scene` | library + `m7-bake` | `m7-physics`, `m7-cells`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 46 000, of which `bake/` about 25 000 and the ground set (`ground.rs`) about 3 800 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 

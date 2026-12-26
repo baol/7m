@@ -353,13 +353,24 @@ that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-
 (`docs/developing.md`). The release pack is such a zip. The bake writes each set's credits into the
 folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
 
-**The map's own folder (format v12, being built;
-`docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** `m7-osm OUT_DIR DATA_DIR...`
-writes `OUT_DIR/osm/` from the map's files of the data folders (`osm.json`, `osm_extra.json`,
-`osm_water.json`) and opens nothing else in them: every way, area and point of the map with
-its tags, whole in every brick it touches. All regions go in one run; where two extracts hold
-the same element, the data folder named first has the word. `m7-bake --map-out DIR` writes the same
-folder after a bake, and the two must be equal byte for byte. The game reads v11 for now.
+**Two folders, two bakers (format v12, being built;
+`docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** Each baker has an input folder of its own and reads
+nothing else; `docs/developing.md` says how a file gets into one. The game reads v11 for now.
+
+- The ODbL Baker, `m7-osm`, writes `osm/` from the map's files (`<region>/osm.json`,
+  `osm_extra.json`, `osm_water.json`): roads, paths, houses, barriers, land, water, lines and points, seen
+  from above, each with its kind and with what the map says of it that changes the look or the driving
+  (`crates/m7-osm-format/src/says.rs` has the list). What the map does not say is not stored: a width by the road's
+  class, the edge of a junction or a lane line is worked out by the game, so changing such a rule bakes nothing
+  again. Where two extracts hold the same element, the region named first on the list has the word.
+- The CC Baker, `m7-open`, writes `open/` from elevation files (`<region>/ground/`,
+  `<region>/surface/`, `copernicus/`): the ground's heights on 2 m nodes where the terrain model has a value for them
+  (small holes, and the single lines of nodes the national lidar's own 2 m grid leaves empty, are closed from the
+  ground round them), what stands on it and its highest points, the flat surfaces over it (decks and roofs), terrace walls,
+  and the Copernicus model round the wide holes and round about. No road is cut into the ground and a wide hole stays
+  marked: those take the map's roads and coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and terms.
+  Where two regions have a height at one node, the one named first has the word. The run names the
+  degree squares it has no Copernicus tile of: sea, or a tile that is missing.
 
 ## The Busa (in the making)
 
