@@ -126,7 +126,7 @@ fn a_crate_behind_the_walls_is_built_from_its_src_alone() {
             lines += &format!("{name}: {l}\n");
         }
         for e in std::fs::read_dir(&at).unwrap().map(|e| e.unwrap().file_name()) {
-            assert!(["Cargo.toml", "src", "tests"].iter().any(|k| e == *k), "{name}: {e:?}: nothing looks at it");
+            assert!(["Cargo.toml", "src", "tests", ".DS_Store"].iter().any(|k| e == *k), "{name}: {e:?}: nothing looks at it");
         }
         for e in std::fs::read_dir(at.join("src")).unwrap() {
             let p = e.unwrap().path();
@@ -168,7 +168,7 @@ fn reaches_out(file: &str, l: &str) -> bool {
 /// that this test would not see it.
 fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
     let tight: String = t.chars().filter(|c| !c.is_whitespace()).collect();
-    for (w, what) in [("/*", "a comment a line does not show"), ("r#", "a name or a text in disguise"), ("#//", "an attribute in disguise")] {
+    for (w, what) in [("/*", "a comment a line does not show"), ("r#", "a name or a text in disguise"), ("#//", "an attribute in disguise"), ("#!//", "an attribute in disguise")] {
         if tight.contains(w) {
             return Err(format!("{file}: {w}: {what}"));
         }
@@ -228,7 +228,7 @@ fn only_the_door_opens_a_file() {
     ] {
         assert!(reaches_out("m7-open/x.rs", l), "{l}");
     }
-    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[path = r\"../x.rs\"]\npub mod x;\n", "#![allow(unused)]\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
+    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[path = r\"../x.rs\"]\npub mod x;\n", "#![allow(unused)]\n", "#! // x\n[path = \"x.rs\"]\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
         assert!(code("x", t).is_err(), "{t}");
     }
 }

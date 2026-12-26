@@ -263,7 +263,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String
         let (all, own) = (shapes.bbox(), f.bbox(home));
         let all = [all[0].max(own[0]), all[1].min(own[1]), all[2].max(own[2]), all[3].min(own[3])];
         // (a level-11 cell is over 3 km wide, a level-9 one over 12)
-        for (kind, level, step) in [(Kind::Map, LEVEL, 750.0), (Kind::Far, FAR_LEVEL, 3000.0)] {
+        for (kind, level, step) in [(Kind::Map, LEVEL, 1000.0), (Kind::Far, FAR_LEVEL, 4000.0)] {
             for c in f.cells_meeting(all, level, step) {
                 let asked = bricks.is_empty() || bricks.iter().any(|b| b.parent(level) == c);
                 if c.parent(FRAME_LEVEL) != home || !asked {

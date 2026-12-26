@@ -73,7 +73,7 @@ The far view follows the same rule with its larger cells.
 **Limit: two level-5 cells.** Bricks of different level-5 cells (some 300 km wide) have frames of their own, so their nodes
 and cuts have different numbers, and their junction squares do not line up. A road that goes on more than
 20 km past the line has a number and a count of its own on each side, and a house within decimetres of it may be in both
-bricks or in neither. How the game reads over such a line is open; no road or house of today lies on one.
+bricks or in neither. A cell that a shape only crosses between two of its points, or covers whole, has no bricks. How the game reads over such a line is open; no road or house of today lies on one.
 
 ## The map's folder
 
@@ -179,7 +179,7 @@ So the result follows from the files, not from the order in which bricks load.
 
 1. **Crates that cannot meet.** `m7-cells` holds what has no source: cells, frames, the object container. Each
    folder has a format crate of its own (`m7-osm-format`, `m7-open-format`) with its types, writer and reader. A baker
-   depends on its own format; the game depends on the formats and on no baker. A folder's writer takes only its own
+   depends on its own format; the game depends on no baker, and on the formats from step 4 on. A folder's writer takes only its own
    kinds of object, so a wrong mix does not compile. A test reads what every crate is built from, in `Cargo.lock`,
    and every line behind the walls that opens a file
    (`crates/m7-cells/tests/walls.rs`).

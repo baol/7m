@@ -107,7 +107,7 @@ impl S2Frame {
     }
 
     /// The cells of `level` whose box in the frame meets this one [x0, x1, z0, z1]. `step` is a
-    /// quarter of a cell's side or less: the box is walked grown by two of them, so a cell that
+    /// third of a cell's side or less: the box is walked grown by two of them, so a cell that
     /// only pokes a corner into it is found by its body.
     pub fn cells_meeting(&self, b: [f64; 4], level: u8, step: f64) -> Vec<Cell> {
         let mut out = self.cells_in([b[0] - 2.0 * step, b[1] + 2.0 * step, b[2] - 2.0 * step, b[3] + 2.0 * step], level, step);
