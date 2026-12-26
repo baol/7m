@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,
+  `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
+  is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. The game
+  does not read their folders yet. `m7-bake --map-out` is gone: `m7-osm` writes that folder.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.

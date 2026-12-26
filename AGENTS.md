@@ -24,6 +24,10 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
 
 ## Ground rules
 
+- **Check the assumptions.** Before a cause, an origin, a state or a figure is stated or
+  acted on, look at what shows it: the code, the data, the run, the picture. This holds for
+  docs, plans, commit messages, reports and briefs. What was not looked at is marked "not
+  checked". Another agent's report is a claim to check.
 - **Sim-level physics, no fudge factors.** Derive a figure from geometry, hardware or
   published data; do not adjust one to land a headline number. A result that misses its
   period figure is reported as a miss. Every assumed or estimated value is flagged in the

@@ -25,7 +25,75 @@
 
 use crate::format::H_BASE;
 use crate::lattice::{Dense, Lattice};
-pub use m7_cells::object::*;
+pub use m7_cells::object::{chosen, deflated_len, fnv1a, id_range, index_bytes, index_of, path, read_step, read_varint, step, take, varint, INDEX, LEVEL, LIST_LEVEL};
+
+/// The map's set and the heights' set.
+pub const OSM: &str = "osm";
+pub const OPEN: &str = "open";
+
+/// The list beside a scene file baked for some of its bricks only (`m7-bake --bricks`,
+/// `NAME.bricks`): the game's tool cuts those and no others from it.
+pub const CHOSEN: &str = "bricks";
+
+/// What an object of format v11 is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    /// A scene brick's map data and its carving (`osm/11`).
+    Brick,
+    /// A brick's 2 m ground as measured (`open/11`).
+    Heights,
+    /// A coarse cell's map data and carving (`osm/11`, `osm/9`).
+    Coarse,
+    /// A coarse cell's ground as measured (`open/11`, `open/9`).
+    CoarseHeights,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights];
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Brick => "brick",
+            Kind::Heights => "heights",
+            Kind::Coarse => "coarse",
+            Kind::CoarseHeights => "coarseheights",
+        }
+    }
+    /// The set (folder, licence) an object of this kind is in.
+    pub fn set(self) -> &'static str {
+        match self {
+            Kind::Heights | Kind::CoarseHeights => OPEN,
+            _ => OSM,
+        }
+    }
+}
+
+impl m7_cells::object::Kind for Kind {
+    const ALL: &'static [Kind] = &Kind::ALL;
+    const HOME: &'static str = OSM;
+    fn name(self) -> &'static str {
+        self.name()
+    }
+    fn code(self) -> u8 {
+        match self {
+            Kind::Brick => 1,
+            Kind::Heights => 2,
+            Kind::Coarse => 3,
+            Kind::CoarseHeights => 4,
+        }
+    }
+    fn set(self) -> &'static str {
+        self.set()
+    }
+}
+
+pub type Object = m7_cells::object::Object<Kind>;
+pub type Row = m7_cells::object::Row<Kind>;
+pub type List = m7_cells::object::List<Kind>;
+
+/// An object's path read back: (kind, cell, checksum); None for anything else.
+pub fn parse_path(rel: &str) -> Option<(Kind, crate::s2cell::Cell, u64)> {
+    m7_cells::object::parse_path(rel)
+}
 
 /// The folder of this format.
 pub const FOLDER: &str = "v11";
@@ -530,15 +598,6 @@ mod tests {
     use crate::s2cell::Cell;
 
     #[test]
-    fn chosen_bricks_are_named_by_token() {
-        let two = chosen("478210c, 4782114\r\n\t478210c\r\n").unwrap();
-        assert_eq!(two.iter().map(|c| c.token()).collect::<Vec<_>>(), ["478210c", "4782114"]);
-        assert!(chosen(" \n").is_err() && chosen("478210c,none").is_err());
-        let parent = two[0].parent(LEVEL - 1).token();
-        assert!(chosen(&parent).unwrap_err().contains(&parent), "a cell of another level");
-    }
-
-    #[test]
     fn objects_round_trip_and_refuse_damage() {
         let c = Cell { face: 2, level: 13, i: 147, j: 3097 };
         let mut o = Object::new(Kind::Brick, c);
@@ -717,5 +776,36 @@ mod tests {
         assert!(b.len() < 20, "{}", b.len());
         assert_eq!(carve_of_runs(&b, &like).unwrap(), c);
         assert!(carve_of_runs(&b[..b.len() - 1], &like).is_err());
+    }
+
+    #[test]
+    fn the_files_of_this_format_are_the_same_bytes() {
+        // The packs in players' hands and the online set hold these: names, codes and bytes as
+        // the program before the two bakers wrote them.
+        let c = Cell::from_token("478210c").unwrap();
+        let mut rows = Vec::new();
+        let mut all = Vec::new();
+        for kind in [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights] {
+            let mut o = Object::new(kind, c);
+            o.put(b"SCEN", (0..5000u32).flat_map(|v| (v * v % 97).to_le_bytes()).collect());
+            o.put(b"KIDS", vec![1, 2, 3]);
+            let b = o.to_bytes();
+            assert_eq!(Object::from_bytes(&b).unwrap(), o);
+            rows.push(Row { id: c.id(), kind, sum: Object::checksum(&b) });
+            all.push((o.path(&b), b.len(), fnv1a(&b)));
+        }
+        let list = List::of(rows).to_bytes();
+        all.push((List::path(c.parent(LIST_LEVEL)), list.len(), fnv1a(&list)));
+        let index = index_bytes(&[c.parent(LIST_LEVEL)]);
+        all.push((INDEX.into(), index.len(), fnv1a(&index)));
+        let got: Vec<String> = all.iter().map(|(p, n, h)| format!("{p} {n} {h:016x}")).collect();
+        assert_eq!(got, [
+            "osm/11/478210c.88d4ca4c9ab58ef4.brick.m7z 330 036cddfbe71278f4",
+            "open/11/478210c.88d4ca4c9ab58ef4.heights.m7z 330 999f507d72c351a7",
+            "osm/11/478210c.88d4ca4c9ab58ef4.coarse.m7z 330 fa9228faac38db46",
+            "open/11/478210c.88d4ca4c9ab58ef4.coarseheights.m7z 330 6710d3dcdbf6a0d9",
+            "osm/5/4784.list 84 49a9d1f3c94c64ce",
+            "index.m7i 24 74907d347f4c40bb",
+        ]);
     }
 }

@@ -1,10 +1,9 @@
 //! What every folder of scene bricks shares, whoever writes it: S2 cells ([`s2cell`]), the
-//! regional frames ([`geo`], [`s2frame`]), the object files and their lists ([`object`]), and
-//! the form in which roads, water and areas are kept in bricks ([`features`]).
-//! No reader of any source is here, so a folder's writer that depends on this crate gains
-//! no way to another source (docs/superpowers/specs/2026-12-25-sources-apart-design.md).
+//! regional frames ([`geo`], [`s2frame`]), and the packing: the object files and their lists
+//! ([`object`]), and what is cut at a cell's edge ([`cut`]). Nothing here knows a source:
+//! what a folder's objects hold is that folder's format (`m7_osm_format`, `m7_open_format`).
 
-pub mod features;
+pub mod cut;
 pub mod geo;
 pub mod object;
 pub mod s2cell;

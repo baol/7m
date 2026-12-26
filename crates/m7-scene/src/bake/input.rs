@@ -2,6 +2,7 @@
 //! geometry), the terrain and surface models (the national lidar: geographic GeoTIFF tiles,
 //! resampled onto the scene's 2 m grid) and the reference orthophoto tiles (JPEG).
 
+use super::map_file;
 use crate::geo::{utm_to_latlon, LocalFrame};
 use crate::mosaic::Mosaic;
 use crate::tiff;
@@ -298,14 +299,14 @@ pub fn read_osm(dir: &Path, frame: &LocalFrame) -> Result<Vec<Way>, String> {
     Ok(read_osm_all(dir, frame)?.0)
 }
 
-/// The elements of one of the map's files, by the map's own reader (`m7_osm`).
-fn read_elements(p: &Path, water: bool) -> Result<Vec<m7_osm::Element>, String> {
+/// The elements of one of the map's files, read by `map_file`.
+fn read_elements(p: &Path, water: bool) -> Result<Vec<map_file::Element>, String> {
     let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
-    m7_osm::elements_of(&v, water).map_err(|e| format!("{}: {e}", p.display()))
+    map_file::elements_of(&v, water).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-fn local(pts: &[m7_osm::Point], frame: &LocalFrame) -> Vec<[f64; 2]> {
+fn local(pts: &[map_file::Point], frame: &LocalFrame) -> Vec<[f64; 2]> {
     pts.iter().map(|p| p.latlon()).map(|[lat, lon]| frame.latlon_to_local(lat, lon)).collect()
 }
 
@@ -315,9 +316,9 @@ fn read_osm_file(p: &Path, frame: &LocalFrame) -> Result<(Vec<Way>, Vec<Node>), 
     for e in read_elements(p, false)? {
         let pts = local(&e.lines[0].pts, frame);
         match e.shape {
-            m7_osm::Shape::Node => nodes.push(Node { id: e.id, tags: e.tags, p: pts[0] }),
-            m7_osm::Shape::Way => ways.push(Way { id: e.id, tags: e.tags, pts }),
-            m7_osm::Shape::Relation => {}
+            map_file::Shape::Node => nodes.push(Node { id: e.id, tags: e.tags, p: pts[0] }),
+            map_file::Shape::Way => ways.push(Way { id: e.id, tags: e.tags, pts }),
+            map_file::Shape::Relation => {}
         }
     }
     Ok((ways, nodes))
@@ -376,9 +377,9 @@ pub fn read_water(dir: &Path, frame: &LocalFrame) -> Result<Vec<WaterArea>, Stri
         }
         let lines = |inner: bool| e.lines.iter().filter(|l| (l.role == "inner") == inner).map(|l| local(&l.pts, frame)).collect::<Vec<_>>();
         let (outer, inner, rel) = match e.shape {
-            m7_osm::Shape::Way => (join_rings(lines(false).into_iter().filter(|l| l.len() >= 4).collect()), Vec::new(), false),
-            m7_osm::Shape::Relation => (join_rings(lines(false)), join_rings(lines(true)), true),
-            m7_osm::Shape::Node => continue,
+            map_file::Shape::Way => (join_rings(lines(false).into_iter().filter(|l| l.len() >= 4).collect()), Vec::new(), false),
+            map_file::Shape::Relation => (join_rings(lines(false)), join_rings(lines(true)), true),
+            map_file::Shape::Node => continue,
         };
         if !outer.is_empty() {
             out.push((rel, WaterArea { id: e.id, name: tag("name"), kind: tag("water"), outer, inner }));

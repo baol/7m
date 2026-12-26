@@ -19,6 +19,7 @@ pub mod input;
 pub mod junction;
 pub mod landmarks;
 pub mod line;
+mod map_file;
 pub mod measure;
 pub mod network;
 pub mod ocache;
