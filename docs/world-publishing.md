@@ -255,6 +255,11 @@ go by its Cache-Control; a browser (the web build) would. To check still:
 `Access-Control-Allow-Origin: *` on a request from another origin, and anonymous listing
 refused.
 
+To look at what the bucket holds: `python3 tools/r2-browser.py`, then
+`http://127.0.0.1:8767`. It lists the folders and files with their sizes and dates, and
+changes nothing. Listing needs a sign-in, which stays in Cloudflare's `cf` tool
+(`cf auth login`); the script holds no key.
+
 ### 2.6 Scene bricks, `v11/`
 
 The scene bricks (design note `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`) are in

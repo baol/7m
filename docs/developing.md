@@ -307,6 +307,8 @@ colour where they are in the cloud and in another where they are on this machine
   keys file on the uploading machine (`M7_WORLD_KEYS`, mode 600, never in git);
   `tools/test-publish-world.sh` (needs the built `7m`) runs the script against a local
   stand-in for the S3 API (`tools/s3-stand-in.py`).
+  `python3 tools/r2-browser.py` shows what the bucket holds, folder by folder, at
+  `http://127.0.0.1:8767`: read only, through Cloudflare's `cf` tool, which has to be signed in.
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`,
