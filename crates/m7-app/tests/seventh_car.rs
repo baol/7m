@@ -86,7 +86,7 @@ fn a_seventh_car_is_listed_and_driven() {
 fn a_seventh_car_is_drawn() {
     let home = Home::new("draw", "camoscio", "il Camoscio");
     let to = home.0.join("prova.png");
-    let out = home.run(&["--car", "prova", "--frames", "200", "--size", "800x450", "--screenshot", to.to_str().unwrap()]);
+    let out = home.run(&["--car", "prova", "--time", "2026-06-21T10:00", "--frames", "200", "--size", "1600x900", "--screenshot", to.to_str().unwrap()]);
     assert!(out.status.success(), "{}", said(&out));
     assert!(std::fs::metadata(&to).expect("the picture").len() > 10_000);
     if let Ok(keep) = std::env::var("SEVENTH_CAR_PICTURE") {
@@ -140,7 +140,7 @@ fn a_run_goes_on_without_the_cars_left_out() {
 fn a_car_is_drawn_without_the_cars_left_out() {
     let home = with_two_out("drawn");
     let to = home.0.join("piera.png");
-    let out = home.run(&["--car", "piera", "--frames", "200", "--size", "800x450", "--screenshot", to.to_str().unwrap()]);
+    let out = home.run(&["--car", "piera", "--time", "2026-06-21T10:00", "--frames", "200", "--size", "1600x900", "--screenshot", to.to_str().unwrap()]);
     assert!(out.status.success(), "{}", said(&out));
     assert!(std::fs::metadata(&to).expect("the picture").len() > 10_000);
     if let Ok(keep) = std::env::var("CARS_OUT_PICTURE") {

@@ -367,14 +367,14 @@ Points that hold the design together:
 - **Every run draws the cars from their files.** `models` reads the game's own files once
   at the start (and a folder's over them, `--models DIR` or `M7_MODELS`, to try a model),
   checks each against the contract and the kind's `VehicleSpec`, and keeps them for the run;
-  a file that is refused stops the run, and nothing is built in code in its place. `vehicles::assemble`, behind `build`
+  a file of that folder that is refused stops the run, a car or a parked vehicle whose own file is refused is left
+  out of it, and nothing is built in code in its place. `vehicles::assemble`, behind `build`
   and `build_body`, asks it first, so those who draw parked vehicles do not know where one
   came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
   the parked one, whose wheels are then checked against the car's physics.
-- **The cars' model files are assets of the game.** Each driven car's is in its folder,
-  `assets/cars/<key>/<key>.glb`, read with it at the start; `assets/models/` has one for every kind that
-  is no car, compiled in by `model_files` on every platform. All are in git, listed in `packaging/models.txt`.
+- **The cars' model files are assets of the game.** Each car's, and each vehicle's that is only parked, is in its
+  folder, `assets/cars/<key>/<key>.glb`, read with it at the start. All are in git, listed in `packaging/models.txt`.
   Every run hands their bytes to the same reader as a folder's (`models::registry`),
   in the browser too, where there are no folders and no threads and they are read one after
   another. They are built from the cars' sources in `models/` by `models/build.sh`, and each
@@ -384,7 +384,7 @@ Points that hold the design together:
 - **The Blender cars' sources stand beside the game.** `models/` holds the scripts that build the
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The
-  game does not read the folder: `models/build.sh` puts what it reads into `assets/models/`,
+  game does not read the folder: `models/build.sh` puts what it reads into the cars' folders in `assets/cars/`,
   the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
@@ -409,7 +409,7 @@ Points that hold the design together:
   pieces and the least and most of each measure. `figure` reads any file of `people/` against
   it and knows none by name, nor any car; a test reads the two sources for such names, and
   `figure` for a place or an angle written as a number. The figures' files are compiled in by
-  `model_files` beside the cars' and come in by the same path (`models::registry`), a folder's
+  `model_files` and come in by the same path as the cars' (`models::registry`), a folder's
   over the game's by name.
   Where one sits, rests its feet and holds the wheel is in the car's file, as nodes without
   faces whose names the same table gives: `model_car` keeps them (`DrivenCar::markers`), and
