@@ -201,6 +201,11 @@ pub struct LeafAxle {
     /// regularisation speed [m/s].
     pub interleaf_friction: f64,
     pub friction_v0: f64,
+    /// Moment with which the axle's two leaves resist its tilt against the frame by their own
+    /// twist, clamped flat to the axle and held level at their eyes [Nm/rad], beside what their
+    /// rates give over their distance. Zero, or left out: the leaves twist freely.
+    #[serde(default, skip_serializing_if = "crate::car_file::is_zero")]
+    pub leaf_twist: f64,
     /// Damper: lower mount on the axle and top frame node (base name).
     pub damper_body: Vector3<f64>,
     pub damper_node: String,
@@ -1361,13 +1366,17 @@ impl Axle {
         }
     }
 
-    /// An anti-roll coupling the kind has of its own (a transverse leaf on two mounts): the
+    /// An anti-roll coupling the kind has of its own (a transverse leaf on two mounts, or the
+    /// twist of longitudinal leaves, as a pair of forces at their seats): the
     /// points on the left and right assemblies whose vertical travel difference it acts on
     /// (design positions, chassis frame) and its rate [N/m]. None: the axle's bar, if any,
     /// acts on the wheel centres at `CarParams::arb`.
     pub(crate) fn own_anti_roll(&self) -> Option<([Vector3<f64>; 2], f64)> {
         match &self.suspension {
             Suspension::TransverseLeaf(tl) => Some(([mirror(tl.lower_joint, false), tl.lower_joint], tl.leaf_coupling)),
+            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) if la.leaf_twist != 0.0 => {
+                Some(([mirror(la.seat, false), la.seat], la.leaf_twist / (2.0 * la.seat.z).powi(2)))
+            }
             _ => None,
         }
     }
@@ -1391,6 +1400,10 @@ impl Axle {
                 side_name(&tl.rail_node, true),
                 side_name(&tl.rail_node, false),
             ]),
+            // The leaves' twist is reacted where they are held.
+            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) if la.leaf_twist != 0.0 => {
+                lower(&la.eye_node, &la.shackle_node)
+            }
             // The twist beam's torsion is internal to the axle (see `crate::twist`).
             Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
             // No rear bar on the four-link axle as built (a bar would need its own mounts).

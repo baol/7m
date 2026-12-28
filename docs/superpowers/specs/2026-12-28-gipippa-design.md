@@ -159,7 +159,7 @@ Stage 4 uses the roof states and the upper contact box that the cars' model file
 | Test | Against |
 |---|---|
 | Corner weights, ride height, clearance | the figures above |
-| Turning circle | 10.9 m, within 5 %. It needs the outer wheel at about 26° (derived): the arms' angle is chosen from period parts and flagged, and a miss is reported |
+| Turning circle | 10.9 m, within 5 %. With true rolling geometry it would be about 11.6 m, so the wheels must turn nearly alike (derived): the arms are taken as straight and flagged. Driven: 11.2 to 11.3 m to the tyre's outside |
 | Steered axle: lock left and right, caster and camber with lock, steer with one wheel up 100 mm | geometry worked out by hand |
 | Low range: wheel torque in first | the low range's ratio times high range's, less its loss |
 | Crawl at idle in first, low | about 2.7 km/h (derived), clutch closed |

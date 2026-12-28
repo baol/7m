@@ -200,7 +200,7 @@ fn is_half(v: &f64) -> bool {
 }
 
 /// (Minus zero is written out: it is another number to the bit.)
-fn is_zero(v: &f64) -> bool {
+pub(crate) fn is_zero(v: &f64) -> bool {
     v.to_bits() == 0
 }
 

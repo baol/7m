@@ -940,7 +940,10 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   on the dampers (in heave); their rates are the parts' own, kept, so at the wheel the
   rubber is about 20 % stiffer than on the damper and the droop limit about 5 % softer.
   The droop limit's load goes to the leaf's eye and shackle hangers rather than to the
-  damper tops, a stand-in for the dampers' full extension. The roll centre is at the hangers' mean height. The final drive
+  damper tops, a stand-in for the dampers' full extension. The roll centre is at the hangers' mean height. When the axle
+  tilts, its leaves twist, clamped to it and held level at their eyes: `leaf_twist` is that moment per radian, a pair of
+  forces at the seats reacted at the hangers. Limit: a car whose file does not give it has leaves that twist freely, so it
+  leans more than it would; il Camoscio's rear axle is one. The final drive
   sits in the axle (`DiffMount::Axle`), its offset to one side only in the axle's CG.
 - **Steered leaf-sprung rigid axle (×1)** (`knuckle`): the axle above, with a knuckle at each end that turns about an
   inclined pin fixed in the axle. The steering is solved from lengths: the box places the drop arm's ball, the

@@ -27,6 +27,7 @@
 - For developers: a car's file can give the car a steered live axle on leaf springs (`SteeredLeafAxle`: knuckles on
   inclined pins, track rod, drag link and steering box), a transfer case with a low range (`low_range`) and power-assisted
   steering (`assist`). No car of the game has them yet; the lever's third place has no key yet.
+  A leaf axle's leaves can resist its tilt by their own twist (`leaf_twist`).
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
