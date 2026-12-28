@@ -17,34 +17,34 @@ type Row = (&'static str, &'static str, [u64; 2]);
 /// Recorded from a macOS build on Apple silicon. A row of zeros is one to be recorded.
 #[rustfmt::skip]
 const RECORDED: [Row; 28] = [
-    ("scheggia", "at rest", [0xe917d4a826778e43, 0x37b26dce60859ddf]),
-    ("scheggia", "see-through", [0xf871e6de883eb04e, 0xd67a294a14ac878e]),
-    ("scheggia", "moved", [0x91d1d00c8d4542f2, 0x08c3a05af679e760]),
-    ("camoscio", "at rest", [0xb7bf533f53451982, 0xbe77ae74b544b64f]),
-    ("camoscio", "see-through", [0x66daba12fb70f93d, 0x939ebff6c8b7383d]),
-    ("camoscio", "moved", [0xd409e130a3c49aa0, 0x10afe7bc96a2d541]),
-    ("piera", "at rest", [0x35f06868bb4eb467, 0xcc811d4577e0ed39]),
-    ("piera", "see-through", [0x2e19c6a055d54573, 0xb92191d8e017749b]),
-    ("piera", "moved", [0xede61f281b4ea5a8, 0x5c7f82185cfa4263]),
-    ("piera, roof open", "at rest", [0x8c3f01e8596cdab1, 0xcc811d4577e0ed39]),
-    ("piera, roof open", "see-through", [0x1680068e5d8096b1, 0xb92191d8e017749b]),
-    ("piera, roof open", "moved", [0x42da61eab59725ba, 0x5c7f82185cfa4263]),
-    ("peperina", "at rest", [0x730e5fec66be1137, 0xfbbdeebed936cb6f]),
-    ("peperina", "see-through", [0x1d7f1ff7a6e5a6de, 0x6104792e61ad4adf]),
-    ("peperina", "moved", [0xe077ac6cf545a7c7, 0x64d875b30dc92f07]),
-    ("peperina, road tyres", "at rest", [0x46e2d5d2118d1fed, 0x88baf16f18987a61]),
-    ("peperina, road tyres", "see-through", [0xe45a9bd29904201a, 0xb1fa435d4b0bfad0]),
-    ("peperina, road tyres", "moved", [0x620ea94d1677f6f3, 0x1af60ae03663c10e]),
-    ("paciosa", "at rest", [0x014318ee623bda79, 0xb042a6439638231b]),
-    ("paciosa", "see-through", [0x090001d3c86e7583, 0x6613db886a673ec6]),
-    ("paciosa", "moved", [0x5d5ed7b2e59d9405, 0xb1c0fbf210f9a7be]),
-    ("bus", "at rest", [0xee9b15f3a06bce44, 0x9c3605f47cea2cf3]),
-    ("bus", "see-through", [0x0392316ec3b1ed80, 0x94592253ba5a734e]),
-    ("bus", "moved", [0x2ec985b0e4bf64d3, 0x2247499d4f44c6d7]),
-    ("camoscio", "frame only", [0xa1b3436b02c260e1, 0x939ebff6c8b7383d]),
-    ("piera, roof half-way", "at rest", [0x81630ceca54e9ff4, 0xcc811d4577e0ed39]),
-    ("peperina, engine 1.6f", "moved, 6500 rpm", [0xc4c4f54ef2d95b01, 0xe94a9610b0173e91]),
-    ("paciosa, dark_green", "at rest", [0x5e35a2cbdabca9cc, 0xb042a6439638231b]),
+    ("scheggia", "at rest", [0x9ed6fd69b31785e5, 0x37b26dce60859ddf]),
+    ("scheggia", "see-through", [0xc9101c5a82c61079, 0xd67a294a14ac878e]),
+    ("scheggia", "moved", [0xedf439c259fa34f3, 0x08c3a05af679e760]),
+    ("camoscio", "at rest", [0x1da4423d996b4702, 0xbe77ae74b544b64f]),
+    ("camoscio", "see-through", [0x1cc6c6a8e9346f5a, 0x939ebff6c8b7383d]),
+    ("camoscio", "moved", [0x0734250b057c6afb, 0x10afe7bc96a2d541]),
+    ("piera", "at rest", [0x69c45a8e4fc13d3a, 0xcc811d4577e0ed39]),
+    ("piera", "see-through", [0x08a37c8e8fba6727, 0xb92191d8e017749b]),
+    ("piera", "moved", [0xfe23da6de2e00dd2, 0x5c7f82185cfa4263]),
+    ("piera, roof open", "at rest", [0x7fecdfa22a14c748, 0xcc811d4577e0ed39]),
+    ("piera, roof open", "see-through", [0x2089124d411531d1, 0xb92191d8e017749b]),
+    ("piera, roof open", "moved", [0xc979d2a3e726d7dc, 0x5c7f82185cfa4263]),
+    ("peperina", "at rest", [0x861ba544acbac6b7, 0xfbbdeebed936cb6f]),
+    ("peperina", "see-through", [0x19f65842f7cc22c1, 0x6104792e61ad4adf]),
+    ("peperina", "moved", [0xbca2789fefce00df, 0x64d875b30dc92f07]),
+    ("peperina, road tyres", "at rest", [0xe68e7a2670dffe07, 0x88baf16f18987a61]),
+    ("peperina, road tyres", "see-through", [0xc227be5da7f938a0, 0xb1fa435d4b0bfad0]),
+    ("peperina, road tyres", "moved", [0xc158af2bb57f65d8, 0x1af60ae03663c10e]),
+    ("paciosa", "at rest", [0xff07c6e4abde61f9, 0xb042a6439638231b]),
+    ("paciosa", "see-through", [0xa5d68fccdf99a26b, 0x6613db886a673ec6]),
+    ("paciosa", "moved", [0x11ba48b8bfcf6181, 0xb1c0fbf210f9a7be]),
+    ("bus", "at rest", [0x28210699b1ba0ee8, 0x9c3605f47cea2cf3]),
+    ("bus", "see-through", [0xffd78a073272f9c8, 0x94592253ba5a734e]),
+    ("bus", "moved", [0x5b8b0ff36e2343eb, 0x2247499d4f44c6d7]),
+    ("camoscio", "frame only", [0x68699ada2c1227bc, 0x939ebff6c8b7383d]),
+    ("piera, roof half-way", "at rest", [0x932e93860e9b9f49, 0xcc811d4577e0ed39]),
+    ("peperina, engine 1.6f", "moved, 6500 rpm", [0x4a586dc10debc435, 0xe94a9610b0173e91]),
+    ("paciosa, dark_green", "at rest", [0xd62f6827c346cb40, 0xb042a6439638231b]),
 ];
 
 /// The steps the figures are rounded to before they are folded: places [m] and unit vectors,
@@ -62,7 +62,9 @@ const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/car_view/drawn_va
 /// The body of the same rows as a set of triangles (`Triangles`), one line each: how many, and
 /// `WAVES` sums over them. Unlike the digests and `VALUES`, it does not ask which node a
 /// triangle is in: a part that becomes a node of its own changes those and leaves this.
-/// Recorded from main b4247e2d, whose mirrors, plates and wings were in the body's mesh.
+/// Recorded from main b4247e2d, whose mirrors, plates and wings were in the body's mesh; but
+/// for la Peperina on her road tyres, whose body stood 0.056 mm lower there: it was put where
+/// the wheels stood, and is now where her file says.
 /// `M7_RECORD_DRAWN_TRIANGLES=1` writes it.
 const TRIANGLES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
