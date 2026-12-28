@@ -121,6 +121,9 @@ pub struct Telemetry {
     pub rack_torque: f64,
     /// Rack displacement [m] (with steering knuckles: the drop arm's ball along its arc).
     pub rack: f64,
+    /// How far past the knuckles' stops the driver asks the rack to go [m], signed as `rack`: 0
+    /// between the stops and on a car without them. The steering wheel of a real car is stopped there.
+    pub rack_past_stop: f64,
     /// Modal amplitudes (first `n_modes` valid).
     pub modal: [f64; MAX_FLEX],
     pub n_modes: usize,
@@ -1689,7 +1692,8 @@ impl Model {
             t.yaw_rate = om.y;
             t.wheels = wt;
             t.rack_torque = p.steering.felt_torque(rack_force * p.steering.rack_per_rad);
-            t.rack = x[RACK];
+            t.rack = knuckles[0].map_or(x[RACK], |n| n.way);
+            t.rack_past_stop = x[RACK] - t.rack;
             t.n_modes = self.flex.n_modes;
             let mut twist = 0.0;
             for m in 0..MAX_FLEX {
@@ -2170,7 +2174,7 @@ impl Car {
             let axis = match &knuckles[0] {
                 None => k.rot * wheels[1].axis,
                 Some(n) => {
-                    let m = n.motion(&k, ppos[n.pickup], Vector3::zeros(), (rack, 0.0)).expect("the steering's rods reach at full lock");
+                    let m = n.motion(&k, ppos[n.pickup], Vector3::zeros(), (rack, 0.0)).unwrap_or_else(|| panic!("the steering's rods do not reach at full lock"));
                     m.rot[1] * wheels[1].axis
                 }
             };
@@ -2305,7 +2309,7 @@ impl Car {
             soil_rut: [0.0; 4],
             transfer,
         };
-        assert!(car.steering_reaches(), "the steering's rods do not reach at full lock, both ways, with the wheels on their stops");
+        assert!(car.steering_reaches(), "the steering's rods do not reach at full lock, both ways, over the axle's travel");
         let hold = Controls { brake: 1.0, handbrake: 1.0, ..Default::default() };
         let dt = car.model.p.max_step;
         let n = (car.model.p.settle_time / dt).round() as usize;
@@ -3080,6 +3084,17 @@ impl Car {
         }
     }
 
+    /// What part of its torque the clutch can pass now with the pedal at `pedal` (0 up, 1 down):
+    /// none in neutral, while a gear changes, and while an automatic clutch is open.
+    pub fn clutch_passes(&self, pedal: f64) -> f64 {
+        let (dl, gb) = (&self.model.p.driveline, &self.gearbox);
+        let Some(ratio) = self.engine_ratio(gb.gear) else { return 0.0 };
+        let dw = self.model.driven_wheels;
+        let w_in = ratio * 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let auto = if dl.auto_clutch { auto_clutch_fraction(dl, self.x[ENG], w_in, gb.clutch_locked) } else { 1.0 };
+        auto * (1.0 - pedal).clamp(0.0, 1.0) * gb.clutch_factor()
+    }
+
     /// Whether the transfer has a low range.
     pub fn has_low_range(&self) -> bool {
         self.model.p.drive.transfer.as_ref().is_some_and(|t| t.low_range.is_some())
@@ -3096,7 +3111,8 @@ impl Car {
     /// Wheel poses (chassis frame, undeformed frame) at wheel travels `s` (FL, FR, RL, RR;
     /// a beam axle's two wheels together) and rack displacement `rack`, as the kinematics
     /// give them: origin at the wheel centre, axes as in `wheel_pose` without spin. None
-    /// where a linkage has no pose (geometry curves, roll centres).
+    /// where a linkage has no pose (geometry curves, roll centres). A stop on the steering
+    /// knuckles holds the rack short of `rack`.
     pub fn wheel_poses_at(&self, s: [f64; 4], rack: f64) -> Option<[Isometry3<f64>; 4]> {
         let m = &self.model;
         let mut ppos = [Vector3::zeros(); MAX_PICKUPS];

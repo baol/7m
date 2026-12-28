@@ -179,9 +179,17 @@ fn the_front_leaf_is_the_rear_one_turned_round() {
     assert!((f + r).abs() < 1e-6 && f.abs() > 1e-3, "{f} {r}");
 }
 
+/// The test car with stops on its knuckles.
+fn with_stop(stop: Option<f64>) -> CarFile {
+    let mut f = file();
+    let Suspension::SteeredLeafAxle(s) = &mut f.physics.front.suspension else { panic!() };
+    s.knuckles.stop_deg = stop;
+    f
+}
+
 /// The car's parameters without anything that takes energy out, as far as the model allows.
-fn conservative(rack: f64) -> Car {
-    let mut p = file().params();
+fn conservative(rack: f64, stop: Option<f64>) -> Car {
+    let mut p = with_stop(stop).params();
     p.n_flex = 0;
     p.settle_time = 0.5;
     for c in [&mut p.front_coilover, &mut p.rear_coilover] {
@@ -195,6 +203,8 @@ fn conservative(rack: f64) -> Car {
     p.driveline.spin_loss = 0.0;
     p.aero.cda = 0.0;
     p.steering.rack_travel = rack;
+    // (the telemetry's torque is then all of the road's)
+    p.steering.assist = None;
     let mut car = Car::new(p);
     car.shift_neutral();
     car.set_pose(Vector3::new(0.0, 30.0, 0.0), UnitQuaternion::identity());
@@ -208,7 +218,7 @@ fn conservative(rack: f64) -> Car {
 fn energy_is_conserved_with_the_steering_held() {
     for steer in [0.0, 0.5] {
         for spin in [0.0, 40.0] {
-            let mut car = conservative(0.0742845);
+            let mut car = conservative(0.0742845, None);
             let c = Controls { steer, ..Default::default() };
             // The steering reaches its place (its lag is 30 ms), then the wheels are spun up.
             for _ in 0..600 {
@@ -357,6 +367,7 @@ fn the_file_says_the_axle_and_the_low_range() {
         ("box_node: \"SB_l\"", "box_node: \"SB\"", "box_node"),
         ("drop_arm_axis: (0.0, 1.0, 0.0)", "drop_arm_axis: (0.0, 0.0, 0.0)", "drop_arm_axis"),
         ("upper_joint: (1.1744388451101, 0.46,", "upper_joint: (1.1744388451101, 0.14,", "the upper one above"),
+        ("drop_arm_axis: (0.0, 1.0, 0.0),", "drop_arm_axis: (0.0, 1.0, 0.0), stop_deg: 0.0,", "stop_deg"),
         ("efficiency: 0.97", "efficiency: 1.97", "low_range"),
         ("full_at: 6.0", "full_at: 0.0", "assist"),
         ("knuckles: (", "knuckels: (", "knuckels"),
@@ -552,7 +563,7 @@ fn the_steering_torque_is_the_tyres_work() {
     }
 }
 
-/// There is no stop on the knuckles themselves: the lock with the axle hanging 100 mm, where the drag
+/// Without stops on the knuckles (`stop_deg`): the lock with the axle hanging 100 mm, where the drag
 /// link's length adds to it to the left and takes from it to the right. A figure to know, not one to
 /// match.
 #[test]
@@ -610,4 +621,174 @@ fn a_mirrored_steering_steers_mirrored() {
             assert!((x.0 + y.0).abs() < 1e-6 && (x.1 + y.1).abs() < 1e-6, "{x:?} {y:?}");
         }
     }
+}
+
+/// With stops on the knuckles and a drop arm that goes further, the lock is the stop's wherever the axle
+/// is: the wheel that meets it is at that angle from the axle, the other within it.
+#[test]
+fn a_stop_is_the_lock_wherever_the_axle_is() {
+    // (The drop arm's shaft pointing up, then down: the same steering, its positive way the other way. And
+    // the pins leant by the caster's adjustment.)
+    for (up, caster) in [(1.0, 0.0), (-1.0, 0.0), (1.0, 3.0)] {
+        a_stop_is_the_lock(up, caster);
+    }
+}
+
+fn a_stop_is_the_lock(up: f64, caster: f64) {
+    let build = |stop: Option<f64>| {
+        let mut p = with_stop(stop).params();
+        p.steering.rack_travel = 0.11;
+        p.front.caster_adjust_deg = caster;
+        if let Suspension::SteeredLeafAxle(s) = &mut p.front.suspension {
+            s.knuckles.drop_arm_axis *= up;
+        }
+        Car::new(p)
+    };
+    let (car, free) = (build(Some(30.0)), build(None));
+    // (It is the right-hand wheel's at the positive way: the outer one, short of its stop, with the shaft down.)
+    assert!((up < 0.0 || (car.info().full_lock_deg.abs() - 30.0).abs() < 1e-6) && free.info().full_lock_deg.abs() > 35.0);
+    // Each axle's place: level, hanging, up, and tilted both ways.
+    for s in [[0.0, 0.0], [-0.1, -0.1], [0.08, 0.08], [0.08, -0.1], [-0.1, 0.08]] {
+        let s = [s[0], s[1], 0.0, 0.0];
+        for way in [0.11, -0.11] {
+            // The axle's own turn, from the same axle without knuckles.
+            let mut plain = file().params();
+            plain.front.suspension = Suspension::LeafAxle(steered(&plain).axle.clone());
+            plain.front.caster_adjust_deg = caster;
+            let axle = Car::new(plain).wheel_poses_at(s, 0.0).expect("pose")[1].rotation;
+            let lock = |c: &Car| {
+                let w = c.wheel_poses_at(s, way).expect("pose");
+                [0, 1].map(|i| angles(&Isometry3::from_parts(Vector3::zeros().into(), axle.inverse() * w[i].rotation)).0)
+            };
+            let (with, without) = (lock(&car), lock(&free));
+            println!("travel {:?} mm, way {way:+}: {with:.2?} deg with stops, {without:.2?} without", [1e3 * s[0], 1e3 * s[1]]);
+            assert!((with[0].abs().max(with[1].abs()) - 30.0).abs() < 1e-6, "{with:?}");
+            assert!(with[0] * -way * up > 0.0 && with[1] * -way * up > 0.0);
+        }
+        // Between the stops nothing is different.
+        let (a, b) = (car.wheel_poses_at(s, 0.03).unwrap(), free.wheel_poses_at(s, 0.03).unwrap());
+        assert_eq!(a, b);
+    }
+}
+
+/// A stop past the angle where the drag link and the knuckle's arm come into line: the car is refused, not
+/// put there.
+#[test]
+fn a_stop_beyond_the_rods_dead_centre_is_refused() {
+    let mut f = with_stop(Some(58.0));
+    f.physics.steering.rack_travel = 0.11;
+    let Suspension::SteeredLeafAxle(s) = &mut f.physics.front.suspension else { panic!() };
+    s.knuckles.drag_link_ball = Vector3::new(1.30, 0.37, 0.72);
+    let e = f.try_building("x").unwrap_err().to_string();
+    assert!(e.contains("do not reach"), "{e}");
+}
+
+/// Energy with the knuckles held on their stops: what the car gains or loses is the work of the hands,
+/// which hold the drop arm against the road as the axle's motion moves it.
+#[test]
+fn energy_on_the_stop_is_the_hands_work() {
+    for steer in [1.0, -1.0] {
+        for spin in [0.0, 40.0] {
+            let mut car = conservative(0.11, Some(28.0));
+            let c = Controls { steer, ..Default::default() };
+            for _ in 0..600 {
+                car.step(DT, &c);
+            }
+            car.set_pose(Vector3::new(0.0, 60.0, 0.0), UnitQuaternion::identity());
+            car.set_motion(Vector3::new(spin * 0.367, 0.0, 0.0), Vector3::new(0.8, 0.3, 0.5));
+            // (the telemetry is of the start of each step)
+            let per_rad = car.params().steering.rack_per_rad;
+            let e = |c: &Car| c.energy() + c.stored_energy();
+            let e0 = e(&car);
+            car.step(DT, &c);
+            let mut last = (car.telemetry().rack, car.telemetry().rack_torque / per_rad);
+            let (mut work, mut worst, mut swing, mut ways) = (0.0, 0.0f64, 0.0f64, (f64::MAX, f64::MIN));
+            let mut light = 0;
+            for _ in 0..1500 {
+                let before = e(&car);
+                car.step(DT, &c);
+                let t = car.telemetry();
+                assert!(t.rack_past_stop * steer > 0.0, "not on the stop");
+                let now = (t.rack, t.rack_torque / per_rad);
+                // The hands' force is what balances the road's.
+                work -= 0.5 * (now.1 + last.1) * (now.0 - last.0);
+                last = now;
+                light += usize::from(now.1 == 0.0);
+                ways = (ways.0.min(t.rack), ways.1.max(t.rack));
+                worst = worst.max((before - e0 - work).abs());
+                swing = swing.max(car.stored_energy());
+            }
+            assert_eq!(car.fault(), None);
+            println!(
+                "steer {steer:+}, wheels at {spin} rad/s: ball between {:.1} and {:.1} mm, hands' work {work:.3} J, light for {light} of 1500 ms, off by {worst:.4} J of {swing:.0}",
+                1e3 * ways.0,
+                1e3 * ways.1
+            );
+            assert!(ways.1 - ways.0 > 1e-3, "the axle did not move the ball");
+            assert!(worst < 7e-4 * swing, "{worst} of {swing}");
+        }
+    }
+}
+
+/// Driven past its stop the car turns as at the stop and stays free of faults; the hands hold
+/// what the road asks and no more, light when a slide pushes the wheels onto the stop; and turned back,
+/// the wheels leave it.
+#[test]
+fn on_the_stop_the_hands_hold_what_the_road_asks() {
+    let mut f = with_stop(Some(28.0));
+    f.physics.steering.assist = None;
+    let run = |travel: f64, v: f64| {
+        let mut p = f.params();
+        p.steering.rack_travel = travel;
+        let mut car = Car::new(p);
+        car.shift_neutral();
+        car.set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
+        for _ in 0..1500 {
+            car.step(DT, &Controls { steer: 1.0, ..Default::default() });
+        }
+        assert_eq!(car.fault(), None);
+        car
+    };
+    // The ball's way at the stop, level: a drop arm that goes just there, and one that goes further.
+    let stop = {
+        let mut p = f.params();
+        p.steering.rack_travel = 0.11;
+        let mut car = Car::new(p);
+        for _ in 0..500 {
+            car.step(DT, &Controls { steer: 1.0, brake: 1.0, ..Default::default() });
+        }
+        car.telemetry().rack
+    };
+    let (just, past) = (run(stop, 6.0), run(0.11, 6.0));
+    let (a, b) = (just.telemetry(), past.telemetry());
+    println!("ahead: torque {:.2} Nm at the stop ({:.2} mm), {:.2} asked past it ({:.2} mm and {:.2} past)", a.rack_torque, 1e3 * a.rack, b.rack_torque, 1e3 * b.rack, 1e3 * b.rack_past_stop);
+    assert!(b.rack_past_stop > 0.02 && b.rack_torque < -1.0);
+    assert!((a.rack_torque - b.rack_torque).abs() < 0.05 * a.rack_torque.abs() && (a.yaw_rate - b.yaw_rate).abs() < 0.02 * a.yaw_rate.abs());
+    // Sliding sideways faster than the wheels are turned, the road pushes them further over: onto the
+    // stop, which the axle carries. Without a stop the hands would hold them back.
+    let slide = |stop: Option<f64>, travel: f64| {
+        let mut g = with_stop(stop);
+        g.physics.steering.assist = None;
+        g.physics.steering.rack_travel = travel;
+        let mut car = Car::new(g.params());
+        car.shift_neutral();
+        for _ in 0..300 {
+            car.step(DT, &Controls { steer: 1.0, brake: 1.0, ..Default::default() });
+        }
+        car.set_motion(Vector3::new(4.0, 0.0, 7.0), Vector3::zeros());
+        for _ in 0..150 {
+            car.step(DT, &Controls { steer: 1.0, ..Default::default() });
+        }
+        car.telemetry().rack_torque
+    };
+    let (onto, held) = (slide(Some(28.0), 0.11), slide(None, stop));
+    println!("sliding sideways: {onto:.2} Nm on the stop, {held:.2} without one");
+    assert!(onto == 0.0 && held > 1.0, "{onto} {held}");
+    // Turned back to half, they leave the stop.
+    let mut past = past;
+    for _ in 0..300 {
+        past.step(DT, &Controls { steer: 0.3, ..Default::default() });
+    }
+    let t = past.telemetry();
+    assert!(t.rack_past_stop == 0.0 && (t.rack - 0.033).abs() < 1e-3, "{} {}", t.rack, t.rack_past_stop);
 }

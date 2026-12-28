@@ -951,9 +951,15 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   wheel centre's way and the jacking out of the pin's lean. The wheels' loads act on the axle; what is left of them
   about the two pins goes by the track rod to the knuckle with the drag link and by that link to the frame node
   that carries the box, whose drop arm's share is the steering torque.
-  The lock is the drop arm's alone, with no stop on the knuckles themselves: with the axle hanging 100 mm the test car's
-  left lock grows to 38 degrees at the inner wheel. A car whose rods do not reach at full lock, both ways, with its wheels on their
-  stops is refused when it is built.
+  The lock is the drop arm's travel, or a stop between each knuckle and the axle (`stop_deg`, optional). Without one the
+  lock changes with the axle's place: hanging 100 mm, the test car's left lock grows to 38 degrees at the inner wheel. With
+  one, the first knuckle to meet its stop ends the steering at any place of the axle, and the drop arm then moves with the axle.
+  The driver holds the knuckles to the stop with just what the road asks; what the road itself pushes onto it the
+  axle carries, and the hands are light (the least they need: a harder pull only presses the stop). Stop and rods are rigid, so while
+  the road pushes towards the stop that load comes off the hands in one step as the stop is met and back as it is left: up to 17 Nm
+  at the test car's wheel without assistance, sliding sideways at 7 m/s. How far past the stop the steering is asked to go is told (`Telemetry::rack_past_stop`): a real steering
+  wheel ends there. A car whose rods do not reach at full lock, both ways, with its axle on its bump
+  stops and droop limits is refused when it is built.
   Left out: friction in the box, the knuckles' inertia about their pins (so no shimmy) and their weight about them, play, friction and
   stretch in the joints and rods, the drag link's moment about the box's node in the frame's flexing, the shift of the axle's mass centre as they turn, and the half shafts'
   joints as anything but constant-velocity ones.
@@ -1565,7 +1571,7 @@ and covers the rear half shafts' power, which a shaft torque of the wrong sense 
 `tests/data/steered-axle.ron`: lock left and right, camber with lock and the wheel centre's place against the wheel turned about the
 pin by hand; the steer with one wheel raised 100 mm against the drag link's length; the front leaves as the rear
 ones turned round; energy with nothing damped, straight and at half lock, wheels still and spinning; self-centring and the
-assistance; the steering torque against the work of the tyres' forces, coasting, driven and braked; the turning circle
+assistance; the steering torque against the work of the tyres' forces, coasting, driven and braked; the stops on the knuckles, with the hands' work in the energy; the turning circle
 (11.56 m driven, a miss beside the real one's published 10.9); a lock out of the rods' reach refused; the push on the road and the walking speed in low against high; a gear change in low without synchromesh; the
 file's round trip and its faults. The unit tests of `knuckle` hold the knuckles' rates against differences of
 their angles and the linkage's forces to virtual work, and `low_range_reaches_every_part_of_the_driveline` in `car` the

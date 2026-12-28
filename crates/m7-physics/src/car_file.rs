@@ -488,6 +488,9 @@ impl CarFile {
                 if let Some(why) = s.knuckles.fault() {
                     bad.say(None, format!("{end} suspension: knuckles: {why}"));
                 }
+                if end == "rear" && s.knuckles.stop_deg.is_some() {
+                    bad.say(None, "rear suspension: knuckles: stop_deg is for the axle that steers".into());
+                }
             }
         }
         for (place, on) in self.mounts() {
