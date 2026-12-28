@@ -1,4 +1,4 @@
-//! Clumsy-grid sensitivity: one summary line per variant "knob=v,..." (BASE env = common spec).
+//! Clumsy-grid sensitivity: one summary line per variant "knob=v,..." (BASE env = common spec; CAR=<name>: the car).
 #[path = "../tests/common/mod.rs"]
 mod common;
 use common::clumsy::*;

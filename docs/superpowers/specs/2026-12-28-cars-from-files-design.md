@@ -175,6 +175,8 @@ About 1 figure in 8 (466) is long, as `0.6668850000000001` is: the last digit is
   the car and a list of folds, not its shape in every position.
 - **A model of the game's that is refused leaves that vehicle out** of the run, said on the terminal, as a car's does. Before, the
   run stopped. A file of one's own given with `--models` still stops it.
+- **The lot's bill of triangles is printed only with `--models`**, where a model can change it.
+- **A name in `instead` or `car` that no folder has is said** on the terminal, and the vehicle is parked all the same.
 - **`--export-vehicle` is gone.** It wrote the bodies built in code in other colours, and those are now the tests' alone.
 - **The tuning server's texts are general**: the car's engines and tyre sets come with `car_status`, the built-in setups and what
   each is for with `list_setups`.

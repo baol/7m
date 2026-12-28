@@ -1,4 +1,5 @@
-//! Trace one clumsy corner: `ctrace gear kmh g hold fixed(0/1) [spec]` (TRACE=1 implied).
+//! Trace one clumsy corner: `ctrace gear kmh g hold fixed(0/1) [spec]` (TRACE=1 implied; CAR=<name>: the car;
+//! E16=1: on its engine "1.6", for a car that has one).
 #[path = "../tests/common/mod.rs"]
 mod common;
 use common::clumsy::*;

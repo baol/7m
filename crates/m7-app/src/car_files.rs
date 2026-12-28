@@ -124,6 +124,22 @@ struct Run {
     parked: Vec<ParkedFolder>,
 }
 
+impl Run {
+    /// The names in the parked kinds' files that no folder has. (The kind is parked all the same:
+    /// the name is passed over.)
+    fn no_such_names(&self) -> Vec<String> {
+        let (kinds, cars) = (|n: &String| self.parked.iter().any(|p| p.key == *n), |n: &String| self.cars.iter().any(|c| c.key == *n));
+        let mut said = Vec::new();
+        for p in &self.parked {
+            let instead = p.figures.roadside.iter().flat_map(|r| &r.instead).filter(|n| !kinds(n));
+            said.extend(instead.map(|n| format!("cars/{}: instead: no vehicle '{n}' is parked", p.key)));
+            let car = p.figures.car.iter().filter(|n| !cars(n));
+            said.extend(car.map(|n| format!("cars/{}: car: there is no car '{n}'", p.key)));
+        }
+        said
+    }
+}
+
 /// The cars of this run, in their order (`Game::order`), and its parked kinds.
 static RUN: OnceLock<Run> = OnceLock::new();
 
@@ -188,7 +204,12 @@ pub fn keep(read: Read) -> Result<(), String> {
     if read.cars.is_empty() {
         return Err("no car to drive: a car is a folder cars/<key> with a car.ron and a <key>.glb".into());
     }
-    RUN.set(read.kept()).map_err(|_| "the cars are already read".to_string())
+    let run = read.kept();
+    for line in run.no_such_names() {
+        bevy::log::warn!("{line}");
+        eprintln!("7m: {line}");
+    }
+    RUN.set(run).map_err(|_| "the cars are already read".to_string())
 }
 
 fn in_order(cars: &mut [CarFolder]) {
@@ -499,5 +520,28 @@ mod tests {
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(cars.len() == 5 && faults[0].contains("cannot be built"), "{faults:?}");
         let _ = std::fs::remove_dir_all(&own);
+    }
+
+    /// A name that no folder has is said, and the vehicle is parked all the same; a word that no
+    /// file has is refused by that word, `physics` misspelt too.
+    #[test]
+    fn a_wrong_name_in_a_parked_vehicles_file_is_said() {
+        let lepre = std::fs::read_to_string(game().join("lepre").join(NAME)).unwrap();
+        let read = |changed: String| {
+            let mut read = Read::default();
+            read.add(OnlyParked::read("lepre", &changed).map(|o| {
+                let (key, figures) = ("lepre".to_string(), o.parked);
+                Folder::Parked(ParkedFolder { key, figures, car: None, model: None, extra: false, out: AtomicBool::new(false) })
+            }));
+            (read.faults.clone(), read.kept().no_such_names())
+        };
+        let (faults, names) = read(lepre.replacen("\"piera\"", "\"pierra\"", 1));
+        assert!(faults.is_empty(), "{faults:?}");
+        // (Alone here, so la Codamozza is not there either.)
+        assert!(names.len() == 2 && names[1].contains("cars/lepre") && names[1].contains("'pierra'"), "{names:?}");
+        let (faults, _) = read(lepre.replacen("    game: (", "    phisics: (mass: 1.0),\n    game: (", 1));
+        assert!(faults.len() == 1 && faults[0].contains("phisics"), "{faults:?}");
+        // The game's own folders name no one who is not there.
+        assert_eq!(run().no_such_names(), Vec::<String>::new());
     }
 }

@@ -53,12 +53,18 @@ fn said(out: &Output) -> String {
 #[test]
 fn a_seventh_car_is_listed_and_driven() {
     let home = Home::new("drive", "camoscio", "il Camoscio");
+    // (And a vehicle that is only parked, copied: its model's root still has the name it had.)
+    let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/cars/lepre"), home.0.join("cars/coniglio"));
+    std::fs::create_dir_all(&to).unwrap();
+    std::fs::copy(from.join("car.ron"), to.join("car.ron")).unwrap();
+    std::fs::copy(from.join("lepre.glb"), to.join("coniglio.glb")).unwrap();
     let help = said(&home.run(&["--help"]));
     assert!(help.contains("prova"), "{help}");
     let out = home.run(&["--selftest"]);
     let text = said(&out);
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("7 cars"), "{text}");
+    assert!(text.contains("7 cars and 9 parked kinds"), "{text}");
+    assert!(!text.contains("left out"), "{text}");
     let lines = |key: &str, label: &str| -> Vec<String> {
         let of = |l: &&str| l.contains(key) || l.contains(label);
         let untimed = |l: &str| match (l.find(" s simulated in "), l.find("x real time)")) {

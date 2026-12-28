@@ -1,8 +1,6 @@
-//! Car models written as GLB files (`glb`), for Blender: `7m --export-vehicle`,
-//! `--export-car` and `--export-models`. No window.
-//!
-//! A parked vehicle is taken from its builder (`vehicles`). A driven car is its file
-//! (`model_files`), which is written byte for byte.
+//! Car models as scenes to write to GLB files (`glb::write`), for the tests alone: a parked
+//! vehicle from its builder (`vehicles::in_code`), a driven car from its file (`model_files`).
+//! (What `7m --export-car` and `--export-models` write is the game's own file, `model_files`.)
 //!
 //! The files are in the model frame: on the ground (y = 0), metres, in glTF's axes. The
 //! names of nodes, materials and cameras are a contract with whoever edits the files

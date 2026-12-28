@@ -1115,7 +1115,7 @@ each must find. What the models have:
 | `paint` | the body colour. A car with a colour of the palette is painted with that; la Scheggia, which has none, is painted in the colour this material has in its file, and needs it |
 | `paint_070`, ... | a shade of it: the paint times a share, in sRGB. The digits are the share's, with the point after the first: `070` is 0.70, `110` is 1.10, `0925` is 0.925; as many as the share needs, three at least. A share over 1 can pass the range of glTF's colours: the colour written ends at 1 in each channel, and the name keeps the share |
 | `glass` | the glass, in its colour and as clear as a driven car shows it; parked, it is drawn solid. `m7_see_through` on it is its opacity in the see-through body modes |
-| `tyre`, `dark`, `chrome`, `lamp`, `amber`, `red`, `plate`, `white` | the shared colours of `vehicles/in_code.rs` (`ROLE_COLOURS`) |
+| `tyre`, `dark`, `chrome`, `lamp`, `amber`, `red`, `plate`, `white` | the shared colours of `vehicles.rs` (`ROLE_COLOURS`) |
 | `c_RRGGBB` | any other colour, in sRGB (`c_RRGGBBAA` when not opaque: no model has one; a parked vehicle is drawn opaque with it, a driven car refuses it) |
 | `vertex_colours` | triangles whose corners differ in colour, kept as a colour attribute (no model has any now) |
 
@@ -1341,8 +1341,9 @@ than 1,500 triangles as `paciosa`, `berta`, `lepre`, `codamozza` or `camoscio`,
 `vehicles::budget`.
 
 With a car over its budget one more line gives the bill of the lot: the triangles of its
-parked cars with these models and as built in code, beside the room the lot had on `low`
-(23,175 of 400,000 on 19 December 2026, `models::LOT_ROOM`; `WARNING` when they pass it).
+parked cars with these models and with the game's own, beside the room the lot had on `low`
+(18,575 of 400,000 on 25 December 2026, `models::LOT_ROOM`; `WARNING` when they pass it). A run without
+`--models` does not print it.
 
 A `piera` file put in `parked/piera.glb` without its `roof_fabric` is drawn with an open
 roof, and its line says so.
@@ -1531,15 +1532,15 @@ made on.
 ### The model files in the game
 
 The models are built from their sources in `models/`: one file for each car the game drives, in
-its folder (`assets/cars/CAR/CAR.glb`), from which its kind is parked too, and in `assets/models/` a parked
-file for each kind that is no car of the game's (`parked/codamozza.glb`, `parked/lepre.glb`,
-`parked/berta.glb`). All are in git. A car's is read with its folder at the start; the parked ones
-are compiled into the game (`crates/m7-app/src/model_files.rs`). The van's file is still the model built in code, as
-`--export-models` writes it, and a test holds it to a fresh export.
+its folder (`assets/cars/CAR/CAR.glb`), from which its kind is parked too, and one for each vehicle
+that is only parked, in its folder too (`assets/cars/lepre/lepre.glb`). All are in git and read with their
+folders at the start; only the figures in the seats are compiled into the game
+(`crates/m7-app/src/model_files.rs`). The van's file is still the model once built in code
+(`vehicles/in_code.rs`, of the tests), and a test holds it to that.
 
 Every run draws every vehicle from them, on the desktop and in the browser, read and
-checked at the start by the same code as a folder's (`--models DIR`, above); the lines of a
-run that begin `builtin/` are theirs. A parked vehicle from a
+checked at the start by the same code as a folder's (`--models DIR`, above); a run's lines
+name each by its path, and those that begin `builtin/` are the figures'. A parked vehicle from a
 file has the variant the file was written with, in every paint (above): every parked Piera
 has the same roof, every Peperina the same livery. The run's first lines say what each file
 gave and where a parked car is not the size of its kind's figures or over its budget.

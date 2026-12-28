@@ -150,7 +150,8 @@ fn names() -> BTreeSet<String> {
         let Ok(text) = std::fs::read_to_string(folder.join("car.ron")) else {
             continue;
         };
-        names.insert(folder.file_name().unwrap().to_string_lossy().to_lowercase());
+        // (A name in two words, big-truck, is found where they stand side by side.)
+        names.insert(words(&folder.file_name().unwrap().to_string_lossy()).join(" "));
         let label = text.lines().find_map(|l| l.strip_prefix("        label: \"")).expect("a label");
         let label = label.split('"').next().unwrap();
         names.insert(label.split_whitespace().last().unwrap().to_lowercase());
@@ -171,7 +172,8 @@ fn sources(folder: &Path, out: &mut Vec<PathBuf>) {
 
 fn found(file: &str, code: &str, names: &BTreeSet<String>) -> Vec<String> {
     let of = |(n, line): (usize, &str)| {
-        let named = words(line).into_iter().find(|w| names.contains(w))?;
+        let line_words = format!(" {} ", words(line).join(" "));
+        let named = names.iter().find(|n| line_words.contains(&format!(" {n} ")))?;
         Some(format!("{file}:{}: \"{named}\" in: {}", n + 1, line.trim()))
     };
     code.lines().enumerate().filter_map(of).collect()
@@ -220,7 +222,7 @@ fn no_car_is_named_in_the_games_code() {
 /// What the test above rests on: names are seen in code and in strings, not in comments and tests.
 #[test]
 fn a_name_is_found_where_it_counts() {
-    let names = BTreeSet::from(["zanzara".to_string()]);
+    let names = BTreeSet::from(["zanzara", "big truck"].map(String::from));
     let src = r##"
 // zanzara
 fn a<'a>(x: &'a str) -> char { /* zanzara /* deep */ zanzara */ '"' }
@@ -232,9 +234,12 @@ fn b() { f("// --car zanzara", r#"a "zanzara""#); }
 mod tests { fn c() { CarKind::Zanzara; "}"; } }
 #[cfg(test)] fn e() -> Result<(A, B), C> { CarKind::Zanzara }
 fn d() { CarKind::Zanzara.x(zanzara_roof, ZANZARA_ROOF, zanzaras) }
+fn g() { "big-truck"; }
+fn h() { CarKind::BigTruck }
+fn i() { "a truck, big" }
 "##;
     let (code, files) = game_code(src);
     assert_eq!(files, ["zanzara_tests", "lab.rs"]);
     let lines: Vec<String> = found("x", &code, &names).iter().map(|f| f.split(':').nth(1).unwrap().into()).collect();
-    assert_eq!(lines, ["7", "11"], "{code}");
+    assert_eq!(lines, ["7", "11", "12", "13"], "{code}");
 }

@@ -538,8 +538,6 @@ fn focus_on_shown(
 }
 
 // ---- Shared colours ------------------------------------------------------------------
-
-// ---- Shared colours ------------------------------------------------------------------
 /// Every parked vehicle's glass, drawn solid.
 pub(crate) const GLASS: [f32; 4] = [0.10, 0.13, 0.17, 1.0];
 const TYRE: [f32; 4] = [0.07, 0.07, 0.08, 1.0];

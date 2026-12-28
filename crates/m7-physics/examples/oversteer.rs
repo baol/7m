@@ -19,7 +19,7 @@ fn main() {
         pad_suite();
         return;
     }
-    let base = car();
+    let base = Car::new(the_car());
     let tl = *base.telemetry();
     let fz: Vec<f64> = tl.wheels.iter().map(|w| w.fz).collect();
     let p = base.params().clone();
@@ -173,7 +173,7 @@ fn inertia(car: &Car) {
 
 // ---------------------------------------------------------------------------------------
 fn get_into(gear: i32, speed: f64) -> Car {
-    let mut car = car();
+    let mut car = Car::new(the_car());
     let mut t = 0.0;
     let mut thr: f64 = 1.0;
     let mut last = -1.0;
@@ -481,7 +481,7 @@ fn pad_suite() {
 
 /// Static alignment at ride height as the model produces it.
 fn alignment() {
-    let car = car();
+    let car = Car::new(the_car());
     let p = car.params();
     println!("=== Static alignment at ride height (settled) ===");
     let names = ["FL", "FR", "RL", "RR"];

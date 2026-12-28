@@ -144,7 +144,7 @@ fn stands_still(name: &str) -> bool {
     matches!(name, "body" | "glass") || name.starts_with("cabin")
 }
 
-/// A parked vehicle's file.
+/// A parked vehicle's file. (`any_root`: the caller says, `models::parked_from`.)
 pub fn parked(kind: VehicleKind) -> Contract {
     Contract {
         root: kind.name(),

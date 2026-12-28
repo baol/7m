@@ -197,6 +197,7 @@ pub struct OnlyParked {
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WholeParked {
     format: u32,
     game: OnlyParked,

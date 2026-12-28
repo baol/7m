@@ -12,7 +12,7 @@ use std::time::Instant;
 
 fn main() {
     let t0 = Instant::now();
-    let car = car();
+    let car = Car::new(the_car());
     let build = t0.elapsed();
     let i = car.info().clone();
 
