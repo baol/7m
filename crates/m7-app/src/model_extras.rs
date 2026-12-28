@@ -465,6 +465,21 @@ mod tests {
         assert!(e.contains("not there"), "{e}");
     }
 
+    /// The 4x4 lever has a lean for each place its car's transfer case has.
+    #[test]
+    fn a_transfer_lever_says_its_places() {
+        let said = |k: CarKind, v: Value| transfer_gate(k, &node("transfer_lever", json!({ GATE: v })));
+        let (two, three) = (json!([-3.5, 0, -10.5, 0]), json!([-3.5, 0, -10.5, 0, 10.5, 0]));
+        let g = said(CarKind::Gipippa, three.clone()).unwrap();
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[2], (10.5f32.to_radians(), 0.0));
+        assert_eq!(said(CarKind::Camoscio, two.clone()).unwrap().len(), 2);
+        for (k, v) in [(CarKind::Gipippa, two), (CarKind::Camoscio, three.clone()), (CarKind::Piera, three)] {
+            let e = said(k, v).unwrap_err();
+            assert!(e.contains("transfer_lever"), "{e}");
+        }
+    }
+
     #[test]
     fn a_rod_says_what_it_is_tied_to() {
         for (name, is) in [
@@ -484,6 +499,15 @@ mod tests {
         };
         let good = json!({ TIED_TO: "axle_rear", TIED_AT: [0.09, 0.0, 0.1], RADIUS: 0.022 });
         let r = said(good.clone(), true).unwrap();
+        assert_eq!(TIES[r.to], "axle_rear");
+        let f = file(
+            vec![
+                node("rod_shaft", json!({ TIED_TO: "axle_front", TIED_AT: [0.09, 0.0, 0.1], RADIUS: 0.022 })),
+                node("axle_front", json!({})),
+            ],
+            json!({}),
+        );
+        assert_eq!(TIES[rod(&f, &f.nodes[0]).unwrap().to], "axle_front");
         assert_eq!(r.body, Vec3::new(0.1, 0.2, 0.3));
         assert_eq!(r.end, Vec3::new(0.1, 0.0, -0.09));
         assert_eq!(r.r, 0.022);

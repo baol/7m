@@ -9,7 +9,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Six cars can be driven:
+Seven cars can be driven:
 
 - **la Scheggia**, the roadster (barchetta; the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -41,6 +41,10 @@ Six cars can be driven:
   hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
   lock. Left-hand drive, the driver over the front wheels. It tops out at about 113 km/h,
   corners at about 0.55 g and rolls about 8 degrees per g (see [The bus](#the-bus)).
+- **la Gipippa** (4x4), the open one: a short, tall, doorless 4x4 of the early 1980s, about 1470 kg with its driver,
+  a 4.2 litre pushrod six, five gears, rear drive with a lever for the front axle and a low range, two live
+  axles on leaf springs, assisted steering, 235/75 R15 off-road tyres. Left-hand drive. It tops out at about
+  147 km/h, corners at about 0.7 g and rolls about 15 degrees per g (see [La Gipippa](#la-gipippa)).
 
 Every car has its driver, who holds the wheel and turns it with you: in overalls and a helmet
 in la Scheggia and la Peperina, in a suit in the others. In the cockpit view you see the arms
@@ -49,9 +53,9 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa` or `bus` (the web build:
+`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `bus` or `gipippa` (the web build:
 `?car=NAME`).
-O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus, and round.
+O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus, la Gipippa, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -388,6 +392,36 @@ and the lowest part, the front axle's lower tube, 0.22 m. Over the lot's speed b
 km/h and with the front wheels up its square 120 mm kerb the self-test records no contact
 under the body.
 
+### La Gipippa
+
+An open 4x4 of the early 1980s: a tub without doors or roof, a flat screen in an upright frame, a hoop behind the seats
+and the spare wheel on the tailgate. The cockpit view is from high up, 1.50 m over the road. Of the instruments
+in front of you only the speedometer works (0 to 160 km/h); the engine's speed is on the HUD. Both floor levers move: the
+long one follows the gearbox, the short one beside it the drive (forwards for the low range, back for four-wheel drive).
+
+**The drive.** She drives her rear wheels. X or J steps the lever through **2WD**, **4WD** and **4WD low** (see
+[The 4x4 lever](#the-4x4-lever)). In 4WD low first gear is 34.7 to 1, against 13.3 in the high range: at idle she walks at
+about 3 km/h, and on dry tarmac grip, not the engine, ends the climb, at about 70 %.
+
+**Driving it.** A big slow engine, soft leaf springs, a high body on a short wheelbase:
+
+- The engine pulls from idle and has given its best by 3200 rpm. Change up early: 0 to 100 km/h takes about 12 s. She is
+  fastest in fourth, about 147 km/h; fifth is a long gear for a quiet cruise, and 142 is all it reaches.
+- It leans about 15 degrees per g, more than any car here. Turn in gently and wait for it to settle.
+- **Lift off with care in a fast bend.** At town speeds it stays on its line. From about 70 km/h, in a bend of half a
+  g, taking your foot off or touching the brake with the wheel held still brings the tail round, and it can spin. Slow
+  down before the bend, and keep a light foot on the throttle through it.
+- The two rigid axles tilt with the ground, so the wheels stay on it where it is rough. A wheel that hangs in the
+  air spins (both differentials are open).
+
+**The Car row** has the lever and **Paint**, any of the palette's sixteen colours (orange unless you choose another).
+The choice is remembered in `car.json`; `--paint dark_green` sets it for one run when la Gipippa is the car driven.
+
+**Setup.** Tyre pressures (1.93 bar; they change how stiff the tyre is as a spring, and nothing else), dampers, brake balance,
+the gears and the final drive (3.31), which moves both axles together. There is no anti-roll bar as she comes. The setup
+**highway** comes with the car: the factory's longer final drive, 2.73, and 2.1 bar, for long roads. The ones you save live in a
+`gipippa` folder inside the setups folder.
+
 ### The 4x4 lever
 
 Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
@@ -399,7 +433,7 @@ touch layer the top line says **4x4 in** or **4x4 out**), and the drawer's car r
 too. Every car change starts with the lever out. On la Scheggia the key does nothing, and
 the lever does not move while the game is paused (la Piera's roof does).
 
-**A car with a low range** has three places on the same control: **2WD**, **4WD**, **4WD low**,
+**A car with a low range** (la Gipippa, who drives her rear wheels in 2WD) has three places on the same control: **2WD**, **4WD**, **4WD low**,
 and round again. The low range gears the engine down before both axles, for pulling away on a
 steep climb and for crawling. It goes in and out only below 5 km/h with the clutch open: stop on the
 brake (the automatic clutch opens by itself), select neutral, or press the clutch pedal of a wheel. Otherwise the step from
@@ -1990,7 +2024,7 @@ Keyboard tab on the iPad).
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the seven cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
 - **Globe**: opens the globe of the world scene (see
@@ -2514,7 +2548,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `bus`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `bus`, `gipippa`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |

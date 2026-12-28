@@ -39,7 +39,7 @@ databases; **derived** = computed from the figures here; **estimate** and **assu
 | Fixed spring eyes, front axle's to rear axle's | 1246 mm apart along the car, both at one height | manual, frame chart |
 | Tyres | off-road tread, 235/75 R15, 367 mm unloaded; with two aboard 1.9 bar, 2.1 bar for long drives above 105 km/h | manual (standard on the better trims, optional on the rest); radius derived |
 | Loaded radius | 350 mm | estimate |
-| Grip and rolling drag of the off-road tread | to be set in stage 3, beside il Camoscio's off-road set | estimate |
+| Grip and rolling drag of the off-road tread | il Camoscio's off-road set, scaled to the size (in the car's file) | estimate |
 | Mass, tank full, nobody aboard | 1391 kg, 48.7 % on the front axle | measured: the US road-safety agency's published data, a 1983 car; what it wore (top, doors) is not stated. Databases say 1180 to 1340 |
 | Mass centre | 0.664 m up | measured, the same car |
 | Moments of inertia, pitch, roll, yaw | 1872, 486, 1986 kg m² | measured, the same car |

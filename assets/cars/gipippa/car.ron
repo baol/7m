@@ -2,8 +2,6 @@
 // each end, a big slow in-line six ahead, a five-speed gearbox, rear drive with the front axle coupled by a lever, and a low
 // range. Front discs, rear drums, a vacuum servo; an assisted steering box with a drop arm and a drag link.
 //
-// Not in the game yet: her model file and her `game:` part are to come.
-//
 // Where the figures come from, by the word beside each:
 // - manual: the factory workshop manual (1984-85), supplied by the owner
 // - measured: the US road-safety agency's published measurements of whole vehicles, its data to November 1998: a 1983 car of
@@ -317,6 +315,7 @@
                     camber_thrust: 0.7, muy_camber: 3.0, rbx1: 13.0, rbx2: 9.0, rcx1: 1.0, rby1: 7.5, rby2: 9.0, rcy1: 1.0,
                     trail0: 0.029, trail_b: 7.0, rolling_resistance: 0.016,
                     carcass_kx: 205435.0, carcass_ky: 49363.0, carcass_dx: 1000.0, carcass_dy: 450.0, v_low: 0.01, width: 0.188, tread_soil: 0.6,
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.4541344667659846)),
                 ),
                 rear: (
                     radius: 0.36675, k_radial: 184537.4, c_radial: 300.0, fz0: 3500.0, // radius: 15 x 25.4 / 2 + 0.75 x 235 mm; 28 psi, 1.93 bar, with two aboard (manual)
@@ -325,6 +324,7 @@
                     camber_thrust: 0.7, muy_camber: 3.0, rbx1: 13.0, rbx2: 9.0, rcx1: 1.0, rby1: 7.5, rby2: 9.0, rcy1: 1.0,
                     trail0: 0.029, trail_b: 7.0, rolling_resistance: 0.016,
                     carcass_kx: 205435.0, carcass_ky: 49363.0, carcass_dx: 1000.0, carcass_dy: 450.0, v_low: 0.01, width: 0.188, tread_soil: 0.6,
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.4541344667659846)),
                 ),
                 rim: (bottoming: 0.15, k: 1000000.0, c: 3000.0, mu: 0.5, max: 40000.0),
             ),
@@ -429,9 +429,29 @@
         // chosen by analogy with the other cars' (assumed: no recording was used and nobody has listened to it yet).
         voice: (orders: (0.62, 0.32, 0.18, 0.0), edge: 1.8, hiss: 0.13, volume: 0.17, pulse: 0.0),
         model: (needs: ["steering_wheel", "needle_speed", "gear_lever", "transfer_lever"]),
-        // Rigid axles have no camber or toe to set at the rear.
-        hidden_rows: ["rear.camber_deg", "rear.toe_in_deg"],
-        // (Its clutch and its softer springs, where the common ranges do not hold them, are in `ranges`.)
+        // Rigid axles: no camber to set, and toe only in front, by the track rod.
+        hidden_rows: ["front.camber_deg", "rear.camber_deg", "rear.toe_in_deg"],
+        // Her tyre pressures (which set the tyres' radial rates and, in her tyres, nothing else).
+        rows: [
+            (
+                sets: TyrePressure(Front),
+                label: "Pressure",
+                min: 0.8,
+                max: 2.6,
+                text: "Inflation pressure (1.93 as the manual gives it with two aboard, 2.1 for long drives above 105 km/h). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the car sits lower on it and rides softer. Grip, cornering stiffness and rolling resistance do not follow it.",
+            ),
+            (
+                sets: TyrePressure(Rear),
+                label: "Pressure",
+                min: 0.8,
+                max: 2.6,
+                text: "Inflation pressure (1.93 as the manual gives it with two aboard, 2.1 for long drives above 105 km/h). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the car sits lower on it and rides softer. Grip, cornering stiffness and rolling resistance do not follow it.",
+            ),
+        ],
+        setups: [
+            // The longer of the factory's two final drives, 2.73, and the pressure it gives for long drives above 105 km/h (manual).
+            (name: "highway", about: "the longer final drive and firmer tyres, for long roads"),
+        ],
         options: [
             (
                 does: Paint,

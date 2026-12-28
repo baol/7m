@@ -1501,6 +1501,75 @@ mod tests {
         assert_eq!(count(&mut app), (4, 0, 2, 0, 1));
     }
 
+    /// The open 4x4: both rigid axles are drawn on their own two wheels' centres and the leaves and shafts tied to each
+    /// follow it, with the body leaning over them, and her short lever stands where the transfer case is.
+    #[test]
+    fn gipippa_drawn_where_physics_says() {
+        use m7_physics::TransferPlace::{High2, High4, Low4};
+        let mut app = app(CarKind::Gipippa);
+        let w = app.world_mut();
+        let mut ends: Vec<usize> = w.query::<&AxleVis>().iter(w).map(|a| a.0).collect();
+        ends.sort();
+        assert_eq!(ends, [0, 1]);
+        // (Two leaves in two halves each and a shaft, on each axle.)
+        let on: Vec<usize> = w.query::<&TiedRod>().iter(w).map(|r| r.on).collect();
+        assert_eq!([0, 1].map(|a| on.iter().filter(|x| **x == a).count()), [5, 5]);
+        let lever = |app: &mut App, place| {
+            crate::transfer_lever::ask(&mut app.world_mut().resource_mut::<SimRes>().0.cars[0], place).unwrap();
+            // (Standing: the low range goes in. The lever takes a few frames of real time to get there.)
+            for _ in 0..60 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                app.update();
+            }
+            let w = app.world_mut();
+            let mut q = w.query::<&GearLeverVis>();
+            let l = q.iter(w).find(|l| l.transfer).expect("the 4x4 lever");
+            let want = l.gate.0[crate::transfer_lever::index(place)];
+            assert!((l.lean - Vec2::new(want.0, want.1)).length() < 0.01, "{place:?}: {:?}, {want:?}", l.lean);
+            l.lean.x
+        };
+        for _ in 0..500 {
+            app.world_mut().resource_mut::<SimRes>().0.tick(&RawInput { brake: 1.0, ..Default::default() });
+        }
+        let (high2, high4, low) = (lever(&mut app, High2), lever(&mut app, High4), lever(&mut app, Low4));
+        assert!(high4 < high2 && high2 < low);
+        lever(&mut app, High2);
+        let mut lean = 0.0f32;
+        for frame in 0..420 {
+            let t = frame as f64 / 60.0;
+            let raw = RawInput {
+                throttle: if t < 5.0 { 0.8 } else { 0.0 },
+                steer: if t > 3.0 { 0.5 } else { 0.0 },
+                direct_steer: true,
+                direct_pedals: true,
+                ..Default::default()
+            };
+            for _ in 0..17 {
+                app.world_mut().resource_mut::<SimRes>().0.tick(&raw);
+            }
+            app.update();
+            let w = app.world_mut();
+            let sim = &w.resource::<SimRes>().0;
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            let wheels: [Vec3; 4] = std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)).translation);
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
+            let mut axles = [Transform::IDENTITY; 2];
+            for (a, t) in w.query::<(&AxleVis, &Transform)>().iter(w) {
+                let (l, r) = (wheels[2 * a.0], wheels[2 * a.0 + 1]);
+                assert!((t.translation - 0.5 * (l + r)).length() < 1e-4, "frame {frame}, axle {}", a.0);
+                assert!((t.rotation * Vec3::Z).dot((r - l).normalize()) > 0.9999);
+                axles[a.0] = *t;
+            }
+            for (r, t) in w.query::<(&TiedRod, &Transform)>().iter(w) {
+                let (from, to) = (chassis.transform_point(r.body), axles[r.on].transform_point(r.axle));
+                let off = (t.translation - from).length().max((t.transform_point(Vec3::Y) - to).length());
+                assert!(off < 1e-3, "frame {frame}: a rod of axle {}, {off} m off", r.on);
+            }
+            lean = lean.max(axles[0].rotation.angle_between(chassis.rotation));
+        }
+        assert!(lean > 0.05, "the body hardly leaned over its front axle ({lean:.3} rad)");
+    }
+
     /// The roadster, drawn from its file, driven off screen (pull away, steer, brake): no physics
     /// faults, and every frame its wheels are drawn where the physics puts them, its front wings
     /// on the front wheels' centres and across their axles, upright on the car, and its body on

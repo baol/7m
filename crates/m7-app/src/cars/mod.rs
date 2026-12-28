@@ -47,13 +47,15 @@ impl CarKind {
     pub const Peperina: CarKind = CarKind(3);
     pub const Paciosa: CarKind = CarKind(4);
     pub const Bus: CarKind = CarKind(5);
-    pub const ALL: [CarKind; 6] = [
+    pub const Gipippa: CarKind = CarKind(6);
+    pub const ALL: [CarKind; 7] = [
         CarKind::Scheggia,
         CarKind::Camoscio,
         CarKind::Piera,
         CarKind::Peperina,
         CarKind::Paciosa,
         CarKind::Bus,
+        CarKind::Gipippa,
     ];
 }
 
