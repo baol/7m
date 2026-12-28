@@ -108,7 +108,8 @@
             suspension: SteeredLeafAxle(
                 axle: (
                     wheel_centre: (1.186, 0.35, 0.7085), // half the wheelbase and the track; the tyre's loaded radius (estimate)
-                    // Leaves over the axle, the fixed eye behind it and the shackle ahead (manual).
+                    // The fixed eye behind the axle and the shackle ahead (manual). The leaves over the axle
+                    // are this made-up car's own; `seat` below the wheel's centre puts them under it.
                     seat: (1.186, 0.405, 0.39),
                     eye_node: "FE",
                     shackle_node: "FS",
@@ -158,8 +159,7 @@
             ),
         ),
         rear: (
-            // The front's leaves turned round, so that a test can lay the two beside each other. (The real car's pass
-            // under the axle and have a rate of their own.)
+            // The front's leaves turned round, so that a test can lay the two beside each other.
             suspension: LeafAxle(
                 wheel_centre: (-1.186, 0.35, 0.7),
                 seat: (-1.186, 0.405, 0.39),

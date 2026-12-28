@@ -388,7 +388,8 @@ know is a fault.
   with `CarFile::of_the_repository(key)`.
   What a car has beyond the usual is said there too: a steered live axle is the front `suspension:
   SteeredLeafAxle(axle: (..), knuckles: (..))`, whose `axle` has a `LeafAxle`'s fields (the fixed eye may be
-  ahead of the axle or behind it); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; power
+  ahead of the axle or behind it) and whose `knuckles` may have a stop (`stop_deg`, the lock; `rack_travel` is then the way to
+  it and the margin the axle's movement needs, for the steering input past the stop does nothing); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; power
   assistance is `assist: (max: .., full_at: ..)` in the `steering`. `crates/m7-physics/tests/data/steered-axle.ron`
   has all three.
 - `game:` (`cars::game::Game`): the rest.
