@@ -1625,6 +1625,7 @@ mod tests {
             top: vec![0.0; 4],
             thick: 0.4,
             kind: wall::RETAINING,
+            behind: None,
         }]));
         assert!(above.grid.is_some());
         static_contacts(&kin, &above, &mut out);
@@ -1636,6 +1637,7 @@ mod tests {
             top: vec![3.0; 4],
             thick: 0.4,
             kind: wall::RETAINING,
+            behind: None,
         }]));
         static_contacts(&kin, &below, &mut out);
         assert!(
@@ -1652,6 +1654,7 @@ mod tests {
             top: vec![1.8; 4],
             thick: 0.35,
             kind: wall::FREE,
+            behind: None,
         }]));
         static_contacts(&kin, &free, &mut out);
         assert!(!out.is_empty());
@@ -1661,6 +1664,7 @@ mod tests {
             top: vec![-1.2; 4],
             thick: 0.35,
             kind: wall::FREE,
+            behind: None,
         }]));
         static_contacts(&kin, &low, &mut out);
         assert!(out.is_empty());
