@@ -32,7 +32,8 @@
 // coefficient, axle weights and the low range's loss in any factory source; the manual was searched whole for the first two.
 //
 // Known misses: 0-60 mph in 12.4 s with a driver's gear changes, against 13.7; the turning circle 3 % wide; the moment of
-// inertia in roll 11 % high.
+// inertia in roll 7 % high. Lifting off in a fast bend swings her tail out (0.5 g at 72 km/h: tests/gipippa.rs); no measured handling was
+// found to hold that to.
 //
 // Metres, kilograms, newtons, seconds unless a line says otherwise. X forward, Y up, Z right, from the ground at
 // mid-wheelbase on the centreline; right-hand points, mirrored for the left.
@@ -46,7 +47,7 @@
             nodes: [
                 // Ladder frame, from the frame chart (manual): its figures where it gives one, the rest measured on its drawing, which is to
                 // one scale across the car and in height, and to another, taken at each end, along it. Rails 0.70 m apart at the front and
-                // 0.91 m from the middle back; their centres 0.42 m up between the axles and 0.55 m over them; the end at 1.846 m.
+                // 0.91 m from the middle back; their centres 0.40 m up between the axles and 0.55 m over them; the end at 1.846 m.
                 ("FB", (1.72, 0.51, 0.35)), // front crossmember
                 // The leaf's eye at the foot of its shackle, ahead of the axle, which is where the leaf is held sideways: the rail's underside there is
                 // 0.47 m up (manual), less its bracket and a shackle of 0.1 m (estimate).
@@ -56,17 +57,18 @@
                 ("FM", (1.12, 0.55, 0.35)), // rail over the front axle
                 ("EM", (0.85, 0.55, 0.35)), // engine mount
                 ("FE", (0.623, 0.285, 0.353)), // front axle's fixed eye, behind the axle: eyes 1.246 m apart, both at one height (manual)
-                ("FR", (0.6, 0.42, 0.35)),
+                ("FR", (0.6, 0.4, 0.35)),
                 ("FC", (0.6, 0.45, 0.0)), // crossmember, takes the front windup row
-                ("GB", (0.05, 0.42, 0.45)), // rail at the gearbox crossmember
+                ("GB", (0.05, 0.4, 0.45)), // rail at the gearbox crossmember
                 ("GC", (0.05, 0.4, 0.0)),
                 ("RE", (-0.623, 0.285, 0.457)), // rear axle's fixed eye, ahead of the axle
-                ("RR", (-0.6, 0.42, 0.457)),
+                ("RR", (-0.6, 0.4, 0.457)),
                 ("RC", (-0.6, 0.45, 0.0)), // crossmember, takes the rear windup row
                 ("RM", (-1.12, 0.55, 0.457)),
                 ("RD", (-0.97, 0.592, 0.37)), // rear damper's top, inside the rail
-                ("RS", (-1.69, 0.33, 0.457)), // the rear leaf's, behind the axle: 0.1 m under the rail's underside at 0.43 m (manual and estimate, as the front's)
+                ("RS", (-1.69, 0.35, 0.457)), // the rear leaf's, behind the axle: 0.1 m under the rail's underside at 0.45 m (manual and estimate, as the front's)
                 ("RB", (-1.846, 0.48, 0.457)), // rear crossmember
+                ("BC", (-1.846, 0.48, 0.0)), // its middle, over the tank
                 // Tub, screen and hoop.
                 ("NT", (1.5, 0.95, 0.45)), // front panel's top
                 ("TF", (0.6, 0.55, 0.68)), // tub's floor, front
@@ -75,13 +77,14 @@
                 ("TS", (-0.25, 0.9, 0.68)), // tub's side
                 ("TR", (-1.5, 0.65, 0.65)), // tub's floor, rear
                 ("TT", (-1.5, 1.0, 0.65)),
+                ("TG", (-1.5, 1.0, 0.0)), // the tailgate's middle, with the spare wheel
                 ("WT", (0.35, 1.7, 0.6)), // screen's top
                 ("HT", (-0.45, 1.75, 0.5)), // hoop's top
             ],
             members: [
                 Pair("FB", "SB", Main), Pair("SB", "FM", Main), Pair("FM", "EM", Main), Pair("EM", "FR", Main),
                 Pair("FR", "GB", Main), Pair("GB", "RR", Main), Pair("RR", "RM", Main), Pair("RM", "RB", Main),
-                Cross("FB", "FB", Main), Cross("SB", "SB", Main), Cross("RB", "RB", Main), Cross("RM", "RM", Main), Cross("EM", "EM", Main),
+                Cross("FB", "FB", Main), Cross("SB", "SB", Main), Pair("RB", "BC", Main), Cross("RM", "RM", Main), Cross("EM", "EM", Main),
                 Pair("FR", "FC", Main), Pair("GB", "GC", Main), Pair("RR", "RC", Main),
                 Pair("FC", "GC", Main), Pair("GC", "RC", Main),
                 Pair("FB", "FS", Main), Pair("SB", "FS", Main), Pair("FR", "FE", Main), Pair("EM", "FE", Main), Pair("GB", "FE", Main), Pair("FC", "FE", Main),
@@ -93,7 +96,7 @@
                 Pair("TF", "CT", Main), Pair("TF", "FR", Main), Pair("TF", "TM", Main), Pair("TM", "GB", Main), Pair("TM", "TS", Main),
                 Pair("CT", "TS", Main), Pair("TS", "TT", Main), Pair("TM", "TR", Main), Pair("TR", "TT", Main), Pair("TR", "RB", Main),
                 Pair("CT", "FR", Main), Pair("TT", "RB", Main), Pair("TM", "RR", Main), Pair("TR", "RM", Main),
-                Cross("CT", "CT", Main), Cross("TF", "TF", Main), Cross("TM", "TM", Main), Cross("TR", "TR", Main), Cross("TT", "TT", Main),
+                Cross("CT", "CT", Main), Cross("TF", "TF", Main), Cross("TM", "TM", Main), Cross("TR", "TR", Main), Pair("TT", "TG", Main),
                 Pair("CT", "WT", Main), Cross("WT", "WT", Main), Pair("TF", "WT", Main),
                 Pair("TS", "HT", Main), Cross("HT", "HT", Main), Pair("TT", "HT", Main),
             ],
@@ -101,7 +104,7 @@
             sections: (
                 steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
                 panel_material: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
-                // The real rail is an open channel about 88 mm deep (chart's drawing); this tube stands for it (estimate). The body's
+                // The real rail is an open channel about 118 mm deep between the axles and 88 at the ends (chart's drawing); this tube stands for it (estimate). The body's
                 // twist that comes out has no measured figure beside it.
                 main_size: 0.05,
                 main_wall: 0.0015,
@@ -132,10 +135,10 @@
                 Both("TR", 14.0, "rear bench"),
                 Both("TT", 6.0, "rear bench"),
                 // Tyre, wheel and carrier, 0.95 m up on the tail.
-                Both("TT", 31.0, "spare wheel and carrier"),
+                At("TG", 31.0, "spare wheel and carrier"),
                 Both("RB", 3.0, "spare wheel and carrier"),
                 // 56 l (manual), 42 kg, and the tank, under the tail.
-                Both("RB", 34.0, "fuel tank, full"),
+                At("BC", 34.0, "fuel tank, full"),
                 Both("RD", 20.0, "fuel tank, full"),
                 Both("RB", 10.0, "rear bumper"),
                 Both("GB", 8.0, "exhaust"),
@@ -147,15 +150,15 @@
                 // The rest of the body, whose stiffness is in the frame above but whose mass is not: the shares nearest to an even
                 // spread over the tub that give the car without its driver the measured mass and centre, and its
                 // moments of inertia as nearly as such an even spread can (calibration): pitch and yaw within 2 %, roll 11 % high.
-                Both("TM", 14.9, "body: tub"),
-                Both("TS", 52.3, "body: tub"),
-                Both("TR", 38.0, "body: tub"),
-                Both("TT", 70.9, "body: tub, tailgate, upper"),
-                Both("CT", 20.9, "body: scuttle"),
-                Both("NT", 11.2, "body: bonnet, wings, front panel"),
-                Both("HT", 43.1, "body: hoop, belts and what stands above the waist"),
-                Both("WT", 16.6, "body: screen and what stands above the waist"),
-                Both("RB", 10.5, "body: tail panel, tow bar"),
+                Both("TM", 13.8, "body: tub"),
+                Both("TS", 49.4, "body: tub"),
+                Both("TR", 40.0, "body: tub"),
+                Both("TT", 71.7, "body: tub, tailgate, upper"),
+                Both("CT", 20.8, "body: scuttle"),
+                Both("NT", 13.0, "body: bonnet, wings, front panel"),
+                Both("HT", 42.6, "body: hoop, belts and what stands above the waist"),
+                Both("WT", 17.1, "body: screen and what stands above the waist"),
+                Both("RB", 10.3, "body: tail panel, tow bar"),
                 Driver,
             ],
             // Driver (75 kg) on the left: on the tub's floor under the seat and on its side at the waist, so that the mass centre is
@@ -187,15 +190,16 @@
                     leaf_rate: 25218.0, // 144 lb/in (forum: one owner's calculation from the leaves; weak)
                     interleaf_friction: 0.08, // assumed, as il Camoscio's
                     friction_v0: 0.01,
-                    // The leaves' own twist, at both ends of both, worked out (estimate, taken before she was driven with it): 2220, between
-                    // 1080 and 3910. The rate gives the pack's sum of thickness cubed, 3 k L3 / (8 E b): four leaves of 6.2 mm, 51 mm
-                    // wide (shop: such a pack is 27 mm thick), working length 1.02 m. Its twisting stiffness G b sum / 3 is 1280 Nm2 at the seat
-                    // and less towards the eyes, where leaves end: 1.57 times the give of a full pack (1.39 to 1.85: two leaves or one
-                    // at the eye). In line with it, one rubber bush at the eye and two at the shackle, each held between steel sleeves
-                    // (manual) of 18.8 and 29.2 mm (shop: 32 mm outside on a 14 mm bolt; walls estimated): 1.2 kNm/rad when tilted, as a thin
-                    // layer that keeps its volume, shear modulus 1.0 MPa (0.7 to 1.4: 0.5 to 2.8 kNm/rad). A spring's two halves
-                    // side by side: 669 and 443 Nm/rad.
-                    leaf_twist: 2220.0,
+                    // The leaves' own twist, at both ends of both, worked out (estimate): 2080, between 1050 and 3470. The rate gives the
+                    // pack's sum of thickness cubed, 3 k L3 / (8 E b) x 2 / (2 + r), where r is the share of the pack that reaches the eye,
+                    // 1.5 leaves of four (1 to 2): leaves of 5.9 mm, 51 mm wide (shop: such a pack is 27 mm thick), working length 1.02 m.
+                    // Its twisting stiffness G b sum / 3 is 1080 Nm2 at the seat and falls towards the eye, which makes the give 1.57 times
+                    // a full pack's, ln(1/r) / (1 - r). In line with it, one rubber bush at the eye and two at the shackle. The eye's is
+                    // rubber between steel sleeves (manual), of 18.8 and 29.2 mm (shop: 32 mm outside on a 14 mm bolt, though another
+                    // lists 38 mm; walls estimated); the shackle's, drawn as two rubber halves, are taken as the same. Tilted: 1.2 kNm/rad,
+                    // as a thin layer that keeps its volume, shear modulus 1.0 MPa (0.7 to 1.4: 0.5 to 2.8 kNm/rad). A spring's two halves
+                    // side by side: 618 and 422 Nm/rad.
+                    leaf_twist: 2080.0,
                     damper_body: (1.15, 0.31, 0.45),
                     damper_node: "FD",
                     // Tube with the final drive to the right, knuckles, hubs, discs, wheels, tyres, half the springs.
@@ -216,21 +220,26 @@
                     lower_joint: (1.1975611548899, 0.24, 0.6208959678792),
                     upper_joint: (1.1744388451101, 0.46, 0.5821040321208),
                     // One arm ahead of the axle with two holes (manual's drawing): the drag link in the outer one, 0.165 m from the pin
-                    // (estimate: about the drop arm's length), the track rod in the inner one, 35 mm nearer (estimate). Straight
-                    // ahead when the wheels are (estimate, from the turning circle): with true rolling geometry and 31 degrees on the inner
+                    // (estimate: about the drop arm's length), the track rod in the inner one, 35 mm nearer (estimate). The arm
+                    // lies along the car when the wheels are straight ahead (manual: the rod is fitted with it so). With true rolling geometry and 31 degrees on the inner
                     // wheel the circle would be about 11.6 m, and the manual's 10.9 needs the wheels nearly parallel. Straight arms make
                     // them so, 30.5 and 30.7, both within the manual's 30-31 for a knuckle's stop. Driven, 11.2 to 11.3 m to
                     // the outer tyre's outside: 3 % wide, and that is left as it is.
-                    track_rod_ball: (1.3191530422427, 0.32, 0.6067898094216),
-                    // Turned out 3.47 degrees, for the same lock both ways from the same swing of the drop arm (derived).
-                    drag_link_ball: (1.3485946463473, 0.37, 0.6079737306643),
+                    track_rod_ball: (1.3165255070405, 0.345, 0.6023816349036),
+                    // The balls' height, 0.345 m on the arm and at the drop arm: an estimate she is very sensitive to. Both rods hang
+                    // from the arm on the same side, so they are level with each other, and the manual draws the drag link parallel to the
+                    // track rod, so it is level at rest; the knuckle's arm puts them at about 0.32 m, the box under its rail at
+                    // about 0.37, and this is between. A drag link far above the axle's roll centre (about 0.32 m) steers as the
+                    // body leans.
+                    // Turned out 3.20 degrees, for the same lock both ways from the same swing of the drop arm (derived).
+                    drag_link_ball: (1.3512675233133, 0.345, 0.6116048704724),
                     // The box on the left-hand rail, its shaft upright ahead of the axle and the arm pointing back (estimate),
                     // along the car with the wheels straight ahead (manual). The arm's length: 165-171 mm in owners'
                     // measurements (forum). Its ball stands where the drag link comes out at 0.813 m (forum: one owner's 32 in
                     // between centres).
                     box_node: "SB_l",
-                    drop_arm_ball: (1.3485946463473, 0.42, -0.2034872973586),
-                    drop_arm_shaft: (1.5165946463473, 0.42, -0.2034872973586),
+                    drop_arm_ball: (1.3512675233133, 0.345, -0.2013951295276),
+                    drop_arm_shaft: (1.5192675233133, 0.345, -0.2013951295276),
                     drop_arm_axis: (0.0, 1.0, 0.0),
                 ),
             ),
@@ -261,9 +270,10 @@
                 leaf_rate: 37535.0,
                 interleaf_friction: 0.08,
                 friction_v0: 0.01,
-                // The leaves' own twist, worked out as the front's: 4270, between 2260 and 6900. Five leaves of 6.1 mm, 63.5 mm wide
-                // (shop: such a pack is 30 mm thick), 1900 Nm2; bushes of 3.0 kNm/rad (1.2 to 7.0); the halves 1223 and 913 Nm/rad.
-                leaf_twist: 4270.0,
+                // The leaves' own twist, worked out as the front's: 3970, between 2180 and 6110. Five leaves of 5.8 mm, 63.5 mm wide
+                // (shop: such a pack is 30 mm thick), 1650 Nm2, 1.72 times the give; bushes of 3.0 kNm/rad (1.2 to 7.0); the halves 1123
+                // and 862 Nm/rad.
+                leaf_twist: 3970.0,
                 damper_body: (-1.15, 0.31, 0.4),
                 damper_node: "RD",
                 // 79 kg with its drums (forum: about 175 lb, a guess), wheels and tyres as the front's, half of two 15 kg springs
@@ -394,9 +404,9 @@
         // included, without a driver; the coefficient that of an open car, 0.6-0.7 in an engineering table (estimate).
         aero: (rho: 1.225, cda: 1.607, cla_front: 0.0, cla_rear: 0.0, centre_of_pressure: (0.0, 0.975, 0.0)),
         steering: (
-            // The drop arm's 0.168 m through 29.57 degrees each way, for the lock above (derived): 2.87 turns of the steering wheel
+            // The drop arm's 0.168 m through 29.90 degrees each way, for the lock above (derived): 2.91 turns of the steering wheel
             // from lock to lock at 17.5:1.
-            rack_travel: 0.0866927,
+            rack_travel: 0.0876639,
             rack_per_rad: 0.0096, // 0.168 / 17.5 (manual)
             tau: 0.03,
             // The usual size of such a pump's help (estimate): it does the last three quarters of the work of turning

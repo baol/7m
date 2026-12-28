@@ -193,10 +193,11 @@ fn one_wheel_up() {
         println!("{name} wheel 100 mm up: steer {:+.2} / {:+.2} deg, lean {:+.2} / {:+.2} deg", l.0 - rest.0, r.0 - rest.0, l.1, r.1);
         let tilt = (0.1f64 / 1.417).atan().to_degrees();
         assert!((l.1.abs() - tilt).abs() < 0.3 && (r.1.abs() - tilt).abs() < 0.3, "{tilt}");
-        // The drag link steers both knuckles alike as the axle moves under the drop arm: to the left when the left wheel rises,
-        // to the right, and more, when the right does. Regression bands.
+        // The drag link, level at rest, steers both knuckles alike. By hand: the axle's middle rises 50 mm, and the link's arc
+        // draws its ball 50^2 / (2 x 813) = 1.5 mm to the left, 0.5 degrees on the 165 mm arm, whichever wheel rises; the tilt
+        // steers to the side of the wheel that rises. Regression bands.
         let steer = l.0 - rest.0;
-        let (lo, hi) = if name == "left" { (-2.3, -1.1) } else { (2.4, 3.6) };
+        let (lo, hi) = if name == "left" { (-1.7, -0.7) } else { (-0.1, 0.9) };
         assert!((lo..hi).contains(&steer) && (steer - (r.0 - rest.0)).abs() < 0.2, "{steer}");
     }
 }
@@ -295,9 +296,10 @@ fn braking_from_100() {
     assert!((39.0..60.0).contains(&best), "{best}");
 }
 
-/// On `steer` of lock with slowly rising speed: understeer and roll per g between 0.1 and 0.35 g [deg/g], and the highest
-/// lateral acceleration, over about a second [g].
-fn circle(steer: f64) -> (f64, f64, f64) {
+/// On `steer` of lock with slowly rising speed: understeer at the road wheels, understeer at the steering wheel (what the drag
+/// link steers as she leans counts, in degrees of the road wheels) and roll per g, between 0.1 and 0.35 g [deg/g], and the
+/// highest lateral acceleration, over about a second [g].
+fn circle(steer: f64) -> [f64; 4] {
     let mut car = car();
     car.set_motion(Vector3::new(4.0, 0.0, 0.0), Vector3::zeros());
     let (mut ie, mut last, mut avg, mut limit) = (0.0, -1.0, 0.0, 0.0f64);
@@ -321,27 +323,28 @@ fn circle(steer: f64) -> (f64, f64, f64) {
         let tl = car.telemetry();
         if t > 3.0 && i % 50 == 0 && (0.1..0.35).contains(&avg) {
             let turn = tl.yaw_rate.signum();
-            lin.push((avg, turn * (tl.road_wheel_angle - WB * tl.yaw_rate / tl.speed), turn * roll(&car)));
+            lin.push((avg, turn * (tl.road_wheel_angle - WB * tl.yaw_rate / tl.speed), turn * roll(&car), -turn * WB * tl.yaw_rate / tl.speed));
         }
     }
     assert_eq!(car.fault(), None);
-    let slope = |f: fn(&(f64, f64, f64)) -> f64| {
+    let slope = |f: fn(&(f64, f64, f64, f64)) -> f64| {
         let n = lin.len() as f64;
         let (mx, my) = (lin.iter().map(|p| p.0).sum::<f64>() / n, lin.iter().map(f).sum::<f64>() / n);
         (lin.iter().map(|p| (p.0 - mx) * (f(p) - my)).sum::<f64>() / lin.iter().map(|p| (p.0 - mx).powi(2)).sum::<f64>()).to_degrees()
     };
     let t = car.telemetry();
-    println!("{steer} of lock: understeer {:.2} deg/g, roll {:.2} deg/g, limit {limit:.2} g; at the end {:.1} m/s, loads {:.0?}", slope(|p| p.1), slope(|p| p.2), t.speed, t.wheels.map(|w| w.fz));
-    (slope(|p| p.1), slope(|p| p.2), limit)
+    println!("{steer} of lock: understeer {:.2} deg/g, at the steering wheel {:.2}, roll {:.2} deg/g, limit {limit:.2} g; at the end {:.1} m/s, loads {:.0?}", slope(|p| p.1), slope(|p| p.3), slope(|p| p.2), t.speed, t.wheels.map(|w| w.fz));
+    [slope(|p| p.1), slope(|p| p.3), slope(|p| p.2), limit]
 }
 
 /// No period figures found: regression bands around what the model gives.
 /// The springs without the leaves' twist would give 20 deg/g; the bounds of the twist's calculation 13 and 17.
 #[test]
 fn steady_state_cornering() {
-    let (understeer, phi, _) = circle(0.2);
-    let limit = [0.4, 0.6].map(|s| circle(s).2);
+    let [understeer, at_the_wheel, phi, _] = circle(0.2);
+    let limit = [0.4, 0.6].map(|s| circle(s)[3]);
     assert!((0.05..0.6).contains(&understeer) && (13.5..16.5).contains(&phi), "{understeer} {phi}");
+    assert!((1.8..3.0).contains(&at_the_wheel), "{at_the_wheel}");
     assert!(limit.iter().all(|g| (0.62..0.80).contains(g)), "{limit:?}");
 }
 
@@ -357,11 +360,11 @@ impl Terrain for Plane {
     }
 }
 
-/// (Nearest measured figure: a ratio of 0.825, 39.5 degrees, on a tilt table for a 1981 car, four aboard and laden to its full
-/// weight, on narrower tracks.)
 /// Standing across a slope that steepens by half a degree a second, brakes on, until the upper wheels carry nothing. By
 /// hand a rigid car tips at the half track over the mass centre's height, 1.4085 / 2 / 0.67 = 46 degrees; on its springs it leans
 /// out and tips earlier. Tarmac's grip ends sooner, at about 41 degrees, so the tyres are given all the grip they need.
+/// (Nearest measured figure: a ratio of 0.825, 39.5 degrees, on a tilt table for a 1981 car, four aboard and laden to its full
+/// weight, on narrower tracks.)
 #[test]
 fn side_slope() {
     let mut p = params();
@@ -475,7 +478,8 @@ fn energy_is_conserved() {
 /// The leaves' twist against its hand calculation: the standing car is pushed over by a couple, one way and the other, and
 /// each axle's moment, read from its wheels' loads, set against the body's roll relative to that axle. Between the car with
 /// the twist and without, leaning alike (hence the two couples), the slope differs by the file's figure. The springs alone
-/// come out up to 8 % over 2 k s2, the same in both: the body's weight, moved sideways, bears on the axle too.
+/// come out up to 7 % over 2 k s2, the same in both: the axle's load, held at the roll centre above the seats, and the axle's own
+/// tilt on its tyres add a moment that goes with the weight (at a tenth of gravity the excess is under 1 %).
 #[test]
 fn the_leaves_twist_adds_its_moment() {
     let slopes = |twist: bool| {
@@ -513,14 +517,14 @@ fn the_leaves_twist_adds_its_moment() {
         let la = leaves(s);
         let springs = 2.0 * la.leaf_rate * la.seat.z * la.seat.z;
         println!("axle {a}: {:.0} Nm/rad on the springs ({springs:.0} by hand), {:.0} more with the twist ({:.0} in the file)", without[a], with[a] - without[a], la.leaf_twist);
-        assert!((without[a] / springs - 1.0).abs() < 0.08);
+        assert!((without[a] / springs - 1.0).abs() < 0.07);
         assert!(((with[a] - without[a]) / la.leaf_twist - 1.0).abs() < 0.03);
     }
 }
 
-/// Straight on at 40 m/s, close to her top speed, a short push from the side: the weave dies away, slowly. It hangs on figures
-/// that are estimates. With the leaves' twist at the lower bound of its calculation (1080 and 2260 Nm/rad) it grows until she
-/// spins; at the upper (3910 and 6900) it dies away three times as fast. The drag link's height matters as much.
+/// Straight on at 40 m/s, close to her top speed, a short push from the side: she comes back without a weave. It hangs
+/// on the drag link's height, an estimate: with its balls 25 and 75 mm higher she steers half a degree per degree of roll and
+/// weaves for ten seconds and more. The leaves' twist, at either bound of its calculation, changes little.
 #[test]
 fn a_push_at_speed_dies_away() {
     let mut car = car();
@@ -549,36 +553,60 @@ fn a_push_at_speed_dies_away() {
     }
     println!("yaw rate up to {early:.3} rad/s after the push, {late:.3} nine seconds on");
     assert_eq!(car.fault(), None);
-    assert!(late < 0.85 * early, "{early} {late}");
+    assert!(late < 0.4 * early, "{early} {late}");
 }
 
-/// Lifting off and trail braking in a bend near the limit of grip: the body's slip stays under 15 degrees, and it does not roll over.
+/// Lifting off, and lifting off with a light brake, in a steady bend, the steering wheel held for four seconds after.
+///
+/// At 43 km/h in 2nd, 0.5 g, her line hardly changes. At 72 km/h in 3rd her tail comes round: that
+/// is what the model gives, and it is recorded here, not claimed as the real car's (no measured handling found). No one estimate
+/// makes it: half the engine's drag, a quarter less rear spring, a fifth more slip stiffness, two thirds of the tyres' load
+/// sensitivity or a front anti-roll bar of 5 kNm/rad each soften it, and with the brake she spins with any of them. Il Camoscio,
+/// on a like tread, stays under 7 degrees in the same bend. What is held is that she slides and does not roll over.
 #[test]
-fn lift_off_and_trail_braking() {
-    for (brake, name) in [(0.0, "lift off"), (0.3, "trail braking")] {
+fn lift_off_in_a_bend() {
+    let run = |v: f64, gear: i32, brake: f64| {
         let mut car = car();
-        car.set_motion(Vector3::new(12.0, 0.0, 0.0), Vector3::zeros());
-        let (mut slip, mut lean, mut g) = (0.0f64, 0.0f64, 0.0);
-        for i in 0..8000 {
-            let v = car.telemetry().speed;
-            let c = if i < 4000 {
-                Controls { steer: 0.25, throttle: (0.2 + 0.4 * (12.0 - v)).clamp(0.0, 1.0), ..Default::default() }
+        for _ in 1..gear {
+            car.step(DT, &Controls { shift_up: true, ..Default::default() });
+            for _ in 0..600 {
+                car.step(DT, &Controls::default());
+            }
+        }
+        car.set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
+        let slip = |car: &Car| {
+            let v = car.chassis_pose().rotation.inverse() * car.velocity();
+            v.z.atan2(v.x).to_degrees().abs()
+        };
+        let (mut steer, mut ie, mut g, mut before, mut after, mut lean) = (0.0f64, 0.0f64, 0.0, 0.0, 0.0f64, 0.0f64);
+        for i in 0..14_000 {
+            let c = if i < 10_000 {
+                g = centripetal_g(&car).abs();
+                let want = 0.5 * (i as f64 / 6000.0).min(1.0);
+                steer = (steer + 0.0004 * (want - g)).clamp(0.0, 1.0);
+                let e = v - car.telemetry().speed;
+                ie = (ie + e * DT).clamp(-2.0, 2.0);
+                before = slip(&car);
+                Controls { steer, throttle: (0.2 + 0.5 * e + 0.3 * ie).clamp(0.0, 1.0), ..Default::default() }
             } else {
-                Controls { steer: 0.25, brake, ..Default::default() }
+                Controls { steer, brake, ..Default::default() }
             };
             car.step(DT, &c);
-            if i == 3999 {
-                g = centripetal_g(&car);
-            }
-            if i >= 4000 && car.telemetry().speed > 3.0 {
-                let v = car.chassis_pose().rotation.inverse() * car.velocity();
-                slip = slip.max(v.z.atan2(v.x).to_degrees().abs());
+            if i >= 10_000 && car.telemetry().speed > 3.0 {
+                after = after.max(slip(&car));
                 lean = lean.max(roll(&car).to_degrees().abs());
             }
         }
         assert_eq!(car.fault(), None);
-        println!("{name} from {g:.2} g: body slip up to {slip:.1} deg, roll up to {lean:.1} deg");
-        assert!(slip < 15.0 && lean < 12.0, "{name}: {slip} {lean}");
+        println!("{:.0} km/h, {g:.2} g, lift off with brake {brake}: body slip {before:.1} deg, then up to {after:.1}, roll up to {lean:.1} deg", 3.6 * v);
+        assert!((g - 0.5).abs() < 0.02 && before < 5.0, "not steady: {g} {before}");
+        assert!(lean < 13.0, "{lean}");
+        after
+    };
+    for brake in [0.0, 0.15] {
+        let slip = run(12.0, 2, brake);
+        assert!(slip < 5.0, "{slip}");
+        run(20.0, 3, brake);
     }
 }
 
