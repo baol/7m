@@ -130,6 +130,11 @@ pub fn dirs() -> &'static Dirs {
     DIRS.get_or_init(from_env)
 }
 
+/// The player's own folder of cars, `cars/<key>/car.ron` (`car_files`).
+pub fn cars_dir() -> PathBuf {
+    dirs().data.join("cars")
+}
+
 pub fn controls_file() -> PathBuf {
     controls_file_in(&dirs().config)
 }

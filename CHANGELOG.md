@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Each car's physics is a file the game reads at its start, `cars/<key>/car.ron`, with what every figure is based on
+  beside it. A copy of it in your own folder of cars, with your figures, is driven instead of the game's at the next
+  launch. The six cars drive as before.
+- For developers: the code that built the cars' physics is gone; `m7-physics` reads the files (`car_file`), and the packages
+  and the browser version carry them. The game's program no longer starts without its `cars` folder.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes

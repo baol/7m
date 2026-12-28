@@ -276,11 +276,6 @@ impl DrivelineParams {
         self.crash_box.is_none()
     }
 
-    /// The roadster's (see [`crate::cars::scheggia::driveline`]).
-    pub fn scheggia() -> DrivelineParams {
-        crate::cars::scheggia::driveline()
-    }
-
     /// Number of forward gears.
     pub fn top_gear(&self) -> i32 {
         self.ratios.len() as i32
@@ -375,11 +370,6 @@ pub mod handbrake_hw {
 }
 
 impl BrakeParams {
-    /// The roadster's (see [`crate::cars::scheggia::brakes`]).
-    pub fn scheggia() -> BrakeParams {
-        crate::cars::scheggia::brakes()
-    }
-
     pub fn front_bias(&self) -> f64 {
         self.front_max / (self.front_max + self.rear_max)
     }
@@ -1151,6 +1141,11 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
 mod tests {
     use super::*;
 
+    /// The roadster, from her file.
+    fn roadster() -> crate::CarParams {
+        crate::CarFile::of_the_repository("scheggia").params()
+    }
+
     fn base() -> RotInput {
         RotInput {
             omega: [100.0, 10.0, 10.0, 10.0, 10.0],
@@ -1304,7 +1299,7 @@ mod tests {
 
     #[test]
     fn neutral_from_any_gear_and_mid_change() {
-        let p = DrivelineParams::scheggia();
+        let p = roadster().driveline;
         for start in [-1, 1, 3, 5] {
             let mut g = Gearbox::new(start);
             g.clutch_locked = true;
@@ -1327,7 +1322,7 @@ mod tests {
 
     #[test]
     fn upshift_keeps_fuel_cut_until_the_clutch_synchronises() {
-        let p = DrivelineParams::scheggia();
+        let p = roadster().driveline;
         let w = |rpm: f64| rpm * RPM_TO_RADS;
         let mut g = Gearbox::new(1);
         g.clutch_locked = true;
@@ -1359,7 +1354,7 @@ mod tests {
 
     #[test]
     fn auto_clutch_takes_up_drive_without_dumping() {
-        let p = DrivelineParams::scheggia();
+        let p = roadster().driveline;
         let w = |rpm: f64| rpm * RPM_TO_RADS;
         // Launch: engine at 2800 rpm, gearbox input at 1100 rpm, not yet synchronised →
         // only the engine-speed (launch) capacity, no step to full drive engagement.

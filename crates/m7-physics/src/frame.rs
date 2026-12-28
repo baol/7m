@@ -48,20 +48,6 @@ pub struct FrameParams {
     pub panel_thickness: f64,
 }
 
-impl Default for FrameParams {
-    fn default() -> Self {
-        FrameParams {
-            steel: Material::STEEL,
-            panel_material: Material::ALUMINIUM,
-            main_size: 0.0254,
-            main_wall: 0.0016,
-            secondary_size: 0.019,
-            secondary_wall: 0.0016,
-            panel_thickness: 0.0010,
-        }
-    }
-}
-
 /// A frame as authored: named nodes, members, panels and lumped masses.
 #[derive(Clone, Debug, Default)]
 pub struct FrameDef {
@@ -150,11 +136,6 @@ impl FrameDef {
     pub(crate) fn put_aboard(&mut self, name: &str, kg: f64, label: &str) {
         let i = self.index(name);
         self.aboard.push((i, kg, label.to_string()));
-    }
-
-    /// The roadster's spaceframe (see [`crate::cars::scheggia::frame`]).
-    pub fn scheggia() -> FrameDef {
-        crate::cars::scheggia::frame()
     }
 }
 
@@ -377,9 +358,14 @@ pub fn torsional_stiffness(def: &FrameDef, k: &DMatrix<f64>) -> f64 {
 mod tests {
     use super::*;
 
+    /// The roadster, from her file.
+    fn roadster() -> crate::CarParams {
+        crate::CarFile::of_the_repository("scheggia").params()
+    }
+
     #[test]
     fn frame_has_six_rigid_modes_and_credible_mass_and_stiffness() {
-        let fm = FrameModel::new(FrameDef::scheggia(), &FrameParams::default(), 6, 150.0);
+        let fm = FrameModel::new(roadster().body.frame, &roadster().frame_params, 6, 150.0);
         assert_eq!(fm.rigid_modes, 6, "free-free frame must have exactly 6 rigid-body modes");
         assert!(fm.elastic_freqs_hz[0] > 5.0, "no near-mechanisms: first elastic {} Hz", fm.elastic_freqs_hz[0]);
         let bare = fm.tube_mass;
@@ -394,7 +380,7 @@ mod tests {
 
     #[test]
     fn frame_is_symmetric() {
-        let def = FrameDef::scheggia();
+        let def = roadster().body.frame;
         for (i, name) in def.names.iter().enumerate() {
             if let Some(base) = name.strip_suffix("_r") {
                 let j = def.index(&format!("{base}_l"));

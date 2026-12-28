@@ -80,6 +80,9 @@ pub struct TyreSet {
     /// Its key in saved setups and on the command line.
     pub key: String,
     pub name: String,
+    /// Fitted at the pressures the car has at the time; if not, at its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_pressures: bool,
     pub front: TyreParams,
     pub rear: TyreParams,
     pub rim: Rim,
@@ -280,6 +283,22 @@ impl CarFile {
     pub fn fitted_tyres(&self, p: &CarParams) -> usize {
         let has = |t: &TyreSet| (p.tyre_front.carcass_kx - t.front.carcass_kx).abs() < 1e-6 * t.front.carcass_kx;
         self.physics.tyres.iter().position(has).unwrap_or(0)
+    }
+
+    /// Fit tyre set `i` on both axles, every tyre setting at the set's own values: at the
+    /// car's present pressures if the set keeps them, else at its own, which leaves a car
+    /// that has the set on as it is.
+    pub fn fit_tyres(&self, p: &mut CarParams, i: usize) {
+        let set = &self.physics.tyres[i];
+        let present = (p.tyre_front.pressure(), p.tyre_rear.pressure());
+        if let (true, (Some(front), Some(rear))) = (set.keeps_pressures, present) {
+            p.tyre_front = set.front.at_pressure(front);
+            p.tyre_rear = set.rear.at_pressure(rear);
+        } else if self.fitted_tyres(p) != i {
+            p.tyre_front = set.front.clone();
+            p.tyre_rear = set.rear.clone();
+            p.rim = set.rim.clone();
+        }
     }
 
     fn build(&self, tyres: &TyreSet, occupants: Occupants) -> CarParams {

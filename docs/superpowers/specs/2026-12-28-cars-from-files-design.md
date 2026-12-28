@@ -1,7 +1,8 @@
 # Cars from files: a car is a folder
 
-Design note, 28 December 2026, read on main d0d5a8c2. Nothing of it is built. What was not
-looked at is marked "not checked".
+Design note, 28 December 2026, read on main d0d5a8c2. Stage 1 is built; the excerpt shows the form
+as built, and "Stage 1 as built" what turned out otherwise. What was not looked at is marked
+"not checked".
 
 ## The aim
 
@@ -33,7 +34,7 @@ assets/cars/
 ```
 
 The folder's name is the car's key. The game looks in the player's folder
-(`$M7_HOME/cars`), then beside the program or in its package, as it does for the world. A
+(`cars` beside its setups), then beside the program or in its package, as it does for the world. A
 folder of the player's with the key of one of the game's cars stands in its place.
 
 ## `car.ron`
@@ -44,17 +45,16 @@ beside it. An excerpt of la Piera, with her figures of today:
 ```ron
 (
     format: 1,
-    name: "la Piera",
-    order: 30,                          // her place in the O key's round
+    // (name and order: stage 2)
     physics: (
         wheelbase: 1.840,               // database
         track_front: 1.121,
         track_rear: 1.135,
         chassis: (
-            nodes: {"LC": (0.920, 0.130, 0.200), /* ... */},   // one side; the other is its mirror
-            tubes: [("LC", "FR", Main), /* ... */],
-            masses: [("EM", 40.0, "engine"), /* ... */],
-            driver: (seat: Left, on: {"SB_l": 20.0, "TM": 20.0, "TF": 3.0, "BM_l": 25.0, "AM_l": 7.0}),
+            nodes: [("LC", (0.920, 0.130, 0.200)), /* ... */],   // one side; the other is its mirror
+            members: [Pair("LC", "FR", Main), /* ... */],
+            masses: [Both("EM", 40.0, "engine"), Driver, /* ... */],
+            driver: (seat: Left, label: "driver", on: [At("SB_l", 20.0), At("TM", 20.0), /* ... */]),
         ),
         front: (
             suspension: TransverseLeaf(
@@ -64,6 +64,7 @@ beside it. An excerpt of la Piera, with her figures of today:
             ),
             static_camber_deg: 0.5,
             static_toe_in_deg: 0.1,
+            springs: (/* dampers and stops */),
         ),
         rear: (suspension: SemiTrailing(/* ... */)),
         engines: [(
@@ -88,7 +89,7 @@ beside it. An excerpt of la Piera, with her figures of today:
   again where the car's tests do so today.
 - **A field with a sensible default may be left out**; the default is the same for every car.
 - **What a choice changes is a named law with its figures in the file**: tyre pressure
-  (`pressure: (law: ..., exponent: 0.4)`), a spring set through its lever, a bar inside a
+  (`inflation: (radial: Air(...), grip: (cornering_exponent: 0.4, ...))`), a spring set through its lever, a bar inside a
   beam. The laws are in the code by what they do. A new car picks among them.
 - **A new kind of part is code**, as a new suspension is today; it then belongs to every car.
 
@@ -142,6 +143,15 @@ drive, becomes a file of the tests.
 
 About 1 figure in 8 (466) is long, as `0.6668850000000001` is: the last digit is part of
 "the same". It can be rounded later, one car at a time, as a change of its own.
+
+## Stage 1 as built
+
+- **Order counts.** The physics adds masses and members up in the file's order, and another order
+  gives other last digits. So they are lists, in the order the code had.
+- **All or nothing until stage 2.** The code still lists the six cars, so a car with a faulty or
+  missing file stops the start instead of being left out.
+- **The start reads the files first**, before `--help`, whose text lists each car's tyres.
+- **A tyre set says how it is fitted**: at its own usual pressures, or keeping the present ones.
 
 ## The stages
 

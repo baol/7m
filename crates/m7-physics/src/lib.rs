@@ -6,7 +6,6 @@
 pub mod axle;
 pub mod car;
 pub mod car_file;
-pub mod cars;
 pub mod chassis;
 pub mod driveline;
 pub mod engine;

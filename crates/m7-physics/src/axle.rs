@@ -211,7 +211,7 @@ pub struct LeafAxle {
 ///
 /// Kinematics: the leaf outboard of a mount bends as a cantilever plus the rotation of the
 /// part between the mounts; its eye moves on an arc about a point a fraction
-/// `pivot_fraction` of the way from the mount to the eye (see `cars::piera`). The eye is
+/// `pivot_fraction` of the way from the mount to the eye (la Piera's file works one out). The eye is
 /// located fore and aft by the leaf's width (taken as rigid): two links from points
 /// `link_spread` ahead and behind that pivot to the eye.
 ///
@@ -473,6 +473,22 @@ pub struct Axle {
 }
 
 impl Suspension {
+    /// The right-hand wheel's centre in the design [m].
+    pub fn wheel_centre(&self) -> Vector3<f64> {
+        match self {
+            Suspension::DoubleWishbone(s) => s.wheel_centre,
+            Suspension::DeDion(s) => s.wheel_centre,
+            Suspension::MacPherson(s) => s.wheel_centre,
+            Suspension::LeafAxle(s) => s.wheel_centre,
+            Suspension::TransverseLeaf(s) => s.wheel_centre,
+            Suspension::SemiTrailing(s) => s.wheel_centre,
+            Suspension::TwistBeam(s) => s.wheel_centre,
+            Suspension::FourLink(s) => s.wheel_centre,
+            Suspension::TwinTrailingArm(s) => s.wheel_centre,
+            Suspension::SwingAxle(s) => s.wheel_centre,
+        }
+    }
+
     /// The frame nodes it is fixed to: the field and the node's name.
     pub fn node_names(&self) -> Vec<(&'static str, &str)> {
         match self {

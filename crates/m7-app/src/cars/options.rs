@@ -700,7 +700,7 @@ pub fn write_palette_name(v: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
+    use crate::cars::PeperinaTyres;
 
     /// Every car's options are well formed: one option per role, defaults among the
     /// choices, each saved key used once and each flag once on a car, a saved value read

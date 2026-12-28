@@ -1476,7 +1476,7 @@ mod tests {
     use m7_physics::CarParams;
 
     fn car_at_origin() -> Car {
-        let mut car = Car::new(CarParams::scheggia());
+        let mut car = Car::new(crate::cars::CarKind::Scheggia.params());
         car.reset(Vector3::new(0.0, 0.0, 0.0), 0.0);
         car
     }

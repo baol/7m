@@ -1,5 +1,5 @@
 //! The car description: [`CarParams`] collects every physical parameter of one car. The
-//! cars themselves are in [`crate::cars`] (`CarParams::scheggia()`).
+//! cars themselves are files, `assets/cars/<key>/car.ron`, read by [`crate::car_file`].
 //!
 //! Coordinates: chassis frame, X forward, Y up, Z right, origin on the ground plane at
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
-use crate::occupants::{NoPassengerSeat, Occupants};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
 
@@ -238,67 +237,6 @@ pub struct CarParams {
 }
 
 impl CarParams {
-    /// The lightweight open-wheel roadster (2.0 l engine) with a 75 kg driver.
-    pub fn scheggia() -> CarParams {
-        crate::cars::scheggia::params()
-    }
-
-    /// The roadster with the given occupants.
-    pub fn scheggia_for(occupants: Occupants) -> CarParams {
-        crate::cars::scheggia::params_for(occupants)
-    }
-
-    /// The small 1980s three-door hatchback with part-time four-wheel drive, with a 75 kg
-    /// driver.
-    pub fn camoscio() -> CarParams {
-        crate::cars::camoscio::params()
-    }
-
-    /// The hatchback 4x4 with the given occupants.
-    pub fn camoscio_for(occupants: Occupants) -> CarParams {
-        crate::cars::camoscio::params_for(occupants)
-    }
-
-    /// The small rear-engined city car of the 1960s, with a 75 kg driver.
-    pub fn piera() -> CarParams {
-        crate::cars::piera::params()
-    }
-
-    /// The city car with the given occupants.
-    pub fn piera_for(occupants: Occupants) -> CarParams {
-        crate::cars::piera::params_for(occupants)
-    }
-
-    pub fn peperina() -> CarParams {
-        crate::cars::peperina::params()
-    }
-
-    /// The cup hatchback in its race trim with the given occupants: it has one seat, so a
-    /// passenger is an error.
-    pub fn peperina_for(occupants: Occupants) -> Result<CarParams, NoPassengerSeat> {
-        crate::cars::peperina::params_for(occupants)
-    }
-
-    /// The mid-size rear-drive family saloon of the mid 1970s, with a 75 kg driver.
-    pub fn paciosa() -> CarParams {
-        crate::cars::paciosa::params()
-    }
-
-    /// The saloon with the given occupants.
-    pub fn paciosa_for(occupants: Occupants) -> CarParams {
-        crate::cars::paciosa::params_for(occupants)
-    }
-
-    /// The forward-control rear-engined bus of the 1960s, unladen with its driver.
-    pub fn bus() -> CarParams {
-        crate::cars::bus::params()
-    }
-
-    /// The bus with the given occupants.
-    pub fn bus_for(occupants: Occupants) -> CarParams {
-        crate::cars::bus::params_for(occupants)
-    }
-
     pub fn axle(&self, axle: usize) -> &Axle {
         if axle == 0 {
             &self.front

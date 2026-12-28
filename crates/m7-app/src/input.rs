@@ -766,7 +766,7 @@ pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
         return;
     }
     let next =
-        crate::cars::options::next_engine(sim.cars[0].kind, sim.cars[0].car.params().engine.id);
+        crate::cars::options::next_engine(sim.cars[0].kind, &sim.cars[0].car.params().engine.id);
     if sim.cars[0].set_engine(next).is_ok() && crate::cars::options::keeps_parts(sim.cars[0].kind) {
         info!("engine: {}", sim.cars[0].car.params().engine.name);
     }

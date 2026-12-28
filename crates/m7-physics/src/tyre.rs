@@ -224,67 +224,6 @@ impl TyreParams {
         t
     }
 
-    /// Road-legal track-day semi-slick, 185/55R13 (front).
-    pub fn front() -> TyreParams {
-        TyreParams {
-            radius: 0.270,
-            k_radial: 200e3,
-            c_radial: 250.0,
-            fz0: 1600.0,
-            cx: 1.35,
-            mux: 1.38,
-            mux_load: -0.12,
-            ex: -0.10,
-            kx: 28.0,
-            kx_load: -0.10,
-            cy: 1.55,
-            muy: 1.36,
-            muy_load: -0.134,
-            ey: 0.20,
-            ky1: 28.2,
-            ky2: 1.7,
-            camber_thrust: 0.80,
-            muy_camber: 3.0,
-            rbx1: 18.0,
-            rbx2: 9.8,
-            rcx1: 1.0,
-            rby1: 9.5,
-            rby2: 11.5,
-            rcy1: 1.0,
-            trail0: 0.035,
-            trail_b: 8.0,
-            rolling_resistance: 0.013,
-            carcass_kx: 330e3,
-            carcass_ky: 85e3,
-            carcass_dx: 1500.0,
-            carcass_dy: 700.0,
-            v_low: 0.01,
-            width: 0.185,
-            // A semi-slick: a few shallow grooves, about 10 % void (track-day semi-slicks
-            // 5-15 %; estimate); the rest slides rubber on soil.
-            tread_soil: 0.10,
-            inflation: None,
-        }
-    }
-
-    /// Same semi-slick, 215/55R13 (rear): wider, higher nominal load and cornering stiffness.
-    pub fn rear() -> TyreParams {
-        TyreParams {
-            fz0: 2100.0,
-            ky1: 31.0,
-            muy: 1.38,
-            mux: 1.40,
-            kx: 29.0,
-            trail0: 0.038,
-            carcass_kx: 380e3,
-            carcass_ky: 100e3,
-            carcass_dx: 1700.0,
-            carcass_dy: 800.0,
-            width: 0.215,
-            ..TyreParams::front()
-        }
-    }
-
     fn dfz(&self, fz: f64) -> f64 {
         (fz - self.fz0) / self.fz0
     }
@@ -508,8 +447,13 @@ pub fn angle_wrap(a: f64) -> f64 {
 mod tests {
     use super::*;
 
+    /// The roadster, from her file.
+    fn roadster() -> crate::CarParams {
+        crate::CarFile::of_the_repository("scheggia").params()
+    }
+
     fn tyres() -> [TyreParams; 2] {
-        [TyreParams::front(), TyreParams::rear()]
+        { let p = roadster(); [p.tyre_front, p.tyre_rear] }
     }
 
     #[test]
@@ -566,7 +510,7 @@ mod tests {
             assert!((0.82..=0.92).contains(&y30), "mu_y(30 deg)/peak {y30}");
             assert!((0.70..=0.85).contains(&y90), "mu_y(90 deg)/peak {y90}");
         }
-        let (f, r) = (TyreParams::front(), TyreParams::rear());
+        let (f, r) = { let p = roadster(); (p.tyre_front, p.tyre_rear) };
         for fz in [800.0, 1600.0, 2600.0] {
             assert!(r.cornering_stiffness(fz) > 1.1 * f.cornering_stiffness(fz));
             let peak = |t: &TyreParams| (1..1000).map(|i| t.steady(fz, 0.0, i as f64 * 0.0005, 0.0).fy).fold(0.0, f64::max);
@@ -601,7 +545,7 @@ mod tests {
 
     #[test]
     fn transient_relaxes_to_steady_state() {
-        let t = TyreParams::front();
+        let t = roadster().tyre_front;
         let fz = t.fz0;
         let (vx, vsx, vsy) = (20.0, -0.6, 0.8);
         let mut i = TyreInput { fz, vx, vsx, vsy, gamma: 0.0, ex: 0.0, ey: 0.0, mu: 1.0 };
@@ -622,7 +566,7 @@ mod tests {
     fn standstill_is_a_damped_spring_not_a_stiff_system() {
         // A 160 kg corner mass resting on a tyre at zero speed, displaced sideways, must
         // come back to rest without drifting.
-        let t = TyreParams::front();
+        let t = roadster().tyre_front;
         let m = 160.0;
         let (mut x, mut v) = (0.0, 0.05);
         let mut e = 0.0;

@@ -1493,7 +1493,7 @@ fn feed(
         voice.edge,
         voice.hiss,
         voice.pulse,
-        firing_order(sim.0.cars[0].car.params().engine.firing_deg),
+        firing_order(&sim.0.cars[0].car.params().engine.firing_deg),
     ];
     for (a, x) in audio.params.voice.iter().zip(w) {
         store(a, x);
