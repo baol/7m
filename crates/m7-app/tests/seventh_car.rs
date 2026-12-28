@@ -101,3 +101,20 @@ fn the_self_test_misses_a_car_that_is_left_out() {
     assert!(!out.status.success(), "{text}");
     assert!(text.contains("wheelbas") && text.contains("missing or left out: bus"), "{text}");
 }
+
+/// A model that is no model leaves its car out like a wrong `car.ron`; and with la Scheggia out,
+/// a recording that names no car is not taken for another car's.
+#[test]
+fn a_car_with_a_wrong_model_is_left_out() {
+    let home = Home::new("model", "camoscio", "il Camoscio");
+    for (key, file, text) in [("bus", "bus.glb", "no model"), ("scheggia", "car.ron", "no car")] {
+        std::fs::create_dir_all(home.0.join("cars").join(key)).unwrap();
+        std::fs::write(home.0.join("cars").join(key).join(file), text).unwrap();
+    }
+    let text = said(&home.run(&["--selftest"]));
+    assert!(text.contains("bus.glb") && text.contains("missing or left out: bus, scheggia"), "{text}");
+    let old = home.0.join("old.csv");
+    std::fs::write(&old, "t,speed_kmh,long_g,lat_g,x,z\n0,0,0,0,0,0\n").unwrap();
+    let out = home.run(&["--where", old.to_str().unwrap()]);
+    assert!(!out.status.success() && said(&out).contains("names no car"), "{}", said(&out));
+}

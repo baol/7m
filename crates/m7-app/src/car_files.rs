@@ -107,7 +107,7 @@ pub fn parse(file: &str, text: &str) -> Result<(CarFile, Game), String> {
 }
 
 /// Whether a folder's name can be a car's key: it is written in `car.json`, in setups and on the
-/// command line (`CarKind::parse`, where a `_` is a `-`).
+/// command line. (No `_`: `CarKind::parse` reads one as a `-`.)
 pub fn is_key(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
@@ -167,7 +167,35 @@ pub(crate) fn read_from(own: Option<&Path>, games: &[PathBuf]) -> (Vec<CarFolder
         }
     }
     in_order(&mut cars);
+    faults.extend(flags_apart(&mut cars));
     (cars, faults)
+}
+
+/// Take out the player's cars more that give a flag another form than a car before them does (a
+/// value, or none): the command line is read by one form.
+#[cfg(not(target_arch = "wasm32"))]
+fn flags_apart(cars: &mut Vec<CarFolder>) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut known = std::collections::BTreeMap::new();
+    let flags = |c: &CarFolder| -> Vec<(String, bool)> {
+        c.game.options.iter().filter_map(|o| o.flag.as_ref()).map(|f| (f.name.clone(), f.value.is_some())).collect()
+    };
+    known.extend(cars.iter().filter(|c| !c.extra).flat_map(flags));
+    cars.retain(|c| {
+        let apart = flags(c).into_iter().find(|(name, value)| known.get(name).is_some_and(|k| k != value));
+        match apart.filter(|_| c.extra) {
+            Some((name, value)) => {
+                let (its, theirs) = if value { ("a value", "none") } else { ("no value", "one") };
+                faults.push(format!("cars/{}: {name} takes {its}, another car's takes {theirs}", c.key));
+                false
+            }
+            None => {
+                known.extend(flags(c));
+                true
+            }
+        }
+    });
+    faults
 }
 
 /// The car `key`, each of its files from the first of `folders` that has it.
@@ -300,6 +328,29 @@ mod tests {
         let extra: Vec<bool> = cars.iter().map(|c| c.extra).collect();
         assert_eq!(extra, [false, true, false, false, false, false, false]);
         let _ = std::fs::remove_dir_all(&own);
+    }
+
+    /// A flag has one form for every car: a player's car more that gives it another is left out.
+    #[test]
+    fn a_flag_has_one_form() {
+        let own = scratch("flags");
+        std::fs::rename(own.join("piera"), own.join("rossa")).unwrap();
+        let text = std::fs::read_to_string(game().join("piera").join(NAME)).unwrap();
+        let (at, end) = (text.find("\"--sunroof\"").unwrap(), text.len());
+        let value = at + text[at..end].find("value:").unwrap();
+        let line = value + text[value..].find('\n').unwrap();
+        std::fs::write(own.join("rossa").join(NAME), format!("{}{}", &text[..value], &text[line..])).unwrap();
+        std::fs::copy(game().join("piera/piera.glb"), own.join("rossa/rossa.glb")).unwrap();
+        let (cars, faults) = read_from(Some(&own), &[game()]);
+        assert_eq!(keys(&cars), GAMES);
+        assert!(faults.len() == 1 && faults[0].contains("--sunroof takes no value"), "{faults:?}");
+        let _ = std::fs::remove_dir_all(&own);
+    }
+
+    /// No car at all stops the start.
+    #[test]
+    fn no_car_is_an_error() {
+        assert!(keep(vec![], &[]).unwrap_err().contains("no car to drive"));
     }
 
     /// The list of the game's files names its cars: none is missing from a checkout.

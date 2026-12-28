@@ -534,7 +534,7 @@ pub fn from_args(args: &[String], tool_run: bool) -> CarKind {
 
 /// What a `car.json` holds that the game does not know, one line each: a car that is not
 /// one of the game's, an entry that is no car's option. Such a value is passed over (the
-/// first car, the option's default); this says so, once, at the start. A file from before
+/// car of a first start, the option's default); this says so, once, at the start. A file from before
 /// the cars had their names is the usual case.
 pub fn not_known(text: &str) -> Vec<String> {
     let Ok(serde_json::Value::Object(doc)) = serde_json::from_str(text) else {

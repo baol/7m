@@ -366,7 +366,7 @@ impl Sim {
             return false;
         }
         // (A car comes with who changes its gears, and with the parts it keeps.)
-        sc.shift_assist = crate::cars::options::held_assist(kind, sc).unwrap_or(sc.shift_assist);
+        sc.shift_assist = crate::cars::options::assist_of(kind, sc);
         let mut p = crate::cars::options::kept_params(kind, sc);
         if let Some(cb) = &mut p.driveline.crash_box {
             cb.assist = sc.shift_assist;

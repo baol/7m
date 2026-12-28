@@ -509,10 +509,9 @@ fn unit(a: [f64; 2]) -> [f64; 2] {
 /// a shorter car stops with its nose a little further back, still inside. (The game's own cars:
 /// a player's car more does not move the marks.)
 pub fn nose_reach() -> f64 {
-    crate::cars::CarKind::all()
-        .filter(|k| !k.folder().extra)
-        .map(|k| k.shape().nose())
-        .fold(f64::MIN, f64::max)
+    let of = |extra: bool| crate::cars::CarKind::all().filter(move |k| k.folder().extra == extra).map(|k| k.shape().nose());
+    let farthest = |noses: &mut dyn Iterator<Item = f64>| noses.reduce(f64::max);
+    farthest(&mut of(false)).or_else(|| farthest(&mut of(true))).expect("a run has a car")
 }
 
 fn mid(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {

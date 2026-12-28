@@ -126,8 +126,8 @@ pub fn parse(text: &str) -> Result<Recording, String> {
     // (Of before there was a choice of car: the car of the files that name none.)
     let first = lines.clone().next().and_then(|l| l.split(',').nth(icar?)).map(str::trim).filter(|v| !v.is_empty());
     let car = match first {
-        Some(key) => CarKind::parse(key).ok_or_else(|| format!("driven in the car \"{key}\", which this run does not have"))?,
-        None => crate::cars::original().ok_or("driven in the first car, which this run does not have")?,
+        Some(key) => CarKind::parse(key).ok_or_else(|| format!("driven in the car \"{key}\", which this run does not have (the changelog has the names of older files)"))?,
+        None => crate::cars::original().ok_or("it names no car: it was driven in one that is not in this run")?,
     };
     let mut rec = Recording {
         scene: scene_of(text),
@@ -542,6 +542,21 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    /// A recording of a car that is not there is not taken for another's.
+    #[test]
+    fn a_recording_of_an_unknown_car_is_refused() {
+        let text = |car: &str| {
+            let head: Vec<&str> = HEADER.split(',').map(str::trim).collect();
+            let row: Vec<&str> = head.iter().map(|c| if *c == "car" { car } else { "0" }).collect();
+            let row: Vec<&str> = head.iter().zip(row).map(|(c, v)| if *c == "scene" { "lot" } else { v }).collect();
+            format!("{OLD_HEADER},{HEADER}\n{},{}\n", vec!["0"; OLD_HEADER.split(',').count()].join(","), row.join(","))
+        };
+        let e = parse(&text("roadster")).err().unwrap();
+        assert!(e.contains("\"roadster\"") && e.contains("does not have"), "{e}");
+        assert_eq!(parse(&text("piera")).unwrap().car, CarKind::Piera);
+        assert_eq!(parse(&text("")).unwrap().car, CarKind::Scheggia);
     }
 
     #[test]

@@ -370,9 +370,13 @@ pub fn kept_params(kind: CarKind, sim: &SimCar) -> CarParams {
     p
 }
 
-/// Who changes the gears of car `kind`, as it was last chosen for it (None: it does not ask).
-pub fn held_assist(kind: CarKind, sim: &SimCar) -> Option<bool> {
-    find(kind, Role::ShiftAssist).map(|i| sim.kept.values[kind.index()][i] == 0)
+/// Who changes the gears of car `kind`: as it was last chosen for it; for one that does not ask,
+/// as its file has it (with synchromesh: no matter, so as it stands).
+pub fn assist_of(kind: CarKind, sim: &SimCar) -> bool {
+    match find(kind, Role::ShiftAssist) {
+        Some(i) => sim.kept.values[kind.index()][i] == 0,
+        None => kind.file().params().driveline.crash_box.map_or(sim.shift_assist, |c| c.assist),
+    }
 }
 
 /// Hold who changes gear now for the car driven; one that does not ask holds it for all that do.
