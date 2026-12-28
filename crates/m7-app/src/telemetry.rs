@@ -470,6 +470,7 @@ fn capture(
     x[ch::ROAD] = road.map_or(f32::NAN, |r| r.0 as f32);
     x[ch::STATION] = road.map_or(f32::NAN, |r| r.1 as f32);
     x[ch::OFFSET] = road.map_or(f32::NAN, |r| r.2 as f32);
+    x[ch::TRANSFER] = crate::transfer_lever::index(sim.cars[0].car.transfer_place()) as f32;
     let sliding = crate::hud::rear_sliding(crate::ffb::rear_slip(t).0, speed_h as f32);
     Frame::new(
         sim.ticks as f64 * crate::sim::DT,

@@ -399,6 +399,15 @@ touch layer the top line says **4x4 in** or **4x4 out**), and the drawer's car r
 too. Every car change starts with the lever out. On la Scheggia the key does nothing, and
 the lever does not move while the game is paused (la Piera's roof does).
 
+**A car with a low range** has three places on the same control: **2WD**, **4WD**, **4WD low**,
+and round again. The low range gears the engine down before both axles, for pulling away on a
+steep climb and for crawling. It goes in and out only below 5 km/h with the clutch open: stop on the
+brake (the automatic clutch opens by itself), select neutral, or press the clutch pedal of a wheel. Otherwise the step from
+4WD goes back to 2WD, or the lever stays in 4WD low, and a message says why. The lamp's name reads
+**4X4** in 4WD and **4X4 LOW** in 4WD low; the drawer, the touch menu and the touch layer's top line name the place. A saved setup
+of such a car keeps the lever's place (one that names none is 2WD); a replay's lamp shows the place the
+lever had then, on every car with a lever.
+
 On dry tarmac keep it out. There is no centre differential, so in a corner the front
 wheels, which run on a wider arc, must turn as fast as the rears: the tyres scrub
 against each other and the drive line winds up. On full lock at a quarter throttle the
@@ -1358,7 +1367,7 @@ driven street.)
   the gear in its centre. Beside them, the dash's column (not on the iPad), each item with
   its name under it and each doing with a mouse click what its key does: the green
   **AIDS** lamp, lit while the input aids are on (left out with a wheel, which has none);
-  on il Camoscio the amber **4X4** lamp, lit while the lever is in (it does not
+  on il Camoscio the amber **4X4** lamp, lit while the lever is in (**4X4 LOW** in the low range of a car that has one; it does not
   move while the game is paused, as the key); then toggle switches, a round base with a
   short lever: **HELP** (the lever up while the help card shows), **CAMERA** (the next
   camera; its lever flicks up and springs back) and, on la Piera, **ROOF** (up while
@@ -1990,7 +1999,7 @@ It opens on the current car. Its rows:
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
   touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
-- **4x4 lever** (il Camoscio only), **Traction aid**, **Engine** (the cars with two
+- **4x4 lever** (a car with one: il Camoscio), **Traction aid**, **Engine** (the cars with two
   engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
 - **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.

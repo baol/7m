@@ -64,7 +64,8 @@ pub mod ch {
     pub const ROAD: usize = 36;
     pub const STATION: usize = 37;
     pub const OFFSET: usize = 38;
-    pub const NCH: usize = 39;
+    pub const TRANSFER: usize = 39; // the 4x4 lever's place (`transfer_lever::index`), 0 without one
+    pub const NCH: usize = 40;
 }
 pub use ch::NCH;
 
@@ -245,7 +246,7 @@ pub fn mix(a: &Frame, b: &Frame, s: f32, o: [f64; 2]) -> View {
     let mut chs = [0f32; NCH];
     for i in 0..NCH {
         chs[i] = match i {
-            ch::GEAR | ch::CONTACT | ch::ROAD => {
+            ch::GEAR | ch::CONTACT | ch::ROAD | ch::TRANSFER => {
                 if s < 0.5 {
                     a.ch[i]
                 } else {

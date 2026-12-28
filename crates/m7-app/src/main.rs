@@ -219,6 +219,7 @@ mod test_yard;
 mod test_yard_view;
 mod training;
 mod training_view;
+mod transfer_lever;
 mod touch;
 mod touch_menu;
 mod touch_view;

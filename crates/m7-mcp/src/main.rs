@@ -88,7 +88,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "car_status",
-            "description": format!("Live snapshot of the car: which car (the key of its folder; of a car with a 4x4 lever four_wheel_drive; of one whose gearbox has no synchromesh shift_assist, and shift_in_progress while it changes gear), engine and the engines it can have (key, name), its tyres and the sets it can have where there is a choice, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
+            "description": format!("Live snapshot of the car: which car (the key of its folder; of a car with a 4x4 lever four_wheel_drive (true in 4wd and in 4wd_low), transfer, its place now, and transfer_places; of one whose gearbox has no synchromesh shift_assist, and shift_in_progress while it changes gear), engine and the engines it can have (key, name), its tyres and the sets it can have where there is a choice, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
             "inputSchema": empty,
         },
         {
@@ -141,6 +141,13 @@ fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "tyres": {"type": "string"}
             }, "required": ["tyres"], "additionalProperties": false},
+        },
+        {
+            "name": "set_transfer",
+            "description": "Move the 4x4 lever of the car being driven: one of car_status's transfer_places (2wd, 4wd, and 4wd_low on a car with a low range), or true for 4wd and false for 2wd. The low range goes in and out only below 5 km/h with the clutch open; otherwise the lever stays and the error says why. A car without a lever refuses.",
+            "inputSchema": {"type": "object", "properties": {
+                "place": {"anyOf": [{"type": "string", "enum": ["2wd", "4wd", "4wd_low"]}, {"type": "boolean"}]}
+            }, "required": ["place"], "additionalProperties": false},
         },
         {
             "name": "save_setup",
@@ -199,6 +206,7 @@ fn command_for(tool: &str, args: &Value) -> Option<Value> {
         "reset_setup" => json!({"cmd": "reset_setup"}),
         "set_engine" => json!({"cmd": "set_engine"}),
         "set_tyres" => json!({"cmd": "set_tyres"}),
+        "set_transfer" => json!({"cmd": "set_transfer"}),
         "save_setup" => json!({"cmd": "save_setup"}),
         "load_setup" => json!({"cmd": "load_setup"}),
         "list_setups" => json!({"cmd": "list_setups"}),
@@ -210,7 +218,7 @@ fn command_for(tool: &str, args: &Value) -> Option<Value> {
         "show_try_card" => json!({"cmd": "try_card"}),
         _ => return None,
     };
-    for k in ["text", "subtitle", "lines", "seconds", "hz", "channels", "filter", "changes", "engine", "tyres", "name"] {
+    for k in ["text", "subtitle", "lines", "seconds", "hz", "channels", "filter", "changes", "engine", "tyres", "place", "name"] {
         if let Some(v) = a(k) {
             req[k] = v;
         }

@@ -184,7 +184,7 @@ impl Run<'_> {
                 let (v2, g2, x2, ..) = self.full_throttle("launch");
                 self.sim.reset_to_start(0);
                 self.for_secs("idle", 1.0, |_| RawInput::default());
-                self.sim.cars[0].toggle_transfer();
+                let _ = crate::transfer_lever::ask(&mut self.sim.cars[0], m7_physics::TransferPlace::High4);
                 if !self.sim.cars[0].car.transfer_engaged() {
                     self.fail("launch", "the 4x4 lever did not engage".into());
                 }
@@ -194,7 +194,7 @@ impl Run<'_> {
                     v2 * 3.6,
                     v4 * 3.6
                 );
-                self.sim.cars[0].toggle_transfer();
+                let _ = crate::transfer_lever::ask(&mut self.sim.cars[0], m7_physics::TransferPlace::High2);
                 if self.sim.cars[0].car.transfer_engaged() {
                     self.fail("launch", "the 4x4 lever did not come out".into());
                 }
