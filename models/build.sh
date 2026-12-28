@@ -140,7 +140,7 @@ build() {
             b --python $K/build/001-build.py -- models/cars/codamozza/start.glb $T - ;;
         gipippa)
             b --python $K/build/001-build.py -- - $T -
-            b $T/gipippa.blend --python $K/build/002-people.py -- $T/gipippa.glb $T/people.blend ;;
+            b $T/gipippa.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
     esac
     BUILT="$BUILT $KEY"
     echo "built $KEY in $T"

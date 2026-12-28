@@ -70,8 +70,9 @@ pub const TIED_TO: &str = "m7_tied_to";
 pub const TIED_AT: &str = "m7_tied_at";
 /// ... and the rod's radius [m].
 pub const RADIUS: &str = "m7_radius";
-/// What a rod may be tied to: the parts the game moves such rods with.
-pub const TIES: [&str; 1] = ["axle_rear"];
+/// What a rod may be tied to, the parts the game moves such rods with: the rigid axles, by their ends of the car (front,
+/// rear).
+pub const TIES: [&str; 2] = ["axle_front", "axle_rear"];
 /// The thickest a rod may be [m]. An assumption: four times the thickest there is (the
 /// saloon's propeller shaft, 0.028), to find a diameter in centimetres.
 const RADIUS_MOST: f32 = 0.112;
@@ -86,6 +87,8 @@ pub fn is_rod(name: &str) -> bool {
 pub struct Rod {
     /// Where it meets the body, in the model's frame.
     pub body: Vec3,
+    /// The axle it is tied to, in `TIES`.
+    pub to: usize,
     /// Where it ends, in the own frame of the node it is tied to (the game's axes).
     pub end: Vec3,
     /// Its radius [m].
@@ -160,30 +163,45 @@ pub fn lamp(n: &Node) -> Result<f32, String> {
     Ok(below)
 }
 
-/// A lever's gate: its lean forwards and to the right [rad] in reverse and in each gear.
+/// The gear lever's gate: its lean forwards and to the right [rad] in reverse and in each gear.
 pub fn gate(kind: CarKind, n: &Node) -> Result<Vec<(f32, f32)>, String> {
+    let gears = kind.dials().gears as usize;
+    leans(n, gears + 1, &format!("in reverse and in each of the car's {gears} gears"))
+}
+
+/// The 4x4 lever's: its lean in each of its places, two-wheel drive first, the low range last.
+pub fn transfer_gate(kind: CarKind, n: &Node) -> Result<Vec<(f32, f32)>, String> {
+    let places = match &kind.file().physics.drive.transfer {
+        None => return Err(format!("node \"{}\": the car has no transfer case", n.name)),
+        Some(t) if t.low_range.is_some() => 3,
+        Some(_) => 2,
+    };
+    leans(n, places, &format!("in each of its {places} places (two-wheel drive, four-wheel drive, its low range)"))
+}
+
+/// A lever's leans forwards and to the right [rad], one pair for each of its `count` places.
+fn leans(n: &Node, count: usize, places: &str) -> Result<Vec<(f32, f32)>, String> {
     let name = &n.name;
     let Some(v) = of(&n.extras, GATE) else {
         return Err(format!(
-            "node \"{name}\" has no `{GATE}`: give the node the lever's lean in each gear \
-             (degrees forwards and to the right, reverse first, then each gear; in Blender, \
-             export with Custom Properties on), or make the lever part of the cabin"
+            "node \"{name}\" has no `{GATE}`: give the node the lever's lean {places} \
+             (degrees forwards and to the right, in that order; in Blender, export with Custom \
+             Properties on), or make the lever part of the cabin"
         ));
     };
-    let gears = kind.dials().gears as usize;
     let largest = |d: &[f32]| d.iter().fold(0.0f32, |m, x| m.max(x.abs()));
     match numbers(v) {
         Some(d)
-            if d.len() == 2 * (gears + 1) && (GATE_LEAST..=GATE_MOST).contains(&largest(&d)) =>
+            if d.len() == 2 * count && (GATE_LEAST..=GATE_MOST).contains(&largest(&d)) =>
         {
             let lean = |p: &[f32]| (p[0].to_radians(), p[1].to_radians());
             Ok(d.chunks(2).map(lean).collect())
         }
         _ => Err(format!(
             "node \"{name}\": `{GATE}` is to be {} numbers of at most {GATE_MOST} degrees, the \
-             largest at least {GATE_LEAST}: the lever's lean forwards and to the right in \
-             reverse and in each of the car's {gears} gears; it is {v}",
-            2 * (gears + 1)
+             largest at least {GATE_LEAST}: the lever's lean forwards and to the right \
+             {places}; it is {v}",
+            2 * count
         )),
     }
 }
@@ -192,14 +210,15 @@ pub fn gate(kind: CarKind, n: &Node) -> Result<Vec<(f32, f32)>, String> {
 pub fn rod(f: &ModelFile, n: &Node) -> Result<Rod, String> {
     let name = &n.name;
     let to = of(&n.extras, TIED_TO).and_then(Value::as_str);
-    if !to.is_some_and(|to| TIES.contains(&to) && f.node(to).is_some()) {
+    let tie = to.and_then(|to| TIES.iter().position(|t| *t == to && f.node(to).is_some()));
+    let Some(tie) = tie else {
         return Err(format!(
             "node \"{name}\": `{TIED_TO}` is to name the part of the file that the rod is tied \
              to ({}); it is {}",
             TIES.join(", "),
             to.map_or("not there".into(), |to| format!("\"{to}\""))
         ));
-    }
+    };
     let end = just::<3>(n, TIED_AT, "the rod's end in that part's frame (x, y, z)")?;
     let [r] = just::<1>(n, RADIUS, "the rod's radius in metres")?;
     if !(r > 0.0 && r <= RADIUS_MOST) {
@@ -209,6 +228,7 @@ pub fn rod(f: &ModelFile, n: &Node) -> Result<Rod, String> {
     }
     Ok(Rod {
         body: n.at.translation,
+        to: tie,
         end: axes::vector_back(end).into(),
         r,
     })

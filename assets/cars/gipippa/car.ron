@@ -213,6 +213,7 @@
                     inertia: (48.0, 48.0, 2.5),
                 ),
                 knuckles: (
+                    stop_deg: 30.5, // the manual's 30 to 31
                     // The pin: leaning in 10 and back 6 degrees (manual). It meets the wheel centre's height 107 mm inboard
                     // of the wheel's middle, level with the wheel's centre in side view, which puts it 45 mm inboard of
                     // the tyre's middle at the ground (estimate: a wheel with an open knuckle and a disc inside it).
@@ -412,6 +413,58 @@
             // The usual size of such a pump's help (estimate): it does the last three quarters of the work of turning
             // the wheels at rest.
             assist: (max: 25.0, full_at: 6.0),
+        ),
+    ),
+    // What the game is told of it: its name, how it is seen and heard, its paint and its drives in the self-test.
+    game: (
+        label: "la Gipippa",
+        order: 7,
+        // A tall, short car: the chase camera as il Camoscio's, a little further back and higher. The driver sits on the left, high up: the
+        // model's `camera_forward`, which is 1.50 m up and 0.44 m behind the middle of the wheelbase.
+        camera: (chase_back: 7.0, chase_up: 2.6, chase_look: 1.0, chase_ahead: 2.0, eye: (-0.44, 1.50, -0.37)),
+        // Top speed about 147 km/h in the physics.
+        speedometer: (to: 160, step: 20),
+        // A big, slow pushrod six that fires evenly every 120 degrees: three firings a turn, no half order, no separate pulses. A
+        // deeper, rougher note than la Paciosa's six and a little louder, on a short exhaust under an open car. The weights are
+        // chosen by analogy with the other cars' (assumed: no recording was used and nobody has listened to it yet).
+        voice: (orders: (0.62, 0.32, 0.18, 0.0), edge: 1.8, hiss: 0.13, volume: 0.17, pulse: 0.0),
+        // It can be shown standing (`--show-vehicle`) and is parked nowhere. Sizes: manual.
+        parked: (
+            order: 7,
+            size: (3.891, 1.659, 1.801),
+            wheelbase: 2.372,
+            track: (1.417, 1.400),
+            tyre: (0.7335, 0.235),
+            front_overhang: 0.597,
+            ground_clearance: 0.191,
+            // (1,500 for the body, 700 for the open tub, five wheels of 100: the spare is one.)
+            triangles: 2700,
+        ),
+        model: (needs: ["steering_wheel", "needle_speed", "gear_lever", "transfer_lever"]),
+        // Rigid axles have no camber or toe to set at the rear.
+        hidden_rows: ["rear.camber_deg", "rear.toe_in_deg"],
+        // (Its clutch and its softer springs, where the common ranges do not hold them, are in `ranges`.)
+        options: [
+            (
+                does: Paint,
+                label: "Paint",
+                hover: "the body's colour",
+                colour: "orange",
+                saved: "gipippa_paint",
+                flag: (
+                    name: "--paint",
+                    value: "NAME",
+                    about: "La Gipippa's paint this run, when la Gipippa is the car driven (--car gipippa, or\nthe car last chosen).",
+                    default: "the paint last chosen in the drawer",
+                    example: "--car gipippa --paint dark_green",
+                ),
+            ),
+        ],
+        self_test: (
+            launch: (twice: Transfer, least: 6.0),
+            slalom: (offset: 1.55, speed: 6.0, run_up: 25, within: 60),
+            brake: (from_x: -80, kmh: 60, within: 25, stop: (10, 60)),
+            bump: (-45, 12),
         ),
     ),
 )

@@ -262,16 +262,17 @@ pub(crate) struct WheelTube {
 }
 #[derive(Component)]
 pub(crate) struct FrameVis;
-/// A rigid rear axle drawn between the rear wheel centres (the hatchback 4x4's).
+/// A rigid axle drawn between its wheels' centres: the front one (0) or the rear one (1).
 #[derive(Component)]
-pub(crate) struct AxleVis;
-/// A part tied between the body and the rigid axle (a leaf spring's half, the propeller
+pub(crate) struct AxleVis(pub(crate) usize);
+/// A part tied between the body and a rigid axle, front (0) or rear (1) (`on`; a leaf spring's half, the propeller
 /// shaft): a rod from `body` (chassis frame) to `axle` (the axle's frame), radius `r`.
 #[derive(Component)]
 pub(crate) struct TiedRod {
     pub(crate) body: Vec3,
     pub(crate) axle: Vec3,
     pub(crate) r: f32,
+    pub(crate) on: usize,
 }
 /// The steering wheel: turns about its column (`axis`, through `centre`, chassis frame)
 /// by the steering-wheel angle.
@@ -364,8 +365,8 @@ impl DialScale {
     }
 }
 
-/// A gear lever: leans about its `pivot` (chassis frame) into the gear's
-/// place in the gate, moving there over a moment (`lean`: forwards, to the right).
+/// A gear lever, or the 4x4 lever: leans about its `pivot` (chassis frame) into the place in its gate that
+/// it is in, moving there over a moment (`lean`: forwards, to the right).
 #[derive(Component)]
 pub(crate) struct GearLeverVis {
     pub(crate) pivot: Vec3,
@@ -374,6 +375,8 @@ pub(crate) struct GearLeverVis {
     pub(crate) lean: Vec2,
     /// Where the gate puts it in a gear.
     pub(crate) gate: Gate,
+    /// It is the 4x4 lever: its gate's places are the transfer case's (`transfer_lever::index`).
+    pub(crate) transfer: bool,
 }
 
 /// Where a gear lever leans in each gear (forwards, to the right) [rad], from the car's file
@@ -736,7 +739,7 @@ pub(crate) struct DrawnBody<'a> {
     pub(crate) offset: Vec3,
     pub(crate) glass_tint: crate::vehicles::GlassTint,
     /// What its file says (`model_extras`).
-    pub(crate) tied: &'a [(Vec3, Vec3, f32)],
+    pub(crate) tied: &'a [(Vec3, Vec3, f32, usize)],
     pub(crate) hidden_links: &'a [usize],
     pub(crate) looks: &'a [LinkLook],
     pub(crate) body_mat: Handle<StandardMaterial>,
@@ -763,13 +766,14 @@ pub(crate) fn spawn_links(
         perceptual_roughness: 0.5,
         ..default()
     });
-    for &(body, axle, r) in tied {
+    for &(body, axle, r, on) in tied {
         commands.spawn((
             CarVisual(root),
             TiedRod {
                 body: body + offset,
                 axle,
                 r,
+                on,
             },
             Mesh3d(rod.clone()),
             MeshMaterial3d(link_mat.clone()),
@@ -884,10 +888,10 @@ pub fn frame_mesh(
     b.build()
 }
 
-/// The rear axle's place between the rear wheels: the beam on the two wheel centres, its
+/// A rigid axle's place between its wheels, the front's (0) or the rear's (1): the beam on the two wheel centres, its
 /// forward axis square to it in the plane of the chassis' forward and the beam.
-fn axle_place(v: &View) -> Transform {
-    let (a, b) = (v.wheels[2].p, v.wheels[3].p);
+fn axle_place(v: &View, end: usize) -> Transform {
+    let (a, b) = (v.wheels[2 * end].p, v.wheels[2 * end + 1].p);
     let across = (b - a).normalize_or(v.chassis.q * Vec3::Z);
     let fwd0 = v.chassis.q * Vec3::X;
     let fwd = (fwd0 - across * fwd0.dot(across)).normalize_or(fwd0);
@@ -912,7 +916,7 @@ fn update_car(
             Option<&CycleWing>,
             Option<&LinkRod>,
             Option<&WheelTube>,
-            Has<AxleVis>,
+            Option<&AxleVis>,
             Option<&TiedRod>,
         ),
         Without<SteeringWheelVis>,
@@ -940,12 +944,12 @@ fn update_car(
         } else if let Some(tube) = tube {
             let [a, b] = tube.wheels.map(|w| v.wheels[w].p);
             *t = rod_transform(a, b, tube.r);
-        } else if axle {
-            *t = axle_place(v);
+        } else if let Some(axle) = axle {
+            *t = axle_place(v, axle.0);
         } else if let Some(r) = tied {
             *t = rod_transform(
                 at(&v.chassis).transform_point(r.body),
-                axle_place(v).transform_point(r.axle),
+                axle_place(v, r.on).transform_point(r.axle),
                 r.r,
             );
         }
@@ -1016,7 +1020,7 @@ fn update_frame(
     }
 }
 
-/// The gear lever where the gearbox is, and the shift lamps by the engine speed (the replay:
+/// The gear lever where the gearbox is, the 4x4 lever where the transfer case is, and the shift lamps by the engine speed (the replay:
 /// the recorded ones).
 fn update_cabin(
     time: Res<Time>,
@@ -1034,7 +1038,12 @@ fn update_cabin(
         let Some(car) = of(c) else {
             continue;
         };
-        let (fore, side) = l.gate.at(car.view.ch[ch::GEAR].round() as i32);
+        let (fore, side) = if l.transfer {
+            let place = car.view.ch[ch::TRANSFER].round().max(0.0) as usize;
+            l.gate.0.get(place).copied().unwrap_or_default()
+        } else {
+            l.gate.at(car.view.ch[ch::GEAR].round() as i32)
+        };
         let want = Vec2::new(fore, side);
         l.lean = if car.live { l.lean + (want - l.lean) * k } else { want };
         // (Forwards: about Z the other way from leaning back; to the right: about X.)
