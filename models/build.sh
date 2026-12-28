@@ -19,7 +19,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
-ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
+ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta gipippa"
 TREES="cypress"
 LANDMARKS="arco-castle"
 MODELS="$ALL $TREES $LANDMARKS"
@@ -68,6 +68,7 @@ reads() {
         lepre | zeppa) echo "models/cars/paciosa/start.glb" ;;
         codamozza) echo "models/cars/codamozza/start.glb $(sources camoscio)" ;;
         scatoletta) echo "models/cars/codamozza/start.glb $(sources camoscio)" ;;
+        gipippa) return 0 ;;         # modelled from nothing
         *) echo "models/cars/$1/start.glb" ;;
     esac
 }
@@ -137,6 +138,9 @@ build() {
             b $T/zeppa.blend --python $K/build/002-export.py ;;
         scatoletta)
             b --python $K/build/001-build.py -- models/cars/codamozza/start.glb $T - ;;
+        gipippa)
+            b --python $K/build/001-build.py -- - $T -
+            b $T/gipippa.blend --python $K/build/002-people.py -- $T/gipippa.glb $T/people.blend ;;
     esac
     BUILT="$BUILT $KEY"
     echo "built $KEY in $T"
