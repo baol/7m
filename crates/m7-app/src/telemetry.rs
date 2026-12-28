@@ -1856,6 +1856,17 @@ pub(crate) mod drive {
 mod tests {
     use super::*;
 
+    /// What is recorded of a car has its 4x4 lever's place.
+    #[test]
+    fn a_frame_has_the_levers_place() {
+        let mut sim = crate::transfer_lever::tests::low_range_sim();
+        for place in crate::transfer_lever::places(&sim.cars[0]).collect::<Vec<_>>() {
+            sim.cars[0].car.set_transfer_place(place);
+            let f = capture(&sim, &Default::default(), &mut Vec::new());
+            assert_eq!(crate::transfer_lever::recorded(f.ch[ch::TRANSFER]), place);
+        }
+    }
+
     /// Every way the car can be put somewhere in the middle of a recording, and the
     /// rebuilds that leave it where it is: the replay passes it in both directions, every
     /// recorded frame on either side the car as it was, whole, with nothing between the

@@ -669,7 +669,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             Ok(json!({"old": old, "new": set.key(), "car_kept_motion": kept}))
         }
 
-        // The 4x4 lever: a place's key, or as it was with two of them, true (4WD) and false (2WD).
+        // The 4x4 lever: a place's key, or true and false as `four_wheel_drive` gives them (4WD, 2WD).
         "set_transfer" => {
             let place = match req.get("place") {
                 Some(Value::Bool(on)) => lever::by_key(if *on { "4wd" } else { "2wd" })?,
@@ -784,7 +784,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
 
         other => Err(format!(
-            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start, toast, try_card"
+            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, set_transfer, save_setup, load_setup, list_setups, reset_car, reset_to_start, toast, try_card"
         )),
     }
 }
@@ -1255,10 +1255,16 @@ mod tests {
             let v = run(json!({"cmd": "save_setup", "name": "lever"}));
             assert_eq!(v["setup"]["transfer"], key, "{v}");
         }
+        // A setup with a place that is none is refused whole.
+        crate::store::write(&dir.join("camoscio/odd.json"), r#"{"car": "camoscio", "transfer": "sideways", "values": {}}"#).unwrap();
+        let v = run(json!({"cmd": "load_setup", "name": "odd"}));
+        assert!(v["ok"] == false && v["error"].as_str().unwrap().contains("sideways"), "{v}");
+        assert_eq!(run(json!({"cmd": "status"}))["transfer_places"], json!(["2wd", "4wd", "4wd_low"]), "the car is as it was");
         for bad in [json!("low"), json!(2), Value::Null] {
             assert_eq!(run(json!({"cmd": "set_transfer", "place": bad}))["ok"], false);
         }
         // Two places on the hatchback 4x4, and its setups say nothing of the lever; none on the roadster.
+        s.set_car(0, CarKind::Scheggia);
         s.set_car(0, CarKind::Camoscio);
         let mut run = |req: Value| call(&mut s, &dir, req);
         assert_eq!(run(json!({"cmd": "status"}))["transfer_places"], json!(["2wd", "4wd"]));

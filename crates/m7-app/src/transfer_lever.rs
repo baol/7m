@@ -91,11 +91,12 @@ pub fn lamp_word(place: TransferPlace) -> &'static str {
 }
 
 /// Why the low range does not go in or out of `car` now (None: it does).
-fn held(car: &SimCar) -> Option<&'static str> {
-    if car.car.telemetry().speed.abs() * 3.6 >= LOW_BELOW_KMH {
-        Some("only below 5 km/h")
+fn held(car: &SimCar) -> Option<String> {
+    let v = car.car.velocity();
+    if v.x.hypot(v.z) * 3.6 >= LOW_BELOW_KMH {
+        Some(format!("only below {LOW_BELOW_KMH} km/h"))
     } else if car.car.clutch_passes(car.controls.clutch) > CLUTCH_OPEN {
-        Some("only with the clutch open (stop, or neutral)")
+        Some("only with the clutch open (stop off the throttle, or neutral)".into())
     } else {
         None
     }
@@ -104,6 +105,9 @@ fn held(car: &SimCar) -> Option<&'static str> {
 /// Move the lever of `car` to `place`; it stays where it is, and the reason comes back, when
 /// the car has no such place or the low range does not go in or out now.
 pub fn ask(car: &mut SimCar, place: TransferPlace) -> Result<(), String> {
+    if places(car).next().is_none() {
+        return Err(format!("{} has no 4x4 lever", car.kind.label()));
+    }
     if !places(car).any(|p| p == place) {
         return Err(format!("{} has no {} on a 4x4 lever", car.kind.label(), PLACES[index(place)].2));
     }
@@ -225,6 +229,13 @@ pub(crate) mod tests {
         let said = step(car).unwrap();
         assert!(said.contains("goes out only below 5 km/h") && !said.contains("back"), "{said}");
         assert_eq!(car.car.transfer_place(), Low4);
+        // Backwards, and sideways, it is the speed too; just under it, it goes.
+        for (v, goes) in [((-3.0, 0.0), false), ((0.0, 3.0), false), ((-1.0, 0.0), true)] {
+            car.car.shift_neutral();
+            car.car.set_transfer_place(High4);
+            car.car.set_motion(m7_physics::nalgebra::Vector3::new(v.0, 0.0, v.1), m7_physics::nalgebra::Vector3::zeros());
+            assert_eq!(ask(car, Low4).is_ok(), goes, "{v:?}");
+        }
     }
 
     /// Below the speed with the clutch gripping it is refused; with the pedal down, or in
@@ -245,7 +256,17 @@ pub(crate) mod tests {
         drive(&mut sim, 0.1, RawInput { clutch: 1.0, ..Default::default() });
         assert_eq!(step(&mut sim.cars[0]), None);
         assert_eq!(sim.cars[0].car.transfer_place(), High2);
-        // Without a pedal: the brake to a stop.
+        // Without a pedal: neutral, still rolling.
+        sim.cars[0].car.set_transfer_place(Low4);
+        drive(&mut sim, 1.0, RawInput { throttle: 0.5, ..Default::default() });
+        drive(&mut sim, 3.0, RawInput::default());
+        assert!(step(&mut sim.cars[0]).is_some());
+        sim.cars[0].queue_neutral();
+        drive(&mut sim, 0.2, RawInput::default());
+        assert!(sim.cars[0].car.telemetry().speed * 3.6 > 0.5, "still rolling");
+        assert_eq!(step(&mut sim.cars[0]), None);
+        sim.cars[0].queue_shift(true);
+        // Or the brake to a stop.
         sim.cars[0].car.set_transfer_place(Low4);
         drive(&mut sim, 3.0, RawInput { brake: 1.0, ..Default::default() });
         assert_eq!(step(&mut sim.cars[0]), None);

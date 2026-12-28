@@ -397,7 +397,7 @@ one, so both turn together and the drive is shared by grip; out, front drive aga
 HUD's amber **4X4** lamp is lit while it is in (a click on the lamp works it too; on the
 touch layer the top line says **4x4 in** or **4x4 out**), and the drawer's car row has the lever
 too. Every car change starts with the lever out. On la Scheggia the key does nothing, and
-the lever does not move while the game is paused (la Piera's roof does).
+the lever does not move while the game is paused (la Piera's roof does); the drawer's row and the touch menu's move it then too.
 
 **A car with a low range** has three places on the same control: **2WD**, **4WD**, **4WD low**,
 and round again. The low range gears the engine down before both axles, for pulling away on a
@@ -1418,7 +1418,7 @@ driven street.)
 - Top line, in this order: the car's name; the engine (with its key where the car has
   more than one); what the car carries that matters while driving it, from the car's own
   list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
-  key); on the touch layer the 4x4 lever (**4x4 in** / **4x4 out**); the input device;
+  key); on the touch layer the 4x4 lever (**4x4 in** / **4x4 out**, or its place on a car with a low range); the input device;
   on the touch layer the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
   PC the dash's lamps show the lever and the aids); **changed:**
   with what is not at its default when anything is: the number of setup values changed

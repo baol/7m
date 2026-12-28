@@ -813,7 +813,7 @@ pub fn help_labels(l: &TouchLayout, kind: CarKind) -> Vec<(Rect, &'static str)> 
             Button::Reset => "reset the car",
             Button::Pause => "pause / replay",
             Button::Roof if crate::cars::has_sunroof(kind) => "roof open / close",
-            Button::Roof => "4x4 lever in / out",
+            Button::Roof => "4x4 lever",
         };
         (r, t)
     }));
@@ -1522,7 +1522,7 @@ mod tests {
         assert!(labels.contains(&(l.roof.unwrap(), "roof open / close")));
         // The hatchback 4x4's ROOF button is its lever.
         let lever = help_labels(&l, CarKind::Camoscio);
-        assert!(lever.contains(&(l.roof.unwrap(), "4x4 lever in / out")));
+        assert!(lever.contains(&(l.roof.unwrap(), "4x4 lever")));
         // Without its own control, no ROOF label.
         let no_roof = help_labels(
             &layout(IPAD, IPAD_LANDSCAPE_INSETS, false),
@@ -1687,6 +1687,19 @@ mod tests {
             Ok(MenuOutcome::Stay)
         );
         assert_eq!(sim.aids.traction, !was);
+    }
+
+    /// With a low range: its three places, and at speed the reason in place of the menu's outcome.
+    #[test]
+    fn four_by_four_steps_a_low_range_and_tells() {
+        let mut sim = crate::transfer_lever::tests::low_range_sim();
+        for _ in 0..3 {
+            assert_eq!(activate(MenuItem::FourByFour, &mut sim, false, None), Ok(MenuOutcome::Stay));
+        }
+        sim.cars[0].car.set_transfer(true);
+        sim.cars[0].car.set_motion(m7_physics::nalgebra::Vector3::new(5.0, 0.0, 0.0), m7_physics::nalgebra::Vector3::zeros());
+        assert!(activate(MenuItem::FourByFour, &mut sim, false, None).unwrap_err().contains("back to 2WD"));
+        assert!(!sim.cars[0].car.transfer_engaged());
     }
 
     #[test]

@@ -630,6 +630,9 @@ mod tests {
         fb.ch[ch::BETA] = -178.0;
         fa.chassis_q = a.to_array();
         fb.chassis_q = (-b).to_array();
+        // The 4x4 lever is in a place or in another, never between two.
+        (fa.ch[ch::TRANSFER], fb.ch[ch::TRANSFER]) = (2.0, 0.0);
+        assert_eq!([0.4, 0.6].map(|s| mix(&fa, &fb, s, O).ch[ch::TRANSFER]), [2.0, 0.0]);
         let v = mix(&fa, &fb, 0.5, O);
         assert!((v.ch[ch::BETA].abs() - 180.0).abs() < 1e-3);
         assert!(
