@@ -1559,7 +1559,9 @@ fn car_from(
     own: &[VehicleKind],
     tried: bool,
 ) -> Result<((DrivenCar, Vec<(VehicleKind, Parked)>), String), ModelError> {
-    let f = read(name, bytes, &contract::driven(car))?;
+    // (A file that is tried is told apart by its root; one in a car's own folder is that car's.)
+    let nodes = contract::Contract { any_root: !tried, ..contract::driven(car) };
+    let f = read(name, bytes, &nodes)?;
     let (driven, mut said) = driven_from(car, &f)?;
     if let Some(over) = over_budget(&f).filter(|_| tried) {
         said += &format!("; {over}");
