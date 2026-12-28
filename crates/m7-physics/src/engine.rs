@@ -1,16 +1,18 @@
 //! Engine: WOT torque table, closed-throttle friction/pumping, throttle → manifold lag,
 //! idle controller and fuel-cut rev limiter.
 
+use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
 pub const RPM_TO_RADS: f64 = PI / 30.0;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EngineParams {
     /// Stable short id used in setup files and control commands ("2.0", "1.6").
-    pub id: &'static str,
+    pub id: String,
     /// Display label.
-    pub name: &'static str,
+    pub name: String,
     /// Full-load (WOT) brake torque table: (rpm, Nm), ascending rpm.
     pub wot: Vec<(f64, f64)>,
     /// Friction/pumping torque at closed throttle: a + b ω + c ω² [Nm], ω in rad/s.
@@ -38,7 +40,7 @@ pub struct EngineParams {
     /// (0-720 deg), in firing order. Data for sound and feel: the torque model is a mean
     /// value over the cycle (no torque pulsation per firing).
     pub cylinders: u32,
-    pub firing_deg: &'static [f64],
+    pub firing_deg: Vec<f64>,
 }
 
 /// Firing angles of an in-line four with a flat (180 deg) crank: evenly every 180 deg.
@@ -48,8 +50,8 @@ impl EngineParams {
     /// 2.0 l four-cylinder, ≈180 bhp @ 7300 rpm, ≈194 Nm @ 6100 rpm.
     pub fn i4_2000() -> EngineParams {
         EngineParams {
-            id: "2.0",
-            name: "2.0 l / 180 bhp",
+            id: "2.0".into(),
+            name: "2.0 l / 180 bhp".into(),
             wot: vec![
                 (0.0, 60.0),
                 (500.0, 95.0),
@@ -82,15 +84,15 @@ impl EngineParams {
             manifold_tau: 0.05,
             throttle_flow_k: 0.5,
             cylinders: 4,
-            firing_deg: &FIRING_I4,
+            firing_deg: FIRING_I4.to_vec(),
         }
     }
 
     /// 1.6 l four-cylinder with variable cam timing, ≈135 bhp @ 6800 rpm, ≈165 Nm @ 4100 rpm.
     pub fn i4_1600() -> EngineParams {
         EngineParams {
-            id: "1.6",
-            name: "1.6 l / 135 bhp",
+            id: "1.6".into(),
+            name: "1.6 l / 135 bhp".into(),
             wot: vec![
                 (0.0, 50.0),
                 (500.0, 80.0),
@@ -123,7 +125,7 @@ impl EngineParams {
             manifold_tau: 0.05,
             throttle_flow_k: 0.5,
             cylinders: 4,
-            firing_deg: &FIRING_I4,
+            firing_deg: FIRING_I4.to_vec(),
         }
     }
 

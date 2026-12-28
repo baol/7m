@@ -427,7 +427,7 @@ pub fn params_for(occupants: Occupants) -> CarParams {
             bump_rate: 100_000.0,
             droop_gap: 0.080,
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         // Rear: the spring referred to the lower arm's axle end (`rear_rate`); the dampers
         // on the axle at about the wheel's travel, 750 bump / 1700 rebound N s/m (about
@@ -440,7 +440,7 @@ pub fn params_for(occupants: Occupants) -> CarParams {
             bump_rate: 100_000.0,
             droop_gap: 0.100,
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         front_arb: front_arb_rate(),
         rear_arb: 0.0,
@@ -522,8 +522,8 @@ pub const FIRING_V6: [f64; 6] = [0.0, 120.0, 240.0, 360.0, 480.0, 600.0];
 /// that shape alone, not from the top speed.
 pub fn engine() -> EngineParams {
     EngineParams {
-        id: "2.3v6",
-        name: "2.3 V6 / 108 PS",
+        id: "2.3v6".into(),
+        name: "2.3 V6 / 108 PS".into(),
         wot: vec![
             (0.0, 90.0),     // extrapolated (below idle)
             (500.0, 115.0),  // extrapolated (below idle)
@@ -557,7 +557,7 @@ pub fn engine() -> EngineParams {
         manifold_tau: 0.05,
         throttle_flow_k: 0.5,
         cylinders: 6,
-        firing_deg: &FIRING_V6,
+        firing_deg: FIRING_V6.to_vec(),
     }
 }
 

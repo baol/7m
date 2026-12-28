@@ -17,10 +17,93 @@
 //! (`g → C_κ / v_low`) the patch sticks and the carcass acts as a damped spring. All
 //! eigenvalues stay bounded by `c/d` and `d/m`, so the model is non-stiff at 1 ms.
 
+use serde::{Deserialize, Serialize};
 use std::f64::consts::FRAC_PI_2;
 
+/// What a tyre's inflation pressure [bar] sets.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inflation {
+    /// The radial rate [N/m].
+    pub radial: RadialLaw,
+    /// The cornering stiffness, the carcass's lateral rate and the rolling resistance, on a
+    /// tyre where they follow the pressure too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grip: Option<GripLaw>,
+}
+
+/// The radial rate by the pressure.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum RadialLaw {
+    /// The air carries the load: `rate` [N/m] of a known tyre at its pressure `at` [bar],
+    /// in proportion to the pressure, times `size`, this tyre's size against that one's.
+    Air { rate: f64, at: f64, size: f64 },
+    /// A stiff carcass carries a share: `rate` [N/m] at the pressure `at` [bar], of which
+    /// `carcass` is there without air and `air` goes with the pressure.
+    AirAndCarcass { rate: f64, at: f64, carcass: f64, air: f64 },
+}
+
+impl RadialLaw {
+    /// The radial rate at `bar` [N/m].
+    pub fn rate(&self, bar: f64) -> f64 {
+        match *self {
+            RadialLaw::Air { rate, at, size } => rate * bar / at * size,
+            RadialLaw::AirAndCarcass { rate, at, carcass, air } => rate * (carcass + air * bar / at),
+        }
+    }
+
+    /// The pressure at which the radial rate is `k` [bar].
+    pub fn pressure(&self, k: f64) -> f64 {
+        match self {
+            RadialLaw::Air { .. } => k / self.rate(1.0),
+            RadialLaw::AirAndCarcass { .. } => {
+                let k0 = self.rate(0.0);
+                (k - k0) / (self.rate(1.0) - k0)
+            }
+        }
+    }
+}
+
+/// How cornering and rolling follow the pressure: each by a power of the pressure over
+/// `reference`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GripLaw {
+    /// The pressure the figures are for [bar].
+    pub reference: f64,
+    /// Cornering stiffness over load, per degree of slip, at the tyre's `fz0`.
+    pub cornering: f64,
+    pub cornering_exponent: f64,
+    /// Relaxation length [m]: the cornering stiffness over the carcass's lateral rate.
+    pub relaxation: f64,
+    pub rolling: f64,
+    pub rolling_exponent: f64,
+    /// How a change of pressure on a fitted tyre is worked out. The two are one law and part
+    /// in the last digits only; a car keeps the one its figures were made with.
+    pub change: PressureChange,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PressureChange {
+    /// By the new pressure over the present one.
+    FromPresent,
+    /// By the new pressure's factor over the present one's, each against the reference.
+    ThroughReference,
+}
+
+impl GripLaw {
+    /// The factor of a change from `old` to `bar`, for this exponent.
+    fn factor(&self, bar: f64, old: f64, exponent: f64) -> f64 {
+        match self.change {
+            PressureChange::FromPresent => (bar / old).powf(exponent),
+            PressureChange::ThroughReference => (bar / self.reference).powf(exponent) / (old / self.reference).powf(exponent),
+        }
+    }
+}
+
 /// Tyre parameters (per axle).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TyreParams {
     /// Unloaded radius [m].
     pub radius: f64,
@@ -94,9 +177,53 @@ pub struct TyreParams {
     /// smooth against block treads by more, by how much unmeasured here: the 15-32 %
     /// spread is at the upper end of that and is flagged as an estimate.
     pub tread_soil: f64,
+    /// What the inflation pressure sets, on a tyre whose pressure can be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inflation: Option<Inflation>,
 }
 
 impl TyreParams {
+    /// The inflation pressure [bar], read back from the radial rate, on a tyre whose
+    /// pressure can be set.
+    pub fn pressure(&self) -> Option<f64> {
+        Some(self.inflation.as_ref()?.radial.pressure(self.k_radial))
+    }
+
+    /// Inflate the fitted tyre to `bar`: what the pressure sets follows, from the figures the
+    /// tyre has now; the others stay.
+    pub fn inflate(&mut self, bar: f64) {
+        let Some(law) = &self.inflation else {
+            return;
+        };
+        let old = law.radial.pressure(self.k_radial);
+        if old <= 0.0 || bar <= 0.0 {
+            return;
+        }
+        self.k_radial = law.radial.rate(bar);
+        if let Some(g) = &law.grip {
+            let k = g.factor(bar, old, g.cornering_exponent);
+            self.ky1 *= k;
+            self.carcass_ky *= k;
+            self.rolling_resistance *= g.factor(bar, old, g.rolling_exponent);
+        }
+    }
+
+    /// This tyre as new at `bar`: what the pressure sets is worked out afresh.
+    pub fn at_pressure(&self, bar: f64) -> TyreParams {
+        let mut t = self.clone();
+        let Some(law) = &self.inflation else {
+            return t;
+        };
+        t.k_radial = law.radial.rate(bar);
+        if let Some(g) = &law.grip {
+            let coef = g.cornering * (bar / g.reference).powf(g.cornering_exponent);
+            t.ky1 = coef.to_degrees() / (2.0 * (1.0f64 / t.ky2).atan()).sin();
+            t.carcass_ky = coef.to_degrees() * t.fz0 / g.relaxation;
+            t.rolling_resistance = g.rolling * (bar / g.reference).powf(g.rolling_exponent);
+        }
+        t
+    }
+
     /// Road-legal track-day semi-slick, 185/55R13 (front).
     pub fn front() -> TyreParams {
         TyreParams {
@@ -136,6 +263,7 @@ impl TyreParams {
             // A semi-slick: a few shallow grooves, about 10 % void (track-day semi-slicks
             // 5-15 %; estimate); the rest slides rubber on soil.
             tread_soil: 0.10,
+            inflation: None,
         }
     }
 

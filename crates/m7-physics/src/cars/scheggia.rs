@@ -100,7 +100,7 @@ pub fn params_for(occupants: Occupants) -> CarParams {
             bump_rate: 150_000.0,
             droop_gap: 0.060,
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         rear_coilover: CoilOver {
             rate: 33_000.0,
@@ -110,7 +110,7 @@ pub fn params_for(occupants: Occupants) -> CarParams {
             bump_rate: 150_000.0,
             droop_gap: 0.070,
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         front_arb: 4_000.0,
         rear_arb: 0.0,

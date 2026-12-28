@@ -6,11 +6,12 @@
 //! braces (thin solid rods) whose shear stiffness equals that of the panel
 //! (`A = G t d³ / (2 E a b)` per diagonal), with the panel mass lumped at its corners.
 
+use serde::{Deserialize, Serialize};
 use crate::fem::{self, Element, Material, Section};
 use nalgebra::{DMatrix, DVector, Matrix3, Matrix6, Point3, Vector3};
 
 /// Kind of frame member (for rendering and reporting).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TubeKind {
     /// 25.4 mm square main rail.
     Main,
@@ -35,7 +36,8 @@ pub struct Tube {
 }
 
 /// Frame material and section choices.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FrameParams {
     pub steel: Material,
     pub panel_material: Material,

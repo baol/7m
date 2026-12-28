@@ -816,6 +816,7 @@ fn build(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64, body: Body) -> C
         },
         rear: Axle {
             suspension: Suspension::TwistBeam(TwistBeam {
+                inner_bar: None,
                 wheel_centre: v(xr, wc, TRACK_REAR / 2.0),
                 bush_node: "TB".into(),
                 shear_centre: shear,
@@ -845,7 +846,7 @@ fn build(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64, body: Body) -> C
             bump_rate: 100_000.0,
             droop_gap: if cup { 0.060 } else { 0.090 },
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         // Road: coil sized for about 1.5 Hz (25 kN/m, assumed); damper 700 / 1400 N s/m
         // (assumed). Race: 70 kN/m; dampers about 0.3 / 0.6 of critical at the wheel.
@@ -857,7 +858,7 @@ fn build(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64, body: Body) -> C
             bump_rate: 100_000.0,
             droop_gap: if cup { 0.060 } else { 0.090 },
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         front_arb: front_arb_rate(trim),
         // The twist beam's torsion (and the race car's bar inside it) is in the axle.
@@ -912,8 +913,8 @@ pub const FRONTAL_AREA: f64 = 1.86;
 /// broad, falling about 7 % per 500 rpm above the power peak).
 pub fn road_engine() -> EngineParams {
     EngineParams {
-        id: "1.6r",
-        name: "1.6 eight-valve / 95 cv",
+        id: "1.6r".into(),
+        name: "1.6 eight-valve / 95 cv".into(),
         wot: vec![
             (0.0, 70.0),     // estimate
             (500.0, 85.0),   // estimate
@@ -942,7 +943,7 @@ pub fn road_engine() -> EngineParams {
         manifold_tau: 0.05,
         throttle_flow_k: 0.5,
         cylinders: 4,
-        firing_deg: &crate::engine::FIRING_I4,
+        firing_deg: crate::engine::FIRING_I4.to_vec(),
     }
 }
 
@@ -1037,8 +1038,8 @@ fn race_engine(ve: &[(f64, f64)], id: &'static str, name: &'static str, limit: f
         wot.push((rpm, torque_from_ve(v, rpm, CR_CUP)));
     }
     EngineParams {
-        id,
-        name,
+        id: id.into(),
+        name: name.into(),
         wot,
         friction: [9.6, 0.020, 1.6e-5],
         // Lightened flywheel (spec): crank, flywheel and clutch.
@@ -1052,7 +1053,7 @@ fn race_engine(ve: &[(f64, f64)], id: &'static str, name: &'static str, limit: f
         manifold_tau: 0.04,
         throttle_flow_k: 0.5,
         cylinders: 4,
-        firing_deg: &crate::engine::FIRING_I4,
+        firing_deg: crate::engine::FIRING_I4.to_vec(),
     }
 }
 

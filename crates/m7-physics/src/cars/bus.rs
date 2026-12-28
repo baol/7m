@@ -574,7 +574,7 @@ pub fn params_for(occupants: Occupants) -> CarParams {
             bump_rate: 100_000.0,
             droop_gap: 0.080,
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         // Rear: the bars are the spring; the dampers (assumed: 1200 bump / 2700 rebound
         // N s/m, about 0.2 / 0.45 of critical) with the axle's stops.
@@ -586,7 +586,7 @@ pub fn params_for(occupants: Occupants) -> CarParams {
             bump_rate: 150_000.0,
             droop_gap: 0.100,
             droop_rate: 400_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         front_arb: front_arb_rate(),
         rear_arb: 0.0,
@@ -670,8 +670,8 @@ pub const FIRING_FLAT4: [f64; 4] = [0.0, 180.0, 360.0, 540.0];
 /// engines). Derived from that shape alone, not from the top speed.
 pub fn engine() -> EngineParams {
     EngineParams {
-        id: "1.5",
-        name: "1.5 flat four / 44 PS",
+        id: "1.5".into(),
+        name: "1.5 flat four / 44 PS".into(),
         wot: vec![
             (0.0, 60.0),     // extrapolated (below idle)
             (500.0, 72.0),   // extrapolated (below idle)
@@ -704,7 +704,7 @@ pub fn engine() -> EngineParams {
         manifold_tau: 0.05,
         throttle_flow_k: 0.5,
         cylinders: 4,
-        firing_deg: &FIRING_FLAT4,
+        firing_deg: FIRING_FLAT4.to_vec(),
     }
 }
 

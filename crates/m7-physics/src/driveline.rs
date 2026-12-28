@@ -13,11 +13,34 @@
 //! final drive, the axle for a live axle), and whether a lever-selected transfer can
 //! couple the other axle rigidly to the driven one.
 
+use serde::{Deserialize, Serialize};
 use crate::engine::RPM_TO_RADS;
 use nalgebra::Vector3;
 
+/// An axle index (0 front, 1 rear) as a file has it: `Front` or `Rear`.
+pub(crate) mod axle_name {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    enum Name {
+        Front,
+        Rear,
+    }
+
+    pub fn serialize<S: Serializer>(axle: &usize, s: S) -> Result<S::Ok, S::Error> {
+        if *axle == 0 { Name::Front } else { Name::Rear }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+        Ok(match Name::deserialize(d)? {
+            Name::Front => 0,
+            Name::Rear => 1,
+        })
+    }
+}
+
 /// Differential of a driven axle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DiffKind {
     /// Equal torque to both wheels whatever their speeds.
     #[default]
@@ -28,7 +51,7 @@ pub enum DiffKind {
 }
 
 /// Where a final drive's housing reacts its torque.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DiffMount {
     /// Housing bolted to the body: the reaction is spread over these frame nodes (full
     /// names, at least three, not collinear).
@@ -38,7 +61,8 @@ pub enum DiffMount {
 }
 
 /// Final drive of one axle.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FinalDrive {
     pub diff: DiffKind,
     pub mount: DiffMount,
@@ -46,7 +70,8 @@ pub struct FinalDrive {
 
 /// Lever-selected part-time transfer: couples the other axle's final drive rigidly to the
 /// gearbox output (no centre differential).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Transfer {
     pub drive: FinalDrive,
     /// Final-drive ratio of the coupled axle over that of the driven axle (overall, with
@@ -74,7 +99,8 @@ pub struct Transfer {
 }
 
 /// Which wheels the engine drives and where the drive torques react.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DriveLayout {
     /// Unit vector of positive crank rotation (chassis axes): the engine unit reacts the
     /// engine torque about it. The gearbox output and the driven axle's input shaft are
@@ -83,13 +109,15 @@ pub struct DriveLayout {
     /// Frame nodes (full names) that carry the engine unit's reaction torque.
     pub engine_mounts: Vec<String>,
     /// Axle the gearbox drives: 0 front, 1 rear.
+    #[serde(with = "axle_name")]
     pub driven_axle: usize,
     pub drive: FinalDrive,
     /// Optional part-time drive to the other axle.
     pub transfer: Option<Transfer>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DrivelineParams {
     /// Forward ratios, 1st gear first (the number of forward gears is its length).
     pub ratios: Vec<f64>,
@@ -176,7 +204,8 @@ pub struct DrivelineParams {
 /// forwards, a forward gear while rolling backwards), and gives up a change that has not
 /// completed within `change_timeout` (lever to neutral, clutch released). A new lever
 /// input cancels a change in progress.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CrashBox {
     /// Rotating inertia of the input side referred to the input shaft [kg m²].
     pub input_inertia: f64,
@@ -283,7 +312,8 @@ impl DrivelineParams {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BrakeParams {
     /// Maximum brake torque per front / rear wheel at full pedal [Nm].
     pub front_max: f64,
@@ -291,6 +321,7 @@ pub struct BrakeParams {
     /// Handbrake torque per wheel of `handbrake_axle` at full lever [Nm].
     pub handbrake_max: f64,
     /// Axle the handbrake acts on: 0 front, 1 rear.
+    #[serde(with = "axle_name")]
     pub handbrake_axle: usize,
 }
 

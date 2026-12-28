@@ -358,7 +358,7 @@ pub fn params_with_for(tyres: TyreSet, p_front: f64, p_rear: f64, occupants: Occ
             bump_rate: 60_000.0,
             droop_gap: 0.070,
             droop_rate: 200_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         // Rear: the coil's rate (from its assumed dimensions, `coil_rate`) and the
         // separate damper (assumed: 900 bump / 1800 rebound N s/m) with the stops.
@@ -370,7 +370,7 @@ pub fn params_with_for(tyres: TyreSet, p_front: f64, p_rear: f64, occupants: Occ
             bump_rate: 80_000.0,
             droop_gap: 0.080,
             droop_rate: 250_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         // No anti-roll bar front or rear; the front leaf's two mounts couple the sides.
         front_arb: 0.0,
@@ -419,8 +419,8 @@ pub const STEER_TRAVEL: f64 = 0.043;
 /// Engine: 499.5 cc air-cooled vertical twin, overhead valves, 18 CV DIN at 4600 rpm.
 pub fn engine() -> EngineParams {
     EngineParams {
-        id: "0.5",
-        name: "499.5 cc twin / 18 CV",
+        id: "0.5".into(),
+        name: "499.5 cc twin / 18 CV".into(),
         // Full-load torque [Nm], net at the flywheel as the DIN rating is (cooling fan and
         // dynamo driven: nothing is subtracted for them again). Two published points: 31
         // Nm peak (its speed, 3500 rpm, assumed) and 27.5 Nm at 4600 rpm (13.24 kW peak
@@ -469,7 +469,7 @@ pub fn engine() -> EngineParams {
         // Vertical twin, 360 deg crank: both pistons rise together and the cylinders
         // fire alternately, one each crank revolution (evenly, every 360 deg).
         cylinders: 2,
-        firing_deg: &FIRING_TWIN_360,
+        firing_deg: FIRING_TWIN_360.to_vec(),
     }
 }
 

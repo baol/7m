@@ -314,7 +314,7 @@ pub fn params_with_tyres_for(tyres: TyreSet, occupants: Occupants) -> CarParams 
             bump_rate: 100_000.0,
             droop_gap: 0.080,
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         // Rear: the separate dampers (secondary source's estimate, unverified: 1100 bump /
         // 2200 rebound N s/m, about 0.31 / 0.61 of critical: the light, stiffly sprung rear
@@ -337,7 +337,7 @@ pub fn params_with_tyres_for(tyres: TyreSet, occupants: Occupants) -> CarParams 
             bump_rate: 100_000.0,
             droop_gap: 0.088,
             droop_rate: 300_000.0,
-            perch_offset: 0.0,
+            perch_offset: 0.0, lever: None,
         },
         // No anti-roll bar front or rear (secondary source).
         front_arb: 0.0,
@@ -390,8 +390,8 @@ pub fn params_with_tyres_for(tyres: TyreSet, occupants: Occupants) -> CarParams 
 /// Engine: 965 cc pushrod four, about 35.5 kW (48 CV) at 5500-5600 rpm.
 pub fn engine() -> EngineParams {
     EngineParams {
-        id: "0.97",
-        name: "965 cc / 48 CV",
+        id: "0.97".into(),
+        name: "965 cc / 48 CV".into(),
         // Full-load torque [Nm]. 2000-5700 rpm from the factory chart (torque and power
         // curves read together; see CHART_*); outside that range extrapolated (marked).
         wot: vec![
@@ -428,7 +428,7 @@ pub fn engine() -> EngineParams {
         throttle_flow_k: 0.5,
         // In-line four (pushrod, transverse), even firing every 180 deg.
         cylinders: 4,
-        firing_deg: &crate::engine::FIRING_I4,
+        firing_deg: crate::engine::FIRING_I4.to_vec(),
     }
 }
 
@@ -593,6 +593,7 @@ pub fn road_tyre(k_radial: f64) -> TyreParams {
         // estimate): narrow grooves, in which soil shears soil on soil; the ribs slide
         // rubber on soil.
         tread_soil: 0.30,
+        inflation: None,
     }
 }
 

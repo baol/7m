@@ -6,6 +6,7 @@
 //! the right-hand side and mirrored.
 
 pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
+use serde::{Deserialize, Serialize};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
@@ -14,7 +15,8 @@ use crate::tyre::TyreParams;
 use nalgebra::Vector3;
 
 /// Coil-over spring/damper unit with bump and droop stops.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CoilOver {
     /// Spring rate [N/m] (preload is set by the perch so the car sits at design height).
     pub rate: f64,
@@ -30,10 +32,26 @@ pub struct CoilOver {
     pub droop_rate: f64,
     /// Spring perch adjustment [m]: lengthens the spring's free length from the value that
     /// gives design ride height (positive raises that corner).
+    #[serde(default)]
     pub perch_offset: f64,
+    /// Where the coil spring sits on an arm rather than at the wheel or joint `rate` is
+    /// given for: its lever, spring over wheel. `rate` is the spring's own rate times its
+    /// square ([`CoilOver::spring_rate`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lever: Option<f64>,
 }
 
 impl CoilOver {
+    /// The rate of the coil spring itself [N/m].
+    pub fn spring_rate(&self) -> f64 {
+        self.lever.map_or(self.rate, |l| self.rate / l.powi(2))
+    }
+
+    /// Fit a coil spring of this rate [N/m].
+    pub fn set_spring_rate(&mut self, spring: f64) {
+        self.rate = self.lever.map_or(spring, |l| spring * l.powi(2));
+    }
+
     /// Force along the unit, positive pushing the ends apart. `free_length` from the perch.
     pub fn force(&self, free_length: f64, design_length: f64, len: f64, len_rate: f64) -> f64 {
         let spring = (self.rate * (free_length - len)).max(0.0);
@@ -95,7 +113,8 @@ impl CoilOver {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Steering {
     /// Rack displacement at full steering-wheel lock (`steer = ±1`) [m].
     pub rack_travel: f64,
@@ -108,7 +127,8 @@ pub struct Steering {
     pub tau: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Aero {
     pub rho: f64,
     /// Drag area Cd·A [m²].
@@ -122,7 +142,8 @@ pub struct Aero {
 
 /// Penalty contact of the body against the ground: frame nodes (and the sump, which hangs
 /// below them) bearing on the road.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BodyContact {
     /// Contact points: symmetric frame node pairs (base name, without side suffix) and a
     /// vertical offset [m] (e.g. a sump hanging below the bottom rails).
@@ -156,7 +177,8 @@ pub struct Body {
 }
 
 /// The rim bearing on the ground once the tyre carcass has bottomed out.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rim {
     /// Tyre deflection at which the carcass bottoms out and the rim bears [m] (about 85%
     /// of the section height).
