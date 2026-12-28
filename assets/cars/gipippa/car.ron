@@ -31,8 +31,9 @@
 // Not fitted: the front anti-roll bar, standard with the hard top alone (manual). Not found: spring rates, damper rates, a drag
 // coefficient, axle weights and the low range's loss in any factory source; the manual was searched whole for the first two.
 //
-// Known misses: she rolls about 15 degrees per g, too much, because the leaves' own twist as the axle tilts is not modelled;
-// 0-60 mph comes out at 11.1 s; the turning circle 3 % wide.
+// Known misses: 0-60 mph in 12.4 s with a driver's gear changes, against 13.7; the turning circle 3 % wide; the moment of
+// inertia in roll 11 % high. She leans about 20 degrees per g and weaves herself into a spin near her top speed as long as the
+// leaves' own twist, which resists the axle's tilt, is not in the physics.
 //
 // Metres, kilograms, newtons, seconds unless a line says otherwise. X forward, Y up, Z right, from the ground at
 // mid-wheelbase on the centreline; right-hand points, mirrored for the left.
@@ -44,25 +45,29 @@
         track_rear: 1.4, // manual
         chassis: (
             nodes: [
-                // Ladder frame: rails 0.699 m apart centre to centre at the front (manual), the same taken along the car.
-                ("FB", (1.72, 0.5, 0.35)), // front crossmember
-                ("FS", (1.69, 0.42, 0.39)), // front shackle's hanger, ahead of the axle
-                ("SB", (1.5, 0.48, 0.35)), // rail at the steering box
-                ("FD", (1.12, 0.66, 0.42)), // front damper's top
-                ("FM", (1.12, 0.5, 0.35)), // rail over the front axle
+                // Ladder frame, from the frame chart (manual): its figures where it gives one, the rest measured on its drawing, which is to
+                // one scale across the car and in height, and to another, taken at each end, along it. Rails 0.70 m apart at the front and
+                // 0.91 m from the middle back; their centres 0.42 m up between the axles and 0.55 m over them; the end at 1.846 m.
+                ("FB", (1.72, 0.51, 0.35)), // front crossmember
+                // The leaf's eye at the foot of its shackle, ahead of the axle, which is where the leaf is held sideways: the rail's underside there is
+                // 0.47 m up (manual), less its bracket and a shackle of 0.1 m (estimate).
+                ("FS", (1.69, 0.36, 0.353)),
+                ("SB", (1.5, 0.53, 0.35)), // rail at the steering box
+                ("FD", (1.09, 0.597, 0.456)), // front damper's top (its height a figure of the chart)
+                ("FM", (1.12, 0.55, 0.35)), // rail over the front axle
                 ("EM", (0.85, 0.55, 0.35)), // engine mount
-                ("FE", (0.623, 0.285, 0.39)), // front axle's fixed eye, behind the axle: eyes 1.246 m apart, both at one height (manual)
-                ("FR", (0.6, 0.48, 0.35)),
+                ("FE", (0.623, 0.285, 0.353)), // front axle's fixed eye, behind the axle: eyes 1.246 m apart, both at one height (manual)
+                ("FR", (0.6, 0.42, 0.35)),
                 ("FC", (0.6, 0.45, 0.0)), // crossmember, takes the front windup row
-                ("GB", (0.05, 0.45, 0.35)), // rail at the gearbox crossmember
+                ("GB", (0.05, 0.42, 0.45)), // rail at the gearbox crossmember
                 ("GC", (0.05, 0.4, 0.0)),
-                ("RE", (-0.623, 0.285, 0.39)), // rear axle's fixed eye, ahead of the axle
-                ("RR", (-0.6, 0.48, 0.35)),
+                ("RE", (-0.623, 0.285, 0.457)), // rear axle's fixed eye, ahead of the axle
+                ("RR", (-0.6, 0.42, 0.457)),
                 ("RC", (-0.6, 0.45, 0.0)), // crossmember, takes the rear windup row
-                ("RM", (-1.12, 0.5, 0.35)),
-                ("RD", (-1.12, 0.66, 0.42)), // rear damper's top
-                ("RS", (-1.69, 0.42, 0.39)), // rear shackle's hanger, behind the axle
-                ("RB", (-1.75, 0.5, 0.35)), // rear crossmember
+                ("RM", (-1.12, 0.55, 0.457)),
+                ("RD", (-0.97, 0.592, 0.37)), // rear damper's top, inside the rail
+                ("RS", (-1.69, 0.33, 0.457)), // the rear leaf's, behind the axle: 0.1 m under the rail's underside at 0.43 m (manual and estimate, as the front's)
+                ("RB", (-1.846, 0.48, 0.457)), // rear crossmember
                 // Tub, screen and hoop.
                 ("NT", (1.5, 0.95, 0.45)), // front panel's top
                 ("TF", (0.6, 0.55, 0.68)), // tub's floor, front
@@ -97,6 +102,8 @@
             sections: (
                 steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
                 panel_material: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                // The real rail is an open channel about 88 mm deep (chart's drawing); this tube stands for it (estimate). The body's
+                // twist that comes out has no measured figure beside it.
                 main_size: 0.05,
                 main_wall: 0.0015,
                 secondary_size: 0.034,
@@ -106,13 +113,14 @@
             // Lumped masses [kg]: the parts (estimate), then the rest of the body, set to the measured car. Where a part stands
             // between two nodes it is shared between them, so that its mass centre is at its place.
             masses: [
-                // Engine with clutch housing, 265 kg, its centre 0.22 m behind the front axle and 0.65 m up.
-                Both("EM", 130.0, "engine"),
-                Both("FD", 70.0, "engine"),
-                Both("NT", 30.0, "engine, upper"),
-                Both("CT", 35.0, "engine, upper"),
-                Both("GB", 40.0, "gearbox and transfer case"),
-                Both("GC", 40.0, "gearbox and transfer case"),
+                // Engine with clutch housing, 265 kg, its centre 0.24 m behind the front axle and 0.63 m up; partly on the centreline's
+                // nodes, as the gearbox: on the rails alone they would add to the car's moment of inertia in roll.
+                Both("EM", 135.0, "engine"),
+                Both("FM", 35.0, "engine"),
+                At("FC", 35.0, "engine"),
+                Both("NT", 45.0, "engine, upper"),
+                Both("CT", 15.0, "engine, upper"),
+                At("GC", 80.0, "gearbox and transfer case"),
                 Both("NT", 12.0, "radiator, coolant"),
                 Both("FB", 20.0, "front bumper, radiator, coolant"),
                 At("CT_r", 18.0, "battery"),
@@ -138,17 +146,17 @@
                 Both("RE", 8.0, "rear springs, half"),
                 Both("RS", 7.0, "rear springs, half"),
                 // The rest of the body, whose stiffness is in the frame above but whose mass is not: the shares nearest to an even
-                // spread over the tub that give the car without its driver the measured mass, centre and moments of inertia (calibration).
-                Both("TF", 3.4, "body: tub"),
-                Both("TM", 28.6, "body: tub"),
-                Both("TS", 45.3, "body: tub"),
-                Both("TR", 45.1, "body: tub"),
-                Both("TT", 59.9, "body: tub, tailgate, upper"),
-                Both("CT", 17.1, "body: scuttle"),
-                Both("NT", 12.8, "body: bonnet, wings, front panel"),
-                Both("HT", 35.3, "body: hoop, belts and what stands above the waist"),
-                Both("WT", 13.1, "body: screen and what stands above the waist"),
-                Both("RB", 21.3, "body: tail panel, tow bar"),
+                // spread over the tub that give the car without its driver the measured mass and centre, and its
+                // moments of inertia as nearly as such an even spread can (calibration): pitch and yaw within 2 %, roll 11 % high.
+                Both("TM", 14.9, "body: tub"),
+                Both("TS", 52.3, "body: tub"),
+                Both("TR", 38.0, "body: tub"),
+                Both("TT", 70.9, "body: tub, tailgate, upper"),
+                Both("CT", 20.9, "body: scuttle"),
+                Both("NT", 11.2, "body: bonnet, wings, front panel"),
+                Both("HT", 43.1, "body: hoop, belts and what stands above the waist"),
+                Both("WT", 16.6, "body: screen and what stands above the waist"),
+                Both("RB", 10.5, "body: tail panel, tow bar"),
                 Driver,
             ],
             // Driver (75 kg) on the left: on the tub's floor under the seat and on its side at the waist, so that the mass centre is
@@ -172,7 +180,7 @@
                     wheel_centre: (1.186, 0.35, 0.7085), // half the wheelbase and the track; the tyre's loaded radius (estimate)
                     // Leaves under the axle, between it and the plate that carries the damper (manual: the axle is let down onto its
                     // springs), the fixed eye behind it and the shackle ahead (manual). 55 mm below the tube's centre (estimate).
-                    seat: (1.186, 0.295, 0.39),
+                    seat: (1.186, 0.295, 0.353),
                     eye_node: "FE",
                     shackle_node: "FS",
                     windup_node: "FC",
@@ -199,11 +207,13 @@
                     // The joints 0.22 m apart (estimate: only their line matters).
                     lower_joint: (1.1975611548899, 0.24, 0.6208959678792),
                     upper_joint: (1.1744388451101, 0.46, 0.5821040321208),
-                    // Arms ahead of the axle, 0.165 m from the pin (estimate: about the drop arm's length), straight ahead when the
-                    // wheels are (estimate). The manual gives one lock, 30-31, with a stop on each knuckle: straight arms give 30.5
-                    // inner and 30.7 outer, and a driven circle of 11.0 to 11.1 m to the outer tyre's middle, 11.2 to 11.3 to its
-                    // outside, beside the manual's 10.9 kerb to kerb: 3 % wide, and that is left as it is.
-                    track_rod_ball: (1.3541530422427, 0.32, 0.6067898094216),
+                    // One arm ahead of the axle with two holes (manual's drawing): the drag link in the outer one, 0.165 m from the pin
+                    // (estimate: about the drop arm's length), the track rod in the inner one, 35 mm nearer (estimate). Straight
+                    // ahead when the wheels are (estimate, from the turning circle): with true rolling geometry and 31 degrees on the inner
+                    // wheel the circle would be about 11.6 m, and the manual's 10.9 needs the wheels nearly parallel. Straight arms make
+                    // them so, 30.5 and 30.7, both within the manual's 30-31 for a knuckle's stop. Driven, 11.2 to 11.3 m to
+                    // the outer tyre's outside: 3 % wide, and that is left as it is.
+                    track_rod_ball: (1.3191530422427, 0.32, 0.6067898094216),
                     // Turned out 3.47 degrees, for the same lock both ways from the same swing of the drop arm (derived).
                     drag_link_ball: (1.3485946463473, 0.37, 0.6079737306643),
                     // The box on the left-hand rail, its shaft upright ahead of the axle and the arm pointing back (estimate),
@@ -221,9 +231,10 @@
             springs: (
                 rate: 0.0, // unused: the leaf's rate is the suspension's
                 // Equal both ways (manual: a sound one resists the same in each direction). No rate found: 0.33 of critical in heave,
-                // about the mean of bump and rebound of the game's other cars of the time (assumed): 0.33 x 2 sqrt(rate x sprung mass on a wheel, 280 kg).
-                bump_damping: 1753.8,
-                rebound_damping: 1753.8,
+                // about the mean of bump and rebound of the game's other cars of the time (assumed): 0.33 x 2 sqrt(rate x sprung mass on a wheel, 280 kg),
+                // 1754 at the wheel, over the square of the leaning damper's share of the wheel's travel, 0.958 (derived).
+                bump_damping: 1831.0,
+                rebound_damping: 1831.0,
                 bump_gap: 0.08, bump_rate: 150000.0, droop_gap: 0.1, droop_rate: 300000.0, // assumed
                 perch_offset: 0.0,
             ),
@@ -232,7 +243,7 @@
             suspension: LeafAxle(
                 wheel_centre: (-1.186, 0.35, 0.7),
                 // Leaves under the axle, the fixed eye ahead and the shackle behind (manual). 55 mm below the tube's centre (estimate).
-                seat: (-1.186, 0.295, 0.39),
+                seat: (-1.186, 0.295, 0.457),
                 eye_node: "RE",
                 shackle_node: "RS",
                 windup_node: "RC",
@@ -242,7 +253,7 @@
                 leaf_rate: 37535.0,
                 interleaf_friction: 0.08,
                 friction_v0: 0.01,
-                damper_body: (-1.15, 0.31, 0.45),
+                damper_body: (-1.15, 0.31, 0.4),
                 damper_node: "RD",
                 // 79 kg with its drums (forum: about 175 lb, a guess), wheels and tyres as the front's, half of two 15 kg springs
                 // (estimate: the thicker leaves), half the dampers and shaft 4 kg (estimate).
@@ -255,9 +266,10 @@
             springs: (
                 rate: 0.0,
                 // Equal both ways (manual: a sound one resists the same in each direction). No rate found: 0.33 of critical in heave,
-                // about the mean of bump and rebound of the game's other cars of the time (assumed): 0.33 x 2 sqrt(rate x sprung mass on a wheel, 300 kg).
-                bump_damping: 2214.7,
-                rebound_damping: 2214.7,
+                // about the mean of bump and rebound of the game's other cars of the time (assumed): 0.33 x 2 sqrt(rate x sprung mass on a wheel, 300 kg),
+                // 2215 at the wheel, over 0.705 (derived): it leans forward and in, 33 degrees.
+                bump_damping: 3142.0,
+                rebound_damping: 3142.0,
                 bump_gap: 0.08, bump_rate: 150000.0, droop_gap: 0.1, droop_rate: 300000.0,
                 perch_offset: 0.0,
             ),
@@ -301,8 +313,8 @@
             (
                 id: "4.2",
                 name: "4.2 l",
-                // 2000 and 3200 rpm as above; the rest drawn through them (estimate).
-                wot: [(0.0, 150.0), (500.0, 220.0), (1000.0, 262.0), (1500.0, 278.0), (2000.0, 285.0), (2500.0, 276.0), (3200.0, 249.0), (4000.0, 200.0), (4500.0, 160.0), (5000.0, 110.0)],
+                // 2000 and 3200 rpm as above; the rest drawn through them, falling fast enough that the power peaks at 3200 (estimate).
+                wot: [(0.0, 150.0), (500.0, 220.0), (1000.0, 262.0), (1500.0, 278.0), (2000.0, 285.0), (2500.0, 276.0), (3200.0, 249.0), (3600.0, 215.0), (4000.0, 178.0), (4500.0, 128.0), (5000.0, 75.0)],
                 friction: (25.0, 0.052, 4.4e-5), // la Scheggia's 2.0 l scaled by displacement (estimate), as il Camoscio's
                 inertia: 0.25, // crank, flywheel and clutch (assumed)
                 idle_rpm: 680.0, // manual, with the manual gearbox
@@ -319,9 +331,10 @@
             final_drive: 3.31, // manual (the optional ratio)
             efficiency_indirect: 0.92, efficiency_direct: 0.95, // assumed
             direct_gear: 4,
-            spin_loss: 0.05,
-            clutch_capacity: 450.0,
+            spin_loss: 0.05, // assumed
+            clutch_capacity: 450.0, // 1.6 times the peak torque (estimate, a usual reserve)
             auto_clutch: true,
+            // The automatic clutch's and the changes' figures: how the game drives, set for a slow engine as il Camoscio's (assumed).
             launch_bite_rpm: 800.0, launch_full_rpm: 1800.0, drive_lo_rpm: 650.0, drive_hi_rpm: 900.0,
             sync_rpm: 100.0, takeup_slip_rpm: 1200.0,
             lsd_preload: 0.0, lsd_ramp: 0.0, lsd_ramp_coast: 0.0, lsd_viscous: 0.0, lsd_viscous_max: 0.0,
@@ -341,8 +354,8 @@
                 ratio: 1.0, // both final drives 3.31 (manual)
                 final_drive: 3.31,
                 input_axis: (-1.0, 0.0, 0.0),
-                shaft_inertia: 0.1,
-                freewheel_hubs: false,
+                shaft_inertia: 0.1, // assumed
+                freewheel_hubs: false, // she has hubs locked by hand (manual), taken as left locked
                 engaged: false,
                 low_range: (
                     ratio: 2.6, // manual
@@ -359,8 +372,8 @@
             // Drums 254 x 44 mm with 22.2 mm cylinders, two shoes joined by the adjuster below (manual), each pressing the next: a
             // shoe factor of about 5 (assumed, textbook). A valve lowers the rear's pressure in a hard stop (manual), by a law
             // that was not found: taken as what such a valve is for, front and rear reaching the grip together in a stop of 0.85 g
-            // with the driver alone, 27 % of the load on the rear (derived from the mass centre). That is 3.8 MPa in the drums.
-            rear_max: 945.0,
+            // with the driver alone, 28 % of the load on the rear (derived from the mass centre). That is 4.0 MPa in the drums.
+            rear_max: 993.6,
             // Pedal and cables on the rear drums: the linkage of the game's other cars, 3822 N a shoe (estimate), x 5 x 0.127 m.
             // It locks the wheels.
             handbrake_max: 2427.0,
