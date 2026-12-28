@@ -398,7 +398,7 @@ fn what_each_car_draws() {
             options::toggle_roof(kind);
         }
         let tyres = options::find(kind, options::Role::Tyres);
-        if let (Some(i), Some(_)) = (tyres, kind.def().drawn_tyre) {
+        if let (Some(i), Some(_)) = (tyres, kind.tyre_drawn(&kind.params())) {
             let mut app = put_down(kind);
             let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
             let car = &mut sim.cars[0];
@@ -407,7 +407,7 @@ fn what_each_car_draws() {
             app.update();
             app.update();
             look(
-                format!("{n}, {} tyres", options::tyre_set_keys(kind)[other]),
+                format!("{n}, {} tyres", crate::tuning::tyre_choices(kind)[other].key()),
                 app,
             );
         }
@@ -455,7 +455,7 @@ fn what_each_car_draws() {
     let mut q = w.query::<&ShiftLamp>();
     let lit = q.iter(w).filter(|l| l.rpm <= 6500.0).count();
     assert_eq!(lit, 2, "the lamps are the other engine's");
-    let engine = &options::engine_codes(kind)[other];
+    let engine = kind.engines()[other].0;
     row(
         format!("{}, engine {engine}", kind.key()),
         "moved, 6500 rpm",

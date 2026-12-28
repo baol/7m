@@ -1,19 +1,103 @@
-//! The cars' files, `cars/<key>/car.ron`: each car's physics, read once at the start
-//! (`m7_physics::car_file`). A car's file in the player's own folder of cars
-//! (`paths::cars_dir`) is taken before the game's own; a car without a file, or with a wrong
-//! one, or without the engines and tyres the game names for it (`fits`), stops the run with what is wrong. In a browser the page's own files are fetched before
-//! the game starts (`web`).
+//! The cars: every folder `cars/<key>` with its `car.ron` (what it is and how it drives) and its
+//! `<key>.glb` (how it looks), read once at the start. The folder's name is the car's key. The
+//! player's own folder of cars (`paths::cars_dir`) comes before the game's: a folder there with
+//! the key of one of the game's cars stands in its place, and what it does not hold (the model,
+//! the setups) is that car's. A car with a fault is left out, and what is wrong is said; the
+//! others drive. In a browser the page's own files are fetched before the game starts (`web`).
 
+use crate::cars::game::Game;
 use crate::cars::CarKind;
-use m7_physics::car_file::CarFile;
-#[cfg(not(target_arch = "wasm32"))]
-use m7_physics::car_file::NAME;
+use m7_physics::car_file::{CarFile, NAME};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-/// The cars of this run, in `CarKind::ALL`'s order.
-static CARS: OnceLock<Vec<CarFile>> = OnceLock::new();
+/// A car as read.
+pub struct CarFolder {
+    pub key: String,
+    pub file: CarFile,
+    pub game: Game,
+    /// Its model file, and its name for messages.
+    pub model: Vec<u8>,
+    pub model_name: String,
+    /// The setups that come with it: name, JSON text.
+    pub setups: Vec<(String, String)>,
+    /// Left out after it was read: its model does not fit it (`leave_out`).
+    out: AtomicBool,
+}
+
+impl CarFolder {
+    pub fn new(key: &str, file: CarFile, game: Game, model: (String, Vec<u8>), setups: Vec<(String, String)>) -> CarFolder {
+        let (model_name, model) = model;
+        CarFolder { key: key.into(), file, game, model, model_name, setups, out: AtomicBool::new(false) }
+    }
+
+    pub fn is_out(&self) -> bool {
+        self.out.load(Ordering::Relaxed)
+    }
+}
+
+/// The cars of this run, in their order (`Game::order`).
+static CARS: OnceLock<Vec<CarFolder>> = OnceLock::new();
+
+/// The cars read, those left out since among them (`CarFolder::is_out`): a car's place here is
+/// its place for the whole run.
+pub fn read() -> &'static [CarFolder] {
+    #[cfg(test)]
+    let cars = CARS.get_or_init(|| {
+        let (cars, faults) = read_from(None, &games_folders());
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+        cars
+    });
+    #[cfg(not(test))]
+    let cars = CARS.get().expect("the cars are read at the start (`car_files::install`)");
+    cars
+}
+
+/// Leave a car out for the rest of the run, before one is chosen; `why`: what is wrong.
+pub fn leave_out(kind: CarKind, why: &str) {
+    say_left_out(why);
+    read()[kind.index()].out.store(true, Ordering::Relaxed);
+}
+
+fn say_left_out(why: &str) {
+    bevy::log::warn!("{why}");
+    eprintln!("7m: {why}\n7m: this car is left out");
+}
+
+/// Keep the cars for the rest of the run, in their order; each fault is said. None left: an
+/// error.
+pub fn keep(mut cars: Vec<CarFolder>, faults: &[String]) -> Result<(), String> {
+    for f in faults {
+        say_left_out(f);
+    }
+    if cars.is_empty() {
+        return Err("no car to drive: a car is a folder cars/<key> with a car.ron and a <key>.glb".into());
+    }
+    in_order(&mut cars);
+    CARS.set(cars).map_err(|_| "the cars are already read".to_string())
+}
+
+fn in_order(cars: &mut [CarFolder]) {
+    cars.sort_by(|a, b| {
+        let at = |c: &CarFolder| c.game.order.unwrap_or(u32::MAX);
+        at(a).cmp(&at(b)).then_with(|| a.key.cmp(&b.key))
+    });
+}
+
+/// A car's `car.ron`, whole.
+pub fn parse(file: &str, text: &str) -> Result<(CarFile, Game), String> {
+    let car = CarFile::read(file, text).map_err(|e| e.0)?;
+    let game = Game::read(file, text, &car)?;
+    Ok((car, game))
+}
+
+/// Whether a folder's name can be a car's key: it is written in `car.json`, in setups and on the
+/// command line.
+pub fn is_key(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
 
 /// Read every car for the rest of the run.
 #[cfg(not(target_arch = "wasm32"))]
@@ -21,34 +105,12 @@ pub fn install() -> Result<(), String> {
     // (A car that cannot be built says so by a panic, whose own message would only repeat it.)
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let cars = read_from(Some(&crate::paths::cars_dir()), &games_folders());
+    let (cars, faults) = read_from(Some(&crate::paths::cars_dir()), &games_folders());
     std::panic::set_hook(hook);
-    keep(cars?)
+    keep(cars, &faults)
 }
 
-/// Read every car from the texts the page fetched, in `CarKind::ALL`'s order.
-#[cfg(target_arch = "wasm32")]
-pub fn install_texts(texts: &[(String, String)]) -> Result<(), String> {
-    keep(all_or_faults(CarKind::ALL.into_iter().zip(texts).map(|(k, (file, text))| {
-        let car = CarFile::read(file, text).map_err(|e| e.0)?;
-        fits(k, file, &car).map(|()| car)
-    }))?)
-}
-
-fn keep(cars: Vec<CarFile>) -> Result<(), String> {
-    CARS.set(cars).map_err(|_| "the cars are already read".to_string())
-}
-
-/// A car's file as read.
-pub fn of(kind: CarKind) -> &'static CarFile {
-    #[cfg(test)]
-    let cars = CARS.get_or_init(|| read_from(None, &games_folders()).unwrap_or_else(|e| panic!("{e}")));
-    #[cfg(not(test))]
-    let cars = CARS.get().expect("the cars' files are read at the start (`car_files::install`)");
-    &cars[kind as usize]
-}
-
-/// The folders of the game's own cars, the first that has a car's file gives it.
+/// Where the game's own cars may lie; the first folder that has any is theirs.
 #[cfg(not(target_arch = "wasm32"))]
 fn games_folders() -> Vec<PathBuf> {
     // (The tests take the checkout's, whatever folder they are started in.)
@@ -58,51 +120,69 @@ fn games_folders() -> Vec<PathBuf> {
     crate::world_fetch::beside_the_game("cars")
 }
 
-/// Every car, from the player's `own` folder if its file is there, else from the first of the
-/// game's that has it; all that is wrong, if anything is. A player's car is also built once, on
-/// each of its tyre sets: the game's are by the tests.
+/// The folders in `dir`, by name (none if it is not there).
 #[cfg(not(target_arch = "wasm32"))]
-fn read_from(own: Option<&Path>, games: &[PathBuf]) -> Result<Vec<CarFile>, String> {
-    all_or_faults(CarKind::ALL.into_iter().map(|k| {
-        let folders = || own.into_iter().chain(games.iter().map(PathBuf::as_path));
-        let Some(folder) = folders().find(|f| f.join(k.key()).join(NAME).is_file()) else {
-            let looked: Vec<String> = folders().map(|f| f.display().to_string()).collect();
-            return Err(format!("no file {}/{NAME} in any folder of cars: {}", k.key(), looked.join(", ")));
-        };
-        let home = folder.join(k.key());
-        let file = home.join(NAME).display().to_string();
-        let car = CarFile::load(&home).map_err(|e| e.0)?;
-        fits(k, &file, &car)?;
-        if own == Some(folder) {
-            car.try_building(&file).map_err(|e| e.0)?;
+fn folders_in(dir: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut names: Vec<String> = entries
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Every car of the player's `own` folder and of the first of `games` that has any, in their
+/// order; and what is wrong with those that cannot be driven. A player's car is also built once,
+/// on each of its tyre sets: the game's are by the tests.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn read_from(own: Option<&Path>, games: &[PathBuf]) -> (Vec<CarFolder>, Vec<String>) {
+    let games = games.iter().find(|g| folders_in(g).iter().any(|k| g.join(k).join(NAME).is_file()));
+    let folders: Vec<&Path> = own.into_iter().chain(games.map(PathBuf::as_path)).collect();
+    let mut keys: Vec<String> = folders.iter().flat_map(|f| folders_in(f)).collect();
+    keys.sort();
+    keys.dedup();
+    let (mut cars, mut faults) = (Vec::new(), Vec::new());
+    for key in keys {
+        match read_one(&key, own, &folders) {
+            Ok(car) => cars.push(car),
+            Err(e) => faults.push(e),
         }
-        Ok(car)
-    }))
+    }
+    in_order(&mut cars);
+    (cars, faults)
 }
 
-/// Whether a file has the engines and tyre sets the game names for its car (`CarDef::engines`,
-/// `CarDef::tyres`): what it draws and lists goes by their place.
-fn fits(kind: CarKind, file: &str, car: &CarFile) -> Result<(), String> {
-    let engines: Vec<&str> = kind.engines().iter().map(|(code, _)| *code).collect();
-    let has: Vec<&str> = car.physics.engines.iter().map(|e| e.id.as_str()).collect();
-    if has != engines {
-        return Err(format!("{file}: engines {has:?}, and the game has {} with {engines:?}, in this order", kind.label()));
+/// The car `key`, each of its files from the first of `folders` that has it.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<CarFolder, String> {
+    if !is_key(key) {
+        return Err(format!("cars/{key}: a car's folder has a name of small letters, digits, - and _"));
     }
-    let tyres = kind.def().tyres;
-    let has: Vec<&str> = car.physics.tyres.iter().map(|t| t.key.as_str()).collect();
-    if has != tyres {
-        return Err(format!("{file}: tyre sets {has:?}, and the game has {} with {tyres:?}, in this order", kind.label()));
+    let find = |name: &str| -> Result<PathBuf, String> {
+        let mut at = folders.iter().map(|f| f.join(key).join(name));
+        at.find(|p| p.is_file()).ok_or_else(|| {
+            let looked: Vec<String> = folders.iter().map(|f| f.join(key)).filter(|f| f.is_dir()).map(|f| f.display().to_string()).collect();
+            format!("no file {name} in {}", looked.join(", "))
+        })
+    };
+    let said = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    let path = find(NAME)?;
+    let file = path.display().to_string();
+    let (car, game) = parse(&file, &std::fs::read_to_string(&path).map_err(|e| said(&path, e))?)?;
+    if own.is_some_and(|o| path.starts_with(o)) {
+        car.try_building(&file).map_err(|e| e.0)?;
     }
-    Ok(())
-}
-
-fn all_or_faults(read: impl Iterator<Item = Result<CarFile, String>>) -> Result<Vec<CarFile>, String> {
-    let (cars, faults): (Vec<_>, Vec<_>) = read.partition(Result::is_ok);
-    if faults.is_empty() {
-        Ok(cars.into_iter().flatten().collect())
-    } else {
-        Err(faults.into_iter().filter_map(Result::err).collect::<Vec<_>>().join("\n"))
+    let model = find(&format!("{key}.glb"))?;
+    let bytes = std::fs::read(&model).map_err(|e| said(&model, e))?;
+    let mut setups = Vec::new();
+    for name in &game.setups {
+        crate::control::valid_setup_name(name)?;
+        let path = find(&format!("setups/{name}.json"))?;
+        setups.push((name.clone(), std::fs::read_to_string(&path).map_err(|e| said(&path, e))?));
     }
+    Ok(CarFolder::new(key, car, game, (model.display().to_string(), bytes), setups))
 }
 
 #[cfg(test)]
@@ -120,7 +200,14 @@ mod tests {
         d
     }
 
-    /// A car in the player's own folder is taken before the game's; the others are the game's.
+    fn keys(cars: &[CarFolder]) -> Vec<&str> {
+        cars.iter().map(|c| c.key.as_str()).collect()
+    }
+
+    const GAMES: [&str; 6] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "bus"];
+
+    /// A car in the player's own folder is taken before the game's; the others are the game's,
+    /// and so is the model the player's folder does not have.
     #[test]
     fn a_players_file_goes_before_the_games() {
         let own = scratch("own");
@@ -128,57 +215,76 @@ mod tests {
         let changed = text.replacen("wheelbase: 1.84,", "wheelbase: 1.85,", 1);
         assert_ne!(text, changed);
         std::fs::write(own.join("piera").join(NAME), changed).unwrap();
-        let cars = read_from(Some(&own), &[game()]).unwrap();
-        assert_eq!(cars[CarKind::Piera as usize].physics.wheelbase, 1.85);
-        assert_eq!(cars[CarKind::Bus as usize].physics.wheelbase, of(CarKind::Bus).physics.wheelbase);
+        let (cars, faults) = read_from(Some(&own), &[game()]);
+        assert!(faults.is_empty(), "{faults:?}");
+        assert_eq!(keys(&cars), GAMES);
+        assert_eq!(cars[2].file.physics.wheelbase, 1.85);
+        assert_eq!(cars[2].model, CarKind::Piera.folder().model);
+        assert_eq!(cars[5].file.physics.wheelbase, CarKind::Bus.file().physics.wheelbase);
         let _ = std::fs::remove_dir_all(&own);
     }
 
-    /// A wrong file and a missing one are both said, each by its file; the game's own car does
-    /// not stand in for a wrong one of the player's.
+    /// A car with a wrong file is left out, the game's own not in its place, and the fault is said
+    /// with its file and line; so is a folder without files. The others are there.
     #[test]
-    fn what_is_wrong_is_said_file_by_file() {
+    fn a_car_with_a_fault_is_left_out() {
         let own = scratch("wrong");
         std::fs::write(own.join("piera").join(NAME), "(format: 1, physics: (wheelbas: 1.0))").unwrap();
-        let said = read_from(Some(&own), &[game()]).unwrap_err();
-        assert!(said.contains("piera") && said.contains("line 1") && said.contains("wheelbas"), "{said}");
-        let said = read_from(None, &[own.clone()]).unwrap_err();
-        assert_eq!(said.lines().count(), CarKind::ALL.len(), "{said}");
-        assert!(said.contains("no file bus/car.ron"), "{said}");
+        std::fs::create_dir_all(own.join("empty")).unwrap();
+        std::fs::create_dir_all(own.join("Big Car")).unwrap();
+        let (cars, faults) = read_from(Some(&own), &[game()]);
+        assert_eq!(keys(&cars), ["scheggia", "camoscio", "peperina", "paciosa", "bus"]);
+        assert_eq!(faults.len(), 3, "{faults:?}");
+        assert!(faults[0].contains("Big Car") && faults[0].contains("small letters"), "{faults:?}");
+        assert!(faults[1].contains("no file car.ron") && faults[1].contains("empty"), "{faults:?}");
+        assert!(faults[2].contains("piera") && faults[2].contains("line 1") && faults[2].contains("wheelbas"), "{faults:?}");
         let _ = std::fs::remove_dir_all(&own);
     }
 
-    /// A player's car has to have the engines and tyre sets the game names, and to be one that can
-    /// be built.
+    /// A seventh folder, a copy under a name of its own: the game lists it after the six, with
+    /// its own setups folder, and it is the same car.
     #[test]
-    fn a_players_car_has_to_fit_the_game() {
-        let own = scratch("fit");
+    fn a_folder_more_is_a_car_more() {
+        let own = scratch("more");
+        std::fs::remove_dir_all(own.join("piera")).unwrap();
+        std::fs::create_dir_all(own.join("prova")).unwrap();
         let text = std::fs::read_to_string(game().join("piera").join(NAME)).unwrap();
+        let text = text.replacen("label: \"la Piera\"", "label: \"la Prova\"", 1);
+        let order = text.lines().find(|l| l.trim_start().starts_with("order:")).unwrap();
+        std::fs::write(own.join("prova").join(NAME), text.replacen(order, "", 1)).unwrap();
+        std::fs::copy(game().join("piera/piera.glb"), own.join("prova/prova.glb")).unwrap();
+        let (cars, faults) = read_from(Some(&own), &[game()]);
+        assert!(faults.is_empty(), "{faults:?}");
+        assert_eq!(keys(&cars), [&GAMES[..], &["prova"]].concat());
+        assert_eq!(cars[6].game.label, "la Prova");
+        assert_eq!(format!("{:?}", cars[6].file.params()), format!("{:?}", CarKind::Piera.params()));
+        let _ = std::fs::remove_dir_all(&own);
+    }
+
+    /// What is wrong in the game's part is told with its line, and what only a player's car can
+    /// have wrong too: one that cannot be built.
+    #[test]
+    fn a_wrong_part_for_the_game_is_told_where_and_why() {
+        let text = std::fs::read_to_string(game().join("piera").join(NAME)).unwrap();
+        for (from, to, why) in [
+            ("does: Roof", "does: Door", "Door"),
+            ("colour: \"red\"", "colour: \"tartan\"", "\"tartan\" is no colour of the palette"),
+            ("parked_as: \"piera\"", "parked_as: \"tram\"", "\"tram\" is no kind of parked vehicle"),
+            ("(\"driveline.clutch_capacity\"", "(\"driveline.clutch\"", "\"driveline.clutch\" is no common row"),
+            ("sets: TyrePressure(Front)", "sets: BeamBar", "needs a twist beam at the rear"),
+            ("\"needle_speed\"", "\"needle_sped\"", "\"needle_sped\" is no part the game knows"),
+        ] {
+            let bad = text.replacen(from, to, 1);
+            assert_ne!(bad, text, "{from}");
+            let e = parse("piera/car.ron", &bad).map(|_| ()).unwrap_err();
+            assert!(e.contains(why) && e.contains(", line "), "{to}: {e}");
+        }
+        let own = scratch("built");
         let from = text.find("mount: Body([").unwrap();
         let body_mount = &text[from..from + text[from..].find("])").unwrap() + 2];
-        for (from, to, why) in [
-            ("key: \"cross-ply\"", "key: \"slicks\"", "tyre sets [\"radial\", \"slicks\"]"),
-            ("id: \"0.5\"", "id: \"0.7\"", "engines [\"0.7\"]"),
-            // (A final drive in the axle, on an axle that is none.)
-            (body_mount, "mount: Axle", "cannot be built"),
-        ] {
-            assert!(text.contains(from), "{from}");
-            std::fs::write(own.join("piera").join(NAME), text.replacen(from, to, 1)).unwrap();
-            let said = read_from(Some(&own), &[game()]).map(|_| ()).unwrap_err();
-            assert!(said.contains("piera/car.ron") && said.contains(why), "{said}");
-        }
+        std::fs::write(own.join("piera").join(NAME), text.replacen(body_mount, "mount: Axle", 1)).unwrap();
+        let (cars, faults) = read_from(Some(&own), &[game()]);
+        assert!(cars.len() == 5 && faults[0].contains("cannot be built"), "{faults:?}");
         let _ = std::fs::remove_dir_all(&own);
-    }
-
-    /// The game's own files have what the game names, and a car that lets the player choose
-    /// tyres has sets to choose from.
-    #[test]
-    fn the_games_lists_are_the_files() {
-        for k in CarKind::ALL {
-            fits(k, k.key(), of(k)).unwrap();
-            if crate::cars::options::find(k, crate::cars::options::Role::Tyres).is_some() {
-                assert!(of(k).physics.tyres.len() > 1, "{}", k.key());
-            }
-        }
     }
 }

@@ -3916,6 +3916,7 @@ dependencies = [
  "png",
  "qrcode",
  "ron",
+ "serde",
  "serde_json",
  "ureq",
  "wasm-bindgen",

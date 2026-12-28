@@ -80,7 +80,7 @@ impl SimCar {
             car,
             kind,
             car_gen: 0,
-            controller: Scripted::new(crate::cars::keys_base_lock_deg(), settings),
+            controller: Scripted::new(crate::controls::shaping::BASE_LOCK_DEG, settings),
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,
@@ -216,8 +216,8 @@ impl SimCar {
     fn car_side(&self) -> CarSide {
         let t = self.car.telemetry();
         // The traction aid watches the spin of the wheels of the car's own axle
-        // (`cars::CarDef::traction_axle`).
-        let driven = self.kind.def().traction_axle.wheels();
+        // (`CarKind::traction_axle`).
+        let driven = self.kind.traction_axle().wheels();
         let rear_slip = driven
             .map(|i| t.wheels[i].kappa)
             .fold(f64::NEG_INFINITY, f64::max);

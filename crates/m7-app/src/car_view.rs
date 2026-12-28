@@ -232,7 +232,7 @@ impl Look {
     pub fn of(car: &SimCar) -> Look {
         Look {
             paint: car.kind.paint(),
-            tyre: car.kind.tyre_drawn(car.car.params()),
+            tyre: car.kind.tyre_drawn(car.car.params()).map(|(r, w)| (r as f32, w as f32)),
         }
     }
 }
@@ -573,7 +573,7 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
             (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode, hide_heads).chain(),
         );
     let values = crate::cars::options::all_from_args(&[], true, kind);
-    for (k, v) in crate::cars::CarKind::ALL.into_iter().zip(&values) {
+    for (k, v) in crate::cars::CarKind::all().zip(&values) {
         crate::cars::options::put_stored(k, v);
     }
     // (It stands: only the tests drive it, on the frozen figures.)
@@ -862,22 +862,6 @@ pub(crate) fn spawn_links(
         glass: glass_tint,
         frame_built: None,
     });
-}
-
-/// How a car is drawn (`cars::CarDef::body`).
-pub enum Body {
-    /// From its file alone (`model_car`), on the physics' wheel centres. The kind has
-    /// its dimensions, and is what it is when parked (None: a car that is not parked anywhere,
-    /// whose file says where it sits on the chassis).
-    File(Option<crate::vehicles::VehicleKind>),
-}
-
-impl Body {
-    /// The kind of vehicle it is, if it is one of those that are parked.
-    pub fn vehicle(&self) -> Option<crate::vehicles::VehicleKind> {
-        let Body::File(kind) = self;
-        *kind
-    }
 }
 
 fn rod_transform(a: Vec3, b: Vec3, r: f32) -> Transform {

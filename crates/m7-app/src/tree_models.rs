@@ -11,6 +11,7 @@ pub(crate) const TREES: [&str; 1] = ["cypress"];
 pub(crate) fn contract(key: &'static str) -> Contract {
     Contract {
         root: key,
+        any_root: false,
         parts: vec!["near", "lighter"],
         may: vec![],
         repeats: vec![],

@@ -244,7 +244,7 @@ fn rest(kind: CarKind) -> Rest {
         wheels,
         axle,
         wings,
-        tyre: kind.tyre_drawn(car.params()),
+        tyre: kind.tyre_drawn(car.params()).map(|(r, w)| (r as f32, w as f32)),
     }
 }
 
@@ -267,16 +267,16 @@ pub fn wheel_places(kind: CarKind, f: &ModelFile) -> Result<[Vec3; 4], ModelErro
 
 /// The contact outlines of a car from its file (`model_outline`): one, or one for each of its
 /// tyre sets where its wheels are drawn at the size of the tyres fitted
-/// (`cars::CarDef::drawn_tyre`, whose width is the section's).
+/// (`CarKind::tyre_drawn`, whose width is the section's).
 fn outlines(kind: CarKind, f: &ModelFile) -> Result<Vec<CarShape>, ModelError> {
     let sets = &kind.file().physics.tyres;
-    let (true, Some(tyre)) = (sets.len() > 1, kind.def().drawn_tyre) else {
+    if sets.len() < 2 || sets.iter().any(|s| s.section.is_none()) {
         return Ok(vec![model_outline::outline(f, None)?]);
-    };
+    }
     let fitted = |set: usize| {
         let mut p = kind.params();
         kind.file().fit_tyres(&mut p, set);
-        let (radius, width) = tyre(&p);
+        let (radius, width) = kind.tyre_drawn(&p).expect("each set has a section");
         [p.track_front, p.track_rear].map(|track| Tyre {
             radius,
             width,
@@ -495,7 +495,7 @@ const ROUGHNESS: f32 = 1e-3;
 /// Whether every one of its suspension's links is drawn, in a way of their own: the roadster's
 /// physics (`car_view::spawn_scheggia_links`).
 fn all_links_drawn(kind: CarKind) -> bool {
-    kind == CarKind::Scheggia
+    kind.game().model.links_drawn
 }
 
 impl DrivenCar {
@@ -2143,7 +2143,7 @@ mod tests {
                 let same = near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3);
                 assert!(same && near(ya.0, yb.0) && near(ya.1, yb.1), "{kind:?}");
             }
-            if let Some(parked) = kind.def().body.vehicle() {
+            if let Some(parked) = kind.game().parked_as {
                 let f = read("test.glb", &glb::write(&s), &contract::driven(kind)).unwrap();
                 let said = Parked::from_car(parked, &f, Some(moved.wheels));
                 let said = said.err().expect("taken").to_string();

@@ -11,7 +11,7 @@
 //! name, a road scene's file) are made when the world is built, in `main`, and fail the
 //! same way (`fail`).
 
-use crate::cars::options::{self, Flag};
+use crate::cars::options;
 use crate::cars::CarKind;
 use crate::scene::SceneId;
 
@@ -172,7 +172,7 @@ fn numbers(v: &str, n: &[usize]) -> Result<Vec<f64>, String> {
 // --- the names each option accepts, from the code that reads them -----------------------
 
 pub fn car_names() -> Vec<String> {
-    CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
+    CarKind::all().map(|k| k.key().to_string()).collect()
 }
 pub fn scene_names() -> Vec<String> {
     SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
@@ -323,10 +323,9 @@ fn at_values() -> String {
 
 fn setup_values() -> String {
     let dir = crate::control::default_setups_dir();
-    CarKind::ALL
-        .iter()
+    CarKind::all()
         .map(|k| {
-            let names = crate::control::setup_names_for(&dir, *k);
+            let names = crate::control::setup_names_for(&dir, k);
             format!(
                 "{}: {}",
                 k.key(),
@@ -724,7 +723,7 @@ pub static OPTIONS: &[Opt] = &[
                 model in it. The environment variable M7_MODELS=DIR does the same. Desktop\n\
                 only.",
         values: || {
-            let cars = crate::cars::CarKind::ALL.map(|k| k.key()).join(", ");
+            let cars = car_names().join(", ");
             format!("KIND: {}; CAR: {cars}", vehicle_names().join(", "))
         },
         default: "",
@@ -1469,7 +1468,7 @@ pub struct Listed {
     pub default: String,
     pub needs: Option<&'static str>,
     pub example: String,
-    /// The table's entry; None: a flag of the cars' options, read from their descriptors.
+    /// The table's entry; None: a flag of the cars' options, read from their files.
     fixed: Option<&'static Opt>,
 }
 
@@ -1500,22 +1499,22 @@ impl Listed {
     }
 
     /// The cars' option flag `name`: what each car that has it says about it, in the
-    /// table's order (one car: its own words as they are).
+    /// cars' order (one car: its own words as they are).
     fn flag(name: &'static str) -> Listed {
         let owners = options::flag_owners(name);
-        let help = || owners.iter().map(|(_, f)| f.help());
+        let help = || owners.iter().map(|(.., f)| f);
         Listed {
             name,
             short: None,
-            takes: match owners[0].1 {
-                Flag::Value { value, .. } => Takes::Value(value),
-                Flag::Switch { .. } => Takes::Nothing,
+            takes: match &owners[0].2.value {
+                Some(value) => Takes::Value(value),
+                None => Takes::Nothing,
             },
             group: Group::Car,
-            about: joined(help().map(|h| h.about), "\n"),
-            default: joined(help().map(|h| h.default), "; "),
+            about: joined(help().map(|h| h.about.as_str()), "\n"),
+            default: joined(help().map(|h| h.default.as_str()), "; "),
             needs: None,
-            example: help().next().map_or("", |h| h.example).to_string(),
+            example: owners[0].2.example.clone(),
             fixed: None,
         }
     }
@@ -1524,10 +1523,8 @@ impl Listed {
     fn flag_values(&self) -> Vec<(CarKind, Vec<String>)> {
         options::flag_owners(self.name)
             .into_iter()
-            .filter_map(|(k, f)| match f {
-                Flag::Value { names, .. } => Some((k, names(k))),
-                Flag::Switch { .. } => None,
-            })
+            .filter(|(.., f)| f.value.is_some())
+            .map(|(k, o, _)| (k, o.flag_values(k)))
             .collect()
     }
 
@@ -1557,7 +1554,7 @@ impl Listed {
         }
         let taken = options::flag_owners(self.name)
             .iter()
-            .any(|(_, f)| matches!(f, Flag::Value { parse, .. } if parse(v).is_some()));
+            .any(|(k, o, f)| f.value.is_some() && o.parse(*k, v).is_some());
         let per_car = self.flag_values();
         match per_car.as_slice() {
             [(_, names)] => one_of(v, names, taken),
@@ -1590,6 +1587,11 @@ pub fn all() -> &'static [Listed] {
 /// Options whose values `--help` reads from files (the baked scenes, the setups folder):
 /// a missing value's message does not read them.
 const LISTED_FROM_FILES: [&str; 3] = ["--at", "--setup", "--scene"];
+
+/// Whether `name` is one of the game's own options, which a car's cannot take.
+pub fn is_the_games(name: &str) -> bool {
+    OPTIONS.iter().any(|o| o.name == name)
+}
 
 /// The option called `name` (long or short form).
 pub fn find(name: &str) -> Option<&'static Listed> {
@@ -1913,34 +1915,34 @@ mod tests {
     /// the words its car gives it; cars that share a flag agree on whether it takes a
     /// value.
     #[test]
-    fn the_cars_flags_come_from_their_descriptors() {
+    fn the_cars_flags_come_from_their_files() {
         for kind in CarKind::ALL {
-            for (_, flag) in options::flags(kind) {
-                let o = find(flag.name()).expect("a car's flag is listed");
-                assert_eq!(o.group, Group::Car, "{}", flag.name());
-                assert!(o.about.contains(flag.help().about), "{}", flag.name());
+            for (_, option, flag) in options::flags(kind) {
+                let name = flag.name.as_str();
+                let o = find(name).expect("a car's flag is listed");
+                assert_eq!(o.group, Group::Car, "{name}");
+                assert!(o.about.contains(&flag.about), "{name}");
                 assert_eq!(
-                    matches!(flag, Flag::Value { .. }),
+                    flag.value.is_some(),
                     o.takes != Takes::Nothing,
-                    "{}: the cars that share it differ on its value",
-                    flag.name()
+                    "{name}: the cars that share it differ on its value"
                 );
-                if let Flag::Value { names, parse, .. } = flag {
-                    for n in names(kind) {
-                        assert!(parse(&n).is_some(), "{} {n}", flag.name());
-                        assert!(o.check(&n).is_ok(), "{} {n}", flag.name());
+                if flag.value.is_some() {
+                    for n in option.flag_values(kind) {
+                        assert!(option.parse(kind, &n).is_some(), "{name} {n}");
+                        assert!(o.check(&n).is_ok(), "{name} {n}");
                     }
-                    assert!(o.check("no-such-value").is_err(), "{}", flag.name());
+                    assert!(o.check("no-such-value").is_err(), "{name}");
                 }
                 // (the car's own example passes the whole check)
-                let ex: Vec<&str> = flag.help().example.split_whitespace().collect();
-                assert!(ex.contains(&flag.name()));
-                assert_eq!(check(&args(&ex)), Ok(()), "{}", flag.help().example);
+                let ex: Vec<&str> = flag.example.split_whitespace().collect();
+                assert!(ex.contains(&name));
+                assert_eq!(check(&args(&ex)), Ok(()), "{}", flag.example);
                 assert_eq!(
                     options::check_args(&args(&ex), kind),
                     Ok(()),
                     "{}",
-                    flag.help().example
+                    flag.example
                 );
             }
         }

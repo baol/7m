@@ -508,8 +508,7 @@ fn unit(a: [f64; 2]) -> [f64; 2] {
 /// the timing finds the nose (`course_run::observe`). A stop is placed for this nose, so
 /// a shorter car stops with its nose a little further back, still inside.
 pub fn nose_reach() -> f64 {
-    crate::cars::CarKind::ALL
-        .iter()
+    crate::cars::CarKind::all()
         .map(|k| k.shape().nose())
         .fold(f64::MIN, f64::max)
 }

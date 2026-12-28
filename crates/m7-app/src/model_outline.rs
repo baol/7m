@@ -962,7 +962,8 @@ mod tests {
                 assert!([0, 4].contains(&wings.len()), "{on}: {}", wings.len());
                 // Each corner's box holds its tyre: as fitted where the car is drawn so by sets,
                 // else as drawn.
-                let fitted = sets.and(k.def().drawn_tyre).map(|t| t(&p));
+                let sets = k.file().physics.tyres.len();
+                let fitted = k.tyre_drawn(&p).filter(|_| sets > 1);
                 again.is(s, fitted.is_none(), &on);
                 if fitted.is_none() {
                     assert_eq!(*s, outline(&f, None).unwrap(), "{on}");

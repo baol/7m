@@ -601,6 +601,10 @@ fn run(args: Vec<String>) {
         return;
     }
     if args.iter().any(|a| a == "--selftest") {
+        if let Err(e) = models::check_own() {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
         let ok = selftest::run();
         std::process::exit(if ok { 0 } else { 1 });
     }
@@ -684,12 +688,10 @@ fn run(args: Vec<String>) {
         screenshot.is_some() || bench.is_some(),
         screenshot.is_some(),
     );
-    // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
-    // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
-    // open|closed`; la Peperina's `--livery`, `--tyres`, `--engine`). Those of the
-    // run's store (paint, roof) now; the sim's below.
+    // Every car's options (`cars::options`): saved with the car chosen, or for this run by
+    // their flags. Those of the run's store (paint, roof) now; the sim's below.
     let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
-    for (kind, values) in cars::CarKind::ALL.into_iter().zip(&car_options) {
+    for (kind, values) in cars::CarKind::all().zip(&car_options) {
         cars::options::put_stored(kind, values);
     }
 

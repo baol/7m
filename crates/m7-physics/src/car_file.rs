@@ -34,6 +34,21 @@ const MAX_CONTACT_PAIRS: usize = 24;
 pub struct CarFile {
     pub format: u32,
     pub physics: Physics,
+    /// What the game is told of the car beside its physics. The game reads it (`m7-app`,
+    /// `cars::game`); here it is passed over.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    game: Unread,
+}
+
+/// A part of a file that is there and not read.
+#[derive(Clone, Copy, Debug, Default)]
+struct Unread;
+
+impl<'de> Deserialize<'de> for Unread {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Unread, D::Error> {
+        serde::de::IgnoredAny::deserialize(d).map(|_| Unread)
+    }
 }
 
 /// Everything the physics is told of a car, with the engines and tyres it can have: the
@@ -81,6 +96,10 @@ pub struct TyreSet {
     /// Its key in saved setups and on the command line.
     pub key: String,
     pub name: String,
+    /// The tyres' section width [m], front and rear alike: the car's wheels are drawn at it and at
+    /// the front tyre's radius (none: as its model has them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<f64>,
     /// Fitted at the pressures the car has at the time; if not, at its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keeps_pressures: bool,
@@ -409,6 +428,9 @@ impl CarFile {
             }
             if ![&t.front, &t.rear].iter().all(|t| t.radius > 0.0 && t.k_radial > 0.0) {
                 bad.say(Some(&t.key), format!("tyres \"{}\": radius and k_radial are above 0", t.key));
+            }
+            if t.section.is_some_and(|w| w.is_nan() || w <= 0.0) {
+                bad.say(Some(&t.key), format!("tyres \"{}\": section is above 0", t.key));
             }
         }
         if p.gearbox.ratios.is_empty() {

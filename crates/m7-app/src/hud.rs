@@ -960,16 +960,15 @@ pub fn car_status(
     use crate::cars::options;
     let options = c
         .kind
-        .def()
-        .options
+        .options()
         .iter()
         .enumerate()
         .filter_map(|(i, o)| {
-            let word = o.role.status_word()?;
+            let word = o.does.status_word()?;
             let choice = options::current(c, i)?;
             let name = options::choices(c, i).into_iter().nth(choice)?.0;
             // (The roof moves on the car's own control.)
-            let k = if o.role == options::Role::Roof {
+            let k = if o.does == options::Role::Roof {
                 key(crate::controls::Function::CarControl)
             } else {
                 String::new()
@@ -1789,8 +1788,8 @@ mod tests {
             assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));
             // (on the PC the aids are the dash's lamp)
             assert!(line.ends_with("| keyboard | H help"), "{line}");
-            for o in k.def().options {
-                if let Some(w) = o.role.status_word() {
+            for o in k.options() {
+                if let Some(w) = o.does.status_word() {
                     assert!(line.contains(&format!("| {w} ")), "{w} missing: {line}");
                 }
             }

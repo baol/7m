@@ -125,7 +125,7 @@ pub fn parse(text: &str) -> Result<Recording, String> {
     );
     let mut rec = Recording {
         scene: scene_of(text),
-        car: crate::cars::ORIGINAL,
+        car: crate::cars::original(),
         rows: Vec::new(),
         contact: ic.is_some(),
     };

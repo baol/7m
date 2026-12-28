@@ -600,7 +600,7 @@ fn save_all(dir: &Path) -> Result<(), String> {
             &dir.join("parked").join(format!("{}.glb", k.name())),
         )?;
     }
-    for k in CarKind::ALL {
+    for k in CarKind::all() {
         save_car(k, &dir.join("cars").join(format!("{}.glb", k.key())))?;
     }
     Ok(())

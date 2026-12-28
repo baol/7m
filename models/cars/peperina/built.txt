@@ -1,5 +1,5 @@
 blender 5.3.1
-in   33a98ba966cf82d5e875305eed0e91babae70eefb39e5b765f0fba95de06d829  models/build.sh
+in   4b455918a94897a86e6eb41fe56583f9b754947739822a50efa0205e027821ea  models/build.sh
 in   f61b7c7681e2e76d947099c152dcb614f4ff9bee3fbfd24c03031755f577bed0  models/cars/peperina/build/001-build.py
 in   60c4675fc91e248cf80985a91d698f1303956c4fdfecdb858ca06a9ac06ef826  models/cars/peperina/build/002-people.py
 in   fa4f7f44e09f0600eb2757e3c3e7eec0c28922fe9596ee37274271ab2be385ec  models/cars/peperina/start.glb
@@ -9,4 +9,4 @@ in   069da49cbb444e97c060e1e09c770b631e026bfc35a52229367b7476ad5b2ef1  models/sh
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
 in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  cb9d9a27044a5b0da7693f842e1fd202f1f480579648693306cfed7acd81ffd7  assets/models/cars/peperina.glb
+out  cb9d9a27044a5b0da7693f842e1fd202f1f480579648693306cfed7acd81ffd7  assets/cars/peperina/peperina.glb

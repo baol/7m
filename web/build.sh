@@ -40,8 +40,9 @@ if [ "${WASM_OPT:-1}" != 0 ] && command -v wasm-opt > /dev/null; then
 fi
 
 cp web/index.html "$OUT/"
-# (The cars, fetched by the game before it starts.)
+# (The cars, fetched by the game before it starts, and the list of their folders.)
 cp -R assets/cars "$OUT/"
+for car in assets/cars/*/car.ron; do basename "$(dirname "$car")"; done > "$OUT/cars/index.txt"
 cp SCENE-LICENCE.md "$OUT/"
 
 size() { wc -c < "$1" | tr -d ' '; }

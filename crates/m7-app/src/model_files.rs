@@ -1,13 +1,14 @@
-//! The car models that are in the game: the files of `assets/models`, compiled in, on every
-//! platform and in the web build. They are what every run draws (`models::install`), read by
-//! the code that reads a folder's.
+//! The game's own car models. A car's file lies in its folder with its `car.ron`
+//! (`assets/cars/<key>/<key>.glb`, read by `car_files`); the car is parked from it too. The files of
+//! `assets/models` are compiled in, on every platform and in the web build: a parked file for
+//! each kind that is no car of the game's, and the figures in the cars' seats (`PEOPLE`), as made
+//! in Blender. All are what every run draws (`models::install`), read by the code that reads a
+//! folder's.
 //!
-//! They are the cars as modelled, built from their sources in `models/` (`models/README.md`):
-//! one file for each car, from which its kind is parked too, and a parked file for each kind
-//! that is no car of the game's. The van's is still the model built in code, written by
-//! `7m --export-models`, and a test holds it to that. `packaging/models.txt` lists the
-//! checksums. A car or a kind added to the game needs its file here. The figures in the cars'
-//! seats (`PEOPLE`) are here too, as made in Blender.
+//! They are the cars as modelled, built from their sources in `models/` (`models/README.md`).
+//! The van's is still the model built in code, written by `7m --export-models`, and a test
+//! holds it to that. `packaging/models.txt` lists the checksums, with those of the cars the game
+//! comes with.
 
 use crate::cars::CarKind;
 use crate::vehicles::VehicleKind;
@@ -18,16 +19,9 @@ macro_rules! file {
     };
 }
 
-/// A driven car's file, `cars/<key>.glb`.
+/// A driven car's file, `<key>.glb` in its own folder (`car_files`).
 pub fn car(kind: CarKind) -> &'static [u8] {
-    match kind {
-        CarKind::Scheggia => file!("cars/scheggia.glb"),
-        CarKind::Camoscio => file!("cars/camoscio.glb"),
-        CarKind::Piera => file!("cars/piera.glb"),
-        CarKind::Peperina => file!("cars/peperina.glb"),
-        CarKind::Paciosa => file!("cars/paciosa.glb"),
-        CarKind::Bus => file!("cars/bus.glb"),
-    }
+    &kind.folder().model
 }
 
 /// A parked kind's own file, `parked/<name>.glb`: the kinds that are no car of the game's.
@@ -359,11 +353,11 @@ mod tests {
             sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), car(k)));
+        let cars = CarKind::ALL.map(|k| (format!("cars/{0}/{0}.glb", k.key()), car(k)));
         let kinds = VehicleKind::ALL
             .into_iter()
-            .filter_map(|k| Some((format!("parked/{}.glb", k.name()), parked(k)?)));
-        let people = PEOPLE.map(|(name, bytes)| (format!("people/{name}"), bytes));
+            .filter_map(|k| Some((format!("models/parked/{}.glb", k.name()), parked(k)?)));
+        let people = PEOPLE.map(|(name, bytes)| (format!("models/people/{name}"), bytes));
         let mut want: Vec<String> = (cars.into_iter().chain(kinds).chain(people))
             .map(|(name, bytes)| format!("{}  {name}", sha256(bytes)))
             .collect();
@@ -375,15 +369,19 @@ mod tests {
         let listed: Vec<&str> = lines.collect();
         assert_eq!(listed, want, "the lines should be:\n{}", want.join("\n"));
         // The built-in families hold these files and no other (`.DS_Store` apart).
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let names_in = |folder: &str| -> Vec<String> {
+            let all = std::fs::read_dir(root.join(folder)).unwrap();
+            let names = all.map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+            names.filter(|n| n != ".DS_Store").collect()
+        };
         let mut there = Vec::new();
-        for folder in ["cars", "parked", "people"] {
-            for entry in std::fs::read_dir(root.join(folder)).unwrap() {
-                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-                if name != ".DS_Store" {
-                    there.push(format!("{folder}/{name}"));
-                }
-            }
+        for folder in ["models/parked", "models/people"] {
+            there.extend(names_in(folder).iter().map(|n| format!("{folder}/{n}")));
+        }
+        for key in names_in("cars") {
+            let models = names_in(&format!("cars/{key}")).into_iter().filter(|n| n.ends_with(".glb"));
+            there.extend(models.map(|n| format!("cars/{key}/{n}")));
         }
         there.sort();
         let names: Vec<&str> = want.iter().map(|l| &l[66..]).collect();
@@ -476,7 +474,7 @@ mod tests {
         };
         let cars = CarKind::ALL.map(|k| {
             let key = k.key();
-            (format!("models/cars/{key}"), format!("cars/{key}.glb"))
+            (format!("models/cars/{key}"), format!("cars/{key}/{key}.glb"))
         });
         let kinds = VehicleKind::ALL
             .into_iter()
@@ -484,12 +482,12 @@ mod tests {
         let kinds = kinds.filter(|k| parked(*k).is_some());
         let kinds = kinds.map(|k| {
             let name = k.name();
-            (format!("models/cars/{name}"), format!("parked/{name}.glb"))
+            (format!("models/cars/{name}"), format!("models/parked/{name}.glb"))
         });
         let trees = crate::tree_models::TREES
-            .map(|k| (format!("models/trees/{k}"), format!("trees/{k}.glb")));
+            .map(|k| (format!("models/trees/{k}"), format!("models/trees/{k}.glb")));
         let landmarks = crate::landmark_models::LANDMARKS
-            .map(|k| (format!("models/landmarks/{k}"), format!("landmarks/{k}.glb")));
+            .map(|k| (format!("models/landmarks/{k}"), format!("models/landmarks/{k}.glb")));
         let mut wrong = Vec::new();
         for (folder, file) in cars.into_iter().chain(kinds).chain(trees).chain(landmarks) {
             let list = format!("{folder}/built.txt");
@@ -514,7 +512,7 @@ mod tests {
                     _ => panic!("{list}: {line:?}"),
                 }
             }
-            assert_eq!(out, [format!("assets/models/{file}")], "{list}");
+            assert_eq!(out, [format!("assets/{file}")], "{list}");
             let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());

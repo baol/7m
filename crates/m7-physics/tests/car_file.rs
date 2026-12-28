@@ -40,6 +40,20 @@ fn a_wrong_file_is_told_where_and_why() {
     assert!(e.starts_with(&line_of("TransverseLeaf(")) && e.contains("AirSprings"), "{e}");
 }
 
+/// The game's part of a file is not the physics': whatever it holds, it is passed over.
+#[test]
+fn the_games_part_is_passed_over() {
+    let good = text("piera");
+    let (physics, game) = good.split_at(good.find("\n    game: (").unwrap());
+    let car = CarFile::read("piera/car.ron", &good).unwrap();
+    for game in ["\n)\n", "\n    game: (a: Some(B(1, [C(d: \"e\"), F])), g: {\"h\": (1.0, -2)}),\n)\n", game] {
+        let other = CarFile::read("piera/car.ron", &format!("{physics}{game}")).unwrap();
+        assert_eq!(format!("{:?}", other.params()), format!("{:?}", car.params()));
+    }
+    let e = said("key: \"radial\",", "key: \"radial\", section: 0.0,");
+    assert!(e.contains("section is above 0"), "{e}");
+}
+
 /// A node is named as its place wants it, one that would fail only when the car is built is told
 /// before; so are the mounts, the masses, and a figure that is none.
 #[test]

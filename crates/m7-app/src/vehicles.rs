@@ -61,18 +61,10 @@ impl VehicleKind {
         }
     }
 
-    /// The car that this kind is when parked: with `--models`, one file serves both
-    /// (`models`). A new car's kind gets its row here. (The van is the bus parked.)
+    /// The car that this kind is when parked, the first that says it is
+    /// (`cars::game::Game::parked_as`): one model file serves both (`models`).
     pub fn car(self) -> Option<crate::cars::CarKind> {
-        use crate::cars::CarKind;
-        match self {
-            VehicleKind::Piera => Some(CarKind::Piera),
-            VehicleKind::Berta => Some(CarKind::Bus),
-            VehicleKind::Paciosa => Some(CarKind::Paciosa),
-            VehicleKind::Camoscio => Some(CarKind::Camoscio),
-            VehicleKind::Peperina => Some(CarKind::Peperina),
-            VehicleKind::Codamozza | VehicleKind::Lepre => None,
-        }
+        crate::cars::CarKind::all().find(|k| k.game().parked_as == Some(self))
     }
 
     pub fn parse(s: &str) -> Option<VehicleKind> {

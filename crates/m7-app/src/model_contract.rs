@@ -6,6 +6,7 @@ use crate::cars::CarKind;
 use crate::figure_contract::is_mark;
 use crate::model_extras::is_rod;
 use crate::vehicles::{VehicleKind, ROLE_COLOURS};
+use m7_physics::params::Suspension;
 
 /// The wheels, in the physics' order.
 pub const WHEELS: [&str; 4] = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"];
@@ -22,6 +23,8 @@ pub const MATT_SUFFIX: &str = "_matt";
 pub struct Contract {
     /// The one root's name: the kind's or the car's.
     pub root: &'static str,
+    /// Its root may have another name: a car's file that lies in a folder of another name.
+    pub any_root: bool,
     /// The parts it must have.
     pub parts: Vec<&'static str>,
     /// Those it may have beside them.
@@ -145,6 +148,7 @@ fn stands_still(name: &str) -> bool {
 pub fn parked(kind: VehicleKind) -> Contract {
     Contract {
         root: kind.name(),
+        any_root: false,
         parts: parked_parts(),
         may: Vec::new(),
         repeats: Vec::new(),
@@ -162,7 +166,7 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     let own = parked(kind);
     let cars: Vec<CarKind> = match kind.car() {
         Some(car) => vec![car],
-        None => CarKind::ALL.to_vec(),
+        None => CarKind::all().collect(),
     };
     let mut all = Contract {
         may: Vec::new(),
@@ -184,9 +188,26 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     (more || cars_root.is_some()).then_some(all)
 }
 
+/// The parts a car's file can ask of its model (`cars::game::Model::needs`), each moved or lit by
+/// the code.
+pub const PARTS: [&str; 11] = [
+    "steering_wheel",
+    "needle_speed",
+    "needle_revs",
+    "gear_lever",
+    "wing_fl",
+    "wing_fr",
+    "shift_lamp_1",
+    "shift_lamp_2",
+    "shift_lamp_3",
+    "shift_lamp_4",
+    "shift_lamp_5",
+];
+
 /// A driven car's file: the parts every car has, and each car's own.
 ///
-/// It needs what every car has and what code moves or shows and hides in this one. A cabin
+/// It needs what every car has, what its file asks (`cars::game::Model`) and what its physics and
+/// its options have code move or show and hide. A cabin
 /// that only stands there (`cabin`, and the dull `cabin_trim` of any cabin) may be there or
 /// not, on every car, and so may the markers of the figures in its seats
 /// (`figure_contract::mark`), which have no faces: that a car's own file has the driver's seat
@@ -195,37 +216,15 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
 pub fn driven(kind: CarKind) -> Contract {
     let mut parts = parked_parts();
     parts.push("camera_forward");
-    parts.extend(match kind {
-        CarKind::Scheggia => &["wing_fl", "wing_fr"][..],
-        CarKind::Camoscio => &["steering_wheel", "axle_rear"],
-        CarKind::Piera => &[
-            "steering_wheel",
-            "needle_speed",
-            "gear_lever",
-            "roof_fabric",
-            "roof_lining",
-            "cabin_closed",
-            "cabin_open",
-        ],
-        CarKind::Peperina => &[
-            "steering_wheel",
-            "needle_revs",
-            "gear_lever",
-            "shift_lamp_1",
-            "shift_lamp_2",
-            "shift_lamp_3",
-            "shift_lamp_4",
-            "shift_lamp_5",
-        ],
-        CarKind::Paciosa => &[
-            "steering_wheel",
-            "needle_speed",
-            "needle_revs",
-            "gear_lever",
-            "axle_rear",
-        ],
-        CarKind::Bus => &["steering_wheel", "needle_speed", "gear_lever"],
-    });
+    parts.extend(kind.game().model.needs.iter().map(String::as_str));
+    // (A rigid axle's housing is seen, and moves with its wheels.)
+    if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_)) {
+        parts.push("axle_rear");
+    }
+    let roof = crate::cars::options::find(kind, crate::cars::options::Role::Roof).is_some();
+    if roof {
+        parts.extend(["roof_fabric", "roof_lining", "cabin_closed", "cabin_open"]);
+    }
     // The cabins; moving parts that not every car has (`model_car` turns them by what their
     // nodes say, `model_extras`); and the view looking back, where the game carries the
     // driver's eye itself.
@@ -242,12 +241,13 @@ pub fn driven(kind: CarKind) -> Contract {
     if parts.contains(&"wing_fl") {
         may.extend(["wing_rl", "wing_rr"]);
     }
-    if kind == CarKind::Piera {
+    if roof {
         may.extend(["cabin_closed_trim", "cabin_open_trim"]);
     }
     let all = parts.iter().chain(&may).copied();
     Contract {
         root: kind.key(),
+        any_root: true,
         repeats: all.filter(|n| stands_still(n)).collect(),
         parts,
         may,
