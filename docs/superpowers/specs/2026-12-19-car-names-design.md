@@ -36,6 +36,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. |
 | sloping-hatch small hatchback (a model not yet in the game; so far "shoebox") | **la Scatoletta** (`scatoletta`) | | A scatoletta is a little box or tin. Its trade word is left for the owner. |
 | wedge saloon (a model outside the game so far) | **la Zeppa** (`zeppa`) | | A zeppa is a wedge. Named by the owner on 23 December 2026. |
+| open 4x4 with a low range (a model outside the game so far) | **la Gipippa** (`gipippa`) | 4x4 | A playful made-up word. Named by the owner on 28 December 2026. |
 
 ## Where a car's name lives
 
