@@ -195,7 +195,7 @@ pub struct DrivenCar {
     outlines: Vec<CarShape>,
     /// Where its wheels stand in the file's frame, from the physics.
     pub wheels: [Vec3; 4],
-    /// The tyre the file's wheels are drawn as (`cars::CarDef::drawn_tyre`): the one the car has
+    /// The tyre the file's wheels are drawn as (`CarKind::tyre_drawn`): the one the car has
     /// in a tool run.
     tyre: Option<(f32, f32)>,
 }
@@ -2173,7 +2173,7 @@ mod tests {
     /// The whole model moved in the file, or the wheels alone, all four alike: refused, on
     /// every car. And a file, even with its wheels off by what is let through, leaves the
     /// rods to the axle and the cloth roof where they are. The driver's eye is where the file's
-    /// `camera_forward` is: the descriptor's as the file is, half a metre higher when the node is.
+    /// `camera_forward` is: the car's own as the file is, half a metre higher when the node is.
     #[test]
     fn a_moved_frame_is_refused_and_the_eye_is_the_files() {
         let _lock = lock();
@@ -3132,7 +3132,7 @@ mod tests {
     }
 
     /// Every needle's scale in the game's own files is the HUD's: a rev counter's by the limiter's
-    /// rule (`CarKind::dials`), a speedometer's the drawn dial's own (`CarDef::speedo`).
+    /// rule (`CarKind::dials`), a speedometer's the drawn dial's own (`Game::speedometer`).
     #[test]
     fn the_games_files_have_the_huds_scales() {
         let _lock = lock();

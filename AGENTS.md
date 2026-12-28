@@ -51,8 +51,8 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   finds it free; the search and its date go in the car's design note. Docs introduce a
   car once as "la Piera, the city car" and then use the name; the game shows the
   name alone. The name without its article is also the car's key (`--car piera`, its
-  setups folder, its model file) and its word in the code (`cars/piera.rs`,
-  `CarKind::Piera`, `tests/piera.rs`), and names its folder `assets/cars/piera/`; comments go on saying in
+  setups folder, its model file) and its word in the tests
+  (`CarKind::Piera`, `tests/piera.rs`), and names its folder `assets/cars/piera/`; comments go on saying in
   English what the car is. The names so far are the table of
   `docs/superpowers/specs/2026-12-19-car-names-design.md`.
 - **Say where every figure comes from.** In the code and the design notes, give each
@@ -148,10 +148,11 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
 
 ## Adding a car
 
-A car is data plus a view. Read `assets/cars/camoscio/car.ron` and `assets/cars/piera/car.ron`,
-`cars/camoscio.rs` and `cars/piera.rs` in the game and the cars' tests first and follow them.
+A car is a folder, `assets/cars/<name>/`: `car.ron`, `<name>.glb` and its built-in `setups/`. The game's list of cars is the
+folders it finds. Read `assets/cars/camoscio/car.ron` and `assets/cars/piera/car.ron`, and those cars' tests, first and
+follow them; "A car's folder" in `docs/developing.md` has the format.
 
-1. **Physics**: a new file `assets/cars/<name>/car.ron`, from published dimensions, masses, gear
+1. **Physics**: `physics:` in `assets/cars/<name>/car.ron`, from published dimensions, masses, gear
    ratios, brake and tyre sizes. Its head comment says what the car is, the kinds of source
    and every simplification; every figure has its basis in a comment beside it, a worked-out one
    its working, which the car's test works out again (`m7_physics::springs` has the formulas).
@@ -166,12 +167,12 @@ A car is data plus a view. Read `assets/cars/camoscio/car.ron` and `assets/cars/
    bands with their period figure beside them, not fits.
 3. **A second reader.** A physics patch is read by a separate reviewer who checks the
    figures against sources before it is committed; its findings go back as one list.
-4. **Drawing** (`models/`, `assets/models/`). Its drawing is its model file, body, cabin and
+4. **Drawing** (`models/`). Its drawing is its model file, body, cabin and
    all. No body and no cabin of a new car is built in code.
    - Its sources are a folder `models/cars/<key>/`, built by `models/build.sh` into
-     `assets/models/cars/<key>.glb` ("Building a car" in `models/README.md`; "The model files in
-     the game" in `docs/developing.md`), with its line in `packaging/models.txt` and in
-     `model_files.rs`. It is fitted to drawings or published dimensions by measurement, with its
+     `assets/cars/<key>/<key>.glb` ("Building a car" in `models/README.md`; "The model files in
+     the game" in `docs/developing.md`), with its line in `packaging/models.txt`.
+     It is fitted to drawings or published dimensions by measurement, with its
      wheels, its steering wheel, its needles and its lever as nodes of their own, so the physics
      can move them.
    - The file says how its parts work: the driver's eye, the needles' scales, the lever's gate,
@@ -193,59 +194,34 @@ A car is data plus a view. Read `assets/cars/camoscio/car.ron` and `assets/cars/
      Piera), the driven 4x4 (il Camoscio), the driven bus, the driven saloon (la Paciosa) and
      the driven cup hatchback (la Peperina), whose meshes are asserted bit-identical by hash
      tests: their rows are not edited.
-5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
-   follow `cars/camoscio.rs`, and `cars/peperina.rs` for a car with options.
-   - `cars/<name>.rs` builds its `CarDef`: names, its file's engines and tyre sets by their keys (its underbody is
-     in its physics; its contact outline is measured from its model file, by the marks `m7_contact`
-     on its nodes: `docs/developing.md`, "The contact outline"), cameras, the speedometer
-     (the rev counter comes from the engine's own limits), the engine voice (pitched from
-     the engine's cylinders and firing intervals), the steering-wheel turn, its setups
-     folder `setups/<car>/`, its body (`car_view::Body::File`, with its `VehicleKind` if it
-     is a parked kind), its pressure tunables (`tuning::pressure_tunables`; a car whose
-     pressure does not do what their text says writes its own with its own text, as la
-     Paciosa does), its own tunables and ranges and the
-     common ones it hides (`hidden_tunables`), and its options: one `CarOption` each, with
-     its drawer row, command-line flag and key in `car.json`. Where an option lives
-     (`Holder`) decides how it behaves: a setting is saved when chosen, a part the car keeps
-     is fitted whenever the car is chosen and saved when it changes, a part only fitted is
-     the setup's.
-   - Its command-line entries come from the same descriptor: `--car <key>` from the
-     table, and each option's `Flag` carries the flag's name, the name of its value, the
-     values it takes (`names`), and its `--help` lines, default and example
-     (`FlagHelp`). `cli.rs` lists and checks the cars' flags from there (`cli::all`);
-     nothing is added to `cli::OPTIONS` for a car. Cars may share a flag: it goes to the
-     driven car if it has one, otherwise to the first car in the table that does, the
-     help lists each car's lines and values under the one flag, and a value the run's
-     car does not take stops the run.
-   - `cars/<name>/selftest.rs`: its part of the self-test (lines after the existing ones).
+5. **Game side**: `game:` in the same `car.ron` (`crates/m7-app/src/cars/game.rs`): name and place among the cars, engine
+   names, cameras, speedometer, engine voice, drawer rows it adds, hides or gives another range, its options
+   (with their flags, help lines and keys in `car.json`), its built-in setups, the self-test's drives and what
+   they are held to. `--car`, the O cycle, the drawer, the touch menu, `--help` and the saved choice come with it.
+   Saved keys and flags of the cars there are never change.
+   - Its contact outline is measured from its model file, by the marks `m7_contact` on its nodes
+     (`docs/developing.md`, "The contact outline").
+   - A new kind of row or option, or a new drive of the self-test, is code for every car: a `Law` or a `Role` in `cars/game.rs`,
+     a drive in `cars/selftest.rs`.
    - `car_view.rs`: only when the car has a part that moves in a way the others lack: a marker
      component and the system that moves it. The needles, the steering wheel, the lever, the
-     shift lamps and the rods tied to the axle are there, each moved by what its node says. The
-     car is seen by driving it: `--screenshot --car <name>`; `--show-vehicle` shows the parked
-     kinds.
-   - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
-   - `cars/mod.rs`, the table: its `mod` line, its `CarKind`, and the same place in the
-     enum, `ALL` and `TABLE`; `--car`, the O cycle, the drawer's rows, the saved choice
-     and the touch menu's car row come with it. The touch menu's 4x4 and engine rows and
-     the touch layer's ROOF button are shown by what the descriptor says (a transfer
-     case, more than one engine, an option with `Role::Roof`).
-   - `model_contract.rs`: the parts its file must have, in `driven`. A part of a new name: in
+     shift lamps and the rods tied to the axle are there, each moved by what its node says.
+   - The nodes its model must have: `model: (needs: ...)`. A part of a new name: in `model_contract.rs`, in
      `what_is` of `model_car.rs` and in the node table of `docs/developing.md` ("Car models as GLB
      files"); what its node says beside its shape: in `model_extras.rs` and `models/README.md`.
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
-   - Words written by hand: `cli.rs` only where a fixed option's text names cars (the
-     `--car` and `--setup` entries' examples and defaults), `web.rs` (its notes on
+   - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
+   - Still by hand, until the last names leave the code: `parked_as` and the parked kinds (step 4), `web.rs` (its notes on
      `?car=`), `help.rs` (the help card), `controls/function.rs` (the function table's
-     help words, the help card's own: a test compares them), `crates/m7-mcp/src/main.rs` (the
-     tool descriptions and the lists of cars, engines and tyre sets: a separate program
-     that does not read the table) and `web/index.html` (the car links).
+     help words: a test compares them), `crates/m7-mcp/src/main.rs` (the
+     tool descriptions and the lists of cars, engines and tyre sets) and `web/index.html` (the car links).
 6. **Docs**: manual ("Choosing a car"), help card, README, CHANGELOG "Unreleased",
    `docs/design.md` for the model and its limits, `docs/developing.md` for new options.
 
 ## Adding a challenge
 
 A timed challenge is one entry in the table of timed places, `crates/m7-app/src/challenges.rs`
-(`Place`, `Place::ALL`, `TABLE`), as a car is one entry in the car table. Read
+(`Place`, `Place::ALL`, `TABLE`), as a car is one folder. Read
 `challenges.rs`, `test_yard.rs` (a run with one finish) and `circuit.rs` (laps) and their
 tests first and follow them. The run itself (`courses::Run`), the readout, the cards, the
 best times, the cones' fading, the start light and board and the minimap's dot read the

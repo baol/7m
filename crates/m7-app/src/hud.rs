@@ -920,18 +920,18 @@ pub fn input_label(active: &str, touch: bool, overlay: bool) -> String {
     }
 }
 
-/// What the status line names, gathered from the car's descriptor, the sim and the input
-/// (`status_line` words it). Every car alike: what a car shows comes from its descriptor
+/// What the status line names, gathered from the car's file, the sim and the input
+/// (`status_line` words it). Every car alike: what a car shows comes from its file
 /// (its name, its engines, its options' roles, a transfer case).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
-    /// The car's name (`CarDef::label`).
+    /// The car's name (`CarKind::label`).
     pub car: &'static str,
     /// The engine fitted, and its key's hint where the car has more than one (" (E)").
     pub engine: String,
     pub engine_key: String,
     /// The car's options that matter while driving it (`Role::status_word`), in the
-    /// descriptor's order: the word, the choice and a key's hint (the roof's).
+    /// file's order: the word, the choice and a key's hint (the roof's).
     pub options: Vec<(&'static str, String, String)>,
     /// The 4x4 lever, engaged or not (None: no transfer case).
     pub transfer: Option<bool>,
@@ -949,7 +949,7 @@ pub struct Status {
     pub touch: bool,
 }
 
-/// The car's part of the status line, from its descriptor: its name, the engine (with
+/// The car's part of the status line, from its file: its name, the engine (with
 /// its key where it has more than one), the options that matter while driving it, the 4x4
 /// lever; `key` gives an action's key hint (" (L)"). The rest is left empty.
 pub fn car_status(

@@ -45,7 +45,8 @@ models/build.sh --open paciosa  # build one and open its .blend, the driver's ma
 ```
 
 What is built goes to `target/models/<car>/`, which git ignores. For a car the game has, a
-build also puts the file the game reads into `assets/models/` and writes the car's `built.txt`:
+build also puts the file the game reads into its folder, `assets/cars/<car>/` (a parked kind's into
+`assets/models/parked/`), and writes the car's `built.txt`:
 the Blender that ran, every file the build read and the game's file, each with its SHA-256. A
 test holds those lines to the files (`cargo test -p m7-app built_txt`), so the game's file and
 the scripts cannot drift apart. Each car's README lists its steps one by one. La Codamozza
@@ -53,9 +54,9 @@ and la Scatoletta read il Camoscio's finished file, which the script builds firs
 run.
 
 A folder's name is the car's key, and so are the name of the finished file and of its root node:
-the game looks for a car it drives as `cars/<key>.glb` and for a parked kind that is no car of
+the game looks for a car it drives as `<key>.glb` in the car's folder (`cars/<key>.glb` in a `--models` folder) and for a parked kind that is no car of
 its own as `parked/<key>.glb`, and asks for the key on the root. The game draws
-the cars from `assets/models/` ("Car models as GLB files" in
+the cars from these files ("Car models as GLB files" in
 [docs/developing.md](../docs/developing.md)). The game reads the whole file of la Scheggia, il
 Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; for la Piera,
 la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
@@ -182,7 +183,7 @@ A test holds the game's own files to this (`cargo test -p m7-app every_car_seats
 and to a seat behind the wheel, limbs that reach, soles on the floor and legs clear of the
 wheel; "Figures" in [docs/developing.md](../docs/developing.md) has the rest.
 
-`check-seating.py` measures what that test does not see, on the files in `assets/models/`: the
+`check-seating.py` measures what that test does not see, on the game's files: the
 arms against the trunk and the legs over the wheel angles the hands go with, the head against
 the roof, and the legs in their full thickness against the wheel and the car.
 

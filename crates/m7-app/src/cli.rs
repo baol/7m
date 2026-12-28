@@ -1,6 +1,6 @@
 //! The command line: one list of every option, `all()`: the game's own in the table
 //! `OPTIONS`, and the cars' option flags (`--paint`, `--tyres`, ...) from the cars'
-//! descriptors (`cars::options::Flag`: a car's flag, its value names, its help lines and
+//! files (`cars::options::Flag`: a car's flag, its value names, its help lines and
 //! its example are written with the car, never here). The same list checks the arguments
 //! before the game starts (`check`: an unknown option, a missing value or a bad value is
 //! an error, never ignored) and writes `--help` (`help_text`), so the two cannot drift
@@ -360,7 +360,7 @@ fn scene_values() -> String {
 }
 
 /// Every option the game reads, bar the cars' option flags (`all` adds those from the
-/// cars' descriptors). Add a new option here, with its check and example: the help and the
+/// cars' files). Add a new option here, with its check and example: the help and the
 /// checks follow, and a test fails for an option read in the code but missing from `all`.
 pub static OPTIONS: &[Opt] = &[
     // --- where and how to start

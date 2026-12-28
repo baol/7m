@@ -422,7 +422,7 @@ pub fn save_to(path: &std::path::Path, kind: CarKind, v: &[usize]) -> Result<(),
 }
 
 /// The car whose option flag `name` is in a run driving `driving`: the driven car's if
-/// it has an option with that flag, else the first car in the table's order that has one.
+/// it has an option with that flag, else the first car in the cars' order that has one.
 fn flag_owner(name: &str, driving: CarKind) -> Option<CarKind> {
     let has = |k: CarKind| {
         k.options()

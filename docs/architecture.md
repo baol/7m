@@ -204,7 +204,7 @@ flowchart TB
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
-        cars["cars: CarDef table<br/>tuning registry · scene"]
+        cars["car_files · cars: the folders found<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
@@ -212,7 +212,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -345,13 +345,14 @@ Points that hold the design together:
 - **A car's physics is a file.** `assets/cars/<key>/car.ron` holds every figure of it with its
   basis in a comment; `m7-physics`'s `car_file` reads and checks it, and `car_files` in the game
   finds it at the start: in the player's own folder of cars, then beside the program or in its
-  package (in a browser the page's files are fetched first). No car is compiled in: a wrong or
-  missing file stops the run with its name, the line and the fault. What a tyre set, a pressure
-  or a spring row changes is a law in the file, so the game has one code for every car. The rest
-  of a car is still its descriptor, below.
-- **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
-  car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
-  ("Adding a car") lists the files a new car takes.
+  package (in a browser the page's files are fetched first). What a tyre set, a pressure
+  or a spring row changes is a law in the file, so the game has one code for every car.
+- **So is the rest of it.** The same file's `game:` part (`cars::game`) has its name, cameras, sound,
+  options, drawer rows and self-test, and its model and setups lie beside it. The car list is the folders
+  found: `CarKind` is an index into it, and the game asks a car what it has, never which car it is.
+  Command-line flags and `--help` come from the files too. A faulty car is left out with its
+  file, line and fault said; the others drive. Names still stand in the code for the parked
+  kinds, la Piera's cloth roof, some tools and the tuning server's texts.
 - **Who is aboard is part of the car's parameters.** `m7-physics`'s `occupants` names the
   front seats and who sits in them; a car's file builds its `CarParams` for any
   occupants (`CarFile::params_for`), the default being its driver alone. A
@@ -372,8 +373,9 @@ Points that hold the design together:
   came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
   the parked one, whose wheels are then checked against the car's physics.
-- **The cars' model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
-  in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
+- **The cars' model files are assets of the game.** Each driven car's is in its folder,
+  `assets/cars/<key>/<key>.glb`, read with it at the start; `assets/models/` has one for every kind that
+  is no car, compiled in by `model_files` on every platform. All are in git, listed in `packaging/models.txt`.
   Every run hands their bytes to the same reader as a folder's (`models::registry`),
   in the browser too, where there are no folders and no threads and they are read one after
   another. They are built from the cars' sources in `models/` by `models/build.sh`, and each
@@ -447,9 +449,9 @@ Points that hold the design together:
   file → outline → contact, and no car's dimensions are written in code for it. The rule knows
   node names and marks, never a car, and rounds to the millimetre, so that a file gives the
   same outline on every machine.
-- **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for
-  every car: the file has all that is drawn and says where the model sits on the chassis
-  (`m7_chassis_origin`), and the table has the car's `VehicleKind`, for its parked self. La
+- **A car's drawing is in its folder.** The model file has all that is drawn and says where the
+  model sits on the chassis (`m7_chassis_origin`); `parked_as` in `car.ron` names the car's
+  `VehicleKind`, for its parked self. La
   Scheggia is no parked kind (`None`): her file also says what colour her paint is.
   Where a run has no files installed (the tests) `car_view::spawn_kind` draws a car from the
   game's own file (`models::own_car`), and a test holds what is drawn to the file's faces,
@@ -724,7 +726,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
 | Physics with `nalgebra` only, f64, no I/O | Deterministic, testable alone; the hashed regression trace is possible at all. |
 | A `Sim` with no Bevy in it | The self-test, replays, `--where`, the road evaluation and the control handler run headless on the code the game runs. |
 | The `Terrain` trait at the bottom | Real roads plug into the physics without the physics knowing about maps. |
-| One `CarDef` per car | The rest of the game is car-agnostic; command-line flags cannot fall behind. |
+| One folder per car | The rest of the game is car-agnostic; command-line flags cannot fall behind; a car needs no build. |
 | Floating render origin | 15 km scenes in f64, small f32 numbers on the GPU. |
 | Chunk streaming with hysteresis and a lead point | Worker threads natively, a time-boxed main-thread stand-in on the web, one job queue. |
 | One ground set, drawn and felt | What a wheel stands on is the triangle the picture shows, for the parts moved into the set so far; a survey test counts where the two still differ. |
@@ -748,12 +750,11 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41
    files. *Change:* a `m7-sim` crate holding the core (sim, the controllers and the
    shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
-   each `CarDef`); the game keeps the plugins. Most of the work is splitting each
-   car's descriptor into a simulation half and a drawing half; its size is an estimate
-   until it is tried.
+   each car's `game:` part); the game keeps the plugins. Its size is an estimate until it is
+   tried.
 4. **`m7-mcp` types the car list by hand.** Its tool descriptions name the cars, engines
    and tyre sets in prose, and each new car must update them. *Change:* a `describe`
-   request on the control channel that answers from the `CarDef` table, used by `m7-mcp`
+   request on the control channel that answers from the cars' files, used by `m7-mcp`
    to fill its descriptions on connect, with today's text as the fallback when the game is
    not running.
 5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes

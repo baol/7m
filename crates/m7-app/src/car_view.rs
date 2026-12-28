@@ -221,7 +221,7 @@ impl Shown {
 }
 
 /// How a car is fitted as far as it shows: its paint (`cars::CarKind::paint`) and its tyres'
-/// radius and width [m], where they are drawn as fitted (`cars::CarDef::drawn_tyre`).
+/// radius and width [m], where they are drawn as fitted (`cars::CarKind::tyre_drawn`).
 #[derive(Component, Clone, Copy, PartialEq, Debug, Default)]
 pub struct Look {
     pub paint: usize,
@@ -1719,7 +1719,7 @@ mod tests {
         };
         assert_eq!(count(&mut app), (4, 0, 1, 1, 1));
         // The model's frame on the chassis: the steering wheel is where the file has it, and so
-        // are the eyes, which are the descriptor's too.
+        // are the eyes, which are its `car.ron`'s too.
         let file = crate::glb::read(crate::model_files::car(CarKind::Piera));
         let node = |name: &str| file.nodes.iter().find(|n| n.name == name).unwrap();
         {
@@ -1733,7 +1733,7 @@ mod tests {
             let eye = q.single(w).unwrap().at;
             assert!((eye - place("camera_forward") - offset).length() < 1e-6, "{eye:?}");
             let own = Vec3::from_array(CarKind::Piera.camera().eye);
-            assert!((eye - own).length() < 1e-5, "{eye:?}, the descriptor's {own:?}");
+            assert!((eye - own).length() < 1e-5, "{eye:?}, its car.ron's {own:?}");
         }
         // The lever's lean in a gear, forwards and to the right [rad], from the gate in the file
         // (reverse first, then each gear).
@@ -1932,7 +1932,7 @@ mod tests {
             let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
-            // (The car table's eye, which stands in where no car is drawn, is the file's, on
+            // (The eye of its `car.ron`, which stands in where no car is drawn, is the model's, on
             // the slicks at rest.)
             let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
             let eye = q.single(w).unwrap().at;
@@ -2129,7 +2129,7 @@ mod tests {
             );
             assert!(ground.abs() < 0.025, "{ground}");
             assert!(links.len() <= crate::rewind::NLINK);
-            // (The car table's eye, which stands in where no car is drawn, is the file's.)
+            // (The eye of its `car.ron`, which stands in where no car is drawn, is the model's.)
             let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
             let eye = q.single(w).unwrap().at;
             assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
@@ -2309,7 +2309,7 @@ mod tests {
             let drawn: Vec<usize> = q.iter(w).map(|l| l.0).collect();
             let missing: Vec<usize> = (0..all).filter(|k| !drawn.contains(k)).collect();
             assert_eq!(springs, missing);
-            // (The car table's eye, which stands in where no car is drawn, is the file's.)
+            // (The eye of its `car.ron`, which stands in where no car is drawn, is the model's.)
             let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
             let eye = q.single(w).unwrap().at;
             assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");

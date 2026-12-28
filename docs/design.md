@@ -332,7 +332,7 @@ a four-speed box, a two-piece propeller shaft (sprung) to a live rear axle on fo
 with the open differential in it (unsprung). The file is the car with a 75 kg
 driver, every figure with the kind of source (specification
 database, brochure as quoted, reference table, parts catalogue, forum, derived, estimate,
-assumed). The game side (`crates/m7-app/src/cars/paciosa.rs`) draws it in the parked
+assumed). The game side (`game:` in `assets/cars/paciosa/car.ron`) draws it in the parked
 saloon's shell as a four-door: see [La Paciosa as drawn](#la-paciosa-as-drawn).
 
 - Published (database or reference unless said): length 4.340 m, width 1.700 m, height
@@ -1830,7 +1830,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   after the physics columns, read by `7m --where`), and the optional control channel for
   `m7-mcp` and the tuning page in a browser (`control_web.rs`).
 - Setups: user files in the setups folder, plus built-in ones embedded in the binary
-  (`src/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
+  (`assets/cars/<key>/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
   front spring, less rebound damping, more front brake bias) was chosen with a headless
   evaluation on the Tusa - Cefalu road (`road_eval.rs`: ride CV and bump-stop time, downhill braking
   and lock order, bend limit speeds, step steer, lift-off, apex throttle, brake-and-turn,
@@ -2081,7 +2081,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 [the Scrub Loop](manual.md#the-scrub-loop), [the Test Yard](manual.md#the-test-yard), [timed runs](manual.md#timed-runs)).
 
 - **Where each is described** (`challenges.rs`). Each is one entry of the table of timed
-  places, as each car is one entry of the car table: its `Place` (the key the best times
+  places, as each car is one folder: its `Place` (the key the best times
   are saved under: `circuit`, `yard`; the coast road's `coast` is the table's third
   entry, with no ground of the lot) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
@@ -2598,9 +2598,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 ### La Paciosa as drawn
 
-`cars/paciosa.rs` is la Paciosa's game side; its limits:
+`game:` in `assets/cars/paciosa/car.ron` is la Paciosa's game side; its limits:
 
-- She is drawn from her file (`assets/models/cars/paciosa.glb`): a four-door, 4.28 m long,
+- She is drawn from her file (`assets/cars/paciosa/paciosa.glb`): a four-door, 4.28 m long,
   1.70 m wide (her one door mirror, on the left, apart) and 1.36 m high, where the physics uses
   the published 4.34 m. The 60 mm are in the overhangs: the model's wheelbase and tracks
   (2.58 m, 1.42 m) are within 2 mm of the physics' (2.579 m, 1.422 m).
@@ -2831,9 +2831,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     "Performance"). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
-`cars/bus.rs` is the bus's game side; its limits:
+`game:` in `assets/cars/bus/car.ron` is the bus's game side; its limits:
 
-- It is drawn from its file alone (`assets/models/cars/bus.glb`, `car_view::Body::File`):
+- It is drawn from its file alone (`assets/cars/bus/bus.glb`):
   4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
   width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
   made from published outside dimensions and by eye; no drawing was measured. Its sills

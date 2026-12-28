@@ -405,7 +405,7 @@ pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
 }
 
 /// The driven cup hatchback as built in code, for the tests alone: the game draws her
-/// (`cars::peperina`) from her model file, and the physics' skin points were measured on this
+/// from her model file, and the physics' skin points were measured on this
 /// body. It goes with the other builders and their hashes (stage 4 of the cars from files), and
 /// with it `wheel_house`, `PEPERINA_WHEEL_HUB` and `PEPERINA_LINING`, which only this asks for.
 ///
@@ -1903,7 +1903,7 @@ pub const PIERA_ROOF_OPENING: (f32, f32) = (0.34, -0.42);
 const PIERA_ROOF_EDGES: (usize, usize) = (PIERA_CROWN - 2, PIERA_CROWN + 2);
 
 /// The driven city car as built in code, for the tests alone: the game draws her
-/// (`cars::piera`) from her model file, with the cloth of `piera_fabric_closed` and
+/// from her model file, with the cloth of `piera_fabric_closed` and
 /// `piera_fabric`. It goes with the other builders and their hashes (stage 4 of the cars from
 /// files), and with it `cut_piera_windows` and what only that asks for.
 ///
@@ -3312,7 +3312,7 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
 // ---- The driven bus --------------------------------------------------------------------
 //
-// The bus a player drives (`cars::bus`) is drawn from its model file; this is the body it has
+// The bus a player drives is drawn from its model file; this is the body it has
 // in code, for the tests alone: the hash of its mesh is recorded, and the physics' skin points
 // were measured on it. It goes with the other builders and their hashes (stage 4 of the cars
 // from files).
@@ -4026,7 +4026,7 @@ fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, r
     );
 }
 
-/// The driven bus (`cars::bus`): the parked van's shape as a body of its own on the
+/// The driven bus: the parked van's shape as a body of its own on the
 /// physics' wheels, with clear glass all round (see the notes above). The parked vans are
 /// untouched.
 #[cfg(test)]
@@ -4716,7 +4716,7 @@ fn paciosa_trim(b: &mut MeshBuilder, body: &Body) {
 }
 
 /// The driven saloon as built in code, for the tests alone: the game draws her
-/// (`cars::paciosa`) from her model file, and the physics' skin points were measured on this
+/// from her model file, and the physics' skin points were measured on this
 /// body. It goes with the other builders and their hashes (stage 4 of the cars from files), and
 /// with it the `driven` half of `paciosa_with`, which only this asks for.
 ///

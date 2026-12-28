@@ -637,7 +637,7 @@ pub fn fit_tyres(p: &mut CarParams, set: TyreChoice) {
 }
 
 /// Every tunable: the common ones (`registry`), then each car's own
-/// (`cars::CarDef::tunables`, in the table's order; two cars may have one of the same
+/// (`cars::game::Game::rows`, in the cars' order; two cars may have one of the same
 /// name, each its own).
 pub fn all() -> &'static [Tunable] {
     &tables().all
