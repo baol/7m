@@ -1669,26 +1669,26 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   it is a fold, its work is lost, and on the way out the springs give back only what is left
   past the fold; the fold springs back once the car is off the cone. So a gentle hit bounces
   the cone off and a hard one folds it and carries it along. Measured
-  (`sim::tests::cone_hit_square_figures`, hit square): at 20 km/h a cone met low leaves at
-  1.23-1.36 times the car's speed (a restitution of 0.23-0.36), at 40 km/h 0.95-1.21 times, at
-  60 km/h 1.00-1.02 times; one met higher (la Paciosa, the bus) tips under the car and is run
-  over at 0.6-0.8 times. It rises at most 0.13 m. Fast hits, measured the same way at 90 and
-  120 km/h on every car: the cone crosses the car's way at no more than 0.10 times its speed
-  (no sideways pop), rises at most 0.23 m (la Peperina's at 120 km/h: 0.82 m), reaches
-  0.47-1.02 times the car's speed at 90 km/h and only 0.39-0.47 times at 120, and ends behind
-  the stopped car (la Scheggia's at 90 km/h just ahead of it). Limits: the rear of the box
+  (`sim::tests::cone_hit_square_figures`, hit square, every car with the outline of its file): at
+  20 km/h the cone leaves at 1.16-1.38 times the car's speed (a restitution of 0.16-0.38), at
+  40 km/h 0.92-1.20 times, at 60 km/h 0.76-1.02 times (the bus: 0.53). It rises at most 0.07 m.
+  Fast hits, measured the same way at 90 and 120 km/h: the cone crosses the car's way at no
+  more than 0.10 times its speed (no sideways pop), rises at most 0.24 m, reaches 0.51-1.08
+  times the car's speed at 90 km/h and only 0.45-0.58 times at 120, and ends behind the stopped
+  car (at 90 km/h la Scheggia's 20 m and la Piera's 4 m ahead of it). One hit is out of line:
+  the bus at 120 km/h throws the cone 2.2 m up (the cause is not known). Limits: the rear of the box
   still reaches down to the sills; the fold is plastic only during one contact and has no
   shape (the cone keeps its own); and the wall's load stays 819 N however far it has folded. A
   real cone folded flat is solid against the bumper, but here the overlap a hit needs to bring
   the cone up to the car's speed grows as the square of the speed (v^2 / 2a, a = 819 N / 1.2
   kg = 680 m/s^2: 0.20 m at 60 km/h, 0.46 m at 90, 0.81 m at 120), past the cone's own depth
   along the push (0.13 m square at 0.3 m up). So a fast hit passes partly through the nose:
-  the cone sits up to 0.24-0.43 m inside the car's outline beyond what its wall could fold at
-  90-120 km/h, up to 0.28 m at 20-60 km/h on the cars that meet it high (la Paciosa) and none
-  at 20-40 km/h on la Scheggia and la Peperina (`Cone::overlap_past_fold`, the cone's chord
-  along the push less its two walls). Stopping the fold at that depth and taking the rest as a
-  rigid impact was tried and measured: it brought the 120 km/h cone to 0.51-0.84 times the
-  car's speed but left 0.12-0.31 m of overlap (a deep overlap pushes the rim points out
+  the cone sits up to 0.17-0.35 m inside the car's outline beyond what its wall could fold at
+  90-120 km/h, up to 0.21 m at 60 km/h, up to 0.11 m at 20-40 km/h and none there on la
+  Scheggia and la Peperina (`Cone::overlap_past_fold`, the cone's chord along the push less its
+  two walls). Stopping the fold at that depth and taking the rest as a rigid impact was tried
+  and measured, with the outlines as they were before they came from the models: it brought the
+  120 km/h cone to 0.51-0.84 times the car's speed but left 0.12-0.31 m of overlap (a deep overlap pushes the rim points out
   through the nearest face of the box, which can be its underside or its rear) and changed la
   Paciosa's and the bus's hits at 20-40 km/h, so it is not in.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
