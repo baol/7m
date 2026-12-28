@@ -124,6 +124,11 @@ fn defaults_on(kind: CarKind, current: &CarParams, set: Option<tuning::TyreChoic
     Defaults { factory, now }
 }
 
+/// The engines that car `kind` can have, its default one first.
+fn engine_list(kind: CarKind) -> Value {
+    kind.engines().iter().map(|(key, name)| json!({"key": key, "name": name})).collect()
+}
+
 fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::TyreChoice, String> {
     let sets = tuning::tyre_choices(kind);
     if sets.is_empty() {
@@ -242,6 +247,7 @@ fn status(sim: &Sim) -> Value {
     let mut v = json!({
         "car": sim.cars[0].kind.key(),
         "engine": sim.cars[0].car.params().engine.name,
+        "engines": engine_list(sim.cars[0].kind),
         "gear": t.gear,
         "speed_kmh": r(t.speed * 3.6, 1),
         "rpm": r(t.rpm, 0),
@@ -265,6 +271,8 @@ fn status(sim: &Sim) -> Value {
     }
     if let Some(set) = tuning::tyres_of(sim.cars[0].kind, sim.cars[0].car.params()) {
         v["tyres"] = json!(set.key());
+        let sets = tuning::tyre_choices(sim.cars[0].kind);
+        v["tyre_sets"] = sets.iter().map(|s| json!({"key": s.key(), "name": s.name()})).collect();
     }
     if sim.cars[0].kind.crash_box() {
         // A gearbox without synchromesh: who matches the revs, and what it is doing.
@@ -699,7 +707,11 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "list_setups" => {
             let names = setup_names_in(&dir, kind);
             let builtin: Vec<&String> = names.iter().filter(|n| is_builtin_only_in(&dir, kind, n)).collect();
-            Ok(json!({"dir": dir.display().to_string(), "setups": names, "builtin": builtin}))
+            let is_one = |s: &&crate::cars::game::Setup| builtin.contains(&&s.name);
+            let about: Map<String, Value> = (kind.game().setups.iter().filter(is_one))
+                .map(|s| (s.name.clone(), json!(s.about)))
+                .collect();
+            Ok(json!({"dir": dir.display().to_string(), "setups": names, "builtin": builtin, "about": about}))
         }
 
         "reset_car" => {

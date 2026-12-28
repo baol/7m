@@ -45,8 +45,7 @@ models/build.sh --open paciosa  # build one and open its .blend, the driver's ma
 ```
 
 What is built goes to `target/models/<car>/`, which git ignores. For a car the game has, a
-build also puts the file the game reads into its folder, `assets/cars/<car>/` (a parked kind's into
-`assets/models/parked/`), and writes the car's `built.txt`:
+build also puts the file the game reads into its folder, `assets/cars/<car>/`, and writes the car's `built.txt`:
 the Blender that ran, every file the build read and the game's file, each with its SHA-256. A
 test holds those lines to the files (`cargo test -p m7-app built_txt`), so the game's file and
 the scripts cannot drift apart. Each car's README lists its steps one by one. La Codamozza
@@ -112,6 +111,8 @@ driver's places):
 | `say_unshadowed("cabin", "cabin_trim")` | `m7_unshadowed`: the cabin is lit as if the roof cast no shadow into it. A shell whose faces look outwards only would leave it black | under a closed roof |
 | `say_see_through(.12)` | `m7_see_through` on the material `glass`: its opacity where the game draws the body see-through | where the game's own share (0.15 of 0.62) does not suit |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
+| `say_links(tie_rods=look(.010, (.85, .85, .9), .3, metallic=.6, links=(4, 9)))` | `m7_links` on the root: how the links of the suspension look, group by group, and a tube between two wheels (`between="wheel_rl wheel_rr"`) | where they stand in the open and are not all alike |
+| `say_cloth(crown=[...], opening=(.34, -.42), ...)` | `m7_cloth` on `roof_fabric`: the roof's surface round the opening, the folds and the colours, from which the game draws the cloth as it slides | for a roof that opens |
 | `apart("mirror_l", "none", (.80, -.66, .93))` | a loose piece of `body`, told by the middle of the box round it, as a node of its own (several places: several pieces), with its `m7_contact`. The faces and normals stay as they are, and a piece that is not there stops the build | for mirrors, number plates, mudflaps, wings |
 | `say_contact("corner", "wing_fl")` | `m7_contact` on nodes that are there already | for what is not `body` and counts |
 

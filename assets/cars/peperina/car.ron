@@ -977,7 +977,22 @@
         // The race four on a free tubular exhaust: the roadster's open-pipe hardness and more (a rasp on load), louder, more
         // induction noise through the single throttle; firing evenly (no half order).
         voice: (orders: (0.55, 0.36, 0.24, 0.0), edge: 3.6, hiss: 0.30, volume: 0.21, pulse: 0.0),
-        parked_as: "peperina",
+        // It can be shown standing (`--show-vehicle`); a racing car is parked at no roadside. Published width and wheelbase (1.634,
+        // 2.446 m, the road car's database figures); the length, height and tracks are the body's own as drawn, fitted by measurement
+        // (the database's are 3.823 m, 1.397 m and 1.434 / 1.378 m: the height is the lowered race stance, 40 mm of lowering and about
+        // 30 mm of smaller wheel). 13-inch racing slicks, close under the arches.
+        parked: (
+            order: 6,
+            size: (3.828, 1.634, 1.320),
+            wheelbase: 2.446,
+            track: (1.429, 1.384),
+            tyre: (0.50, 0.185),
+            front_overhang: 0.77,
+            ground_clearance: 0.17,
+            // (1,500 for the body and its bare cabin, and four spoked wheels of 95.)
+            triangles: 1880,
+            mirrors_from: 0.84,
+        ),
         model: (needs: ["steering_wheel", "needle_revs", "gear_lever", "shift_lamp_1", "shift_lamp_2", "shift_lamp_3", "shift_lamp_4", "shift_lamp_5"]),
         // (The race car's rear-line valve puts over 90 % of the braking in front: `rear_valve`.)
         ranges: [("brakes.bias", 0.70, 0.98)],

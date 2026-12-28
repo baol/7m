@@ -3,11 +3,13 @@
 //! player's own folder of cars (`paths::cars_dir`) comes before the game's: a folder there with
 //! the key of one of the game's cars stands in its place, and what it does not hold (the model,
 //! the setups) is that car's. A car with a fault is left out, and what is wrong is said; the
-//! others drive. A folder more is a car more, but the files of old and the roadside stay the
-//! game's own cars' (`CarFolder::extra`). In a browser the page's own files are fetched before the game starts (`web`).
+//! others drive. A folder more is a car more, but the files of old stay the game's own car's
+//! (`CarFolder::extra`). A folder without `physics` is a vehicle that is only parked: it has its
+//! `game:` part with a name and `parked:`, and its model. In a browser the page's own files are fetched before the game starts (`web`).
 
-use crate::cars::game::Game;
+use crate::cars::game::{is_only_parked, Game, OnlyParked, Parked};
 use crate::cars::CarKind;
+use crate::vehicles::VehicleKind;
 use m7_physics::car_file::{CarFile, NAME};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -25,8 +27,7 @@ pub struct CarFolder {
     /// The setups that come with it: name, JSON text.
     pub setups: Vec<(String, String)>,
     /// A player's car under a key that is none of the game's: a copy still says of itself what the
-    /// car it was copied from says, so it is not the car of the files that name none, and no kind
-    /// is parked from its file.
+    /// car it was copied from says, so it is not the car of the files that name none.
     pub extra: bool,
     /// Left out after it was read: its model does not fit it (`leave_out`).
     out: AtomicBool,
@@ -43,21 +44,106 @@ impl CarFolder {
     }
 }
 
-/// The cars of this run, in their order (`Game::order`).
-static CARS: OnceLock<Vec<CarFolder>> = OnceLock::new();
+/// A kind of vehicle that stands parked, as read: a car of the run, or a folder without `physics`.
+pub struct ParkedFolder {
+    pub key: String,
+    pub figures: Parked,
+    /// The car it is when driven, by its place among the cars read.
+    pub car: Option<usize>,
+    /// Its own model file, its name for messages first (none: the car's).
+    pub model: Option<(String, Vec<u8>)>,
+    /// As `CarFolder::extra`.
+    pub extra: bool,
+    out: AtomicBool,
+}
+
+impl ParkedFolder {
+    pub fn new(key: &str, game: OnlyParked, model: (String, Vec<u8>)) -> ParkedFolder {
+        ParkedFolder { key: key.into(), figures: game.parked, car: None, model: Some(model), extra: false, out: AtomicBool::new(false) }
+    }
+
+    /// Whether it is left out of the run: its own file is refused, or its car's is and it has none.
+    pub fn is_out(&self) -> bool {
+        let cars = || self.car.is_some_and(|i| read()[i].is_out());
+        self.out.load(Ordering::Relaxed) || (self.model.is_none() && cars())
+    }
+}
+
+/// One folder, read.
+#[allow(clippy::large_enum_variant)]
+pub enum Folder {
+    Car(CarFolder),
+    Parked(ParkedFolder),
+}
+
+/// Every folder, read: the cars in their order, the vehicles that are only parked, and what is wrong
+/// with those left out.
+#[derive(Default)]
+pub struct Read {
+    pub cars: Vec<CarFolder>,
+    pub parked: Vec<ParkedFolder>,
+    pub faults: Vec<String>,
+}
+
+impl Read {
+    pub fn add(&mut self, folder: Result<Folder, String>) {
+        match folder {
+            Ok(Folder::Car(c)) => self.cars.push(c),
+            Ok(Folder::Parked(p)) => self.parked.push(p),
+            Err(e) => self.faults.push(e),
+        }
+    }
+
+    /// What the run keeps: the cars, and every kind that is parked, in their order
+    /// (`Parked::order`), the cars that are among them.
+    fn kept(mut self) -> Run {
+        in_order(&mut self.cars);
+        let mut parked = self.parked;
+        for p in &mut parked {
+            let is_it = |c: &CarFolder| Some(&c.key) == p.figures.car.as_ref();
+            p.car = self.cars.iter().position(is_it);
+        }
+        parked.extend(self.cars.iter().enumerate().filter_map(|(i, c)| {
+            let figures = c.game.parked.clone()?;
+            Some(ParkedFolder { key: c.key.clone(), figures, car: Some(i), model: None, extra: c.extra, out: AtomicBool::new(false) })
+        }));
+        parked.sort_by(|a, b| {
+            let at = |p: &ParkedFolder| p.figures.order.unwrap_or(u32::MAX);
+            at(a).cmp(&at(b)).then(a.extra.cmp(&b.extra)).then_with(|| a.key.cmp(&b.key))
+        });
+        Run { cars: self.cars, parked }
+    }
+}
+
+struct Run {
+    cars: Vec<CarFolder>,
+    parked: Vec<ParkedFolder>,
+}
+
+/// The cars of this run, in their order (`Game::order`), and its parked kinds.
+static RUN: OnceLock<Run> = OnceLock::new();
 
 /// The cars read, those left out since among them (`CarFolder::is_out`): a car's place here is
 /// its place for the whole run.
 pub fn read() -> &'static [CarFolder] {
+    &run().cars
+}
+
+/// The parked kinds read, those left out since among them.
+pub fn parked() -> &'static [ParkedFolder] {
+    &run().parked
+}
+
+fn run() -> &'static Run {
     #[cfg(test)]
-    let cars = CARS.get_or_init(|| {
-        let (cars, faults) = read_from(None, &games_folders());
-        assert!(faults.is_empty(), "{}", faults.join("\n"));
-        cars
+    let run = RUN.get_or_init(|| {
+        let read = read_from(None, &games_folders());
+        assert!(read.faults.is_empty(), "{}", read.faults.join("\n"));
+        read.kept()
     });
     #[cfg(not(test))]
-    let cars = CARS.get().expect("the cars are read at the start (`car_files::install`)");
-    cars
+    let run = RUN.get().expect("the cars are read at the start (`car_files::install`)");
+    run
 }
 
 /// The game's own cars, by the list of its files, that this run does not have: a folder that is
@@ -65,13 +151,23 @@ pub fn read() -> &'static [CarFolder] {
 pub fn missing() -> Vec<&'static str> {
     let list = include_str!("../../../packaging/models.txt");
     let own = list.lines().filter_map(|l| l.split_once("  cars/")?.1.split_once('/'));
-    own.map(|(key, _)| key).filter(|key| !CarKind::all().any(|k| k.key() == *key && !k.folder().extra)).collect()
+    let is_there = |key: &str| {
+        CarKind::all().any(|k| k.key() == key && !k.folder().extra)
+            || VehicleKind::all().any(|k| k.name() == key && !k.folder().extra)
+    };
+    own.map(|(key, _)| key).filter(|key| !is_there(key)).collect()
 }
 
 /// Leave a car out for the rest of the run, before one is chosen; `why`: what is wrong.
 pub fn leave_out(kind: CarKind, why: &str) {
     say_left_out(why);
     read()[kind.index()].out.store(true, Ordering::Relaxed);
+}
+
+/// Leave a vehicle that is only parked out for the rest of the run.
+pub fn leave_out_parked(kind: VehicleKind, why: &str) {
+    say_left_out(why);
+    parked()[kind.index()].out.store(true, Ordering::Relaxed);
 }
 
 fn say_left_out(why: &str) {
@@ -81,15 +177,14 @@ fn say_left_out(why: &str) {
 
 /// Keep the cars for the rest of the run, in their order; each fault is said. None left: an
 /// error.
-pub fn keep(mut cars: Vec<CarFolder>, faults: &[String]) -> Result<(), String> {
-    for f in faults {
+pub fn keep(read: Read) -> Result<(), String> {
+    for f in &read.faults {
         say_left_out(f);
     }
-    if cars.is_empty() {
+    if read.cars.is_empty() {
         return Err("no car to drive: a car is a folder cars/<key> with a car.ron and a <key>.glb".into());
     }
-    in_order(&mut cars);
-    CARS.set(cars).map_err(|_| "the cars are already read".to_string())
+    RUN.set(read.kept()).map_err(|_| "the cars are already read".to_string())
 }
 
 fn in_order(cars: &mut [CarFolder]) {
@@ -118,9 +213,9 @@ pub fn install() -> Result<(), String> {
     // (A car that cannot be built says so by a panic, whose own message would only repeat it.)
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let (cars, faults) = read_from(Some(&crate::paths::cars_dir()), &games_folders());
+    let read = read_from(Some(&crate::paths::cars_dir()), &games_folders());
     std::panic::set_hook(hook);
-    keep(cars, &faults)
+    keep(read)
 }
 
 /// Where the game's own cars may lie; the first folder that has any is theirs.
@@ -150,25 +245,26 @@ fn folders_in(dir: &Path) -> Vec<String> {
 /// order; and what is wrong with those that cannot be driven. A player's car is also built once,
 /// on each of its tyre sets: the game's are by the tests.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn read_from(own: Option<&Path>, games: &[PathBuf]) -> (Vec<CarFolder>, Vec<String>) {
+pub(crate) fn read_from(own: Option<&Path>, games: &[PathBuf]) -> Read {
     let games = games.iter().find(|g| folders_in(g).iter().any(|k| g.join(k).join(NAME).is_file()));
     let folders: Vec<&Path> = own.into_iter().chain(games.map(PathBuf::as_path)).collect();
     let mut keys: Vec<String> = folders.iter().flat_map(|f| folders_in(f)).collect();
     keys.sort();
     keys.dedup();
-    let (mut cars, mut faults) = (Vec::new(), Vec::new());
+    let mut read = Read::default();
     for key in keys {
-        match read_one(&key, own, &folders) {
-            Ok(mut car) => {
-                car.extra = !games.is_some_and(|g| g.join(&car.key).is_dir());
-                cars.push(car);
-            }
-            Err(e) => faults.push(e),
+        let extra = !games.is_some_and(|g| g.join(&key).is_dir());
+        let mut folder = read_one(&key, own, &folders);
+        match &mut folder {
+            Ok(Folder::Car(c)) => c.extra = extra,
+            Ok(Folder::Parked(p)) => p.extra = extra,
+            Err(_) => {}
         }
+        read.add(folder);
     }
-    in_order(&mut cars);
-    faults.extend(flags_apart(&mut cars));
-    (cars, faults)
+    in_order(&mut read.cars);
+    read.faults.extend(flags_apart(&mut read.cars));
+    read
 }
 
 /// Take out the player's cars more that give a flag another form than a car before them does (a
@@ -199,9 +295,9 @@ fn flags_apart(cars: &mut Vec<CarFolder>) -> Vec<String> {
     faults
 }
 
-/// The car `key`, each of its files from the first of `folders` that has it.
+/// The folder `key`, each of its files from the first of `folders` that has it.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<CarFolder, String> {
+fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<Folder, String> {
     if !is_key(key) {
         return Err(format!("cars/{key}: a car's folder has a name of small letters, digits and -"));
     }
@@ -215,19 +311,28 @@ fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<CarFolde
     let said = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     let path = find(NAME)?;
     let file = path.display().to_string();
-    let (car, game) = parse(&file, &std::fs::read_to_string(&path).map_err(|e| said(&path, e))?)?;
+    let text = std::fs::read_to_string(&path).map_err(|e| said(&path, e))?;
+    let model = || -> Result<(String, Vec<u8>), String> {
+        let model = find(&format!("{key}.glb"))?;
+        let bytes = std::fs::read(&model).map_err(|e| said(&model, e))?;
+        Ok((model.display().to_string(), bytes))
+    };
+    if is_only_parked(&text) {
+        let game = OnlyParked::read(&file, &text)?;
+        return Ok(Folder::Parked(ParkedFolder::new(key, game, model()?)));
+    }
+    let (car, game) = parse(&file, &text)?;
     if own.is_some_and(|o| path.starts_with(o)) {
         car.try_building(&file).map_err(|e| e.0)?;
     }
-    let model = find(&format!("{key}.glb"))?;
-    let bytes = std::fs::read(&model).map_err(|e| said(&model, e))?;
+    let model = model()?;
     let mut setups = Vec::new();
-    for name in &game.setups {
+    for name in game.setups.iter().map(|s| &s.name) {
         crate::control::valid_setup_name(name).map_err(|e| format!("{file}: {e}"))?;
         let path = find(&format!("setups/{name}.json"))?;
         setups.push((name.clone(), std::fs::read_to_string(&path).map_err(|e| said(&path, e))?));
     }
-    Ok(CarFolder::new(key, car, game, (model.display().to_string(), bytes), setups))
+    Ok(Folder::Car(CarFolder::new(key, car, game, model, setups)))
 }
 
 #[cfg(test)]
@@ -249,6 +354,8 @@ mod tests {
         cars.iter().map(|c| c.key.as_str()).collect()
     }
 
+    /// Its vehicles that are only parked.
+    const PARKED: [&str; 3] = ["berta", "lepre", "codamozza"];
     const GAMES: [&str; 6] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "bus"];
 
     /// A car in the player's own folder is taken before the game's; the others are the game's,
@@ -260,7 +367,7 @@ mod tests {
         let changed = text.replacen("wheelbase: 1.84,", "wheelbase: 1.85,", 1);
         assert_ne!(text, changed);
         std::fs::write(own.join("piera").join(NAME), changed).unwrap();
-        let (cars, faults) = read_from(Some(&own), &[game()]);
+        let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(faults.is_empty(), "{faults:?}");
         assert_eq!(keys(&cars), GAMES);
         assert_eq!(cars[2].file.physics.wheelbase, 1.85);
@@ -278,7 +385,7 @@ mod tests {
         std::fs::create_dir_all(own.join("empty")).unwrap();
         std::fs::create_dir_all(own.join("Big Car")).unwrap();
         std::fs::create_dir_all(own.join("big_car")).unwrap();
-        let (cars, faults) = read_from(Some(&own), &[game()]);
+        let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert_eq!(keys(&cars), ["scheggia", "camoscio", "peperina", "paciosa", "bus"]);
         assert_eq!(faults.len(), 4, "{faults:?}");
         assert!(faults[0].contains("Big Car") && faults[0].contains("small letters"), "{faults:?}");
@@ -300,7 +407,7 @@ mod tests {
         let order = text.lines().find(|l| l.trim_start().starts_with("order:")).unwrap();
         std::fs::write(own.join("prova").join(NAME), text.replacen(order, "", 1)).unwrap();
         std::fs::copy(game().join("piera/piera.glb"), own.join("prova/prova.glb")).unwrap();
-        let (cars, faults) = read_from(Some(&own), &[game()]);
+        let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(faults.is_empty(), "{faults:?}");
         assert_eq!(keys(&cars), [&GAMES[..], &["prova"]].concat());
         assert_eq!(cars[6].game.label, "la Prova");
@@ -323,7 +430,7 @@ mod tests {
         for name in ["road.json", "drift.json"] {
             std::fs::copy(game().join("scheggia/setups").join(name), own.join("rossa/setups").join(name)).unwrap();
         }
-        let (cars, faults) = read_from(Some(&own), &[game()]);
+        let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(faults.is_empty(), "{faults:?}");
         assert_eq!(keys(&cars)[..3], ["scheggia", "rossa", "camoscio"]);
         let extra: Vec<bool> = cars.iter().map(|c| c.extra).collect();
@@ -342,7 +449,7 @@ mod tests {
         let line = value + text[value..].find('\n').unwrap();
         std::fs::write(own.join("rossa").join(NAME), format!("{}{}", &text[..value], &text[line..])).unwrap();
         std::fs::copy(game().join("piera/piera.glb"), own.join("rossa/rossa.glb")).unwrap();
-        let (cars, faults) = read_from(Some(&own), &[game()]);
+        let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert_eq!(keys(&cars), GAMES);
         assert!(faults.len() == 1 && faults[0].contains("--sunroof takes no value"), "{faults:?}");
         let _ = std::fs::remove_dir_all(&own);
@@ -351,7 +458,7 @@ mod tests {
     /// No car at all stops the start.
     #[test]
     fn no_car_is_an_error() {
-        assert!(keep(vec![], &[]).unwrap_err().contains("no car to drive"));
+        assert!(keep(Read::default()).unwrap_err().contains("no car to drive"));
     }
 
     /// The list of the game's files names its cars: none is missing from a checkout.
@@ -359,7 +466,7 @@ mod tests {
     fn none_of_the_games_cars_is_missing() {
         assert_eq!(missing(), Vec::<&str>::new());
         let list = include_str!("../../../packaging/models.txt");
-        assert_eq!(list.lines().filter(|l| l.contains("  cars/")).count(), GAMES.len());
+        assert_eq!(list.lines().filter(|l| l.contains("  cars/")).count(), GAMES.len() + PARKED.len());
     }
 
     /// What is wrong in the game's part is told with its line, and what only a player's car can
@@ -370,7 +477,8 @@ mod tests {
         for (from, to, why) in [
             ("does: Roof", "does: Door", "Door"),
             ("colour: \"red\"", "colour: \"tartan\"", "\"tartan\" is no colour of the palette"),
-            ("parked_as: \"piera\"", "parked_as: \"tram\"", "\"tram\" is no kind of parked vehicle"),
+            ("colours: 6,", "colours: 60,", "parked: colours: 1 to 16"),
+            ("roadside: (share: 0.12)", "roadside: (share: 0.0)", "parked: a share is above 0"),
             ("(\"driveline.clutch_capacity\"", "(\"driveline.clutch\"", "\"driveline.clutch\" is no common row"),
             ("sets: TyrePressure(Front)", "sets: BeamBar", "needs a twist beam at the rear"),
             ("\"needle_speed\"", "\"needle_sped\"", "\"needle_sped\" is no part the game knows"),
@@ -384,7 +492,7 @@ mod tests {
         let from = text.find("mount: Body([").unwrap();
         let body_mount = &text[from..from + text[from..].find("])").unwrap() + 2];
         std::fs::write(own.join("piera").join(NAME), text.replacen(body_mount, "mount: Axle", 1)).unwrap();
-        let (cars, faults) = read_from(Some(&own), &[game()]);
+        let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(cars.len() == 5 && faults[0].contains("cannot be built"), "{faults:?}");
         let _ = std::fs::remove_dir_all(&own);
     }

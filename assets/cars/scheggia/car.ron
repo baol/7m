@@ -575,15 +575,14 @@
         autodrive_lock: (deg: 24.7, rack_travel: 0.050),
         model: (
             needs: ["wing_fl", "wing_fr"],
-            links_drawn: true,
         ),
         setups: [
             // For the real roads: rough asphalt, crests and verges at up to about 165 km/h, keyboard friendly (docs/manual.md,
             // "Setups"; road_eval.rs has how it was found).
-            "road",
+            (name: "road", about: "for the real roads and keyboard driving"),
             // For the parking lot: more steering lock and castor, to hold opposite lock in a 30 to 35 deg drift
             // (drift_eval.rs has how it was found).
-            "drift",
+            (name: "drift", about: "more lock and caster for slides"),
         ],
         // (The self-test's own lines are this car's.)
     ),

@@ -10,6 +10,7 @@
 use crate::camera::{CamState, MainCamera};
 use crate::figure::LimbRule;
 use crate::meshes::{unit_rod, MeshBuilder};
+use crate::model_extras::LinkLook;
 use crate::rewind::{ch, Pose, View};
 use crate::sim::Sim;
 use crate::sim_car::SimCar;
@@ -250,10 +251,15 @@ pub(crate) struct DriversHead;
 pub(crate) struct WheelVis(pub(crate) usize);
 #[derive(Component)]
 pub(crate) struct CycleWing(pub(crate) usize);
+/// A link of the suspension by its place among the physics', and its radius [m].
 #[derive(Component)]
-pub(crate) struct LinkRod(pub(crate) usize);
+pub(crate) struct LinkRod(pub(crate) usize, pub(crate) f32);
+/// A tube between two wheels' middles (a De Dion axle's), and its radius [m].
 #[derive(Component)]
-pub(crate) struct DeDionTube;
+pub(crate) struct WheelTube {
+    pub(crate) wheels: [usize; 2],
+    pub(crate) r: f32,
+}
 #[derive(Component)]
 pub(crate) struct FrameVis;
 /// A rigid rear axle drawn between the rear wheel centres (the hatchback 4x4's).
@@ -413,6 +419,7 @@ pub(crate) struct DriversEye {
 pub(crate) struct Sunroof {
     /// The car whose roof it is (its `cars::options::Role::Roof` option).
     pub(crate) car: crate::cars::CarKind,
+    pub(crate) roof: crate::cloth_roof::ClothRoof,
     pub(crate) open: f32,
     pub(crate) closed: Handle<Mesh>,
     pub(crate) moving: Handle<Mesh>,
@@ -474,8 +481,6 @@ pub(crate) struct CarAssets {
     applied_mode: Option<BodyMode>,
     /// The car drawn (`SimCar::car_gen`).
     pub(crate) car_gen: u32,
-    /// The roadster's link rods have their own sizes by index; other cars' are all alike.
-    scheggia: bool,
     /// How the glass material is tinted in each body mode (the model's own,
     /// `vehicles::GlassTint`).
     pub(crate) glass: crate::vehicles::GlassTint,
@@ -721,77 +726,8 @@ pub fn despawn(commands: &mut Commands, root: Entity, parts: &Query<(Entity, &Ca
     }
 }
 
-/// The roadster's suspension rods, every one of them and each in its colour, and the drawn
-/// car's `CarAssets`.
-pub(crate) fn spawn_scheggia_links(
-    commands: &mut Commands,
-    root: Entity,
-    sim_car: &SimCar,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    body: DrawnBody,
-) {
-    let DrawnBody { glass_tint, body_mat, glass_mat, cabin_mats, .. } = body;
-    // Suspension rods.
-    let rod = meshes.add(unit_rod(6));
-    let wishbone = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.08, 0.08, 0.09),
-        perceptual_roughness: 0.5,
-        ..default()
-    });
-    let tie = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.85, 0.85, 0.9),
-        metallic: 0.6,
-        perceptual_roughness: 0.3,
-        ..default()
-    });
-    let coil = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.45, 0.05),
-        perceptual_roughness: 0.4,
-        ..default()
-    });
-    let dedion = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.25, 0.25, 0.28),
-        perceptual_roughness: 0.5,
-        ..default()
-    });
-    for k in 0..18 {
-        let mat = match k {
-            4 | 9 => tie.clone(),
-            0..=9 => wishbone.clone(),
-            10..=13 => dedion.clone(),
-            _ => coil.clone(),
-        };
-        commands.spawn((
-            CarVisual(root),
-            LinkRod(k),
-            Mesh3d(rod.clone()),
-            MeshMaterial3d(mat),
-            Transform::default(),
-        ));
-    }
-    commands.spawn((
-        CarVisual(root),
-        DeDionTube,
-        Mesh3d(rod),
-        MeshMaterial3d(dedion),
-        Transform::default(),
-    ));
-
-    commands.entity(root).insert(CarAssets {
-        body_mat,
-        glass_mat,
-        cabin_mat: cabin_mats,
-        frame_mesh: Handle::default(),
-        nodes: Vec::new(),
-        strain: Vec::new(),
-        applied_mode: None,
-        car_gen: sim_car.car_gen,
-        scheggia: true,
-        glass: glass_tint,
-        frame_built: None,
-    });
-}
+/// The radius of a link that its car's file gives no look of its own [m].
+const LINK_RADIUS: f32 = 0.014;
 
 /// What the drawn car's links and its `CarAssets` take from its body
 /// (`model_car::DrivenCar::spawn`).
@@ -802,6 +738,7 @@ pub(crate) struct DrawnBody<'a> {
     /// What its file says (`model_extras`).
     pub(crate) tied: &'a [(Vec3, Vec3, f32)],
     pub(crate) hidden_links: &'a [usize],
+    pub(crate) looks: &'a [LinkLook],
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     pub(crate) cabin_mats: Vec<Handle<StandardMaterial>>,
@@ -816,9 +753,10 @@ pub(crate) fn spawn_links(
     materials: &mut Assets<StandardMaterial>,
     body: DrawnBody,
 ) {
-    let DrawnBody { offset, glass_tint, tied, hidden_links, body_mat, glass_mat, cabin_mats } = body;
+    let DrawnBody { offset, glass_tint, tied, hidden_links, looks, body_mat, glass_mat, cabin_mats } = body;
     let car = &sim_car.car;
-    // Suspension links (struts, arms, tie rods, leaves), all alike.
+    // Suspension links (struts, arms, tie rods, leaves), all alike but for those that the file gives
+    // a look of their own.
     let rod = meshes.add(unit_rod(6));
     let link_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.10, 0.10, 0.11),
@@ -840,12 +778,37 @@ pub(crate) fn spawn_links(
     }
     let mut links = Vec::new();
     car.links(&mut links);
-    for k in (0..links.len()).filter(|k| !hidden_links.contains(k)) {
+    let mut own: Vec<Option<(f32, Handle<StandardMaterial>)>> = vec![None; links.len()];
+    for look in looks {
+        let [r, g, b] = look.colour;
+        let mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(r, g, b),
+            metallic: look.metallic,
+            perceptual_roughness: look.roughness,
+            ..default()
+        });
+        if let Some(wheels) = look.wheels() {
+            commands.spawn((
+                CarVisual(root),
+                WheelTube { wheels, r: look.radius },
+                Mesh3d(rod.clone()),
+                MeshMaterial3d(mat.clone()),
+                Transform::default(),
+            ));
+        }
+        for &k in &look.links {
+            if let Some(own) = own.get_mut(k) {
+                *own = Some((look.radius, mat.clone()));
+            }
+        }
+    }
+    for (k, own) in own.into_iter().enumerate().filter(|(k, _)| !hidden_links.contains(k)) {
+        let (r, mat) = own.unwrap_or_else(|| (LINK_RADIUS, link_mat.clone()));
         commands.spawn((
             CarVisual(root),
-            LinkRod(k),
+            LinkRod(k, r),
             Mesh3d(rod.clone()),
-            MeshMaterial3d(link_mat.clone()),
+            MeshMaterial3d(mat),
             Transform::default(),
         ));
     }
@@ -858,7 +821,6 @@ pub(crate) fn spawn_links(
         strain: Vec::new(),
         applied_mode: None,
         car_gen: sim_car.car_gen,
-        scheggia: false,
         glass: glass_tint,
         frame_built: None,
     });
@@ -940,7 +902,7 @@ fn axle_place(v: &View) -> Transform {
 /// Every part of every drawn car where its car is shown (`Shown`).
 #[allow(clippy::type_complexity)]
 fn update_car(
-    cars: Query<(&Shown, &CarAssets)>,
+    cars: Query<&Shown, With<CarAssets>>,
     mut parts: Query<
         (
             &CarVisual,
@@ -949,7 +911,7 @@ fn update_car(
             Option<&WheelVis>,
             Option<&CycleWing>,
             Option<&LinkRod>,
-            Has<DeDionTube>,
+            Option<&WheelTube>,
             Has<AxleVis>,
             Option<&TiedRod>,
         ),
@@ -959,7 +921,7 @@ fn update_car(
 ) {
     let at = |p: &Pose| Transform::from_translation(p.p).with_rotation(p.q);
     for (of, mut t, root, wheel, wing, link, tube, axle, tied) in &mut parts {
-        let Ok((Shown { view: v, .. }, assets)) = cars.get(of.0) else {
+        let Ok(Shown { view: v, .. }) = cars.get(of.0) else {
             continue;
         };
         if root {
@@ -974,15 +936,10 @@ fn update_car(
             *t = Transform::from_translation(wt.p)
                 .with_rotation(Quat::from_mat3(&Mat3::from_cols(fwd, up, axle)));
         } else if let Some((l, (a, b))) = link.and_then(|l| Some((l, *v.links.get(l.0)?))) {
-            let r = match l.0 {
-                _ if !assets.scheggia => 0.014,
-                14..=17 => 0.032,
-                4 | 9 => 0.010,
-                _ => 0.012,
-            };
-            *t = rod_transform(a, b, r);
-        } else if tube {
-            *t = rod_transform(v.wheels[2].p, v.wheels[3].p, 0.035);
+            *t = rod_transform(a, b, l.1);
+        } else if let Some(tube) = tube {
+            let [a, b] = tube.wheels.map(|w| v.wheels[w].p);
+            *t = rod_transform(a, b, tube.r);
         } else if axle {
             *t = axle_place(v);
         } else if let Some(r) = tied {
@@ -994,7 +951,7 @@ fn update_car(
         }
     }
     for (sw, of, mut t) in &mut steering {
-        let Ok((shown, _)) = cars.get(of.parent()) else {
+        let Ok(shown) = cars.get(of.parent()) else {
             continue;
         };
         *t = sw.turned(shown.wheel_deg());
@@ -1138,8 +1095,8 @@ fn update_sunroof(
         if open > 0.0 {
             let at = sunroof_eased(open);
             for (h, m) in [
-                (&roof.moving, crate::vehicles::piera_fabric(at)),
-                (&roof.lining, crate::cloth_roof::lining(at)),
+                (&roof.moving, roof.roof.moving(at)),
+                (&roof.lining, roof.roof.underside(at)),
             ] {
                 if let Some(mut existing) = meshes.get_mut(h) {
                     *existing = m.build();
@@ -1547,7 +1504,7 @@ mod tests {
         assert_eq!(w.query::<&DialNeedle>().iter(w).count(), 2);
         assert_eq!(w.query::<&GearLeverVis>().iter(w).count(), 1);
         assert_eq!(w.query::<&LinkRod>().iter(w).count(), 18);
-        assert_eq!(w.query::<&DeDionTube>().iter(w).count(), 1);
+        assert_eq!(w.query::<&WheelTube>().iter(w).count(), 1);
         let (mut turned, mut fastest) = (0.0f32, 0.0f32);
         for frame in 0..300 {
             let t = frame as f64 / 60.0;
@@ -1641,8 +1598,8 @@ mod tests {
             let count = |p: RoofPart| shown.iter().filter(|&&s| s == p).count();
             (open, cloth.0, cloth.1, [RoofPart::Fabric, RoofPart::Lining, RoofPart::CabinClosed, RoofPart::CabinOpen].map(count))
         };
-        let closed_n = crate::vehicles::piera_fabric_closed().pos.len();
-        let open_n = crate::vehicles::piera_fabric(1.0).pos.len();
+        let cloth = crate::models::own_car(CarKind::Piera).cloth.as_ref().unwrap();
+        let (closed_n, open_n) = (cloth.closed().pos.len(), cloth.moving(1.0).pos.len());
         let mut app = new();
         assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
         // The key on the other cars: nothing.

@@ -182,18 +182,16 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
      place", same page); the figure that sits there is one file, shared by every car.
      `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
      written by hand: add the new car to it.
-   - A car that is parked at the roadside too is a `VehicleKind` with its dimensions
-     (`VehicleSpec`); `VehicleKind::car` says which car the kind is when driven, and one file then
-     serves both ("Car models as GLB files" in `docs/developing.md`). `parking.rs` parks every
-     kind at the roadside or names it as one that is not parked (its fallbacks and its test).
-   - Code holds no car's body and no cabin. It holds what moves without a node: the suspension
-     links, the strain-coloured frame and the contact shadow, drawn from the physics, and la
-     Piera's cloth roof as it slides, with the daylight that falls into her cabin through it
-     (`cloth_roof.rs`; the cloth's own shape in `vehicles.rs`). It also holds the builders in
-     `vehicles.rs` of the parked kinds and, for the tests alone, of the driven city car (la
-     Piera), the driven 4x4 (il Camoscio), the driven bus, the driven saloon (la Paciosa) and
-     the driven cup hatchback (la Peperina), whose meshes are asserted bit-identical by hash
-     tests: their rows are not edited.
+   - Code holds no car's body and no cabin. It draws what moves without a node: the suspension
+     links, the strain-coloured frame and the contact shadow, from the physics, and a cloth roof as
+     it slides, with the daylight through it (`cloth_roof.rs`). How the links look where they are
+     not all alike (`m7_links`) and the cloth's figures (`m7_cloth`) are in the model file. For the
+     tests alone, `vehicles/in_code.rs` holds the builders of the bodies once made in code, whose
+     meshes are asserted bit-identical by hash tests: their rows are not edited.
+   - A car that is parked too says so in `parked:` of its `car.ron`: its size, how often it stands at
+     the roadside and in the lot, in which colours, and which stands there instead where it does not
+     fit. A vehicle that is only parked is a folder whose `car.ron` has no `physics:`
+     (`assets/cars/lepre/car.ron`).
 5. **Game side**: `game:` in the same `car.ron` (`crates/m7-app/src/cars/game.rs`): name and place among the cars, engine
    names, cameras, speedometer, engine voice, drawer rows it adds, hides or gives another range, its options
    (with their flags, help lines and keys in `car.json`), its built-in setups, the self-test's drives and what
@@ -211,11 +209,9 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
      files"); what its node says beside its shape: in `model_extras.rs` and `models/README.md`.
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
-   - Still by hand, until the last names leave the code: `parked_as` and the parked kinds (step 4), `web.rs` (its notes on
-     `?car=`), `help.rs` (the help card), `controls/function.rs` (the function table's
-     help words: a test compares them), `crates/m7-mcp/src/main.rs` (the
-     tool descriptions and the lists of cars, engines and tyre sets) and `web/index.html` (the car links).
-6. **Docs**: manual ("Choosing a car"), help card, README, CHANGELOG "Unreleased",
+   - No car is named in the game's code, its help, the tuning server or the web page: they read the folders.
+     `crates/m7-app/tests/no_car_names.rs` holds that.
+6. **Docs**: manual ("Choosing a car"), README, CHANGELOG "Unreleased",
    `docs/design.md` for the model and its limits, `docs/developing.md` for new options.
 
 ## Adding a challenge

@@ -26,6 +26,7 @@ use crate::car_view::{
     ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
 };
 use crate::cars::{CarCamera, CarKind};
+use crate::cloth_roof::ClothRoof;
 use crate::contact::CarShape;
 use crate::figure::{Figure, Posed};
 use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};
@@ -42,7 +43,7 @@ use m7_physics::CarParams;
 
 /// Printed when a driven car comes from a file.
 pub const STAYS_CODE: &str = "driven cars from files: code draws the suspension \
-    links, the strain-coloured frame, the contact shadow and la Piera's cloth roof";
+    links, the strain-coloured frame, the contact shadow and a cloth roof that opens";
 
 // ---- The parts of a file ---------------------------------------------------------------------
 
@@ -185,6 +186,10 @@ pub struct DrivenCar {
     rods: Vec<(Vec3, Vec3, f32)>,
     /// The wheels whose springs are not drawn.
     springs_hidden: Vec<usize>,
+    /// How its links look, where they are not all alike.
+    links: Vec<extras::LinkLook>,
+    /// Its cloth roof, for a roof that opens.
+    pub(crate) cloth: Option<ClothRoof>,
     /// Where figures go in it, in the file's order.
     pub markers: Vec<Marker>,
     /// What is drawn of the figures in it (`seat`).
@@ -219,6 +224,8 @@ struct Rest {
     axle: Transform,
     wings: [Transform; 2],
     tyre: Option<(f32, f32)>,
+    /// How many links its suspension has.
+    links: usize,
 }
 
 fn rest(kind: CarKind) -> Rest {
@@ -240,10 +247,13 @@ fn rest(kind: CarKind) -> Rest {
         let up = axle.cross(ahead).normalize();
         Transform::from_translation(wheels[i].translation).with_rotation(turned(ahead, up, axle))
     });
+    let mut links = Vec::new();
+    car.links(&mut links);
     Rest {
         wheels,
         axle,
         wings,
+        links: links.len(),
         tyre: kind.tyre_drawn(car.params()).map(|(r, w)| (r as f32, w as f32)),
     }
 }
@@ -492,12 +502,6 @@ fn markers(f: &ModelFile, bad: &mut Vec<String>, said: &mut Vec<String>) -> Vec<
 /// the game's own (an assumption; Blender keeps them to 1e-5).
 const ROUGHNESS: f32 = 1e-3;
 
-/// Whether every one of its suspension's links is drawn, in a way of their own: the roadster's
-/// physics (`car_view::spawn_scheggia_links`).
-fn all_links_drawn(kind: CarKind) -> bool {
-    kind.game().model.links_drawn
-}
-
 impl DrivenCar {
     /// The car in a file, against the physics and what the game can draw; and what to print
     /// of it.
@@ -705,12 +709,23 @@ impl DrivenCar {
         let springs_hidden = extras::springs_hidden(f).map_err(&mut note);
         let glass = extras::glass(f).map_err(&mut note);
         let some_hidden = springs_hidden.as_ref().is_ok_and(|w| !w.is_empty());
-        if all_links_drawn(kind) && some_hidden {
+        let links = extras::links(f).map_err(&mut note);
+        if some_hidden && links.as_ref().is_ok_and(|l| !l.is_empty()) {
             note(format!(
-                "the root's `{}`: this car's springs are all drawn",
-                extras::SPRINGS_HIDDEN
+                "the root's `{}`: `{}` says how this car's springs look",
+                extras::SPRINGS_HIDDEN,
+                extras::LINKS
             ));
         }
+        let count = rest.links;
+        if let Some(l) = links.iter().flatten().flat_map(|g| &g.links).find(|l| **l >= count) {
+            note(format!("the root's `{}`: link {l}, and the car has {count}", extras::LINKS));
+        }
+        let opens = f.nodes.iter().any(|n| matches!(what_is(&n.name), Some(Is::Roof(_))));
+        let cloth = match f.node("roof_fabric").filter(|_| opens) {
+            Some(n) => extras::cloth(n).map(Some).map_err(&mut note),
+            None => Ok(None),
+        };
         let paint = match kind.palette_paint() {
             Some(_) => None,
             None => {
@@ -721,8 +736,8 @@ impl DrivenCar {
                 own.map(|m| srgb(m.colour))
             }
         };
-        let (Ok(unshadowed), Ok(springs_hidden), Ok(glass), true) =
-            (unshadowed, springs_hidden, glass, bad.is_empty())
+        let (Ok(unshadowed), Ok(springs_hidden), Ok(links), Ok(cloth), Ok(glass), true) =
+            (unshadowed, springs_hidden, links, cloth, glass, bad.is_empty())
         else {
             return Err(ModelError {
                 file: f.file.clone(),
@@ -743,6 +758,8 @@ impl DrivenCar {
             unshadowed,
             rods,
             springs_hidden,
+            links,
+            cloth,
             markers,
             sitting: Vec::new(),
             own_frame: offset,
@@ -1150,15 +1167,14 @@ impl DrivenCar {
 
         // What the roof's state shows and hides: the cloth, which is the code's (`cloth_roof`),
         // and the file's cabins under it closed and open.
-        let roof = |is: Is| matches!(is, Is::Roof(_));
-        if self.parts.iter().any(|p| roof(p.is)) {
+        if let Some(cloth_roof) = &self.cloth {
             let open = match crate::cars::options::roof_open(kind) {
                 Some(true) => 1.0,
                 _ => 0.0,
             };
-            let closed = meshes.add(crate::vehicles::piera_fabric_closed().build());
-            let moving = meshes.add(crate::vehicles::piera_fabric(1.0).build());
-            let lining = meshes.add(crate::cloth_roof::lining(0.5).build());
+            let closed = meshes.add(cloth_roof.closed().build());
+            let moving = meshes.add(cloth_roof.moving(1.0).build());
+            let lining = meshes.add(cloth_roof.underside(0.5).build());
             let cloth = if open > 0.0 { &moving } else { &closed }.clone();
             let shown = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
             let glossy = other_mats.first().map_or(&body_mat, |(_, _, h)| h).clone();
@@ -1166,6 +1182,7 @@ impl DrivenCar {
                 BodyPart,
                 Sunroof {
                     car: kind,
+                    roof: cloth_roof.clone(),
                     open,
                     closed,
                     moving,
@@ -1191,7 +1208,7 @@ impl DrivenCar {
                     let Is::Roof(part) = p.is else { continue };
                     let mut b = build(p);
                     if part == RoofPart::CabinOpen {
-                        crate::cloth_roof::daylight(&mut b);
+                        crate::cloth_roof::daylight(cloth_roof, &mut b);
                     }
                     r.spawn((
                         shown(part),
@@ -1263,15 +1280,12 @@ impl DrivenCar {
             glass_tint,
             tied: &self.rods,
             hidden_links: &hidden,
+            looks: &self.links,
             body_mat,
             glass_mat,
             cabin_mats,
         };
-        let links = match all_links_drawn(kind) {
-            true => car_view::spawn_scheggia_links,
-            false => car_view::spawn_links,
-        };
-        links(commands, root, sim_car, meshes, materials, body);
+        car_view::spawn_links(commands, root, sim_car, meshes, materials, body);
         #[cfg(test)]
         commands.entity(root).insert(car_view::OwnFrame(offset));
     }
@@ -1282,7 +1296,7 @@ mod tests {
     use super::*;
     use crate::camera::{CamMode, CamState, MainCamera};
     use crate::car_view::{
-        windowless_as, AxleVis, BodyMode, DeDionTube, DrawnAs, LinkRod, Shown, TiedRod,
+        windowless_as, AxleVis, BodyMode, DrawnAs, LinkRod, Shown, TiedRod, WheelTube,
     };
     use crate::controls::shaping::RawInput;
     use crate::figure::tests as figure_tests;
@@ -1404,7 +1418,7 @@ mod tests {
                 BodyPart,
                 FrameVis,
                 AxleVis,
-                DeDionTube,
+                WheelTube,
                 NotShadowReceiver
             );
             let mut put = |v: &[Vec3], q: Quat| {
@@ -2143,7 +2157,7 @@ mod tests {
                 let same = near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3);
                 assert!(same && near(ya.0, yb.0) && near(ya.1, yb.1), "{kind:?}");
             }
-            if let Some(parked) = kind.game().parked_as {
+            if let Some(parked) = VehicleKind::ALL.into_iter().find(|k| k.car() == Some(kind)) {
                 let f = read("test.glb", &glb::write(&s), &contract::driven(kind)).unwrap();
                 let said = Parked::from_car(parked, &f, Some(moved.wheels));
                 let said = said.err().expect("taken").to_string();

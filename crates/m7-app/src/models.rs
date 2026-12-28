@@ -1,4 +1,4 @@
-//! Car models read from GLB files (`model_export` writes them, Blender edits them): the
+//! Car models read from GLB files (made in Blender, `models/README.md`): the
 //! file's nodes in the game's axes, checked against the names of `model_contract`, and a
 //! parked kind made of it (`Parked`) that takes any paint. A parked kind comes from a file of
 //! its own or from the full file of the car it is (`VehicleKind::car`).
@@ -9,9 +9,9 @@
 //! a build. The driven cars' files are read here too and drawn by `model_car`, and with them
 //! the figures' (`figure`), which are seated in the cars (`DrivenCar::seat`).
 //! `vehicles::build` and `build_body` ask here first, so whoever uses them draws the file.
-//! A file with something wrong stops the run and says everything that is wrong with it; no
-//! run falls back to a model built in code. (The builders in `vehicles` are still what the
-//! tests and the export tools use, which read no files.)
+//! A file that is tried and has something wrong stops the run and says everything that is wrong with
+//! it; a car whose own file has is left out. (The tests that read no files draw the bodies built in
+//! code, `vehicles::in_code`.)
 //!
 //! Read on the CPU, at once: the parked cars on `low` are merged into the buildings' mesh,
 //! and the checks need the triangles.
@@ -570,7 +570,7 @@ impl Pieces {
 
     /// For each triangle, whether its piece lies wholly between `lo` and `hi`. `pos`: the
     /// corners it was made of. (For the export, which finds a model's attachments by it.)
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(test)]
     pub fn inside(&self, pos: &[[f32; 3]], lo: Vec3, hi: Vec3) -> Vec<bool> {
         let mut inside = vec![true; self.piece.len()];
         for (&i, p) in self.piece.iter().zip(pos) {
@@ -810,8 +810,10 @@ impl Parked {
     /// `vehicle` without what stands on its body.
     fn bare(&self, colour: usize, wheels: bool) -> VehicleMesh {
         let paint = PALETTE[colour % PALETTE.len()].1;
-        let mut vm = vehicles::new_mesh(wheels);
+        let mut vm = vehicles::new_mesh();
         self.body.append_to(&mut vm.body, paint);
+        #[cfg(test)]
+        (vm.wheels = wheels);
         if wheels {
             for w in &self.wheels {
                 w.append_to(&mut vm.body, paint);
@@ -852,10 +854,11 @@ const UPRIGHT: f32 = 0.0873;
 /// rear window (10 mm).
 const RIM: f32 = 0.02;
 
-/// The triangles that the lot could still take on `low` when it was last written down
-/// (`AGENTS.md`, "Adding a challenge": 376,825 of `bench::BUDGET_TRIS_TARGET` on 19 December
+/// The triangles that the lot can still take on `low` with the game's own models, as last written
+/// down (`AGENTS.md`, "Adding a challenge": 381,425 of `bench::BUDGET_TRIS_TARGET` on 25 December
 /// 2026). For the line printed at the start only.
-pub(crate) const LOT_ROOM: usize = 23_175;
+#[cfg(not(target_arch = "wasm32"))]
+const LOT_ROOM: usize = 18_575;
 
 /// The body's corners without its door mirrors' (`MIRROR`), for a car `height` high. (A kind's
 /// own file has them left out by a height known for the kind: `vehicles::size_faults`.)
@@ -954,20 +957,6 @@ fn upright(at: Transform) -> Transform {
     }
 }
 
-/// What of a kind built in code follows its colour's number and one file cannot: it has the
-/// one variant it was made with.
-fn lost(kind: VehicleKind) -> Option<&'static str> {
-    match kind {
-        VehicleKind::Piera => Some("the fabric roof, the nose guard and the cooling slots"),
-        VehicleKind::Paciosa => Some("the vinyl roof"),
-        VehicleKind::Codamozza | VehicleKind::Camoscio => {
-            Some("the pinstripe, the indicators and the fog lamps")
-        }
-        VehicleKind::Peperina => Some("the two tones of the livery"),
-        VehicleKind::Berta | VehicleKind::Lepre => None,
-    }
-}
-
 impl Parked {
     /// The parked kind in a car's full file: its body, its glass and its wheels, and none of
     /// the driven car's other parts (`contract::parked_part`); and what to print of it.
@@ -1045,7 +1034,6 @@ impl Parked {
                 "WARNING: {tris} triangles parked, the kind's budget is {budget}"
             ));
         }
-        said.extend(lost(kind).map(|what| format!("in every paint as in the file: {what}")));
         Ok((made, said.join("; ")))
     }
 
@@ -1113,35 +1101,32 @@ impl Parked {
     }
 }
 
-/// The parked cars of the lot with these models: how many, their triangles, and those they
-/// have when all are built in code.
-pub(crate) fn lot_triangles(files: &Registry) -> (usize, usize, usize) {
+/// The parked cars of the lot with these models: how many, and their triangles.
+pub(crate) fn lot_triangles(files: &Registry) -> (usize, usize) {
     let parked = crate::layout::Layout::parking_lot().parked;
-    let count = |files: Option<&Registry>| {
-        let mut known = HashMap::new();
-        let each = parked.iter().map(|p| {
-            *known.entry((p.kind.name(), p.colour)).or_insert_with(|| {
-                vehicles::assemble_with(files, p.kind, p.colour, true).triangles()
-            })
-        });
-        each.sum::<usize>()
+    let of = |files: &Registry, k: VehicleKind| {
+        let it = files.parked.iter().find(|(kind, _)| *kind == k);
+        it.map(|(_, p)| p.triangles())
     };
-    (parked.len(), count(Some(files)), count(None))
+    // (A folder's models alone, as the tests read them, are not every kind's.)
+    let each = |k| of(files, k).or_else(|| of(own().ok()?, k)).unwrap_or(0);
+    (parked.len(), parked.iter().map(|p| each(p.kind)).sum())
 }
 
-/// What the parked cars of the lot cost with models over their kind's budget. (`low` draws
-/// them all with their real bodies.)
+/// What the parked cars of the lot cost with models that are tried, one of them over its kind's
+/// budget. (`low` draws them all with their real bodies.)
+#[cfg(not(target_arch = "wasm32"))]
 fn lot_said(files: &Registry) -> Option<String> {
     let over = |(k, p): &(VehicleKind, Parked)| p.triangles() > vehicles::budget(*k);
     if !files.parked.iter().any(over) {
         return None;
     }
-    let (cars, now, code) = lot_triangles(files);
-    let more = now as i64 - code as i64;
+    let ((cars, now), (_, games)) = (lot_triangles(files), lot_triangles(own().ok()?));
+    let more = now as i64 - games as i64;
     Some(format!(
-        "{}the lot's {cars} parked cars have {now} triangles with these models, {code} built in \
-         code: {more:+}, and the lot had room for {LOT_ROOM} more on `low` (of {}, on 19 December \
-         2026)",
+        "{}the lot's {cars} parked cars have {now} triangles with these models, {games} with the \
+         game's own: {more:+}, and the lot has room for {LOT_ROOM} more on `low` (of {}, on 25 \
+         December 2026)",
         if more > LOT_ROOM as i64 {
             "WARNING: "
         } else {
@@ -1181,13 +1166,20 @@ impl Registry {
     }
 }
 
-/// This run's. Set once, before anything is drawn; a run (or a test) that does not set it
-/// builds every kind in code.
+/// This run's. Set once, before anything is drawn; a test that does not set it builds every kind in
+/// code (`vehicles::in_code`).
 static FROM_FILES: OnceLock<Registry> = OnceLock::new();
 
 /// This run's models from files, if it has any (`vehicles::assemble`, `car_view::DrawnAs`).
 pub fn in_use() -> Option<&'static Registry> {
     FROM_FILES.get()
+}
+
+/// The models that the parked vehicles are drawn from: the run's, or the game's own where it has
+/// installed none (`check_own`).
+#[cfg(not(test))]
+pub fn of_this_run() -> &'static Registry {
+    in_use().unwrap_or_else(|| own().unwrap_or_else(|e| panic!("{e}")))
 }
 
 /// How the files compiled into the game (`model_files`) are called in the run's lines.
@@ -1368,10 +1360,7 @@ fn parked_from(
         return Parked::from_car(kind, &f, wheels.transpose()?);
     }
     let p = Parked::new(kind, &read(name, bytes, &contract::parked(kind))?)?;
-    let mut said = format!("{} triangles", p.triangles());
-    if let Some(what) = lost(kind) {
-        said += &format!("; in every paint as in the file: {what}");
-    }
+    let said = format!("{} triangles", p.triangles());
     Ok((p, said))
 }
 
@@ -1388,7 +1377,7 @@ pub fn load(dir: &Path) -> Result<Registry, String> {
         .iter()
         .map(|n| format!("{}: models are read from {folders}", dir.join(n).display()))
         .collect();
-    let kinds = VehicleKind::ALL.map(|k| k.name());
+    let kinds: Vec<&str> = VehicleKind::read().map(|k| k.name()).collect();
     let all: Vec<CarKind> = CarKind::all().collect();
     let keys: Vec<&str> = all.iter().map(|k| k.key()).collect();
     let parked = found_in(&parked, &kinds, &mut wrong);
@@ -1404,22 +1393,18 @@ pub fn load(dir: &Path) -> Result<Registry, String> {
     registry(parked, cars, people, wrong)
 }
 
-/// The game's own files: the parked kinds', the cars' (each found by its place in
-/// `CarKind::all`) and the figures'.
+/// The run's own files: those of the kinds that are only parked (each found by its place in
+/// `VehicleKind::read`), the cars' (by its place in `CarKind::all`) and the figures'.
 fn game_files() -> (Vec<Found>, Vec<Found>, Vec<Found>) {
     let here = |index: usize, name: String, bytes: &'static [u8]| Found {
         index,
         name: format!("{BUILT_IN}/{name}"),
         bytes: Bytes::Here(bytes),
     };
-    let kinds = VehicleKind::ALL.into_iter().enumerate();
     let cars = CarKind::all().enumerate();
-    let parked = kinds.filter_map(|(i, k)| {
-        Some(here(
-            i,
-            format!("parked/{}.glb", k.name()),
-            model_files::parked(k)?,
-        ))
+    let parked = VehicleKind::all().filter_map(|k| {
+        let (name, bytes) = k.folder().model.as_ref()?;
+        Some(Found { index: k.index(), name: name.clone(), bytes: Bytes::Here(bytes) })
     });
     let cars = cars.map(|(index, k)| Found {
         index,
@@ -1503,7 +1488,7 @@ pub fn load_over(dir: &Path) -> Result<Registry, String> {
         .iter()
         .map(|n| format!("{}: models are read from {folders}", dir.join(n).display()))
         .collect();
-    let kinds = VehicleKind::ALL.map(|k| k.name());
+    let kinds: Vec<&str> = VehicleKind::read().map(|k| k.name()).collect();
     let all: Vec<CarKind> = CarKind::all().collect();
     let keys: Vec<&str> = all.iter().map(|k| k.key()).collect();
     let mut parked = found_in(&parked, &kinds, &mut wrong);
@@ -1519,7 +1504,7 @@ pub fn load_over(dir: &Path) -> Result<Registry, String> {
     let (game_parked, game_cars, _) = game_files();
     // (A kind whose car's file is the folder's is parked from that file, as in the game.)
     let tried = |k: usize| {
-        let car = VehicleKind::ALL[k].car();
+        let car = VehicleKind::read().nth(k).and_then(|k| k.car());
         cars.iter().any(|f| Some(all[f.index]) == car)
     };
     let more: Vec<Found> = game_parked
@@ -1570,7 +1555,7 @@ fn car_from(
     }
     let mut as_parked = Vec::new();
     let is_it = |k: &VehicleKind| k.car() == Some(car) && !own.contains(k);
-    for kind in VehicleKind::ALL.into_iter().filter(is_it) {
+    for kind in VehicleKind::all().filter(is_it) {
         let (p, more) = Parked::from_car(kind, &f, Some(driven.wheels))?;
         said += &format!("; {more}");
         as_parked.push((kind, p));
@@ -1606,20 +1591,27 @@ fn registry(
     people: Vec<Found>,
     mut wrong: Vec<String>,
 ) -> Result<Registry, String> {
+    let kinds: Vec<VehicleKind> = VehicleKind::read().collect();
+    // (A file that is tried stops the run; a vehicle or a car whose own file is wrong is left out.)
+    let mut no_kind = Vec::new();
+    let mut refused_parked = |f: &Found, e: String| match f.bytes.tried() {
+        true => wrong.push(e),
+        false => no_kind.push((kinds[f.index], e)),
+    };
     let mut out = Registry {
-        parked: load_each(parked, &mut |_, e| wrong.push(e), |i, name, bytes| {
-            let kind = VehicleKind::ALL[i];
+        parked: load_each(parked, &mut refused_parked, |i, name, bytes| {
+            let kind = kinds[i];
             let (p, said) = parked_from(kind, name, bytes)?;
             Ok(((kind, p), said))
         }),
         cars: Vec::new(),
     };
-    let own: Vec<VehicleKind> = out.parked.iter().map(|(k, _)| *k).collect();
+    let mut own: Vec<VehicleKind> = out.parked.iter().map(|(k, _)| *k).collect();
+    own.extend(no_kind.iter().map(|(k, _)| *k));
     let all: Vec<CarKind> = CarKind::all().collect();
     let tried: Vec<usize> = (cars.iter().filter(|f| f.bytes.tried()))
         .map(|f| f.index)
         .collect();
-    // (A file that is tried stops the run; a car whose own file is wrong is left out.)
     let mut out_of_it = Vec::new();
     let mut refused = |f: &Found, e: String| match f.bytes.tried() {
         true => wrong.push(e),
@@ -1656,24 +1648,29 @@ fn registry(
     for (kind, why) in out_of_it {
         crate::car_files::leave_out(kind, &why);
     }
+    for (kind, why) in no_kind {
+        crate::car_files::leave_out_parked(kind, &why);
+    }
     if CarKind::all().next().is_none() {
         return Err("no car to drive: the model of every car is wrong".into());
-    }
-    if let Some(line) = lot_said(&out) {
-        say(&line);
     }
     Ok(out)
 }
 
 /// Read the models for the rest of the run: the game's, and over them those of the folder
 /// `over` (`source()`). Every car of the run has its model then; a car of the game's or the
-/// player's own whose model does not fit it is left out. (A parked kind whose car is not there
-/// is built in code, `vehicles::assemble_with`.)
+/// player's own whose model does not fit it is left out, and so is a vehicle that is only parked.
 pub fn install(over: Option<&str>) -> Result<(), String> {
     let models = match over {
         None => built_in()?,
         #[cfg(not(target_arch = "wasm32"))]
-        Some(dir) => load_over(Path::new(dir))?,
+        Some(dir) => {
+            let models = load_over(Path::new(dir))?;
+            if let Some(line) = lot_said(&models) {
+                say(&line);
+            }
+            models
+        }
         // (`web::args_from_query` passes no folder on.)
         #[cfg(target_arch = "wasm32")]
         Some(_) => return Err("a browser has no folder of models".into()),
@@ -1789,6 +1786,7 @@ pub(crate) mod tests {
                 vec![front, first == PALETTE[colour].1]
             }
             VehicleKind::Berta | VehicleKind::Lepre => Vec::new(),
+            _ => unreachable!("{kind:?} is none of the game's"),
         }
     }
 
@@ -2531,7 +2529,6 @@ pub(crate) mod tests {
             let (p, said) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
             println!("{said}");
             assert!(said.contains("without a cabin"), "{said}");
-            assert_eq!(said.contains("in every paint"), kind != VehicleKind::Berta);
             // The same file cut down to the parked parts, by hand.
             let parts = s.nodes.len();
             s.nodes.retain(|n| {
@@ -2717,18 +2714,16 @@ pub(crate) mod tests {
         let line = lot_said(&files).unwrap();
         println!("{line}");
         assert!(
-            line.starts_with("WARNING: the lot's ") && line.contains("23175 more"),
+            line.starts_with("WARNING: the lot's ") && line.contains("18575 more"),
             "{line}"
         );
-        let (cars, now, code) = lot_triangles(&files);
-        assert!(cars > 40 && now > code + LOT_ROOM);
+        let ((cars, now), (_, games)) = (lot_triangles(&files), lot_triangles(own().unwrap()));
+        assert!(cars > 40 && now > games + LOT_ROOM);
         let plain = Registry {
             parked: vec![(kind, parked_file(kind, 0))],
             ..Default::default()
         };
         assert_eq!(lot_said(&plain), None);
-        let (_, now, code) = lot_triangles(&plain);
-        assert_eq!(now, code);
 
         let mut s = parked_scene(kind, 0);
         longer(&mut s);

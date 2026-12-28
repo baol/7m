@@ -786,7 +786,20 @@
         // four's at the same speed, each beat heard on its own at low speed (the pulses), with the fan's and the valve gear's
         // clatter over it (more hiss), soft on load. Firing evenly: nothing at half the firing frequency.
         voice: (orders: (0.62, 0.34, 0.20, 0.0), edge: 2.2, hiss: 0.30, volume: 0.17, pulse: 0.55),
-        parked_as: "piera",
+        // Parked too, its period figures. Every longer vehicle gives way to it where there is no room.
+        parked: (
+            order: 5,
+            size: (2.97, 1.32, 1.32),
+            wheelbase: 1.84,
+            track: (1.12, 1.13),
+            tyre: (0.50, 0.125),
+            front_overhang: 0.50,
+            ground_clearance: 0.13,
+            roadside: (share: 0.12),
+            // (The palette's first six are the 1950s and 60s pastels.)
+            colours: 6,
+            triangles: 3000,
+        ),
         model: (needs: ["steering_wheel", "needle_speed", "gear_lever"]),
         // (Its rear springs sit on its swinging arms: the physics does not settle the car on a moved perch there.)
         hidden_rows: ["rear.perch_offset"],

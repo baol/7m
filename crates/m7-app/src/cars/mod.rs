@@ -20,7 +20,6 @@ mod test_views;
 use crate::car_files::CarFolder;
 use crate::car_view::DialSource;
 use crate::contact::CarShape;
-use crate::vehicles::VehicleKind;
 use game::Game;
 use m7_physics::engine::EngineParams;
 use m7_physics::{CarFile, CarParams};
@@ -391,13 +390,6 @@ impl CarKind {
     /// second car, for the car of the files that name none).
     pub fn setups_subdir(self) -> Option<&'static str> {
         (!self.is_original()).then(|| self.key())
-    }
-
-    /// The kind of parked vehicle it is (`vehicles`), and in which palette colour; None: it is
-    /// parked nowhere.
-    pub fn prop(self) -> Option<(VehicleKind, usize)> {
-        let kind = self.game().parked_as?;
-        Some((kind, self.paint()))
     }
 
     /// Its paint for this run, a colour of the palette: its paint option's

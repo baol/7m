@@ -2,12 +2,12 @@
 //!
 //! The page's address gives what the command line gives natively: `?scene=lot`
 //! (default the parking lot), `?quality=low|medium|high|auto` (default auto, with the
-//! governor), and `?car=camoscio`, `?car=piera`, `?car=peperina`, `?car=paciosa` or `?car=bus`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
+//! governor), and `?car=NAME`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
 //! `--at` (without `?car=` the car last chosen in the game, kept in the browser). The cars are
 //! drawn from the model files in the game (`models`). What cannot be done stops the start with
 //! the game's own words on the page, as on the command line. User files go to the browser's storage (`store`).
 
-use crate::car_files::CarFolder;
+use crate::car_files::{CarFolder, Folder, ParkedFolder, Read};
 use bevy::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -98,33 +98,36 @@ async fn repaint() {
 async fn fetch_cars() -> Result<(), String> {
     let index = "cars/index.txt";
     let list = fetch_text(index).await.map_err(|e| format!("{index}: {e}"))?;
-    let (mut cars, mut faults) = (Vec::new(), Vec::new());
+    let mut read = Read::default();
     for key in list.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        match fetch_car(key).await {
-            Ok(car) => cars.push(car),
-            Err(e) => faults.push(e),
-        }
+        read.add(fetch_car(key).await);
     }
-    crate::car_files::keep(cars, &faults)
+    crate::car_files::keep(read)
 }
 
-async fn fetch_car(key: &str) -> Result<CarFolder, String> {
+async fn fetch_car(key: &str) -> Result<Folder, String> {
     if !crate::car_files::is_key(key) {
         return Err(format!("cars/index.txt: \"{key}\" is no name of a car's folder"));
     }
     let said = |file: &str, e: String| format!("{file}: {e}");
     let file = format!("cars/{key}/{}", m7_physics::car_file::NAME);
     let text = fetch_text(&file).await.map_err(|e| said(&file, e))?;
-    let (car, game) = crate::car_files::parse(&file, &text)?;
+    let only_parked = crate::cars::game::is_only_parked(&text);
     let model = format!("cars/{key}/{key}.glb");
+    if only_parked {
+        let game = crate::cars::game::OnlyParked::read(&file, &text)?;
+        let bytes = fetch_bytes(&model).await.map_err(|e| said(&model, e))?;
+        return Ok(Folder::Parked(ParkedFolder::new(key, game, (model, bytes))));
+    }
+    let (car, game) = crate::car_files::parse(&file, &text)?;
     let bytes = fetch_bytes(&model).await.map_err(|e| said(&model, e))?;
     let mut setups = Vec::new();
-    for name in &game.setups {
+    for name in game.setups.iter().map(|s| &s.name) {
         crate::control::valid_setup_name(name).map_err(|e| said(&format!("cars/{key}/{}", m7_physics::car_file::NAME), e))?;
         let file = format!("cars/{key}/setups/{name}.json");
         setups.push((name.clone(), fetch_text(&file).await.map_err(|e| said(&file, e))?));
     }
-    Ok(CarFolder::new(key, car, game, (model, bytes), setups))
+    Ok(Folder::Car(CarFolder::new(key, car, game, (model, bytes), setups)))
 }
 
 fn js_said(e: wasm_bindgen::JsValue) -> String {

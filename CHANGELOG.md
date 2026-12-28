@@ -6,6 +6,11 @@
   figure is based on beside it, and its model. A folder in your own folder of cars is one more car to choose; one
   with a game car's name is driven instead of the game's. A car with a mistake in its file is left out and the others
   drive. The six cars drive as before.
+- The vehicles that are only parked (la Berta, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
+  how often it is parked, where and in which colours. The look of the suspension's links and the figures of la Piera's
+  cloth roof moved into the model files. No car is named in the game's code any more, and a test holds that. The tuning
+  server's `car_status` lists the engines and tyre sets of the car driven, `list_setups` says what a built-in setup
+  is for. `--export-car` writes the parked vehicles too; `--export-vehicle` is gone.
 - For developers: the code that described the cars is gone; `m7-physics` reads the physics (`car_file`), the game the rest
   (`cars::game`), and the packages and the browser version carry the folders. The cars' models are no longer compiled in,
   and the game's program does not start without its `cars` folder.

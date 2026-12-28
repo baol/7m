@@ -52,10 +52,8 @@ out_of() {
         models/trees/*) echo "models/trees/$1.glb"; return ;;
         models/landmarks/*) echo "models/landmarks/$1.glb"; return ;;
     esac
-    case $1 in
-        scheggia | camoscio | piera | peperina | paciosa | bus) echo "cars/$1/$1.glb" ;;
-        codamozza | lepre) echo "models/parked/$1.glb" ;;
-    esac
+    # (A car of the game's has its folder there with a car.ron; the others are only built.)
+    [ ! -f "assets/cars/$1/car.ron" ] || echo "cars/$1/$1.glb"
 }
 
 # The files a build reads beside its own build/ folder and models/shared/.

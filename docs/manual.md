@@ -49,9 +49,8 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car scheggia`, `7m --car camoscio`, `7m --car piera`,
-`7m --car peperina`, `7m --car paciosa` or `7m --car bus` (the web build:
-`?car=camoscio`, `?car=piera`, `?car=peperina`, `?car=paciosa`, `?car=bus`).
+`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa` or `bus` (the web build:
+`?car=NAME`).
 O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places

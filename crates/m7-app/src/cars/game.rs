@@ -6,7 +6,7 @@
 
 use super::{Axle, CarCamera, EngineVoice};
 use crate::tuning::{Group, Tunable};
-use crate::vehicles::{VehicleKind, PALETTE};
+use crate::vehicles::{VehicleSpec, PALETTE};
 use m7_physics::car_file::CarFile;
 use m7_physics::params::Suspension;
 use m7_physics::CarParams;
@@ -45,14 +45,14 @@ pub struct Game {
     /// Its colour of the palette, for a car without a paint option (none: its model's).
     #[serde(default, deserialize_with = "colour")]
     pub paint: Option<usize>,
-    /// The kind of parked vehicle it is (none: it is parked nowhere).
-    #[serde(default, deserialize_with = "vehicle")]
-    pub parked_as: Option<VehicleKind>,
+    /// How it stands parked (none: nowhere).
+    #[serde(default)]
+    pub parked: Option<Parked>,
     #[serde(default)]
     pub model: Model,
     /// The setups that come with it, `setups/<name>.json` in its folder, in the list's order.
     #[serde(default)]
-    pub setups: Vec<String>,
+    pub setups: Vec<Setup>,
     /// Common drawer rows it does not have, beyond those its physics leaves out
     /// (`tuning::for_car`).
     #[serde(default)]
@@ -69,6 +69,177 @@ pub struct Game {
     /// Its drives in the self-test, after the run's own (none: none).
     #[serde(default)]
     pub self_test: Option<SelfTest>,
+}
+
+/// A setup that comes with a car.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setup {
+    /// Its file's name without `.json`.
+    pub name: String,
+    /// What it is for, in a few words (`--help` and the tuning server give them).
+    #[serde(default)]
+    pub about: String,
+}
+
+/// A vehicle that stands parked: at the roadside, in the lot, beside the car (`--show-vehicle`). Its
+/// figures are those of a car as it stands, unladen [m].
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Parked {
+    /// Its place among the parked kinds: the roadside's draw goes through them in it. Kinds without
+    /// one come last, by their keys.
+    #[serde(default)]
+    pub order: Option<u32>,
+    /// Of a folder without `physics`: the car this is when driven, whose file can be tried for it
+    /// (`models::load_over`).
+    #[serde(default)]
+    pub car: Option<String>,
+    /// Length, width without mirrors, height at the roof.
+    pub size: (f64, f64, f64),
+    pub wheelbase: f64,
+    /// Front and rear, tyre centre to tyre centre.
+    pub track: (f64, f64),
+    /// The tyre's diameter and its section's width.
+    pub tyre: (f64, f64),
+    /// From the front bumper to the axle.
+    pub front_overhang: f64,
+    pub ground_clearance: f64,
+    /// It is parked at the roadside of the scenes (none: it is not).
+    #[serde(default)]
+    pub roadside: Option<Roadside>,
+    /// It is parked in the lot, this often among those that are (their shares are of their sum).
+    #[serde(default)]
+    pub lot: Option<f64>,
+    /// How many of the palette's first colours it is parked in (none: all).
+    #[serde(default)]
+    pub colours: Option<usize>,
+    /// The most triangles its model may have, parked.
+    #[serde(default = "triangles")]
+    pub triangles: usize,
+    /// Its mirrors, in the body of its model, are above this height: they are no part of its width.
+    #[serde(default)]
+    pub mirrors_from: Option<f64>,
+}
+
+/// How a kind is parked at the roadside.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Roadside {
+    /// How often it is tried first among the kinds parked there (their shares are of their sum).
+    pub share: f64,
+    /// The kinds tried after it, in turn, where it has no room: shorter ones, by their folders.
+    #[serde(default)]
+    pub instead: Vec<String>,
+}
+
+fn triangles() -> usize {
+    1500
+}
+
+/// The longest and the widest vehicle that stands in the lot's bays (length, width) [m]: the bays'
+/// colliders are one box for every kind (`layout::PARKED_HALF`), 0.04 m shorter than this one and as
+/// wide as this and its mirrors.
+const LOT_ROOM: (f64, f64) = (4.28, 1.72);
+
+impl Parked {
+    pub fn spec(&self) -> VehicleSpec {
+        let f = |v: f64| v as f32;
+        let (length, width, height) = self.size;
+        VehicleSpec {
+            length: f(length),
+            width: f(width),
+            height: f(height),
+            wheelbase: f(self.wheelbase),
+            track: [f(self.track.0), f(self.track.1)],
+            tyre_diameter: f(self.tyre.0),
+            tyre_section: f(self.tyre.1),
+            overhang: [f(self.front_overhang), f(length) - f(self.wheelbase) - f(self.front_overhang)],
+            ground_clearance: f(self.ground_clearance),
+        }
+    }
+
+    /// What is wrong, each with a word of the file by which its line is found.
+    fn faults(&self) -> Vec<(String, String)> {
+        let mut bad: Vec<(String, String)> = Vec::new();
+        let mut say = |word: &str, what: &str| bad.push((word.into(), format!("parked: {what}")));
+        let (l, w, h) = self.size;
+        let all = [l, w, h, self.wheelbase, self.track.0, self.track.1, self.tyre.0, self.tyre.1, self.front_overhang, self.ground_clearance];
+        if !all.iter().all(|v| v.is_finite() && *v > 0.0) {
+            say("parked", "its sizes are above 0");
+        }
+        if self.wheelbase + self.front_overhang >= l {
+            say("wheelbase", "the wheelbase and the front overhang are shorter than the car");
+        }
+        let share = |s: f64| s.is_finite() && s > 0.0;
+        if self.roadside.as_ref().is_some_and(|r| !share(r.share)) {
+            say("roadside", "a share is above 0");
+        }
+        if self.lot.is_some_and(|s| !share(s)) {
+            say("lot", "a share is above 0");
+        }
+        if self.lot.is_some() && (l > LOT_ROOM.0 || w > LOT_ROOM.1) {
+            say("lot", &format!("the lot's bays take a vehicle of {} by {} m", LOT_ROOM.0, LOT_ROOM.1));
+        }
+        if self.colours.is_some_and(|n| n == 0 || n > PALETTE.len()) {
+            say("colours", &format!("colours: 1 to {}", PALETTE.len()));
+        }
+        bad
+    }
+}
+
+/// The game's part of a folder without `physics`: a vehicle that is only parked.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnlyParked {
+    pub label: String,
+    pub parked: Parked,
+}
+
+#[derive(serde::Deserialize)]
+struct WholeParked {
+    format: u32,
+    game: OnlyParked,
+}
+
+/// Whether a file is of a vehicle that is only parked: it has a `game:` and no `physics:`.
+pub fn is_only_parked(text: &str) -> bool {
+    use serde::de::IgnoredAny;
+    #[derive(serde::Deserialize)]
+    struct Parts {
+        #[serde(default)]
+        physics: Option<IgnoredAny>,
+        #[serde(default)]
+        game: Option<IgnoredAny>,
+    }
+    let parts = m7_physics::car_file::notation().from_str::<Parts>(text);
+    parts.is_ok_and(|p| p.physics.is_none() && p.game.is_some())
+}
+
+impl OnlyParked {
+    pub fn read(file: &str, text: &str) -> Result<OnlyParked, String> {
+        let whole: WholeParked = m7_physics::car_file::notation()
+            .from_str(text)
+            .map_err(|e| format!("{file}, line {}: {}", e.span.start.line, e.code))?;
+        if whole.format != m7_physics::car_file::FORMAT {
+            return Err(format!("{file}: format {}, and this build reads format {}", whole.format, m7_physics::car_file::FORMAT));
+        }
+        let mut faults = whole.game.parked.faults();
+        if whole.game.label.trim().is_empty() {
+            faults.push(("label".into(), "label: a vehicle needs a name".into()));
+        }
+        told(file, text, faults).map(|()| whole.game)
+    }
+}
+
+/// The faults as said, each with its line; none: all is well.
+fn told(file: &str, text: &str, faults: Vec<(String, String)>) -> Result<(), String> {
+    let said = |(word, what): (String, String)| match line_of(text, &word) {
+        Some(n) => format!("{file}, line {n}: {what}"),
+        None => format!("{file}: {what}"),
+    };
+    let lines: Vec<String> = faults.into_iter().map(said).collect();
+    if lines.is_empty() { Ok(()) } else { Err(lines.join("\n")) }
 }
 
 /// The speedometer's full scale and the step of its numbers [km/h]. (The rev counter's come from
@@ -103,9 +274,6 @@ impl LockAt {
 pub struct Model {
     #[serde(default)]
     pub needs: Vec<String>,
-    /// Every link of its suspension is drawn from the physics.
-    #[serde(default)]
-    pub links_drawn: bool,
 }
 
 /// A drawer row of the car's own.
@@ -464,14 +632,6 @@ fn colour<'de, D: Deserializer<'de>>(d: D) -> Result<Option<usize>, D::Error> {
         .ok_or_else(|| D::Error::custom(format!("\"{name}\" is no colour of the palette: {}", known())))
 }
 
-fn vehicle<'de, D: Deserializer<'de>>(d: D) -> Result<Option<VehicleKind>, D::Error> {
-    let name = String::deserialize(d)?;
-    let known = || VehicleKind::ALL.map(|k| k.name()).join(", ");
-    VehicleKind::parse(&name)
-        .map(Some)
-        .ok_or_else(|| D::Error::custom(format!("\"{name}\" is no kind of parked vehicle: {}", known())))
-}
-
 /// The whole file, for its `game:`.
 #[derive(serde::Deserialize)]
 struct Whole {
@@ -490,19 +650,7 @@ impl Game {
             .from_str(text)
             .map_err(|e| format!("{file}, line {}: {}", e.span.start.line, e.code))?;
         let game = whole.game.ok_or_else(|| format!("{file}: no game: part (its name, cameras, sound)"))?;
-        let faults: Vec<String> = game
-            .faults(car)
-            .into_iter()
-            .map(|(word, what)| match line_of(text, &word) {
-                Some(n) => format!("{file}, line {n}: {what}"),
-                None => format!("{file}: {what}"),
-            })
-            .collect();
-        if faults.is_empty() {
-            Ok(game)
-        } else {
-            Err(faults.join("\n"))
-        }
+        told(file, text, game.faults(car)).map(|()| game)
     }
 
     /// What is wrong, each with a word of the file by which its line is found.
@@ -520,6 +668,12 @@ impl Game {
         }
         for part in self.model.needs.iter().filter(|p| !crate::model_contract::PARTS.contains(&p.as_str())) {
             say(part, format!("model: \"{part}\" is no part the game knows: {}", crate::model_contract::PARTS.join(", ")));
+        }
+        if self.parked.as_ref().is_some_and(|p| p.car.is_some()) {
+            say("parked", "parked: car is of a folder without physics; this one is that car itself".into());
+        }
+        for (word, what) in self.parked.iter().flat_map(Parked::faults) {
+            say(&word, what);
         }
         let common = crate::tuning::common_names();
         for name in self.hidden_rows.iter().chain(self.ranges.iter().map(|(n, ..)| n)) {

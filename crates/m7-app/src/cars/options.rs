@@ -712,7 +712,7 @@ mod tests {
             }
             // A car with a paint option is painted by it; one drawn from a vehicle model
             // without one has a colour of its own.
-            let vehicle = kind.game().parked_as.is_some();
+            let vehicle = crate::vehicles::VehicleKind::ALL.iter().any(|k| k.car() == Some(kind));
             assert_eq!(
                 kind.game().paint.is_some(),
                 vehicle && paint(kind).is_none(),

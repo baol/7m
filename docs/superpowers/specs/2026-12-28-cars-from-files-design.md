@@ -164,6 +164,25 @@ About 1 figure in 8 (466) is long, as `0.6668850000000001` is: the last digit is
   keyboard's file as planned; a test holds it to her file.
 - **A copied car shares its saved choices** with the car it was copied from until its `saved` keys are changed.
 
+## Stage 3 as built
+
+- **A parked car's place is a share in its file**: how often it is tried first at the roadside and in the lot, and which vehicle
+  stands there instead where it does not fit. The order of the vehicles (`parked: (order: ...)`) is a figure too, for the draw
+  at the roadside depends on it. A player's own folder with a `parked` block is parked as well, which shifts the mix.
+- **The van is a folder of its own** (`berta`) that names the bus as the car it is when driven, so its name and its place in the
+  recordings stay.
+- **The links' look and the cloth's figures are in the model files** (`m7_links`, `m7_cloth`). The cloth is a set of curves along
+  the car and a list of folds, not its shape in every position.
+- **A model of the game's that is refused leaves that vehicle out** of the run, said on the terminal, as a car's does. Before, the
+  run stopped. A file of one's own given with `--models` still stops it.
+- **`--export-vehicle` is gone.** It wrote the bodies built in code in other colours, and those are now the tests' alone.
+- **The tuning server's texts are general**: the car's engines and tyre sets come with `car_status`, the built-in setups and what
+  each is for with `list_setups`.
+- **The names' test knows words.** It splits `CarKind::BigTruck` and `big_truck` into words and compares each with the folders' names
+  and labels, outside comments and tests.
+- **The bodies once built in code stay as code of the tests** (`vehicles/in_code.rs`), for the hash tests hold the van's file and
+  the outlines to them.
+
 ## The stages
 
 Each stage merges and can ship alone.

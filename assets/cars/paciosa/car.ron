@@ -732,7 +732,18 @@
         // chosen by analogy with the other cars' (a smooth six: no half order, no pulse, less edge than the fours); assumed: no
         // recording was used and nobody has listened to it yet.
         voice: (orders: (0.58, 0.30, 0.16, 0.0), edge: 1.5, hiss: 0.12, volume: 0.15, pulse: 0.0),
-        parked_as: "paciosa",
+        // Parked too, its period figures. Its share in the lot is with the van and the sports saloon alone (`lot`).
+        parked: (
+            order: 2,
+            size: (4.27, 1.70, 1.36),
+            wheelbase: 2.58,
+            track: (1.42, 1.42),
+            tyre: (0.59, 0.165),
+            front_overhang: 0.76,
+            ground_clearance: 0.14,
+            roadside: (share: 0.26, instead: ["codamozza", "piera"]),
+            lot: 0.45,
+        ),
         model: (needs: ["steering_wheel", "needle_speed", "needle_revs", "gear_lever"]),
         // Its springs sit on the lower arms, so the common "spring rate (at the unit)" would name a figure that is neither the
         // spring's nor the wheel's: its own two give the rate at the spring. A rigid axle has no camber or toe to set.

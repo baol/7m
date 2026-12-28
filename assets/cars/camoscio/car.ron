@@ -769,7 +769,20 @@
         // (In front drive it is still watched at the rear: its tuning and its self-test lines rest on that.)
         traction_aid: Rear,
         paint: "red",
-        parked_as: "camoscio",
+        // Parked too, in its own colours. Wheelbase and tracks from the dimensioned sheet; the ends, the height and the tyres as the
+        // later series' four-view drawing gives them at that wheelbase.
+        parked: (
+            order: 0,
+            size: (3.43, 1.50, 1.47),
+            wheelbase: 2.17,
+            track: (1.254, 1.258),
+            tyre: (0.56, 0.145),
+            front_overhang: 0.64,
+            ground_clearance: 0.18,
+            // (A few: about the 6 of 236 the coast road had when they were placed apart.)
+            roadside: (share: 0.05, instead: ["piera"]),
+            mirrors_from: 0.9,
+        ),
         model: (needs: ["steering_wheel"]),
         // (Its clutch's default lies under the common range.)
         ranges: [("driveline.clutch_capacity", 60, 400)],

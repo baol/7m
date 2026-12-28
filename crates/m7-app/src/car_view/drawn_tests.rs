@@ -195,7 +195,7 @@ fn one(w: &World, entity: Entity) -> One {
 
     let physics = [
         (e.contains::<LinkRod>(), "link"),
-        (e.contains::<DeDionTube>(), "de Dion tube"),
+        (e.contains::<WheelTube>(), "de Dion tube"),
         (e.contains::<FrameVis>(), "strain frame"),
         (e.contains::<ContactBlob>(), "contact shadow"),
     ];

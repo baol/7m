@@ -287,6 +287,7 @@ fn share(digits: &str) -> Option<f32> {
 
 /// The name of a share of the paint: the fewest digits (at least three) whose share `fits`.
 /// None: none does.
+#[cfg(test)]
 pub fn paint_name(near: f32, fits: impl Fn(f32) -> bool) -> Option<String> {
     if fits(1.0) {
         return Some(PAINT.into());
@@ -521,12 +522,16 @@ mod tests {
         }
     }
 
-    /// The table of kinds and cars is the one the driven cars' bodies say.
+    /// The cars that the parked kinds are when driven: the kind of the same folder, and the van the
+    /// bus, as its file says.
     #[test]
     fn a_kind_is_the_car_drawn_from_it() {
         for kind in VehicleKind::ALL {
-            let drawn = |c: &CarKind| c.prop().is_some_and(|(k, _)| k == kind);
-            assert_eq!(kind.car(), CarKind::ALL.into_iter().find(drawn), "{kind:?}");
+            let want = match kind {
+                VehicleKind::Berta => Some(CarKind::Bus),
+                _ => CarKind::parse(kind.name()),
+            };
+            assert_eq!(kind.car(), want, "{kind:?}");
         }
     }
 

@@ -62,7 +62,6 @@ mod feel;
 mod field;
 mod figure;
 mod figure_contract;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the web build writes no models)
 mod glb;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
@@ -143,7 +142,7 @@ mod minimap;
 mod model_car;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the names the export writes)
 mod model_contract;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(test)]
 mod model_export;
 mod model_extras;
 mod model_files;
@@ -592,7 +591,7 @@ fn run(args: Vec<String>) {
         std::process::exit(if ok { 0 } else { 1 });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(done) = model_export::from_args(&args) {
+    if let Some(done) = model_files::from_args(&args) {
         // Car models written as GLB files; no window.
         if let Err(e) = done {
             eprintln!("7m: {e}");

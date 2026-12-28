@@ -821,7 +821,6 @@
         // fours). The weights are chosen by analogy with the other cars' (between the hatchback's four and the city car's air-cooled
         // twin); assumed: no recording was used and nobody has listened to it yet.
         voice: (orders: (0.54, 0.30, 0.16, 0.16), edge: 1.9, hiss: 0.26, volume: 0.16, pulse: 0.22),
-        parked_as: "berta",
         model: (needs: ["steering_wheel", "needle_speed", "gear_lever"]),
         // Its springs are torsion bars inside the axles (its own rows below): the common coil spring rates are zero on it. The common
         // perch offset's text speaks of a spring perch; on a torsion bar the same figure would be an arc at the arm's end set by

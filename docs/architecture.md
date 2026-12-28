@@ -211,7 +211,7 @@ flowchart TB
         direction LR
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
-        v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
+        v4["car_view · vehicles<br/>cloth_roof (a cloth that slides<br/>and the daylight through it)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
@@ -350,18 +350,18 @@ Points that hold the design together:
   options, drawer rows and self-test, and its model and setups lie beside it. The car list is the folders
   found: `CarKind` is an index into it, and the game asks a car what it has, never which car it is.
   Command-line flags and `--help` come from the files too. A faulty car is left out with its
-  file, line and fault said; the others drive. Names still stand in the code for the parked
-  kinds, la Piera's cloth roof, some tools and the tuning server's texts.
+  file, line and fault said; the others drive. A vehicle that is
+  only parked is a folder without `physics`. No car's name stands in the code: a test
+  (`tests/no_car_names.rs`) reads it and fails on one.
 - **Who is aboard is part of the car's parameters.** `m7-physics`'s `occupants` names the
   front seats and who sits in them; a car's file builds its `CarParams` for any
   occupants (`CarFile::params_for`), the default being its driver alone. A
   passenger is a mass kept apart in the frame (`FrameDef::aboard`), added after the springs
   are set for the driver alone.
-- **Car models leave the game as files.** `7m --export-models` (and `--export-vehicle`,
-  `--export-car`) writes them as GLB for Blender. `model_export` takes a parked kind from its
-  builder in `vehicles`, and writes a driven car's own file (`model_files`), byte for byte.
-  `glb` writes the parked ones and holds the one step between the game's axes and glTF's
-  (`glb::axes`). The names are a contract with whoever edits the files, listed in
+- **Car models leave the game as files.** `7m --export-models` (and `--export-car`)
+  writes the game's own files, byte for byte, for Blender (`model_files`). `glb` holds the one
+  step between the game's axes and glTF's (`glb::axes`); `model_export` writes the bodies once
+  built in code, for the tests. The names are a contract with whoever edits the files, listed in
   [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the one table of
   them.
 - **Every run draws the cars from their files.** `models` reads the game's own files once
@@ -436,9 +436,10 @@ Points that hold the design together:
   roof's shadow. `model_extras` is the one table of them. The driver's eye is the file's
   `camera_forward`; the spawn leaves it on the car's root (`car_view::DriversEye`), where
   `camera` finds it. The HUD's dials take their tops from the same scales (`CarKind::dials`).
-  Code draws the links, the frame and the contact shadow from the physics, and la Piera's
-  cloth roof with the daylight through it (`cloth_roof`), which `model_car` spawns for a file
-  that has a cabin under a closed roof and one under an open roof.
+  Code draws the links, the frame and the contact shadow from the physics, the links as the
+  file's `m7_links` says where they are not all alike, and a cloth roof with the daylight through
+  it (`cloth_roof`) from the figures of `m7_cloth`, for a file that has a cabin under a closed roof
+  and one under an open roof.
 - **What a car touches things with is what is drawn.** `model_outline` measures the contact
   outline from the car's file as it is read (the body's box, a box for each wheel corner, the
   front lower edge; the marks `m7_contact` say what a node's name does not) and `DrivenCar`
@@ -449,9 +450,9 @@ Points that hold the design together:
   node names and marks, never a car, and rounds to the millimetre, so that a file gives the
   same outline on every machine.
 - **A car's drawing is in its folder.** The model file has all that is drawn and says where the
-  model sits on the chassis (`m7_chassis_origin`); `parked_as` in `car.ron` names the car's
-  `VehicleKind`, for its parked self. La
-  Scheggia is no parked kind (`None`): her file also says what colour her paint is.
+  model sits on the chassis (`m7_chassis_origin`); `parked` in `car.ron` has the
+  figures of its parked self (`VehicleKind`: size, how often, where, in which colours). La
+  Scheggia has none: her file also says what colour her paint is.
   Where a run has no files installed (the tests) `car_view::spawn_kind` draws a car from the
   game's own file (`models::own_car`), and a test holds what is drawn to the file's faces,
   read by a second reader (`glb::read`).
@@ -770,9 +771,9 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    thread would decouple them, but the web build is single-threaded and rewind, the
    control channel and snapshots rely on the simple order. Still to measure: the heaviest
    car's physics time per frame in the browser.
-7. **A few very large files.** `vehicles.rs` (about 7 500 lines), `road_view.rs`,
-   `scenery_view.rs`, and `car.rs` in the physics. The mesh hash tests make splitting
-   `vehicles.rs` by kind safe; best done with the next vehicle rather than on its own.
+7. **A few very large files.** `road_view.rs`, `scenery_view.rs`, and `car.rs` in the physics.
+   (`vehicles.rs`, once about 7 500 lines, is small since the bodies come from files; its old
+   builders are `vehicles/in_code.rs`, built for the tests alone.)
 
 ### How the review was made
 
