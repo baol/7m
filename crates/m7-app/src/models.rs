@@ -1102,6 +1102,7 @@ impl Parked {
 }
 
 /// The parked cars of the lot with these models: how many, and their triangles.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn lot_triangles(files: &Registry) -> (usize, usize) {
     let parked = crate::layout::Layout::parking_lot().parked;
     let of = |files: &Registry, k: VehicleKind| {

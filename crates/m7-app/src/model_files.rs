@@ -11,6 +11,7 @@
 
 use crate::cars::CarKind;
 use crate::vehicles::VehicleKind;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 macro_rules! file {
@@ -28,6 +29,7 @@ pub fn car(kind: CarKind) -> &'static [u8] {
 pub const PEOPLE: [(&str, &[u8]); 1] = [("figure.glb", file!("people/figure.glb"))];
 
 /// Write a file of the game's to `path`, byte for byte, its folder made if needed.
+#[cfg(not(target_arch = "wasm32"))]
 fn save(bytes: &[u8], path: &Path) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -51,6 +53,7 @@ pub fn names() -> Vec<String> {
 
 /// The export options of a checked command line, carried out (None: none given). `--export-models`
 /// writes the folder that `--models` reads (`models::load_over`).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
     let one = crate::cli::value_and_file(args, "--export-car");
     let all = crate::cli::value(args, "--export-models");

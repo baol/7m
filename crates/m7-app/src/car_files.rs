@@ -7,10 +7,14 @@
 //! (`CarFolder::extra`). A folder without `physics` is a vehicle that is only parked: it has its
 //! `game:` part with a name and `parked:`, and its model. In a browser the page's own files are fetched before the game starts (`web`).
 
-use crate::cars::game::{is_only_parked, Game, OnlyParked, Parked};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::cars::game::is_only_parked;
+use crate::cars::game::{Game, OnlyParked, Parked};
 use crate::cars::CarKind;
 use crate::vehicles::VehicleKind;
-use m7_physics::car_file::{CarFile, NAME};
+use m7_physics::car_file::CarFile;
+#[cfg(not(target_arch = "wasm32"))]
+use m7_physics::car_file::NAME;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

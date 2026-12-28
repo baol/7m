@@ -158,7 +158,7 @@ fn tools() -> Value {
         },
         {
             "name": "list_setups",
-            "description": "Names of the saved and built-in setups ('builtin' lists those with no saved file of that name) and the folder saved setups are stored in.",
+            "description": "Names of the saved and built-in setups ('builtin' lists those with no saved file of that name, 'about' says what each of them is for) and the folder saved setups are stored in.",
             "inputSchema": empty,
         },
         {
