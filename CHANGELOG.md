@@ -24,6 +24,9 @@
 - The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
   bricks of a new area bring their own. They stood in the game before. The last line points
   to `SCENE-LICENCE.md` for the game's own colours.
+- For developers: a car's file can give the car a steered live axle on leaf springs (`SteeredLeafAxle`: knuckles on
+  inclined pins, track rod, drag link and steering box), a transfer case with a low range (`low_range`) and power-assisted
+  steering (`assist`). No car of the game has them yet; the lever's third place has no key yet.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
