@@ -130,6 +130,8 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
+#[cfg(test)]
+mod landmark_models;
 mod laps;
 mod layout;
 mod levels;
@@ -146,6 +148,8 @@ mod model_extras;
 mod model_files;
 mod model_outline;
 mod models;
+#[cfg(test)]
+mod tree_models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;

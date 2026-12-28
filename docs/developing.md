@@ -20,6 +20,27 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
     wayland-devel libxkbcommon-devel libX11-devel mesa-vulkan-drivers
 ```
 
+[mise](https://mise.jdx.dev) is another way to the tools; nothing needs it to build the game. `mise install` in the
+checkout installs what `mise.toml` names: Rust, GitHub's `gh`, GDAL with its Python bindings and numpy, in a Python of
+its own (some 350 MB, from conda-forge), and Blender (a download of 360 to 425 MB, 950 MB on the disk of a Mac).
+`mise.lock` pins the downloads of `gh`, GDAL and Blender by their checksums, for macOS, Linux and Windows; reading it
+takes mise 2026.9.16 or later. After a version is changed in `mise.toml`, `mise lock` writes the file again (Homebrew's
+mise on macOS from 2026.12.2 on: an earlier one cannot check where `gh` comes from, and stops).
+
+GDAL is for one script, which writes the [made-up area](../tools/made-up-area/README.md) again:
+`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). The
+task looks for Python where macOS and Linux have it; on Windows it is elsewhere, and the task has not been tried there.
+Without mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another
+GDAL may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
+height does.
+
+Blender is for `models/build.sh` ([The model files in the game](#the-model-files-in-the-game)): `mise run models` runs
+it with the pinned Blender, or with the one `BLENDER` names, and what follows goes to the script, so
+`mise run models --check` compares every model. Tried on macOS arm64 only, where every model came out the same, byte for byte.
+`mise install` leaves Blender out on Macs with Intel processors and on Linux on arm64, which it has no build for, and on
+Windows on arm64, whose build is not in `mise.lock`; there the task takes the `blender` on the path. Its Linux build
+wants glibc 2.28 or later, so it is not for Alpine.
+
 Packages:
 
 - `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`
@@ -940,7 +961,12 @@ Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
 - **Driven cars** (`cars/NAME.glb`) are the cars of the car table, each the game's own file as it
   is (`model_files`), the driver's markers with it; its line says so.
 
-Conventions:
+Separately, `models/build.sh` builds the tracked `assets/models/trees/<key>.glb` files from
+`models/trees/<key>/` and writes each tree's `built.txt`. Tests read the cypress file with the same
+model reader, but the game does not load it yet (see the
+[overrides design note](https://github.com/baol/7m/pull/174)).
+
+Car conventions:
 
 - Metres, in glTF's axes: Y up, the nose towards +Z, the car's left towards +X. The game's
   (x forward, y up, z right) becomes (-z, y, x), a quarter turn about Y, exact in both
@@ -1481,10 +1507,11 @@ file has the variant the file was written with, in every paint (above): every pa
 has the same roof, every Peperina the same livery. The run's first lines say what each file
 gave and where a parked car is not the size of its kind's figures or over its budget.
 
-`models/build.sh` builds them with Blender 5.3.1:
+`models/build.sh` builds them with Blender 5.3.1, the `blender` on the path or the one `BLENDER` names (`mise run models`
+runs it with the one [mise](#building-from-source) installs):
 
 ```sh
-models/build.sh                 # every car; the game's files into assets/models/, each with its built.txt
+models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt
 models/build.sh piera lepre     # these cars only
 models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
 models/build.sh --open paciosa  # build one and open its .blend
@@ -1511,6 +1538,15 @@ not been measured with these files; with the thirteen written from the builders 
 them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB
 (after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
 2026 without `wasm-opt`.
+
+### Landmark model sources
+
+`models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
+from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
+`assets/models/landmarks/`. The `landmark_models` test uses the same GLB reader as the cars but
+reads the file from disk; the landmark is neither compiled in nor drawn. It also holds the shapes a
+car is to hit (`solid_<part>`, upright prisms) to the drawn walls. Its tree and cliff TSVs
+are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 
 ### Figures
 

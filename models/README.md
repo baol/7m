@@ -1,4 +1,4 @@
-# The cars' sources
+# The model sources
 
 Every car is made in [Blender](https://www.blender.org) by the scripts in its `build/` folder,
 to the rules in [STYLE.md](STYLE.md). The scripts are the source. A `.blend` is what they make:
@@ -23,14 +23,24 @@ wheels, the materials and, for five cars, some parts that no script makes yet; e
 says which. The plan is in
 [the design note](../docs/superpowers/specs/2026-12-24-models-in-the-repository-design.md).
 
+## The trees
+
+| Tree | Folder |
+|---|---|
+| the slender cypress | [`trees/cypress`](trees/cypress/README.md) |
+
 ## Building a car
 
-With Blender 5.3.1:
+With Blender 5.3.1, from [blender.org](https://download.blender.org/release/Blender5.3/) or from
+[mise](https://mise.jdx.dev): `mise install` installs the version pinned in `mise.toml`, and `mise run models` runs the
+script below with it (`mise run models --check`, `mise run models piera lepre`). Run by itself, the script takes the
+`blender` on the path, or the one `BLENDER` names:
 
 ```sh
-models/build.sh                 # every car
+models/build.sh                 # every car, tree and landmark
 models/build.sh piera lepre     # these cars only
-models/build.sh --check         # build all, and say which of the game's files differs
+models/build.sh cypress         # just the cypress
+models/build.sh --check         # build all, and say which tracked export differs
 models/build.sh --open paciosa  # build one and open its .blend, the driver's markers in it
 ```
 
@@ -51,6 +61,11 @@ Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; 
 la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
 and la Scatoletta yet.
 
+The same script builds the trees from `trees/<key>/build/`, without a starting file, and
+keeps `assets/models/trees/<key>.glb` and the tree's `built.txt`. The GLB has an empty root
+named by the key, with the mesh nodes `near` and `lighter` at the root's origin. The
+`m7_lighter` property on `near` names the lighter node. Tests read this file; the game does not yet.
+
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
 `start.py` opens the starting file, `people.py` seats the driver and `game.py` writes what the
 car says to the game (both below), `clean.py` finishes the meshes of the bus, la Peperina,
@@ -65,6 +80,16 @@ blender -b target/models/zeppa/zeppa.blend --python models/shared/check.py -- ch
 No file here names a folder of the machine it was made on, and no `.blend` is kept, as Blender
 writes such names into it; a test holds both
 (`crates/m7-app/tests/model_sources.rs`).
+
+## Landmarks
+
+[Arco's castle](landmarks/arco-castle/README.md) is built by `models/build.sh arco-castle` from
+`models/landmarks/arco-castle/`, with no starting GLB. The build records its inputs in `built.txt`
+and puts the export in `assets/models/landmarks/`; default builds and `--check` include it.
+The root is named by the key. Each child mesh is relative to its own foot, with +X east, +Y up,
+−Z north; the node translations arrange an assembled preview only. Nodes named `solid_<part>` or
+`solid_<part>_<n>` are what a car is to hit: upright convex prisms, never drawn. The game does not
+read or compile in this file. Survey lists stay with their source scripts.
 
 ## What a car says to the game
 
