@@ -247,13 +247,8 @@ impl CarFile {
     /// Whether the car can be built and stands still on its wheels, on each of its tyre sets: what
     /// is wrong with a file and only the building tells. About a tenth of a second a set.
     pub fn try_building(&self, file: &str) -> Result<(), CarFileError> {
-        // (A failed build says so by a panic, whose own message would only repeat it.)
-        let hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
-        let built: Vec<_> = self.physics.tyres.iter().map(|t| (t, self.stands_on(t))).collect();
-        std::panic::set_hook(hook);
-        for (t, r) in built {
-            r.map_err(|why| CarFileError(format!("{file}: the car cannot be built on tyres \"{}\": {why}", t.key)))?;
+        for t in &self.physics.tyres {
+            self.stands_on(t).map_err(|why| CarFileError(format!("{file}: the car cannot be built on tyres \"{}\": {why}", t.key)))?;
         }
         Ok(())
     }
@@ -394,6 +389,11 @@ impl CarFile {
             if !(v > 0.0 && v.is_finite()) {
                 bad.say(None, format!("{what}: {v} is no length"));
             }
+        }
+        let n = &p.numerics;
+        // (The car is let settle step by step when it is built: a million steps are minutes.)
+        if !(n.max_step > 0.0 && n.gravity > 0.0 && n.settle_time >= 0.0 && n.settle_time / n.max_step <= 1e6) {
+            bad.say(None, "numerics: max_step and gravity are above 0, and settle_time is no more than a million steps".into());
         }
         for (i, e) in p.engines.iter().enumerate() {
             if p.engines[..i].iter().any(|o| o.id == e.id) {

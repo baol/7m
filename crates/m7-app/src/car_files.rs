@@ -18,7 +18,12 @@ static CARS: OnceLock<Vec<CarFile>> = OnceLock::new();
 /// Read every car for the rest of the run.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install() -> Result<(), String> {
-    keep(read_from(Some(&crate::paths::cars_dir()), &games_folders())?)
+    // (A car that cannot be built says so by a panic, whose own message would only repeat it.)
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let cars = read_from(Some(&crate::paths::cars_dir()), &games_folders());
+    std::panic::set_hook(hook);
+    keep(cars?)
 }
 
 /// Read every car from the texts the page fetched, in `CarKind::ALL`'s order.
@@ -149,10 +154,13 @@ mod tests {
     fn a_players_car_has_to_fit_the_game() {
         let own = scratch("fit");
         let text = std::fs::read_to_string(game().join("piera").join(NAME)).unwrap();
+        let from = text.find("mount: Body([").unwrap();
+        let body_mount = &text[from..from + text[from..].find("])").unwrap() + 2];
         for (from, to, why) in [
             ("key: \"cross-ply\"", "key: \"slicks\"", "tyre sets [\"radial\", \"slicks\"]"),
             ("id: \"0.5\"", "id: \"0.7\"", "engines [\"0.7\"]"),
-            ("wheelbase: 1.84,", "wheelbase: 1e12,", "cannot be built"),
+            // (A final drive in the axle, on an axle that is none.)
+            (body_mount, "mount: Axle", "cannot be built"),
         ] {
             assert!(text.contains(from), "{from}");
             std::fs::write(own.join("piera").join(NAME), text.replacen(from, to, 1)).unwrap();

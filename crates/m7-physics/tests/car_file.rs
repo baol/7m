@@ -59,6 +59,10 @@ fn what_would_fail_in_the_building_is_told_before() {
         assert!(e.contains(why), "{to}: {e}");
         assert!(line.is_empty() || e.starts_with(&line_of(line)), "{to}: {e}");
     }
+    for numerics in ["max_step: 0.0", "max_step: 1e-12", "settle_time: 1e9", "gravity: 0.0"] {
+        let e = said("wheelbase: 1.84,", &format!("wheelbase: 1.84, numerics: ({numerics}),"));
+        assert!(e.contains("numerics: max_step"), "{numerics}: {e}");
+    }
     let e = said("format: 1,", "format: 2, colour: \"red\",");
     assert!(e.contains("reads format 1"), "{e}");
 }
