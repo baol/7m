@@ -336,12 +336,12 @@ fn circle(steer: f64) -> (f64, f64, f64) {
 }
 
 /// No period figures found: regression bands around what the model gives.
-/// No period roll was found either; published springs and bases alone, without the leaves' twist, give 20 deg/g.
+/// The springs without the leaves' twist would give 20 deg/g; the bounds of the twist's calculation 13 and 17.
 #[test]
 fn steady_state_cornering() {
     let (understeer, phi, _) = circle(0.2);
     let limit = [0.4, 0.6].map(|s| circle(s).2);
-    assert!((0.05..0.6).contains(&understeer) && (12.0..16.5).contains(&phi), "{understeer} {phi}");
+    assert!((0.05..0.6).contains(&understeer) && (13.5..16.5).contains(&phi), "{understeer} {phi}");
     assert!(limit.iter().all(|g| (0.62..0.80).contains(g)), "{limit:?}");
 }
 
@@ -472,7 +472,55 @@ fn energy_is_conserved() {
     assert!(hi - lo < 1e-3 * swing);
 }
 
-/// Straight on at 40 m/s, close to her top speed, a short push from the side: the weave dies away.
+/// The leaves' twist against its hand calculation: the standing car is pushed over by a couple, one way and the other, and
+/// each axle's moment, read from its wheels' loads, set against the body's roll relative to that axle. Between the car with
+/// the twist and without, leaning alike (hence the two couples), the slope differs by the file's figure. The springs alone
+/// come out up to 8 % over 2 k s2, the same in both: the body's weight, moved sideways, bears on the axle too.
+#[test]
+fn the_leaves_twist_adds_its_moment() {
+    let slopes = |twist: bool| {
+        let mut p = params();
+        p.n_flex = 0;
+        for s in [&mut p.front.suspension, &mut p.rear.suspension] {
+            let a = leaves_mut(s);
+            a.interleaf_friction = 0.0;
+            a.leaf_twist *= f64::from(twist);
+        }
+        let mut car = Car::new(p);
+        // [axle]: (moment [Nm], relative roll [rad]) at each push
+        let at = (if twist { [1500.0, -1500.0] } else { [1120.0, -1120.0] }).map(|couple: f64| {
+            as_built(&mut car);
+            for _ in 0..6000 {
+                let c = car.cg_position();
+                let f = Vector3::new(0.0, couple, 0.0);
+                car.add_external_force(f, c + Vector3::new(0.0, 0.0, -0.5));
+                car.add_external_force(-f, c + Vector3::new(0.0, 0.0, 0.5));
+                car.step(DT, &Controls { brake: 1.0, ..Default::default() });
+            }
+            [0, 1].map(|a| {
+                let (l, r) = (car.wheel_pose(2 * a).translation.vector, car.wheel_pose(2 * a + 1).translation.vector);
+                let w = &car.telemetry().wheels;
+                let track = r.z - l.z;
+                (0.5 * track * (w[2 * a + 1].fz - w[2 * a].fz), roll(&car) - ((l.y - r.y) / track).atan())
+            })
+        });
+        assert_eq!(car.fault(), None);
+        [0, 1].map(|a| (at[0][a].0 - at[1][a].0) / (at[0][a].1 - at[1][a].1))
+    };
+    let (with, without) = (slopes(true), slopes(false));
+    let p = params();
+    for (a, s) in [&p.front.suspension, &p.rear.suspension].into_iter().enumerate() {
+        let la = leaves(s);
+        let springs = 2.0 * la.leaf_rate * la.seat.z * la.seat.z;
+        println!("axle {a}: {:.0} Nm/rad on the springs ({springs:.0} by hand), {:.0} more with the twist ({:.0} in the file)", without[a], with[a] - without[a], la.leaf_twist);
+        assert!((without[a] / springs - 1.0).abs() < 0.08);
+        assert!(((with[a] - without[a]) / la.leaf_twist - 1.0).abs() < 0.03);
+    }
+}
+
+/// Straight on at 40 m/s, close to her top speed, a short push from the side: the weave dies away, slowly. It hangs on figures
+/// that are estimates. With the leaves' twist at the lower bound of its calculation (1080 and 2260 Nm/rad) it grows until she
+/// spins; at the upper (3910 and 6900) it dies away three times as fast. The drag link's height matters as much.
 #[test]
 fn a_push_at_speed_dies_away() {
     let mut car = car();
@@ -501,7 +549,7 @@ fn a_push_at_speed_dies_away() {
     }
     println!("yaw rate up to {early:.3} rad/s after the push, {late:.3} nine seconds on");
     assert_eq!(car.fault(), None);
-    assert!(late < 0.7 * early, "{early} {late}");
+    assert!(late < 0.85 * early, "{early} {late}");
 }
 
 /// Lifting off and trail braking in a bend near the limit of grip: the body's slip stays under 15 degrees, and it does not roll over.

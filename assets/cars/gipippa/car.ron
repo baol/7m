@@ -32,8 +32,7 @@
 // coefficient, axle weights and the low range's loss in any factory source; the manual was searched whole for the first two.
 //
 // Known misses: 0-60 mph in 12.4 s with a driver's gear changes, against 13.7; the turning circle 3 % wide; the moment of
-// inertia in roll 11 % high. She leans about 20 degrees per g and weaves herself into a spin near her top speed as long as the
-// leaves' own twist, which resists the axle's tilt, is not in the physics.
+// inertia in roll 11 % high.
 //
 // Metres, kilograms, newtons, seconds unless a line says otherwise. X forward, Y up, Z right, from the ground at
 // mid-wheelbase on the centreline; right-hand points, mirrored for the left.
@@ -188,6 +187,15 @@
                     leaf_rate: 25218.0, // 144 lb/in (forum: one owner's calculation from the leaves; weak)
                     interleaf_friction: 0.08, // assumed, as il Camoscio's
                     friction_v0: 0.01,
+                    // The leaves' own twist, at both ends of both, worked out (estimate, taken before she was driven with it): 2220, between
+                    // 1080 and 3910. The rate gives the pack's sum of thickness cubed, 3 k L3 / (8 E b): four leaves of 6.2 mm, 51 mm
+                    // wide (shop: such a pack is 27 mm thick), working length 1.02 m. Its twisting stiffness G b sum / 3 is 1280 Nm2 at the seat
+                    // and less towards the eyes, where leaves end: 1.57 times the give of a full pack (1.39 to 1.85: two leaves or one
+                    // at the eye). In line with it, one rubber bush at the eye and two at the shackle, each held between steel sleeves
+                    // (manual) of 18.8 and 29.2 mm (shop: 32 mm outside on a 14 mm bolt; walls estimated): 1.2 kNm/rad when tilted, as a thin
+                    // layer that keeps its volume, shear modulus 1.0 MPa (0.7 to 1.4: 0.5 to 2.8 kNm/rad). A spring's two halves
+                    // side by side: 669 and 443 Nm/rad.
+                    leaf_twist: 2220.0,
                     damper_body: (1.15, 0.31, 0.45),
                     damper_node: "FD",
                     // Tube with the final drive to the right, knuckles, hubs, discs, wheels, tyres, half the springs.
@@ -253,6 +261,9 @@
                 leaf_rate: 37535.0,
                 interleaf_friction: 0.08,
                 friction_v0: 0.01,
+                // The leaves' own twist, worked out as the front's: 4270, between 2260 and 6900. Five leaves of 6.1 mm, 63.5 mm wide
+                // (shop: such a pack is 30 mm thick), 1900 Nm2; bushes of 3.0 kNm/rad (1.2 to 7.0); the halves 1223 and 913 Nm/rad.
+                leaf_twist: 4270.0,
                 damper_body: (-1.15, 0.31, 0.4),
                 damper_node: "RD",
                 // 79 kg with its drums (forum: about 175 lb, a guess), wheels and tyres as the front's, half of two 15 kg springs
