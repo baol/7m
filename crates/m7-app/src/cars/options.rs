@@ -38,7 +38,8 @@ impl Role {
 pub enum Holder {
     /// This run's option store (`stored`; the drawn car follows it). Saved when chosen.
     Store,
-    /// The car in the sim, who changes its gears (`SimCar::shift_assist`). Saved when chosen.
+    /// The sim, who changes the car's gears: held for each car, `SimCar::shift_assist` for the
+    /// one driven. Saved when chosen.
     Sim,
     /// A part the car keeps from one choice of it to the next (`KeptParts`, held by the
     /// sim): fitted whenever the car is chosen, following what is fitted while it is
@@ -327,8 +328,8 @@ pub fn defaults(kind: CarKind) -> Values {
 /// for the car's next choice and for saving, and a mark per car that they changed.
 #[derive(Clone, Debug)]
 pub struct KeptParts {
-    /// Per car (`CarKind::index`), one value per option (only the kept parts' are
-    /// read).
+    /// Per car (`CarKind::index`), one value per option (only the kept parts' and who
+    /// changes gear are read).
     values: Vec<Values>,
     changed: Vec<bool>,
 }
@@ -367,6 +368,21 @@ pub fn kept_params(kind: CarKind, sim: &SimCar) -> CarParams {
         }
     }
     p
+}
+
+/// Who changes the gears of car `kind`, as it was last chosen for it (None: it does not ask).
+pub fn held_assist(kind: CarKind, sim: &SimCar) -> Option<bool> {
+    find(kind, Role::ShiftAssist).map(|i| sim.kept.values[kind.index()][i] == 0)
+}
+
+/// Hold who changes gear now for the car driven; one that does not ask holds it for all that do.
+pub fn hold_assist(sim: &mut SimCar) {
+    let its = find(sim.kind, Role::ShiftAssist).is_some();
+    for kind in CarKind::all().filter(|k| !its || *k == sim.kind) {
+        if let Some(i) = find(kind, Role::ShiftAssist) {
+            sim.kept.values[kind.index()][i] = usize::from(!sim.shift_assist);
+        }
+    }
 }
 
 /// While a car that keeps parts is driven: they take what is fitted now, and a change is
@@ -480,7 +496,7 @@ pub fn now(kind: CarKind, sim: &SimCar) -> Values {
         .enumerate()
         .map(|(i, o)| match o.holder() {
             Holder::Store => stored(kind, i),
-            Holder::Sim => usize::from(!sim.shift_assist),
+            Holder::Sim => sim.kept.values[kind.index()][i],
             Holder::Kept => sim.kept.values[kind.index()][i],
             Holder::Fitted => (sim.kind == kind)
                 .then(|| part_on(kind, o, sim.car.params()))
@@ -504,7 +520,8 @@ pub fn put_stored(kind: CarKind, v: &[usize]) {
 pub fn put_held(kind: CarKind, sim: &mut SimCar, v: &[usize]) {
     for (i, o) in kind.options().iter().enumerate() {
         match o.holder() {
-            Holder::Sim => sim.set_shift_assist(v[i] == 0),
+            Holder::Sim if sim.kind == kind => sim.set_shift_assist(v[i] == 0),
+            Holder::Sim => sim.kept.values[kind.index()][i] = v[i],
             Holder::Kept if sim.kind == kind => {
                 if let Err(e) = fit_part_now(sim, i, v[i]) {
                     bevy::log::warn!("{e}");
@@ -908,6 +925,24 @@ mod tests {
         // (An engine not among them: the first.)
         assert_eq!(next_engine(CarKind::Peperina, "1.6r"), "1.6c");
         assert_eq!(next_engine(CarKind::Piera, "0.5"), "0.5");
+    }
+
+    /// Who changes gear is each car's own: what is put for a car that is not driven waits for it.
+    #[test]
+    fn who_changes_gear_is_held_for_each_car() {
+        let piera = CarKind::Piera;
+        let row = find(piera, Role::ShiftAssist).unwrap();
+        let mut s = Sim::new();
+        let mut v = defaults(piera);
+        v[row] = 1;
+        put_held(piera, &mut s.cars[0], &v);
+        assert!(s.cars[0].shift_assist, "the car driven does not ask");
+        assert_eq!(now(piera, &s.cars[0])[row], 1);
+        s.set_car(0, piera);
+        assert!(!s.cars[0].shift_assist);
+        assert!(!s.cars[0].car.params().driveline.crash_box.as_ref().unwrap().assist);
+        s.set_car(0, CarKind::Camoscio);
+        assert_eq!(now(piera, &s.cars[0])[row], 1, "it waits for her");
     }
 
     /// The city car's options as they stand: who changes gear read from the sim, the tyres

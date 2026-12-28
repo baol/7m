@@ -359,7 +359,8 @@ colour where they are in the cloud and in another where they are on this machine
 #### A car's folder
 
 A car is a folder, `assets/cars/<key>/`: `car.ron`, what it is and how it drives; `<key>.glb`, how it
-looks; and `setups/`, if it has built-in setups. The folder's name is the car's key. The game reads the
+looks; and `setups/`, if it has built-in setups. The folder's name is the car's key: small letters, digits
+and `-`. The game reads the
 folders at every start (`car_files`) and its car list is what it finds: no car is named in the code that
 runs them. It looks for `cars` in the working folder, beside or above the program, or in the package, and
 then in the player's own folder of cars (`cars` in the user data folder). A folder there under a new key is
@@ -368,7 +369,8 @@ one more car. Under the key of one of the game's cars it stands in that car's pl
 `cars/index.txt` names (`web/build.sh` writes it).
 
 A changed figure drives at the next start, without a build. A car with a fault is left out and the others
-drive; the terminal has the file, the line and the fault. With no car left the game stops. A game
+drive; the terminal has the file, the line and the fault. With no car left the game stops. The self-test
+fails when one of the game's own cars (those listed in `packaging/models.txt`) is missing or left out. A game
 started from its icon does not show that line.
 
     7m: cars/piera/car.ron, line 300: front suspension: clamp_node "LX" is no node of the chassis
@@ -400,6 +402,9 @@ the car keeps (`kept`) is fitted whenever the car is chosen and saved when it ch
 the setup's. Cars may share a command-line flag: it goes to the driven car if it has one, otherwise to
 the first car that does. They may share a key in `car.json` too: a copied folder shares its saved choices
 with the car it was copied from until its `saved` keys are changed.
+
+A copy says of itself what the car it was copied from says, so two things stay the game's own car's: the setups
+and recordings that name no car (`files_without_a_car`), and the cars parked at the roadside (`parked_as`).
 
 To try a car without a build, copy a folder under a new key into the player's folder of cars, change its
 `label` and `order`, and start `7m --car <key>`. Its model may keep the root name of the car it was copied

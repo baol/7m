@@ -568,7 +568,7 @@
             (
                 key: "cross-ply",
                 name: "7.00-14 cross-ply",
-                section: 0.1778,
+                section: 0.17779999999999999,
                 front: (
                     radius: 0.33782, // (14 in rim + 2 section heights) / 2; height 0.90 of the 7.00 in width (period cross-plies 0.88-0.95; assumed)
                     k_radial: 156565.3679655549, // at 1.962 bar (2.0 at), by the law under inflation

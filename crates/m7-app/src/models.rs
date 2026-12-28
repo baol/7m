@@ -1311,7 +1311,9 @@ fn load_each<T: Send>(
         let one = &one;
         let each: Vec<_> = found.iter().map(|f| s.spawn(move || one(f))).collect();
         each.into_iter()
-            .map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .zip(&found)
+            // (A panic has said its own reason: the file is wrong like any other.)
+            .map(|(t, f)| t.join().unwrap_or_else(|_| Err(format!("{}: its check broke off", f.name))))
             .collect()
     });
     for (f, made) in found.iter().zip(all) {
@@ -1455,8 +1457,8 @@ pub fn check_own() -> Result<(), String> {
 }
 
 /// A car from the game's own files where the run has installed none (the self-test, tests, and
-/// the car the export puts down). The game's files are good or no run starts, so one that is
-/// refused here ends the run with its reason.
+/// the car the export puts down). A car whose own file is refused is left out before one is
+/// chosen, so every car of the run has one.
 pub(crate) fn own_car(kind: CarKind) -> &'static DrivenCar {
     let all = own().unwrap_or_else(|e| panic!("{e}"));
     all.car(kind).expect("a file for every car")

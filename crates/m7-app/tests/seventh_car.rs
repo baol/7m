@@ -87,3 +87,17 @@ fn a_seventh_car_is_drawn() {
         std::fs::copy(&to, keep).unwrap();
     }
 }
+
+/// A wrong file in the place of one of the game's cars leaves that car out with the fault said,
+/// and the self-test, which speaks for a package, does not pass without it.
+#[test]
+fn the_self_test_misses_a_car_that_is_left_out() {
+    let home = Home::new("missing", "camoscio", "il Camoscio");
+    let bus = home.0.join("cars/bus");
+    std::fs::create_dir_all(&bus).unwrap();
+    std::fs::write(bus.join("car.ron"), "(format: 1, physics: (wheelbas: 1.0))").unwrap();
+    let out = home.run(&["--selftest"]);
+    let text = said(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("wheelbas") && text.contains("missing or left out: bus"), "{text}");
+}

@@ -359,14 +359,13 @@ pub(crate) fn valid_setup_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Setups that ship with the game (name, JSON in the `save_setup` format). Listed with the
-/// user's own; a user file of the same name wins.
 #[cfg(test)]
 pub fn builtin_setup(name: &str) -> Option<&'static str> {
     builtin_setup_for(CarKind::Scheggia, name)
 }
 
-/// The built-in setups of a car, those its file names (`cars::game::Game::setups`): name, text.
+/// The built-in setups of a car, those its file names (`cars::game::Game::setups`): name, JSON in the
+/// `save_setup` format. Listed with the user's own; a user file of the same name wins.
 pub fn builtins(kind: CarKind) -> &'static [(String, String)] {
     &kind.folder().setups
 }
@@ -421,7 +420,8 @@ pub fn setup_from_json_for(
     let doc: Value =
         serde_json::from_str(text).map_err(|e| format!("setup '{name}' is not valid JSON: {e}"))?;
     let for_car = match doc.get("car").and_then(Value::as_str) {
-        None => crate::cars::original(),
+        None => crate::cars::original()
+            .ok_or_else(|| format!("setup '{name}' names no car: it is for a car that is not in this run"))?,
         Some(c) => CarKind::parse(c)
             .ok_or_else(|| format!("setup '{name}': unknown car '{c}'"))?,
     };

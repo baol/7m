@@ -1829,7 +1829,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   (`telemetry.csv`; position, scene, road station / offset and contact force appended
   after the physics columns, read by `7m --where`), and the optional control channel for
   `m7-mcp` and the tuning page in a browser (`control_web.rs`).
-- Setups: user files in the setups folder, plus built-in ones embedded in the binary
+- Setups: user files in the setups folder, plus built-in ones in the cars' folders
   (`assets/cars/<key>/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
   front spring, less rebound damping, more front brake bias) was chosen with a headless
   evaluation on the Tusa - Cefalu road (`road_eval.rs`: ride CV and bump-stop time, downhill braking

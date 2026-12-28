@@ -652,8 +652,8 @@ pub fn scratch_home() -> std::path::PathBuf {
 pub fn run() -> bool {
     println!("7m self-test: physics + input shaping + contacts + cones, no rendering");
     // The car models, first: the cars' contact outlines are measured from them. Every run draws
-    // them from the game's files, and a refused file stops a start, so a package's self-test
-    // reads them as a start does. (Its line comes last.)
+    // them from the game's files, so a package's self-test reads them as a start does. (Its
+    // line comes last.)
     let (cars, parked) = match crate::models::check_game_files() {
         Ok(read) => read,
         Err(e) => {
@@ -662,6 +662,13 @@ pub fn run() -> bool {
             return false;
         }
     };
+    // A start leaves out a car that is wrong; here one of the game's that is not there is a failure.
+    let missing = crate::car_files::missing();
+    if !missing.is_empty() {
+        println!("  FAIL: missing or left out: {}", missing.join(", "));
+        println!("SELFTEST FAILED (1 failures)");
+        return false;
+    }
     let wall = Instant::now();
     // (The frozen figures: these lines stay the same when the game's are tuned.)
     let mut sim = Sim::with_settings(Settings::fixture());

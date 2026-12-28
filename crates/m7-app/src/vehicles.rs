@@ -61,10 +61,10 @@ impl VehicleKind {
         }
     }
 
-    /// The car that this kind is when parked, the first that says it is
+    /// The car that this kind is when parked, the first of the game's that says it is
     /// (`cars::game::Game::parked_as`): one model file serves both (`models`).
     pub fn car(self) -> Option<crate::cars::CarKind> {
-        crate::cars::CarKind::all().find(|k| k.game().parked_as == Some(self))
+        crate::cars::CarKind::all().find(|k| k.game().parked_as == Some(self) && !k.folder().extra)
     }
 
     pub fn parse(s: &str) -> Option<VehicleKind> {

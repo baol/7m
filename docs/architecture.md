@@ -281,8 +281,7 @@ Points that hold the design together:
   over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
   no other kind and has its own figures, so one is changed on its own, and nothing in
   `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
-  is la Scheggia's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
-  each controller when it is built.
+  is la Scheggia's, a constant (`controls::shaping::BASE_LOCK_DEG`) that a test holds to her file.
   The figures are data: a file per kind of device (`assets/controls/keyboard.json`,
   `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the
   player's (`assets/controls/aids.json`). They are compiled in, and each is read by its kind

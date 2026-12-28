@@ -172,11 +172,12 @@ impl SimCar {
         Ok(true)
     }
 
-    /// Turn the shift assist of a gearbox without synchromesh on or off (a car with
-    /// synchromesh keeps the choice for the next one). A change in progress is finished
+    /// Turn the shift assist of a gearbox without synchromesh on or off (each car that asks who
+    /// changes gear holds its own; one with synchromesh keeps the choice for the others). A change in progress is finished
     /// as it began.
     pub fn set_shift_assist(&mut self, on: bool) {
         self.shift_assist = on;
+        crate::cars::options::hold_assist(self);
         if self.car.params().driveline.crash_box.is_some() {
             let p = self.car.params().clone();
             let _ = self.apply_params(p);

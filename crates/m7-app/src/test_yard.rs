@@ -506,9 +506,11 @@ fn unit(a: [f64; 2]) -> [f64; 2] {
 /// The farthest any car's nose reaches ahead of its reference point (the chassis frame's
 /// origin, which the guide's line follows) [m]: from each car's own contact outline, as
 /// the timing finds the nose (`course_run::observe`). A stop is placed for this nose, so
-/// a shorter car stops with its nose a little further back, still inside.
+/// a shorter car stops with its nose a little further back, still inside. (The game's own cars:
+/// a player's car more does not move the marks.)
 pub fn nose_reach() -> f64 {
     crate::cars::CarKind::all()
+        .filter(|k| !k.folder().extra)
         .map(|k| k.shape().nose())
         .fold(f64::MIN, f64::max)
 }

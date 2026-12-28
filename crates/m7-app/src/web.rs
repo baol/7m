@@ -120,7 +120,7 @@ async fn fetch_car(key: &str) -> Result<CarFolder, String> {
     let bytes = fetch_bytes(&model).await.map_err(|e| said(&model, e))?;
     let mut setups = Vec::new();
     for name in &game.setups {
-        crate::control::valid_setup_name(name)?;
+        crate::control::valid_setup_name(name).map_err(|e| said(&format!("cars/{key}/{}", m7_physics::car_file::NAME), e))?;
         let file = format!("cars/{key}/setups/{name}.json");
         setups.push((name.clone(), fetch_text(&file).await.map_err(|e| said(&file, e))?));
     }

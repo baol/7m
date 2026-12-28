@@ -123,9 +123,15 @@ pub fn parse(text: &str) -> Result<Recording, String> {
         col("offset"),
         col("contact_n"),
     );
+    // (Of before there was a choice of car: the car of the files that name none.)
+    let first = lines.clone().next().and_then(|l| l.split(',').nth(icar?)).map(str::trim).filter(|v| !v.is_empty());
+    let car = match first {
+        Some(key) => CarKind::parse(key).ok_or_else(|| format!("driven in the car \"{key}\", which this run does not have"))?,
+        None => crate::cars::original().ok_or("driven in the first car, which this run does not have")?,
+    };
     let mut rec = Recording {
         scene: scene_of(text),
-        car: crate::cars::original(),
+        car,
         rows: Vec::new(),
         contact: ic.is_some(),
     };
@@ -135,11 +141,6 @@ pub fn parse(text: &str) -> Result<Recording, String> {
         let (Some(t), Some(x), Some(z)) = (f(Some(it)), f(Some(ix)), f(Some(iz))) else {
             continue;
         };
-        if rec.rows.is_empty() {
-            if let Some(k) = icar.and_then(|i| c.get(i)).and_then(|v| CarKind::parse(v)) {
-                rec.car = k;
-            }
-        }
         rec.rows.push(Row {
             t,
             speed_kmh: f(Some(iv)).unwrap_or(0.0),

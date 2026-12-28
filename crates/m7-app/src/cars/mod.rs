@@ -64,18 +64,18 @@ impl std::fmt::Debug for CarKind {
     }
 }
 
-/// The first of the cars.
+/// The car of a first start: the `original`, or the first where that is not there.
 impl Default for CarKind {
     fn default() -> CarKind {
-        CarKind::all().next().expect("a run has a car (`car_files::keep`, `models::install`)")
+        original().or_else(|| CarKind::all().next()).expect("a run has a car (`car_files::keep`, `models::install`)")
     }
 }
 
 /// The car of files written before there was a choice of car (a setup or a recording
-/// without a `car`; the setups folder itself): the first that says it is
-/// (`Game::files_without_a_car`), else the first.
-pub fn original() -> CarKind {
-    CarKind::all().find(|k| k.game().files_without_a_car).unwrap_or_default()
+/// without a `car`; the setups folder itself): the one of the game's that says it is
+/// (`Game::files_without_a_car`). None: it is left out of this run, and no other stands in for it.
+pub fn original() -> Option<CarKind> {
+    CarKind::all().find(|k| k.game().files_without_a_car && !k.folder().extra)
 }
 
 /// An axle: the front wheels are 0 and 1, the rear 2 and 3.
@@ -265,12 +265,13 @@ impl CarKind {
 
     /// The next car (the car key cycles through them).
     pub fn next(self) -> CarKind {
-        CarKind::all().find(|k| k.index() > self.index()).unwrap_or_default()
+        let after = CarKind::all().find(|k| k.index() > self.index());
+        after.or_else(|| CarKind::all().next()).unwrap_or(self)
     }
 
     /// Whether this is the car of files written before there was a choice (`original`).
     pub fn is_original(self) -> bool {
-        self == original()
+        original() == Some(self)
     }
 
     /// Its file as read (`car_files`): its physics, with the engines and tyres it can have.
@@ -389,8 +390,7 @@ impl CarKind {
     /// The car's own folder in the setups folder (None: the folder itself, as before there was a
     /// second car, for the car of the files that name none).
     pub fn setups_subdir(self) -> Option<&'static str> {
-        let itself = self.game().files_without_a_car && self.is_original();
-        (!itself).then(|| self.key())
+        (!self.is_original()).then(|| self.key())
     }
 
     /// The kind of parked vehicle it is (`vehicles`), and in which palette colour; None: it is
@@ -505,7 +505,7 @@ pub fn own_control_label(kind: CarKind) -> Option<&'static str> {
 }
 
 /// The car for this run: `--car` (this run only), else the saved choice (not in tool
-/// runs), else the first. Unknown `--car` names are reported and ignored.
+/// runs), else that of a first start. Unknown `--car` names are reported and ignored.
 pub fn from_args(args: &[String], tool_run: bool) -> CarKind {
     let arg = args
         .iter()
@@ -546,7 +546,7 @@ pub fn not_known(text: &str) -> Vec<String> {
         if key == "car" {
             if let Some(v) = value.as_str().filter(|v| CarKind::parse(v).is_none()) {
                 said.push(format!(
-                    "'{v}' is not a car ({}); the changelog has the names of older files",
+                    "'{v}' is not a car of this run ({}); the changelog has the names of older files",
                     keys.join(", ")
                 ));
             }
@@ -554,7 +554,7 @@ pub fn not_known(text: &str) -> Vec<String> {
             .flat_map(|k| k.options())
             .any(|o| o.saved.as_ref() == Some(key))
         {
-            said.push(format!("'{key}' is no car's option, passed over"));
+            said.push(format!("'{key}' is no option of a car of this run, passed over"));
         }
     }
     said
@@ -615,7 +615,7 @@ mod tests {
         assert_eq!(said.len(), 2, "{said:?}");
         assert!(said
             .iter()
-            .any(|l| l.starts_with("'hatchback-4x4' is not a car (scheggia, ")));
+            .any(|l| l.starts_with("'hatchback-4x4' is not a car of this run (scheggia, ")));
         assert!(said
             .iter()
             .any(|l| l.starts_with("'city_car_paint' is no car's option")));

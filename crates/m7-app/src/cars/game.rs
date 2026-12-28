@@ -2,7 +2,7 @@
 //! (`assets/cars/<key>/car.ron`, read by `car_files`). Its name and place in the list, the
 //! cameras, the sound, the steering wheel, the drawer's rows, the options and its drives in the
 //! self-test. What a row, an option or a drive does is here, by what it does; its figures and its
-//! words are the car's. The file's form is told in `docs/developing.md` ("A car's file").
+//! words are the car's. The file's form is told in `docs/developing.md` ("A car's folder").
 
 use super::{Axle, CarCamera, EngineVoice};
 use crate::tuning::{Group, Tunable};
@@ -18,12 +18,13 @@ use std::collections::BTreeMap;
 pub struct Game {
     /// The name shown to the player, with its article.
     pub label: String,
-    /// Its place among the cars (the car key, the drawer's row, the self-test; the first is the
-    /// one driven at the first start). Cars without one come last, by their keys.
+    /// Its place among the cars (the car key, the drawer's row, the self-test; `CarKind::default`
+    /// is the one driven at the first start). Cars without one come last, by their keys.
     #[serde(default)]
     pub order: Option<u32>,
     /// It is the car of the files that name none, written before there was a choice of car; its
-    /// setups lie in the setups folder itself.
+    /// setups lie in the setups folder itself. (Of a car of the game's: a copy's is passed over,
+    /// `CarFolder::extra`.)
     #[serde(default)]
     pub files_without_a_car: bool,
     /// What the player reads for an engine, by its id, where that is not the engine's name.
