@@ -618,7 +618,7 @@ mod tests {
             .any(|l| l.starts_with("'hatchback-4x4' is not a car of this run (scheggia, ")));
         assert!(said
             .iter()
-            .any(|l| l.starts_with("'city_car_paint' is no car's option")));
+            .any(|l| l.starts_with("'city_car_paint' is no option of a car of this run")));
         let now = r#"{"car": "camoscio", "piera_paint": "ivory", "sunroof": "open"}"#;
         assert!(not_known(now).is_empty(), "{:?}", not_known(now));
         for k in CarKind::ALL {
