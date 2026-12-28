@@ -172,7 +172,8 @@ pub(crate) fn read_from(own: Option<&Path>, games: &[PathBuf]) -> (Vec<CarFolder
 }
 
 /// Take out the player's cars more that give a flag another form than a car before them does (a
-/// value, or none): the command line is read by one form.
+/// value, or none): the command line is read by one form. (A folder in a game car's place is not
+/// looked at.)
 #[cfg(not(target_arch = "wasm32"))]
 fn flags_apart(cars: &mut Vec<CarFolder>) -> Vec<String> {
     let mut faults = Vec::new();

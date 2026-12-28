@@ -61,7 +61,8 @@ pub struct SimCar {
     pub start_at: Option<(SceneId, String)>,
     /// A gearbox without synchromesh is shifted for the driver (double declutching and
     /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
-    /// only what the driver does with it. Kept across car and setup changes.
+    /// only what the driver does with it. Kept across setup changes, and for each car that asks
+    /// (`cars::options::assist_of`).
     pub shift_assist: bool,
     /// The parts each car keeps from one choice of it to the next (`cars::options::Holder::Kept`:
     /// the cup hatchback's tyres and engine). While a car that keeps parts is driven they
@@ -74,7 +75,10 @@ impl SimCar {
     /// A car of `kind` on its default setup on `terrain`, at its rest pose (not yet put
     /// anywhere: `Sim::reset_to_start`). `settings`: the figures its controller keeps.
     pub fn new(kind: CarKind, terrain: Arc<dyn Terrain>, settings: Settings) -> SimCar {
-        let mut car = Car::new(kind.params());
+        let p = kind.params();
+        // (As its file has it, until it is chosen.)
+        let shift_assist = p.driveline.crash_box.as_ref().is_none_or(|c| c.assist);
+        let mut car = Car::new(p);
         car.set_terrain(terrain);
         SimCar {
             car,
@@ -98,7 +102,7 @@ impl SimCar {
             resets: 0,
             resets_in_place: 0,
             start_at: None,
-            shift_assist: true,
+            shift_assist,
             kept: Default::default(),
         }
     }

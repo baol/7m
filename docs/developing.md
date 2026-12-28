@@ -400,7 +400,8 @@ know is a fault.
 Where an option lives decides how it behaves (`options::Holder`): a setting is saved when chosen, a part
 the car keeps (`kept`) is fitted whenever the car is chosen and saved when it changes, any other part is
 the setup's. Cars may share a command-line flag: it goes to the driven car if it has one, otherwise to
-the first car that does. They may share a key in `car.json` too: a copied folder shares its saved choices
+the first car that does. It has one form for all: a player's car that gives it a value where a car before
+it has none, or none where that has one, is left out. They may share a key in `car.json` too: a copied folder shares its saved choices
 with the car it was copied from until its `saved` keys are changed.
 
 A copy says of itself what the car it was copied from says, so two things stay the game's own car's: the setups

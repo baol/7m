@@ -102,6 +102,46 @@ fn the_self_test_misses_a_car_that_is_left_out() {
     assert!(text.contains("wheelbas") && text.contains("missing or left out: bus"), "{text}");
 }
 
+/// A player's folder in which la Scheggia's `car.ron` and il Camoscio's model are wrong: the first
+/// car is out before the models are read, one from the middle of the list after.
+fn with_two_out(name: &str) -> Home {
+    let home = Home::new(name, "camoscio", "il Camoscio");
+    for (key, file) in [("scheggia", "car.ron"), ("camoscio", "camoscio.glb")] {
+        std::fs::create_dir_all(home.0.join("cars").join(key)).unwrap();
+        std::fs::write(home.0.join("cars").join(key).join(file), "no such thing").unwrap();
+    }
+    home
+}
+
+/// The other cars drive on when two are left out: a recording of the lot is driven again.
+#[test]
+fn a_run_goes_on_without_the_cars_left_out() {
+    let home = with_two_out("goes-on");
+    let drive = home.0.join("drive.csv");
+    let head = "t,raw_steer,raw_throttle,raw_brake,raw_handbrake,analog,steer,throttle,brake,clutch,gear";
+    std::fs::write(&drive, format!("{head}\n0,0,0,0,0,1,0,0,0,0,1\n3,0.1,0.6,0,0,1,0,0,0,0,1\n")).unwrap();
+    let out = home.run(&["--replay", drive.to_str().unwrap()]);
+    let text = said(&out);
+    assert!(out.status.success(), "{text}");
+    assert_eq!(text.matches("this car is left out").count(), 2, "{text}");
+    assert!(text.contains("camoscio.glb") && text.contains("aids on, 3.0 s"), "{text}");
+}
+
+/// And one of them is drawn, with its own options, among the parked cars
+/// (`CARS_OUT_PICTURE=out.png` keeps the picture).
+#[test]
+#[ignore = "draws: needs a graphics unit"]
+fn a_car_is_drawn_without_the_cars_left_out() {
+    let home = with_two_out("drawn");
+    let to = home.0.join("piera.png");
+    let out = home.run(&["--car", "piera", "--frames", "200", "--size", "800x450", "--screenshot", to.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(std::fs::metadata(&to).expect("the picture").len() > 10_000);
+    if let Ok(keep) = std::env::var("CARS_OUT_PICTURE") {
+        std::fs::copy(&to, keep).unwrap();
+    }
+}
+
 /// A model that is no model leaves its car out like a wrong `car.ron`; and with la Scheggia out,
 /// a recording that names no car is not taken for another car's.
 #[test]
