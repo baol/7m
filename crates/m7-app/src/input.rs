@@ -1762,6 +1762,7 @@ mod tests {
                 .params()
                 .engine
                 .id
+                .clone()
         };
         let mut w = world(sim_with(CarKind::Scheggia));
         assert_eq!(id(&w), "2.0");

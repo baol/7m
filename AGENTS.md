@@ -195,7 +195,7 @@ A car is data plus a view. Read `assets/cars/camoscio/car.ron` and `assets/cars/
      tests: their rows are not edited.
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
    follow `cars/camoscio.rs`, and `cars/peperina.rs` for a car with options.
-   - `cars/<name>.rs` builds its `CarDef`: names, its file's engines by name, contact outline
+   - `cars/<name>.rs` builds its `CarDef`: names, its file's engines and tyre sets by their keys, contact outline
      and underbody (the outline here, the underbody in its physics; la Scheggia's outline is
      `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the speedometer
      (the rev counter comes from the engine's own limits), the engine voice (pitched from

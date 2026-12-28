@@ -131,6 +131,7 @@ pub fn dirs() -> &'static Dirs {
 }
 
 /// The player's own folder of cars, `cars/<key>/car.ron` (`car_files`).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn cars_dir() -> PathBuf {
     dirs().data.join("cars")
 }

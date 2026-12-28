@@ -17,6 +17,7 @@ pub static DEF: CarDef = CarDef {
     key: "peperina",
     label: "la Peperina",
     engines: &[("1.6c", "1.6 cup / 130 bhp"), ("1.6f", "1.6 free intake / 168 bhp")],
+    tyres: &["slick", "road"],
     engine_hint: "\"1.6c\" (cup, 130 bhp) or \"1.6f\" (free intake, 168 bhp)",
     // (The outline follows the tyres fitted.)
     shape: |p| shape(fitted(p)),

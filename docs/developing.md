@@ -365,6 +365,10 @@ run with the file, the line and the fault:
 
     7m: assets/cars/piera/car.ron, line 300: front suspension: clamp_node "LX" is no node of the chassis
 
+The keys of the engines and tyre sets, and their order, are those the car's `CarDef` names. A file
+from the player's folder is also built once at the start, on each of its tyre sets. The line goes to
+the terminal; a game started from its icon closes without showing it.
+
 The fields are those of `car_file::CarFile` and the types in it; a field with a usual value may be
 left out. The order of nodes, members and masses is the order they are added up in, so moving
 one changes a car's last digits. Tests take a car with `CarFile::of_the_repository(key)`.

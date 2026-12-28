@@ -21,6 +21,7 @@ pub static DEF: CarDef = CarDef {
     key: "paciosa",
     label: "la Paciosa",
     engines: &[("2.3v6", "2.3 V6 / 108 PS")],
+    tyres: &["radial"],
     engine_hint: "\"2.3v6\", 2.3 V6 / 108 PS",
     shape: |_| shape(),
     // A long, low three-box car: the chase camera a little further back than the

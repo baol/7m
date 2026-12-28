@@ -13,6 +13,7 @@ pub static DEF: CarDef = CarDef {
     key: "camoscio",
     label: "il Camoscio",
     engines: &[("0.97", "965 cc / 48 CV")],
+    tyres: &["mud-and-snow", "road"],
     engine_hint: "\"0.97\", 965 cc / 48 CV",
     shape: |_| &SHAPE,
     // A taller car: the chase camera a little further back and higher. The driver sits on

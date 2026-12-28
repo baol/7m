@@ -15,6 +15,7 @@ pub static DEF: CarDef = CarDef {
     key: "piera",
     label: "la Piera",
     engines: &[("0.5", "499.5 cc twin / 18 CV")],
+    tyres: &["radial", "cross-ply"],
     engine_hint: "\"0.5\", 499.5 cc twin / 18 CV",
     shape: |_| &SHAPE,
     // A very small car: the chase camera closer and lower. The driver sits on the left,

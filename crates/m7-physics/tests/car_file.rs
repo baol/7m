@@ -40,6 +40,47 @@ fn a_wrong_file_is_told_where_and_why() {
     assert!(e.starts_with(&line_of("TransverseLeaf(")) && e.contains("AirSprings"), "{e}");
 }
 
+/// A node is named as its place wants it, one that would fail only when the car is built is told
+/// before; so are the mounts, the masses, and a figure that is none.
+#[test]
+fn what_would_fail_in_the_building_is_told_before() {
+    for (from, to, line, why) in [
+        ("At(\"EL_r\", 11.0", "At(\"EL\", 11.0", "At(\"EL_r\", 11.0", "is a pair, and one node is wanted: \"EL_r\" or \"EL_l\""),
+        ("clamp_node: \"LC\"", "clamp_node: \"LC_r\"", "clamp_node:", "is one side of a pair"),
+        ("clamp_node: \"LC\"", "clamp_node: \"TM\"", "clamp_node:", "is a node on the centreline"),
+        ("twist_nodes: (\"LC\"", "twist_nodes: (\"TF\"", "twist_nodes:", "is a node on the centreline"),
+        ("engine_mounts: [\"EM_r\", \"EM_l\", \"EC\", \"TX_r\", \"TX_l\"]", "engine_mounts: [\"EM_r\", \"EM_l\"]", "", "2 nodes, and it takes 3 to 8"),
+        ("engine_mounts: [\"EM_r\", \"EM_l\", \"EC\", \"TX_r\", \"TX_l\"]", "engine_mounts: [\"TF\", \"TF\", \"TM\"]", "", "on one line"),
+        ("wheelbase: 1.84", "wheelbase: inf", "wheelbase: 1.84", "finite"),
+        ("At(\"EL_r\", 11.0", "At(\"EL_r\", -11.0", "", "is -11 kg"),
+        ("(\"FT\", (1.38", "(\"FB\", (1.38", "(\"FT\", (1.38", "is there twice"),
+    ] {
+        let e = said(from, to);
+        assert!(e.contains(why), "{to}: {e}");
+        assert!(line.is_empty() || e.starts_with(&line_of(line)), "{to}: {e}");
+    }
+    let e = said("format: 1,", "format: 2, colour: \"red\",");
+    assert!(e.contains("reads format 1"), "{e}");
+}
+
+/// The fitted tyre set is known whatever a player has changed of the tyres' figures.
+#[test]
+fn the_fitted_tyres_are_known_by_their_name() {
+    for key in CARS {
+        let car = CarFile::of_the_repository(key);
+        for (i, set) in car.physics.tyres.iter().enumerate() {
+            let mut p = car.params();
+            car.fit_tyres(&mut p, i);
+            for t in [&mut p.tyre_front, &mut p.tyre_rear] {
+                t.carcass_kx *= 1.3;
+                t.k_radial *= 0.8;
+                t.radius *= 1.01;
+            }
+            assert_eq!(car.fitted_tyres(&p), i, "{key} on {}", set.key);
+        }
+    }
+}
+
 /// Every fault that can be told is told at once, not the first alone.
 #[test]
 fn every_fault_is_told_at_once() {

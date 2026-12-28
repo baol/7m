@@ -66,7 +66,7 @@ Every value that a driver would adjust is a tunable (setup drawer, control chann
 
 A small 1980s three-door hatchback with part-time four-wheel drive. Its file
 gives every figure with the kind of source it comes from beside it
- (owner's data sheet, factory engine chart, catalogue data, a secondary-source summary
+(owner's data sheet, factory engine chart, catalogue data, a secondary-source summary
 marked unverified, values derived from hardware dimensions, estimate); the app cannot
 select it yet. Where hardware dimensions are known, the rates are computed from them, not
 fitted: the front coil from wire, diameter and coils (G d⁴ / 8 D³ n, 20.1 kN/m), the rear
@@ -78,8 +78,8 @@ and the lower spring seat from the coil's free length.
 
 - Length 3.390 m, wheelbase 2.170 m, track 1.254 m front / 1.258 m rear, tyres 145 R13
   (radius 0.281 m), ground clearance about 180 mm (sump and differential housing).
-- Tyres: two sets, `TyreSet` in the module, chosen with `params_with_tyres`; `params()`
-  fits `FITTED_TYRES`, the period factory fitment, 145 R13 M+S (mud and snow, block
+- Tyres: two sets, `tyres` in the file; it comes with the first,
+  the period factory fitment, 145 R13 M+S (mud and snow, block
   tread). The alternative is a road-pattern 145/80 R13 radial of the period. No force
   data was found for either; the values are estimates, the curves built from an initial
   slope, a peak friction and the usual Magic Formula shape ranges, not by placing the
@@ -128,7 +128,7 @@ and the lower spring seat from the coil's free length.
 
 A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version).
 Its file gives every figure with the kind of source it comes from beside it
- (specification database or encyclopaedia, parts catalogue, sale listing,
+(specification database or encyclopaedia, parts catalogue, sale listing,
 later magazine review, enthusiasts' forum quoting a period road test, workshop figures
 relayed by a reviewer, derived, estimate, assumed); the app cannot select it yet. Few
 hardware dimensions were found, so most rates come from assumed hardware sized by a
@@ -178,10 +178,10 @@ figure.
   cylinder, pedal ratio 4.5 (assumed): 382 / 266 Nm per wheel at a 500 N pedal, 59 %
   front (ideal at 0.8 g: 58 %).
 - Tyres: built on their own basis, not scaled from another car's. Reference load 2650 N
-  (load index 62 assumed for a period 125-12). `TyreSet::Radial` (fitted): peak friction
+  (load index 62 assumed for a period 125-12). The radial (fitted): peak friction
   0.88 lateral / 0.92 longitudinal at the reference load, load sensitivity -0.10 (0.94
   at 900 N, 0.85 at 3500 N), cornering coefficient 0.17 per degree at 1.6 bar;
-  `TyreSet::CrossPly`: 0.80 / 0.85, 0.13 per degree, gentler fall-off, longer
+  the cross-ply: 0.80 / 0.85, 0.13 per degree, gentler fall-off, longer
   relaxation. With these stiffnesses the lateral peaks fall at about 11 (radial) and 16
   (cross-ply) degrees at the reference load, later than the 6-8 / about 9 degrees a
   reviewer estimated; the stiffness that would give those (0.22-0.28 per degree) is
@@ -190,8 +190,8 @@ figure.
   original); both sets are kept. Pressures 1.2 / 1.6 bar (workshop, relayed). Pressure
   sets the radial rate (proportional), the cornering stiffness (∝ (p / 1.6)^0.4 radial,
   ^0.5 cross-ply; assumed relation of the published order) and rolling resistance
-  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); `piera::params_with` takes
-  other pressures.
+  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); other pressures go by these
+  laws (`tyre::Inflation`).
 - Aero: Cd 0.46 (estimate: no measurement found for this car; the published 0.38 has
   none behind it; period small cars measured 0.45-0.48) × 1.44 m² (the front view's
   sections, 0.82 of width × height).
@@ -295,7 +295,7 @@ trim is only for the tests.
   moved with the diameter: estimates on a stated basis (the published laboratory data of
   small racing slicks, their levels moved to tarmac). Pressure acts as
   in la Piera's tyres (radial rate ∝ p on a 0.35 floor for the slick, cornering ∝
-  (p/p_ref)^n, rolling resistance ∝ p^-0.4); `params_with` takes other pressures.
+  (p/p_ref)^n, rolling resistance ∝ p^-0.4); the laws are in the file's `inflation`.
 - Twist-beam rear (`TwistBeam`, below): bushes 450 mm ahead of the wheel centres, the beam
   an inverted channel 100 × 70 × 4 mm (assumed) 150 mm behind them; its torsion rate from
   the section with half the welded ends' full warping restraint, 1.56 kNm/rad (the range

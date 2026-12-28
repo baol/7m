@@ -14,6 +14,7 @@ pub static DEF: CarDef = CarDef {
     key: "scheggia",
     label: "la Scheggia",
     engines: &[("2.0", "2.0 l / 180 bhp"), ("1.6", "1.6 l / 135 bhp")],
+    tyres: &["road-track"],
     engine_hint: "\"2.0\" (2.0 l / 180 bhp) or \"1.6\" (1.6 l / 135 bhp)",
     shape: |_| &crate::contact::SCHEGGIA_SHAPE,
     // Driver's eyes in the right-hand seat, inside the helmet.

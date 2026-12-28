@@ -162,7 +162,7 @@ flowchart TB
 
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
-| `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 11 500 lines |
+| `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 11 000 lines |
 | `m7-cells` | library | `miniz_oxide` | about 1 900 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |

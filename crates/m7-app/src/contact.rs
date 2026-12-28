@@ -1473,7 +1473,6 @@ mod tests {
     use super::*;
     use crate::layout::ObstacleGrid;
     use crate::layout::UNBOUNDED;
-    use m7_physics::CarParams;
 
     fn car_at_origin() -> Car {
         let mut car = Car::new(crate::cars::CarKind::Scheggia.params());

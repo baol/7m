@@ -95,6 +95,8 @@ pub struct CarDef {
     /// Its file's engines (`car_files`) as the player sees them: (code, label). The first is
     /// its default; a car with one engine has no engine swap.
     pub engines: &'static [(&'static str, &'static str)],
+    /// The keys of its file's tyre sets, in the file's order.
+    pub tyres: &'static [&'static str],
     /// Its engines as named in the message for an unknown code (`CarKind::engine`).
     pub engine_hint: &'static str,
     /// The contact outline (`contact`) for the parameters fitted.

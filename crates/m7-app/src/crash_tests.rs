@@ -6,7 +6,7 @@ use crate::controls::shaping::RawInput;
 use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Composite};
+use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
 /// Standard g [m/s^2].

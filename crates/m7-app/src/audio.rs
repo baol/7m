@@ -1543,7 +1543,7 @@ mod tests {
     #[test]
     fn firing_order_from_the_engine() {
         use crate::cars::CarKind;
-        let order = |k: CarKind| firing_order(k.params().engine.firing_deg);
+        let order = |k: CarKind| firing_order(&k.params().engine.firing_deg);
         assert_eq!(order(CarKind::Scheggia), 2.0);
         assert_eq!(order(CarKind::Camoscio), 2.0);
         assert_eq!(order(CarKind::Piera), 1.0);

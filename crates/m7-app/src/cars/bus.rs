@@ -21,6 +21,7 @@ pub static DEF: CarDef = CarDef {
     key: "bus",
     label: "il Bus",
     engines: &[("1.5", "1.5 flat four / 44 PS")],
+    tyres: &["cross-ply"],
     engine_hint: "\"1.5\", 1.5 flat four / 44 PS",
     shape: |_| shape(),
     // A tall box, 1.94 m to the roof: the chase camera further back and higher than the

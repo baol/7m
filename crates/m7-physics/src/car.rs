@@ -2704,6 +2704,7 @@ impl Car {
     pub fn needs_rebuild(&self, p: &CarParams) -> bool {
         let mut probe = p.clone();
         let old = &self.model.p;
+        probe.tyres = old.tyres.clone();
         probe.tyre_front = old.tyre_front.clone();
         probe.tyre_rear = old.tyre_rear.clone();
         probe.front_arb = old.front_arb;
@@ -2734,10 +2735,7 @@ impl Car {
     /// speeds, gear and clutch latch, time; suspension, carcass and modal states are kept as
     /// deviations from the new rest state. On error the car is left unchanged.
     pub fn apply_params(&mut self, p: CarParams) -> Result<(), String> {
-        // (As whole words: a field may be called `inflation`.)
-        let mut dbg = format!("{p:?}");
-        dbg.make_ascii_lowercase();
-        if dbg.split(|c: char| !c.is_alphanumeric()).any(|w| w == "nan" || w == "inf") {
+        if crate::car_file::has_non_finite(&format!("{p:?}")) {
             return Err("parameters contain a non-finite number".into());
         }
         if p.max_step <= 0.0 || p.gravity <= 0.0 {

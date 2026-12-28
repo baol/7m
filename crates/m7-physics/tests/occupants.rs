@@ -159,7 +159,7 @@ fn default_occupants_give_the_existing_parameters() {
         assert!(p.body.frame.aboard.is_empty(), "{}", c.name);
         // On every tyre set too: only the tyres and their rims are others.
         for t in &c.file.physics.tyres {
-            let on = CarParams { tyre_front: t.front.clone(), tyre_rear: t.rear.clone(), rim: t.rim.clone(), ..p.clone() };
+            let on = CarParams { tyres: t.key.clone(), tyre_front: t.front.clone(), tyre_rear: t.rear.clone(), rim: t.rim.clone(), ..p.clone() };
             assert_same(&c.file.params_on(&t.key).unwrap(), &on, c.name);
         }
         let seat = if c.name == "la Scheggia" { Seat::Right } else { Seat::Left };

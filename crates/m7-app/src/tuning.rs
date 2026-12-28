@@ -1103,6 +1103,26 @@ mod tests {
         assert_eq!(p.tyre_rear.ky1, piera.tyre_rear.ky1);
     }
 
+    /// Whatever a player moves, a car stays on the tyres it is on: every tunable of every car with a
+    /// choice of tyres, on every set.
+    #[test]
+    fn no_tunable_changes_which_tyres_are_on() {
+        use crate::cars::CarKind;
+        for kind in CarKind::ALL {
+            for on in tyre_choices(kind) {
+                let mut p = kind.params();
+                fit_tyres(&mut p, on);
+                for (_, t) in for_car(kind, &p.clone()) {
+                    for x in [t.min, t.max] {
+                        let mut q = p.clone();
+                        (t.set)(&mut q, x);
+                        assert_eq!(tyres_of(kind, &q), Some(on), "{kind:?} on {}: {} at {x}", on.key(), t.name);
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn set_get_round_trip() {
         for t in registry() {

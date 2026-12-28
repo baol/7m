@@ -16,6 +16,7 @@ use crate::frame::{FrameDef, FrameParams, TubeKind};
 use crate::occupants::{node_on, seat_passenger, NoPassengerSeat, Occupants, Seat};
 use crate::params::{Aero, Axle, Body, BodyContact, CarParams, CoilOver, Rim, Steering, Suspension};
 use crate::tyre::TyreParams;
+use nalgebra::Vector3;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -207,12 +208,18 @@ impl std::error::Error for CarFileError {}
 impl CarFile {
     /// The car of a file's text; `file` is its name in what is said of it.
     pub fn read(file: &str, text: &str) -> Result<CarFile, CarFileError> {
+        // (The format before the rest: a file of another one has other fields.)
+        if let Ok(Head { format }) = notation().from_str(text) {
+            if format != FORMAT {
+                return Err(CarFileError(format!("{file}: format {format}, and this build reads format {FORMAT}")));
+            }
+        }
+        if let Some(n) = text.lines().position(|l| has_non_finite(l.split("//").next().unwrap_or(l))) {
+            return Err(CarFileError(format!("{file}, line {}: a figure is a finite number", n + 1)));
+        }
         let car: CarFile = notation()
             .from_str(text)
             .map_err(|e| CarFileError(format!("{file}, line {}: {}", e.span.start.line, e.code)))?;
-        if car.format != FORMAT {
-            return Err(CarFileError(format!("{file}: format {}, and this build reads format {FORMAT}", car.format)));
-        }
         let faults = car.faults();
         if faults.is_empty() {
             return Ok(car);
@@ -220,9 +227,7 @@ impl CarFile {
         let lines: Vec<String> = faults
             .into_iter()
             .map(|f| {
-                let quoted = f.word.as_ref().map(|w| format!("\"{w}\""));
-                let line = quoted.and_then(|q| text.lines().position(|l| l.split("//").next().unwrap_or(l).contains(&q)));
-                match line {
+                match f.line(text) {
                     Some(n) => format!("{file}, line {}: {}", n + 1, f.what),
                     None => format!("{file}: {}", f.what),
                 }
@@ -237,6 +242,33 @@ impl CarFile {
         let file = path.display().to_string();
         let text = std::fs::read_to_string(&path).map_err(|e| CarFileError(format!("{file}: {e}")))?;
         CarFile::read(&file, &text)
+    }
+
+    /// Whether the car can be built and stands still on its wheels, on each of its tyre sets: what
+    /// is wrong with a file and only the building tells. About a tenth of a second a set.
+    pub fn try_building(&self, file: &str) -> Result<(), CarFileError> {
+        // (A failed build says so by a panic, whose own message would only repeat it.)
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let built: Vec<_> = self.physics.tyres.iter().map(|t| (t, self.stands_on(t))).collect();
+        std::panic::set_hook(hook);
+        for (t, r) in built {
+            r.map_err(|why| CarFileError(format!("{file}: the car cannot be built on tyres \"{}\": {why}", t.key)))?;
+        }
+        Ok(())
+    }
+
+    fn stands_on(&self, tyres: &TyreSet) -> Result<(), String> {
+        let p = self.build(tyres, self.default_occupants());
+        let car = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::Car::new(p))).map_err(|e| {
+            let said = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+            said.unwrap_or_else(|| "no reason given".into())
+        })?;
+        let still = car.velocity().norm() < 1e-2 && car.angular_velocity().norm() < 1e-2;
+        if !(still && car.state().iter().all(|v| v.is_finite())) {
+            return Err("it does not come to rest".into());
+        }
+        Ok(())
     }
 
     /// The car of this key among the repository's (`assets/cars`): for tests, examples and
@@ -278,11 +310,9 @@ impl CarFile {
         self.physics.tyres.iter().find(|t| t.key == key)
     }
 
-    /// Which of the car's tyre sets is fitted: the one with this carcass (nothing a player
-    /// sets changes it); the first if none is.
+    /// Which of the car's tyre sets is fitted; the first if none of them is.
     pub fn fitted_tyres(&self, p: &CarParams) -> usize {
-        let has = |t: &TyreSet| (p.tyre_front.carcass_kx - t.front.carcass_kx).abs() < 1e-6 * t.front.carcass_kx;
-        self.physics.tyres.iter().position(has).unwrap_or(0)
+        self.physics.tyres.iter().position(|t| t.key == p.tyres).unwrap_or(0)
     }
 
     /// Fit tyre set `i` on both axles, every tyre setting at the set's own values: at the
@@ -297,8 +327,11 @@ impl CarFile {
         } else if self.fitted_tyres(p) != i {
             p.tyre_front = set.front.clone();
             p.tyre_rear = set.rear.clone();
-            p.rim = set.rim.clone();
+        } else {
+            return;
         }
+        p.rim = set.rim.clone();
+        p.tyres = set.key.clone();
     }
 
     fn build(&self, tyres: &TyreSet, occupants: Occupants) -> CarParams {
@@ -331,6 +364,7 @@ impl CarFile {
             rear_coilover: p.rear.springs.clone(),
             front_arb: p.front.anti_roll_bar,
             rear_arb: p.rear.anti_roll_bar,
+            tyres: tyres.key.clone(),
             tyre_front: tyres.front.clone(),
             tyre_rear: tyres.rear.clone(),
             rim: tyres.rim.clone(),
@@ -349,120 +383,244 @@ impl CarFile {
     /// What is wrong with the car, as far as it can be told without building it.
     fn faults(&self) -> Vec<Fault> {
         let p = &self.physics;
-        let mut bad = Vec::new();
-        let mut say = |word: Option<&str>, what: String| bad.push(Fault { word: word.map(String::from), what });
+        let mut bad = Faults(Vec::new());
         if p.engines.is_empty() {
-            say(None, "engines: a car needs one".into());
+            bad.say(None, "engines: a car needs one".into());
         }
         if p.tyres.is_empty() {
-            say(None, "tyres: a car needs a set".into());
+            bad.say(None, "tyres: a car needs a set".into());
         }
         for (what, v) in [("wheelbase", p.wheelbase), ("track_front", p.track_front), ("track_rear", p.track_rear)] {
             if !(v > 0.0 && v.is_finite()) {
-                say(None, format!("{what}: {v} is no length"));
+                bad.say(None, format!("{what}: {v} is no length"));
             }
         }
         for (i, e) in p.engines.iter().enumerate() {
             if p.engines[..i].iter().any(|o| o.id == e.id) {
-                say(Some(&e.id), format!("engines: \"{}\" is there twice", e.id));
+                bad.say_at(&e.id, At::Second, format!("engines: \"{}\" is there twice", e.id));
             }
             if e.wot.len() < 2 || e.wot.windows(2).any(|w| w[1].0.partial_cmp(&w[0].0) != Some(std::cmp::Ordering::Greater)) {
-                say(Some(&e.id), format!("engine \"{}\": wot needs two points or more, by rising rpm", e.id));
+                bad.say(Some(&e.id), format!("engine \"{}\": wot needs two points or more, by rising rpm", e.id));
             }
         }
         for (i, t) in p.tyres.iter().enumerate() {
             if p.tyres[..i].iter().any(|o| o.key == t.key) {
-                say(Some(&t.key), format!("tyres: \"{}\" is there twice", t.key));
+                bad.say_at(&t.key, At::Second, format!("tyres: \"{}\" is there twice", t.key));
             }
             if ![&t.front, &t.rear].iter().all(|t| t.radius > 0.0 && t.k_radial > 0.0) {
-                say(Some(&t.key), format!("tyres \"{}\": radius and k_radial are above 0", t.key));
+                bad.say(Some(&t.key), format!("tyres \"{}\": radius and k_radial are above 0", t.key));
             }
         }
         if p.gearbox.ratios.is_empty() {
-            say(None, "gearbox: ratios: a car needs a gear".into());
+            bad.say(None, "gearbox: ratios: a car needs a gear".into());
         }
         if p.gearbox.direct_gear.is_some_and(|g| g < 1 || g as usize > p.gearbox.ratios.len()) {
-            say(None, "gearbox: direct_gear is none of its gears".into());
+            bad.say(None, "gearbox: direct_gear is none of its gears".into());
         }
         let c = &p.chassis;
         if !c.seats.contains(&c.driver.seat) {
-            say(None, "chassis: the driver's seat is none of its seats".into());
+            bad.say(None, "chassis: the driver's seat is none of its seats".into());
         }
         if c.masses.iter().filter(|m| matches!(m, Mass::Driver)).count() != 1 {
-            say(None, "chassis: masses: Driver stands once among them".into());
+            bad.say(None, "chassis: masses: Driver stands once among them".into());
         }
         if c.contact.points.len() + c.contact.skin.len() > MAX_CONTACT_PAIRS {
-            say(None, format!("chassis: contact: more than {MAX_CONTACT_PAIRS} points and skin points together"));
+            bad.say(None, format!("chassis: contact: more than {MAX_CONTACT_PAIRS} points and skin points together"));
         }
         for (i, (name, (_, _, z))) in c.nodes.iter().enumerate() {
             if c.nodes[..i].iter().any(|o| o.0 == *name) {
-                say(Some(name), format!("chassis: node \"{name}\" is there twice"));
+                bad.say_at(&name, At::Second, format!("chassis: node \"{name}\" is there twice"));
             }
             if *z < 0.0 {
-                say(Some(name), format!("chassis: node \"{name}\" is on the left: nodes are given for the right (z above 0)"));
+                bad.say(Some(name), format!("chassis: node \"{name}\" is on the left: nodes are given for the right (z above 0)"));
             }
-        }
-        for (place, name) in self.node_names() {
-            if !c.has(name) {
-                say(Some(name), format!("{place} \"{name}\" is no node of the chassis"));
+            if name.ends_with("_r") || name.ends_with("_l") {
+                bad.say(Some(name), format!("chassis: node \"{name}\": _r and _l are the two sides of a pair, no end of a name"));
             }
-        }
-        bad
-    }
-
-    /// Every node named somewhere, and where.
-    fn node_names<'a>(&'a self) -> Vec<(String, &'a str)> {
-        let p = &self.physics;
-        let c = &p.chassis;
-        let mut all: Vec<(String, &'a str)> = Vec::new();
-        let mut add = |place: &str, names: Vec<&'a str>| all.extend(names.into_iter().map(|n| (place.to_string(), n)));
-        for m in &c.members {
-            let (Member::Pair(a, b, _) | Member::Cross(a, b, _)) = m;
-            add("chassis: members:", vec![a, b]);
-        }
-        for q in &c.panels {
-            add("chassis: panels:", q.iter().map(String::as_str).collect());
         }
         for m in &c.masses {
-            if let Mass::Both(n, ..) | Mass::At(n, ..) | Mass::WithDriver(n, ..) = m {
-                add("chassis: masses:", vec![n]);
+            if let Mass::Both(n, kg, label) | Mass::At(n, kg, label) | Mass::WithDriver(n, kg, label) = m {
+                if *kg < 0.0 {
+                    bad.say(Some(label), format!("chassis: masses: \"{label}\" at \"{n}\" is {kg} kg"));
+                }
+            }
+        }
+        for (what, axle) in [("drive: driven_axle", p.drive.driven_axle), ("brakes: handbrake_axle", p.brakes.handbrake_axle)] {
+            if axle > 1 {
+                bad.say(None, format!("{what}: {axle}, and it is 0 (front) or 1 (rear)"));
+            }
+        }
+        if let Some(t) = &p.drive.transfer {
+            if !(t.ratio > 0.0 && t.final_drive > 0.0 && t.shaft_inertia >= 0.0) {
+                bad.say(None, "drive: transfer: ratio and final_drive are above 0, shaft_inertia is not below".into());
+            }
+        }
+        for (place, on) in self.mounts() {
+            if !(3..=8).contains(&on.len()) {
+                bad.say(on.first().map(String::as_str), format!("{place}: {} nodes, and it takes 3 to 8", on.len()));
+            } else if let Some(at) = on.iter().map(|n| c.place(n)).collect::<Option<Vec<_>>>() {
+                let from = at[0];
+                let spread = |a: &Vector3<f64>, b: &Vector3<f64>| (a - from).cross(&(b - from)).norm();
+                if !at.iter().any(|a| at.iter().any(|b| spread(a, b) > 1e-6)) {
+                    bad.say(on.first().map(String::as_str), format!("{place}: its nodes are on one line"));
+                }
+            }
+        }
+        for (place, name, form) in self.node_names() {
+            if let Some(why) = c.misnamed(name, form) {
+                // (The line that has it as the place writes it: `At("NAME"`, `clamp_node: "NAME"`.)
+                let field = place.rsplit(' ').next().unwrap_or("").trim_end_matches(':');
+                let beside = if matches!(field, "masses" | "driver") { format!("At(\"{name}\"") } else { format!("{field}:") };
+                bad.say_at(name, At::Beside(beside), format!("{place} \"{name}\" {why}"));
+            }
+        }
+        bad.0
+    }
+
+    /// What is bolted to the body by several nodes, and those.
+    fn mounts(&self) -> Vec<(&'static str, &[String])> {
+        let d = &self.physics.drive;
+        let mut all = vec![("drive: engine_mounts", &d.engine_mounts[..])];
+        for (place, f) in [("drive: mount", Some(&d.drive)), ("drive: transfer: mount", d.transfer.as_ref().map(|t| &t.drive))] {
+            if let Some(DiffMount::Body(on)) = f.map(|f| &f.mount) {
+                all.push((place, on));
+            }
+        }
+        all
+    }
+
+    /// Every node named somewhere, where, and in which form.
+    fn node_names<'a>(&'a self) -> Vec<(String, &'a str, Named)> {
+        let p = &self.physics;
+        let c = &p.chassis;
+        let mut all: Vec<(String, &'a str, Named)> = Vec::new();
+        let mut add = |place: &str, form: Named, names: Vec<&'a str>| all.extend(names.into_iter().map(|n| (place.to_string(), n, form)));
+        for m in &c.members {
+            let (Member::Pair(a, b, _) | Member::Cross(a, b, _)) = m;
+            add("chassis: members:", Named::PairOrCentre, vec![a, b]);
+        }
+        for q in &c.panels {
+            add("chassis: panels:", Named::PairOrCentre, q.iter().map(String::as_str).collect());
+        }
+        for m in &c.masses {
+            match m {
+                Mass::Both(n, ..) => add("chassis: masses:", Named::PairOrCentre, vec![n]),
+                Mass::At(n, ..) | Mass::WithDriver(n, ..) => add("chassis: masses:", Named::One, vec![n]),
+                Mass::Driver => {}
             }
         }
         for l in &c.driver.on {
-            let (Load::Both(n, _) | Load::At(n, _)) = l;
-            add("chassis: driver:", vec![n]);
+            match l {
+                Load::Both(n, _) => add("chassis: driver:", Named::PairOrCentre, vec![n]),
+                Load::At(n, _) => add("chassis: driver:", Named::One, vec![n]),
+            }
         }
-        add("chassis: twist_nodes:", c.twist_nodes.iter().map(String::as_str).collect());
+        add("chassis: twist_nodes:", Named::Pair, c.twist_nodes.iter().map(String::as_str).collect());
         if let Some((a, b)) = &c.torsion_nodes {
-            add("chassis: torsion_nodes:", vec![a, &b[0], &b[1]]);
+            add("chassis: torsion_nodes:", Named::Pair, vec![a, &b[0], &b[1]]);
         }
-        add("chassis: contact:", c.contact.points.iter().map(|q| q.0.as_str()).chain(c.contact.skin.iter().map(|q| q.0.as_str())).collect());
+        add("chassis: contact:", Named::Pair, c.contact.points.iter().map(|q| q.0.as_str()).chain(c.contact.skin.iter().map(|q| q.0.as_str())).collect());
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
             for (field, n) in axle.suspension.node_names() {
-                add(&format!("{end} suspension: {field}"), vec![n]);
+                add(&format!("{end} suspension: {field}"), if field == "windup_node" { Named::One } else { Named::Pair }, vec![n]);
             }
         }
-        add("drive: engine_mounts:", p.drive.engine_mounts.iter().map(String::as_str).collect());
-        for d in std::iter::once(&p.drive.drive).chain(p.drive.transfer.as_ref().map(|t| &t.drive)) {
-            if let DiffMount::Body(on) = &d.mount {
-                add("drive: mount:", on.iter().map(String::as_str).collect());
-            }
+        for (place, on) in self.mounts() {
+            add(&format!("{place}:"), Named::One, on.iter().map(String::as_str).collect());
         }
         all
     }
 }
 
+/// The format alone, whatever else is in the file.
+#[derive(Deserialize)]
+struct Head {
+    format: u32,
+}
+
+/// Whether a text of figures (a line of RON, what `Debug` writes) holds one that is no finite
+/// number, outside its quoted words.
+pub(crate) fn has_non_finite(text: &str) -> bool {
+    let figures = text.split('"').step_by(2);
+    figures.flat_map(|t| t.split(|c: char| !(c.is_alphanumeric() || c == '_'))).any(|w| w.eq_ignore_ascii_case("nan") || w.eq_ignore_ascii_case("inf"))
+}
+
 struct Fault {
     /// A word of the file, by which its line is found.
     word: Option<String>,
+    at: At,
     what: String,
 }
 
+struct Faults(Vec<Fault>);
+
+impl Faults {
+    fn say(&mut self, word: Option<&str>, what: String) {
+        self.0.push(Fault { word: word.map(String::from), at: At::First, what });
+    }
+
+    fn say_at(&mut self, word: &str, at: At, what: String) {
+        self.0.push(Fault { word: Some(word.into()), at, what });
+    }
+}
+
+/// Which of the lines with a fault's word is meant.
+enum At {
+    First,
+    Second,
+    /// The first that has this too, else the first.
+    Beside(String),
+}
+
+impl Fault {
+    /// Its line in the file's text, from 0.
+    fn line(&self, text: &str) -> Option<usize> {
+        let word = format!("\"{}\"", self.word.as_ref()?);
+        let with: Vec<(usize, &str)> = text.lines().map(|l| l.split("//").next().unwrap_or(l)).enumerate().filter(|(_, l)| l.contains(&word)).collect();
+        let chosen = match &self.at {
+            At::First => None,
+            At::Second => with.get(1),
+            At::Beside(field) => with.iter().find(|(_, l)| l.contains(field.as_str())),
+        };
+        chosen.or(with.first()).map(|(n, _)| *n)
+    }
+}
+
+/// How a node is named where it is used.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Named {
+    /// One node, by its full name: `NAME_r`, `NAME_l`, or a centre node's `NAME`.
+    One,
+    /// A pair, without its side.
+    Pair,
+    /// A pair without its side, or a centre node.
+    PairOrCentre,
+}
+
 impl Chassis {
-    /// Whether a name, with its side or without, is a node's.
-    fn has(&self, name: &str) -> bool {
+    /// What is wrong with a node's name where it is wanted in this form.
+    fn misnamed(&self, name: &str, form: Named) -> Option<String> {
+        let z = |name: &str| self.nodes.iter().find(|(n, _)| n == name).map(|(_, (_, _, z))| *z);
         let base = name.strip_suffix("_r").or_else(|| name.strip_suffix("_l"));
-        self.nodes.iter().any(|(n, (_, _, z))| n == name || (*z != 0.0 && Some(n.as_str()) == base))
+        let sided = base.is_some_and(|b| z(b).is_some_and(|z| z != 0.0));
+        match (z(name), form) {
+            (None, Named::One) if sided => None,
+            (None, _) if sided => Some("is one side of a pair, named here without its side".into()),
+            (None, _) => Some("is no node of the chassis".into()),
+            (Some(0.0), Named::Pair) => Some("is a node on the centreline, and a pair is wanted".into()),
+            (Some(z), Named::One) if z != 0.0 => Some(format!("is a pair, and one node is wanted: \"{name}_r\" or \"{name}_l\"")),
+            _ => None,
+        }
+    }
+
+    /// Where a node is, by its full name.
+    fn place(&self, name: &str) -> Option<Vector3<f64>> {
+        let (base, side) = match (name.strip_suffix("_r"), name.strip_suffix("_l")) {
+            (Some(b), _) => (b, 1.0),
+            (_, Some(b)) => (b, -1.0),
+            _ => (name, 1.0),
+        };
+        self.nodes.iter().find(|(n, _)| n == base).map(|(_, (x, y, z))| Vector3::new(*x, *y, side * z))
     }
 
     /// The frame with these occupants in it.

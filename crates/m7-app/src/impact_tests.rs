@@ -12,7 +12,7 @@ use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
-use m7_physics::{Car, CarParams, Composite};
+use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
 const G: f64 = 9.80665;

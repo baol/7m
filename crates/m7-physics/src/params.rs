@@ -219,6 +219,9 @@ pub struct CarParams {
     /// (used on axles whose suspension kind has a bar).
     pub front_arb: f64,
     pub rear_arb: f64,
+    /// The key of the tyre set fitted (`car_file::TyreSet`): what is on, whatever a player has
+    /// changed of its figures.
+    pub tyres: String,
     pub tyre_front: TyreParams,
     pub tyre_rear: TyreParams,
     pub rim: Rim,
