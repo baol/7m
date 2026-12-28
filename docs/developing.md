@@ -472,7 +472,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
-| `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
+| `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus\|gipippa` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
 | `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the boxes, flags and course stand where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
@@ -1040,13 +1040,14 @@ Car conventions:
 | `body` | all | everything opaque fixed to the shell but the attachments below; parked kinds: the rigid axle too |
 | `glass` | all | the windows, and only they. A lamp's lens or a mirror's glass belongs to `body` or the mirror's node, with its own material: of a closed pane in `glass` the game leaves out the inner face (below, "One file for the driven car and the parked one"), and would do so with a lens too |
 | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | all | the wheels, origin at the wheel's centre, axle along the node's X |
-| `axle_rear` | driven, rigid rear axle | origin midway between the rear wheels' centres |
+| `axle_front`, `axle_rear` | driven, a rigid axle there | origin midway between its wheels' centres |
 | `wing_fl`, `wing_fr` | la Scheggia | the front wings that turn with the wheels, origin at the wheel's centre |
 | `wing_rl`, `wing_rr` | la Scheggia | the rear wings, which stand still on the body, in the body's frame |
 | `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
 | `steering_wheel` | driven; read on every car, needed on all but la Scheggia | origin at the hub, the column along the node's Z |
 | `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver; its scale in `m7_dial_values` and `m7_dial_deg` |
 | `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` |
+| `transfer_lever` | driven, a car with a 4x4 lever that moves | origin at its pivot; its places in `m7_gate_deg` |
 | `shift_lamp_1` ... `shift_lamp_5` | la Peperina | the lit shift lamps, first to last; each says how far under the limiter it lights (`m7_lit_below_limiter`) |
 | `roof_fabric`, `roof_lining` | la Piera | the closed cloth roof, and its underside as seen half way |
 | `cabin_closed`, `cabin_open`, each with `_trim` | la Piera | the cabin under a closed roof and under an open one (the two are needed, their `_trim` is not) |
@@ -1064,7 +1065,7 @@ Car conventions:
 | `seat_driver`, `seat_passenger`, ... (`seat_` and a word) | driven; `seat_driver` in every car's file, the others where the file has them | a marker: where a [figure](#figures) sits, its hip point, turned as its trunk leans |
 | `foot_l`, `foot_r`; for another seat `foot_l_passenger`, ... | the same | a marker: where that figure's soles rest |
 | `hand_l`, `hand_r`; for another seat `hand_l_passenger`, ... | the same | a marker: where its hands hold, with the wheel straight. The driver's hang on `steering_wheel` |
-| `rod_shaft`, ... (`rod_` and a word) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
+| `rod_shaft`, ... (`rod_` and a word) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft, la Gipippa's four leaf springs and two shafts | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
 
 A name that comes again takes `_2`, `_3` (`cabin_2`: the second glossy part of the bus's cabin).
 
@@ -1150,12 +1151,12 @@ file with the daylight in its colours would have it twice.
 | `m7_contact` | a node with faces, not a wheel | what the node is to the [contact outline](#the-contact-outline): `"body"`, `"corner"` or `"none"` |
 | `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the lit shift lamps) |
 | `m7_lit_below_limiter` | a `shift_lamp_` node | how far below the engine's limiter the lamp lights [rpm], 0 to 2800: with 400 it lights at 6800 rpm on an engine limited to 7200, at 7100 on one limited to 7500 |
-| `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. |
+| `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. On `transfer_lever`: two for each place of the 4x4 lever, two-wheel drive, four-wheel drive and, where there is one, the low range. |
 | `m7_dial_values` | a needle | the values at the two ends of its scale, the first 0, in km/h or rpm: `[0, 160]` |
 | `m7_dial_deg` | a needle | where the needle points there, in degrees clockwise from straight up as the driver sees it: `[-135, 135]` |
 | `m7_unshadowed` | a cabin (`cabin...`) | true: the cabin, with all that moves or sits in it, is lit as if the roof cast no shadow into it. One cabin node says it for all |
 | `m7_see_through` | the material `glass` | the glass' opacity in the see-through body modes. Without it, 0.15/0.62 of its own (`model_extras::FAINTER`) |
-| `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_rear` |
+| `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_front` or `axle_rear` |
 | `m7_tied_at` | a `rod_` node | the rod's end in that node's own frame, in the file's axes [m] |
 | `m7_radius` | a `rod_` node | the rod's radius [m] |
 | `m7_springs_hidden` | the root of a driven car | the wheels whose springs the game draws no rod for, a space between them: `wheel_fl wheel_fr` (la Paciosa's front struts, inside the wings) |
@@ -1378,7 +1379,7 @@ then the whole car's, mirrors and all.
 `DIR/cars/CAR.glb` of the same folder, named as `--car` names it (`paciosa.glb`,
 `piera.glb`), is what that car is drawn from when it is driven: from the start, after a
 change of car, and after a change of its paint or tyres. A car without a file there is
-drawn from the game's own. All six cars can come from a file. The code is `crates/m7-app/src/model_car.rs`.
+drawn from the game's own. All seven cars can come from a file. The code is `crates/m7-app/src/model_car.rs`.
 
 To try an edit made in Blender:
 
@@ -1404,7 +1405,7 @@ How the game knows what is what:
 | which part is the steering wheel, a wheel, the lever, a needle | the node's name |
 | what it turns about | the node: its origin is the pivot (the hub, the lever's foot, the dial's middle), and its turn gives the axis. The column is the steering wheel node's own Z, a needle turns about its own Z. Moving or turning the node in Blender moves the pivot or tilts the axis |
 | how it moves | code turns it, by what its node says. A needle goes along its scale (`m7_dial_values`, `m7_dial_deg`; `car_view::DialScale`), and the HUD's dials go to the same top. The lever leans by its gate (`m7_gate_deg`). The steering wheel turns by the car's own steering gear (`CarDef::wheel_turn`), on every car whose file has the node, and each shift lamp lights as far below the engine's limiter as it says (`m7_lit_below_limiter`), whichever engine is fitted. The steering angle, the speeds and the gear are the physics' |
-| a part the car does not have in the game's file | needles, a steering wheel, a lever and rods may be added to any car (rods to one with an `axle_rear`). A node of any other name needs code first |
+| a part the car does not have in the game's file | needles, a steering wheel, a lever and rods may be added to any car (rods to one with the axle they are tied to). A node of any other name needs code first |
 | where the car sits on the chassis | the file: its `m7_chassis_origin` goes on the physics' chassis origin (`model_car::places`), and the model with it |
 | what the car touches walls, poles, rails, parked cars and cones with | the file: its body, its wheels and the marks on its nodes ([the contact outline](#the-contact-outline)) |
 | whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a wrong `m7_chassis_origin`, a model moved from under it, or four wheels moved alike, is found. A parked kind stands by the file's own frame, so there the middle of the wheels must also be where the kind's is (`VehicleSpec`). (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
@@ -1446,7 +1447,7 @@ to the same figure, and hers to 9,000 (`model_files`). Besides:
 | a lever with a gate: `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1 | `node "gear_lever" has no `m7_gate_deg`: give the node ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
 | a needle with a scale: two values, the first 0 (the HUD's dials start there) and the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there`; `... starts at 20: a dial is to start at 0, as the HUD's dial of the same car does` |
 | a shift lamp with its place under the limiter, 0 to 2800 rpm (an assumption, to find a lamp that says the engine speed itself) | `node "shift_lamp_2": `m7_lit_below_limiter` is to be the lamp's distance below the limiter in rpm; it is not there`; `... is to be from 0 to 2800 rpm; it is 6050` |
-| a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_rear); it is "axle"` |
+| a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_front, axle_rear); it is "axle"` |
 | glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
 | the wheels of `m7_springs_hidden` | `the root's `m7_springs_hidden` is to name wheels, a space between them (wheel_fl, wheel_fr, wheel_rl, wheel_rr); it is "front"` |
 | a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |

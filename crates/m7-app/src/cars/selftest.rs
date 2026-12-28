@@ -189,8 +189,9 @@ impl Run<'_> {
                     self.fail("launch", "the 4x4 lever did not engage".into());
                 }
                 let (v4, g4, x4, ..) = self.full_throttle("launch 4x4");
+                let drive = ["front", "rear"][self.sim.cars[0].car.params().drive.driven_axle];
                 println!(
-                    "  {label} launch: 3 s full throttle -> {:.1} km/h in gear {g2} (front drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
+                    "  {label} launch: 3 s full throttle -> {:.1} km/h in gear {g2} ({drive} drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
                     v2 * 3.6,
                     v4 * 3.6
                 );

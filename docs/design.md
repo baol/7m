@@ -662,6 +662,34 @@ units' reaction reaches the flexing frame as a force at the pivot node without i
 (front and rear); the flexing body's energy drift is printed only, as for the other cars
 (it gains up to 64 J now, 542 J with the soft front springs).
 
+## Vehicle data (la Gipippa: `assets/cars/gipippa/car.ron`)
+
+An open 4x4 of the early 1980s, an original design inspired by the open utility cars of its period: a ladder frame, a live axle
+on leaf springs at each end, an in-line six ahead, five gears, rear drive with a transfer case and a low range. The file is
+the car with a 75 kg driver, every figure with the kind of its source beside it; the whole table is in
+[her design note](superpowers/specs/2026-12-28-gipippa-design.md).
+
+- Published: wheelbase 2.372 m, tracks 1.417 / 1.400 m, gears 4.03, 2.37, 1.50, 1.00, 0.76, low range 2.6, final drives 3.31,
+  tyres, brakes, alignment and lock (factory manual); mass 1391 kg without a driver, mass centre and moments of inertia (a
+  road-safety agency's measurements of a 1983 car); 83.5 kW at 3200 rpm, 285 Nm at 2000 rpm (databases).
+- Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
+  rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
+  drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
+- What comes out, beside the period's figures: 0-60 mph in 12.4 s with a driver's gear changes (13.7), a quarter mile in 19.2 s at
+  71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
+- Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
+  steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on
+  the rear wheels alone.
+- **Lifting off in a fast bend swings her tail out**: with the wheel held at 72 km/h and 0.5 g the body slips to 18 degrees, and to 63 with
+  light braking; at 43 km/h it stays under 3. Changing the engine's drag, the springs, the twist, the tyres or the brakes within their
+  bounds, one at a time, does not remove it, and no measured handling was found to compare it with. It stands as computed
+  (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+- Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
+  or play; the tyres' grip does not follow their pressure.
+- She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
+  shafts as rods tied to them, both levers in their gates. The leaves' shackle ends are drawn up to 2 cm
+  from the physics'.
+
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
 A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).

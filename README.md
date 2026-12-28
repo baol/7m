@@ -83,8 +83,8 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Six cars, switched with O (or start with `7m --car camoscio`,
-`7m --car piera`, `7m --car peperina`, `7m --car paciosa` or `7m --car bus`):
+Seven cars, switched with O (or start with `7m --car camoscio`,
+`7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car bus` or `7m --car gipippa`):
 
 - **La Scheggia** (barchetta), the roadster: about 500 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -107,6 +107,9 @@ Six cars, switched with O (or start with `7m --car camoscio`,
   the front wheels with the road right under the split screen. Slow and tall: it leans
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
   Two-tone, in six paints.
+- **La Gipippa** (4x4), the open one: an early-1980s 4x4 without doors or roof, a 4.2 litre six, rear drive with a lever for the
+  front axle and a low range (X), two live axles on leaf springs. It crawls up what the others slide down; on a fast
+  bend it leans a lot, and lifting off brings the tail round. Sixteen paints.
 
 ![Il Camoscio in Finale](docs/img/camoscio.png)
 
@@ -123,6 +126,10 @@ Six cars, switched with O (or start with `7m --car camoscio`,
 ![The bus in the parking lot](docs/img/bus.png)
 
 ![From the bus's seat](docs/img/bus-cockpit.png)
+
+![La Gipippa on the training area](docs/img/gipippa.png)
+
+![From la Gipippa's seat](docs/img/gipippa-cockpit.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an

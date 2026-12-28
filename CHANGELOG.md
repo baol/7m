@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,
+  rear drive and a lever with three places, 2WD, 4WD and 4WD low (X or J). She has any of the sixteen paints and a setup of her own,
+  `highway`. The low range goes in and out below 5 km/h with the clutch open.
+- The drawer's **Final drive** moves both axles' on a car with a 4x4 lever. On il Camoscio it moved the front's alone, and with
+  the lever in the axles then fought each other.
 - A car is a folder the game reads at its start, `cars/<key>/`: `car.ron`, what it is and how it drives, with what every
   figure is based on beside it, and its model. A folder in your own folder of cars is one more car to choose; one
   with a game car's name is driven instead of the game's. A car with a mistake in its file is left out and the others
@@ -26,8 +31,8 @@
   to `SCENE-LICENCE.md` for the game's own colours.
 - For developers: a car's file can give the car a steered live axle on leaf springs (`SteeredLeafAxle`: knuckles on
   inclined pins, track rod, drag link and steering box), a transfer case with a low range (`low_range`) and power-assisted
-  steering (`assist`). No car of the game has them yet; the lever's third place has no key yet.
-  A leaf axle's leaves can resist its tilt by their own twist (`leaf_twist`).
+  steering (`assist`). La Gipippa has them.
+  A knuckle can have a stop (`stop_deg`), and a leaf axle's leaves can resist its tilt by their own twist (`leaf_twist`).
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes

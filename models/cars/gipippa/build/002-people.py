@@ -11,6 +11,8 @@ for f in ("people.py", "game.py"):
 place_driver(seat=(.370, .470, .835), feet=((.450, -.235, .612), (.290, -.235, .612)), outfit="suit", lean=10, hands=0)
 say_dial("needle_speed", 160)
 say_gate([-10, 10, 10, -6, -10, -6, 10, 0, -10, 0, 10, 10])
+# (The manual's row, a straight line: four-wheel low, neutral, two-wheel high, four-wheel high; low to the nose is assumed, 7 degrees a step too.)
+say_transfer_gate([-3.5, 0, -10.5, 0, 10.5, 0])
 for side, s in (("l", 1), ("r", -1)):
     say_rod("leaf_front_" + side, body=(s * .353, -.623, .285), end=(s * .353, 0, -.055), radius=.022, to="axle_front")
     say_rod("leaf_front_ahead_" + side, body=(s * .353, -1.690, .360), end=(s * .353, 0, -.055), radius=.022, to="axle_front")

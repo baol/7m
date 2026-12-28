@@ -16,6 +16,11 @@ def say_gate(degrees):
     """The lever's lean towards the nose and to the car's right in each place, in degrees: reverse, then each gear."""
     bpy.data.objects["gear_lever"]["m7_gate_deg"] = [float(a) for a in degrees]
 
+def say_transfer_gate(degrees):
+    """The 4x4 lever's lean towards the nose and to the car's right in each place, in degrees: two-wheel drive, four-wheel
+    drive, and its low range if there is one."""
+    bpy.data.objects["transfer_lever"]["m7_gate_deg"] = [float(a) for a in degrees]
+
 def say_unshadowed(*cabins):
     """These cabin nodes, and all that moves or sits in the cabin, are lit as if the roof cast no shadow into it."""
     for name in cabins: bpy.data.objects[name]["m7_unshadowed"] = True
