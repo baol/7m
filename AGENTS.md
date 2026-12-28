@@ -24,6 +24,10 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
 
 ## Ground rules
 
+- **Check the assumptions.** Before a cause, an origin, a state or a figure is stated or
+  acted on, look at what shows it: the code, the data, the run, the picture. This holds for
+  docs, plans, commit messages, reports and briefs. What was not looked at is marked "not
+  checked". Another agent's report is a claim to check.
 - **Sim-level physics, no fudge factors.** Derive a figure from geometry, hardware or
   published data; do not adjust one to land a headline number. A result that misses its
   period figure is reported as a miss. Every assumed or estimated value is flagged in the
@@ -59,8 +63,7 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
 - **La Scheggia, the roadster, must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
   trace of it and is never re-recorded; `7m --selftest` must print the same lines for
   every existing car, apart from wall-clock times. Save the output before a change and
-  diff it after. The self-test's lines for the contact cases follow each car's outline,
-  measured from its model.
+  diff it after.
 - **60 frames a second is the floor.** Spend headroom above it on looks, and report the
   frame rate of anything that draws more.
 - **Reference material stays out.** Photos, drawings and other people's models are look
@@ -68,7 +71,7 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   traced. The raw data folders (`data/`: lidar, imagery) stay out of git, and nothing in
   them is deleted or overwritten. Ask the owner before downloading anything.
 - **Outward steps need the owner's word**: push, pull request, merge, tag, release,
-  uploading scene files. Commit locally and say what is ready.
+  uploading scene bricks. Commit locally and say what is ready.
 - Scripts and lists keep LF line endings. No new dependencies without a reason given.
   `cargo fmt` only on code you changed.
 
@@ -94,10 +97,9 @@ on their screen:
 
 ```sh
 export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
-export M7_SCENES=$PWD/assets/scenes        # the scene files the tests read
 cargo build --release --workspace          # no warnings allowed
 cargo test --release --workspace --no-fail-fast
-cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
+M7_WORLD=<bricks> VILLAGE_NEAR=<place> cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
 ./target/release/7m --selftest             # ends with SELFTEST PASSED
 cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
 ```
@@ -326,33 +328,33 @@ entry and its course; none of them is edited for a new challenge.
 
 ## Scenes
 
-- The parking lot is built in code. Real-road scenes are baked from map and elevation
-  data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
-  credits, the baking steps and how to edit the map or rebake one village. Edit a place
-  with the edit loop there (bake the bricks it touches, start the game again), and read `docs/scene-data-sites.md` before fetching any data.
-  `docs/building-a-town.md` says how a place is made drivable and how a branch with a map
-  in progress is brought up to date with these tools.
+- The parking lot is built in code. The real roads are read from scene bricks;
+  `docs/real-roads.md` describes the data and the credits. Read `docs/scene-data-sites.md`
+  before fetching any data. `docs/building-a-town.md` says how today's places were made.
 - `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
   never deletes or overwrites what is there. Data whose licence the owner has not cleared
   is not fetched, used or redistributed.
 - The raw data is kept in one folder outside every checkout, one subfolder per scene
-  beside `panorama/`, and the baker is given that folder (`m7-bake ... <folder>/<scene>`),
-  so every branch and worktree bakes the same inputs without the network. A checkout's
-  `data/` only links there. The small inputs tracked in git (`window.json`, `osm*.json`,
-  `ortho.json`) are the reference: the copies in the folder must match the branch being
-  baked, and the baker stops when they do not (`--own-inputs` for a trial).
+  beside `panorama/`, so every branch and worktree bakes the same inputs without the network.
+  Each baker has an input folder of its own there and reads nothing else; `docs/developing.md`
+  says how a file gets into one.
+- Two bakers write scene bricks of format v12, one per licence: `m7-osm` the folder `osm/`,
+  `m7-open` the folder `open/`. The game joins the two when a brick loads (`m7_scene::join`). The game reads
+  this format alone, and says so of an older one.
+- What we choose for the game ourselves (where a car starts in a place, where the lot stands) is in the third folder of a set, `metadata/`: from
+  `assets/metadata/`, put there by `m7-metadata`, by no baker, with nothing of the map or the heights in it.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
-  (format v11) alone. The game asks no host for anything before the player chooses the online
+  (format v12) alone. The game asks no host for anything before the player chooses the online
   bricks or gives an address; every request goes out in one place
   (`world_fetch::Fetcher::call`).
 - Every place is baked into the one set of bricks for a release, from the same commit: the
   pack in every release package and the online set. The pack is a zip on a GitHub release,
   listed with its checksum in `packaging/bricks.txt`; `scripts/fetch-bricks.sh` unpacks it
-  into `assets/world/v11/`. After a rebake: upload the new pack and the online set (with the
+  into `assets/world/v12/`. After a rebake: upload the new pack and the online set (with the
   owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
   `SCENE-LICENCE.md` still credit every source.
-- The scene files (`.m7scene`) are what the bricks are cut from, and what the tests hold them
-  to: `packaging/scenes.txt`, `scripts/fetch-scenes.sh`, `assets/scenes/`.
+- No place is named in the running code: what is said of one place is in a data file (`packaging/inputs/`,
+  `assets/metadata/`, `assets/challenges/`), and a test holds it (`place_names_tests.rs`).
 - A new place needs its region in the bricks, its places for G and `--at`, the manual and
   `docs/real-roads.md`.
 

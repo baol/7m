@@ -173,7 +173,7 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
-![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the scene's bricks from straight above, land and sea](docs/img/globe-challenges.png)
+![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the bricks on this disk as squares](docs/img/globe-challenges.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
 Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.
@@ -208,8 +208,8 @@ clicked (here with `--control`, this computer only, and a made-up key):
 
 - [Player's guide](docs/manual.md): gamepad and wheel in depth, force feedback, setups,
   telemetry, graphics quality, where your files live, known limits.
-- [Real roads](docs/real-roads.md): the scenes, their data and credits, baking and editing
-  the map.
+- [Real roads](docs/real-roads.md): the scenes, their data and credits, and how they
+  were made.
 - [Developing](docs/developing.md): building from source, packaging, command-line
   options, live tuning over MCP, tests, the web build.
 - [Architecture](docs/architecture.md): the crates and how they fit together, as C4
@@ -220,8 +220,9 @@ clicked (here with `--control`, this computer only, and a made-up key):
 
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT licence](LICENSE-MIT), at your option. This covers the car models and their sources too
-([models/LICENCE.md](models/LICENCE.md)). The scene bricks' map set is offered under the
+([models/LICENCE.md](models/LICENCE.md)). So are the spots where a car starts
+(`assets/metadata/`). The scene bricks' map set is offered under the
 ODbL 1.0 and their heights under their sources' licences, with credits to OpenStreetMap contributors, the Italian Ministry of the
-Environment's lidar, the Autonomous Province of Trento's lidar, INGV's TINITALY
+Environment's lidar, the Autonomous Province of Trento's lidar
 and Copernicus: see
 [SCENE-LICENCE.md](SCENE-LICENCE.md).

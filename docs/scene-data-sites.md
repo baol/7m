@@ -26,6 +26,17 @@ page adds how each site works and what to watch for.
   and tell the owner.
 - Fetch only the tiles the scene needs (its window plus a margin), not whole regions.
 
+## Where the bakers read them
+
+The bakers of format v12 read files in the form `packaging/inputs/open.txt` and `osm.txt` list, not
+as the sites give them: heights as GeoTIFFs, unchanged but for the rounding to whole centimetres of some, each line's last column saying what
+was done to the file. A new source is described in `packaging/inputs/open-sources.ron`: its licence, credit
+and folders, and what its files leave out, most often the unit of the heights and what they are measured from.
+Take both from the publisher's own page.
+
+`scripts/fetch-sources.sh FOLDER [AREA]` downloads those files, the ones on the two lists and no others,
+from the project's own store into `FOLDER/osm` and `FOLDER/open`, and checks each one's size and SHA-256.
+
 ## The sites
 
 ### Lidar: Ministry of the Environment, "Download Banca Dati PST"
@@ -63,12 +74,10 @@ Tile codes: `C` + latitude and longitude of the tile's corner in hundredths of a
 Host `map.sitr.regione.sicilia.it`, ArcGIS ImageServer
 `ortofoto/ortofoto_2019_20cm_sicilia`, `exportImage` per 400 x 200 m tile (EPSG:25833, 1000
 x 500 px JPEG). **No stated licence**: a measuring reference only, never committed, packaged
-or redistributed; the bake keeps only measurements of them
-(`crates/m7-scene/measurements/<scene>.txt`). Fetch with
+or redistributed. No baker reads them. Fetch with
 `tools/fetch-data.sh --with-ortho SCENE` (it pauses 2 s between files). A new area: add its
 tiles to `data/<scene>/window.json` (`ortho.tiles`), `ortho.json` and the manifest
-(`need=ortho`, the exportImage URL, licence `none-stated ...`), then bake once with
-`--write-ortho-cache` so the cache holds the new measurements. The service renders each tile
+(`need=ortho`, the exportImage URL, licence `none-stated ...`). The service renders each tile
 again on every request, so the bytes may differ from the manifest: the script keeps them
 with a warning.
 
@@ -85,15 +94,8 @@ the owner first (a refresh changes every bake).
 
 ### The published scene pack
 
-Baked scenes are assets of the `scenes-N` GitHub releases, listed in `packaging/scenes.txt`;
-`scripts/fetch-scenes.sh` downloads them. A new release needs the owner's word.
-
-## After the data is in
-
-Edit and look with the edit loop (`docs/real-roads.md`, "The edit loop"): `m7-bake --region
-PRESET --watch`, then the bricks it touches driven from a folder. A new
-place gets its own `RegionPreset` (`crates/m7-scene/src/bake/spec.rs`) so a pass takes
-seconds, not the full bake's minutes.
+The pack of scene bricks is an asset of a GitHub release, listed in `packaging/bricks.txt`;
+`scripts/fetch-bricks.sh` downloads it. A new release needs the owner's word.
 
 ## Sources looked at, not used (licence)
 

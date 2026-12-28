@@ -26,35 +26,21 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
         "start",
         "only with the force feedback on, which `main` leaves off there (`FfbPlugin::enabled`)",
     ),
-    ("m7-app/globe_top.rs", "*", TOP),
+    ("m7-app/globe_ahead.rs", "begin", AHEAD),
     ("m7-app/world_fetch.rs", "*", DOWNLOAD),
-    ("m7-app/world_store.rs", "open_with", WORLD),
+    ("m7-app/world_store.rs", "open_round", WORLD),
     ("m7-app/world_store.rs", "pump_round", WORLD),
     ("m7-app/world_store.rs", "read_round", WORLD),
     ("m7-app/world_view.rs", "start", WORLD),
-    ("m7-app/world_bricks.rs", "bake_road_with", TOOL),
-    ("m7-app/world_bricks.rs", "check", TOOL),
-    ("m7-app/world_bake.rs", "*", TOOL),
-    ("m7-app/world_merge.rs", "run", TOOL),
-    ("m7-app/world_merge.rs", "put", TOOL),
-    ("m7-scene/ascgrid.rs", "*", BAKER),
-    ("m7-scene/bake/mod.rs", "bake_with_options", BAKER),
-    ("m7-scene/bake/ground.rs", "par_map", BAKER),
-    ("m7-scene/bake/ocache.rs", "today", BAKER),
-    ("m7-scene/bake/panorama.rs", "build", BAKER),
-    ("m7-scene/mosaic.rs", "reconstruct", BAKER),
-    ("m7-scene/utmdem.rs", "resample", BAKER),
 ];
 
 const WORLD: &str =
     "only with a world open: a browser has no folder of bricks and no download yet (`world_fetch::net`)";
+const AHEAD: &str =
+    "only for a place chosen on the globe that can be driven to: with no bricks listed `globe::can_drive_to` refuses the click first";
 const DOWNLOAD: &str = "only after a download, which a browser has not yet (`world_fetch::net`), or a file of its cache";
-const TOP: &str = "only with pictures from above in a folder of bricks, or the tool that makes them";
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
-const TOOL: &str =
-    "a tool's option (--bake-world and the like), which the page does not pass on (`web::OPTIONS`)";
-const BAKER: &str = "the baker's (`m7-bake`), not the game's";
 
 /// The lines of `text` that the browser build has: without the items under `#[cfg(test)]`
 /// and `#[cfg(not(... "wasm32" ...))]`. An item ends where the source's layout ends it: a

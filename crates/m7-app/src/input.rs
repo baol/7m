@@ -137,7 +137,7 @@ fn save_figures_now(
     }
 }
 
-fn deadzone(v: f32, dz: f32) -> f32 {
+pub(crate) fn deadzone(v: f32, dz: f32) -> f32 {
     if v.abs() < dz {
         0.0
     } else {
@@ -171,7 +171,14 @@ impl PadIn {
     pub(crate) fn label(self) -> String {
         match self {
             PadIn::Push(_, up) => {
-                format!("{} {}", self.source().label(), if up { "up" } else { "down" })
+                let across = matches!(self, PadIn::Push(GamepadAxis::LeftStickX | GamepadAxis::RightStickX, _));
+                let way = match (across, up) {
+                    (true, true) => "right",
+                    (true, false) => "left",
+                    (false, true) => "up",
+                    (false, false) => "down",
+                };
+                format!("{} {way}", self.source().label())
             }
             _ => self.source().label(),
         }
@@ -184,6 +191,25 @@ impl PadIn {
             PadIn::Button(_) => v > 0.5,
             PadIn::Stick(_) | PadIn::Trigger(_) => v.abs() > 0.02,
         }
+    }
+
+    /// How far it is moved, 0..1, for a function that is held: a button whole, a stick's push
+    /// and a trigger by their travel past the rest.
+    pub(crate) fn travel(self, pad: &Gamepad) -> f64 {
+        // (A little over the steering's deadzone, 0.08: here a drift would turn the earth for
+        // as long as the globe is open. A choice.)
+        let past = |v: Option<f32>| deadzone(v.unwrap_or(0.0), 0.12) as f64;
+        match self {
+            PadIn::Stick(a) => past(pad.get(a)).abs(),
+            PadIn::Push(a, up) => (past(pad.get(a)) * if up { 1.0 } else { -1.0 }).max(0.0),
+            PadIn::Trigger(b) => past(pad.get(b)),
+            PadIn::Button(b) => pad.pressed(b) as i32 as f64,
+        }
+    }
+
+    /// Whether it is a button that went down in this frame.
+    pub(crate) fn pressed(self, pad: &Gamepad) -> bool {
+        matches!(self, PadIn::Button(b) if pad.just_pressed(b))
     }
 }
 
@@ -215,6 +241,22 @@ pub(crate) const PAD_MAP: [(PadIn, Function); 18] = [
     (PadIn::Push(GamepadAxis::RightStickY, false), Function::ShiftDown),
 ];
 
+/// The same gamepad on the globe, where none of the rows above acts (`globe::Hands`).
+pub(crate) const PAD_GLOBE: [(PadIn, Function); 12] = [
+    (PadIn::Push(GamepadAxis::LeftStickX, false), Function::GlobePanWest),
+    (PadIn::Push(GamepadAxis::LeftStickX, true), Function::GlobePanEast),
+    (PadIn::Push(GamepadAxis::LeftStickY, true), Function::GlobePanNorth),
+    (PadIn::Push(GamepadAxis::LeftStickY, false), Function::GlobePanSouth),
+    (PadIn::Button(GamepadButton::DPadLeft), Function::GlobePanWest),
+    (PadIn::Button(GamepadButton::DPadRight), Function::GlobePanEast),
+    (PadIn::Button(GamepadButton::DPadUp), Function::GlobePanNorth),
+    (PadIn::Button(GamepadButton::DPadDown), Function::GlobePanSouth),
+    (PadIn::Trigger(GamepadButton::RightTrigger2), Function::GlobeIn),
+    (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::GlobeOut),
+    (PadIn::Button(GamepadButton::South), Function::GlobeDrive),
+    (PadIn::Button(GamepadButton::East), Function::Back),
+];
+
 /// Reads the player's devices into their seat: the positions asked for, what gave them, and
 /// the functions pressed and held. What a function does is `act`'s, right after.
 #[allow(clippy::too_many_arguments)]
@@ -237,6 +279,7 @@ pub(crate) fn gather_input(
     mut steer_held: Local<i8>,
     // (The frames gathered so far, for `--keys`.)
     mut frame_no: Local<u64>,
+    mut globe: Option<ResMut<crate::globe::Hands>>,
 ) {
     let asked = seat.begin_frame();
     // Flick steering switch (Controller tab, `controls.json`).
@@ -255,10 +298,22 @@ pub(crate) fn gather_input(
             info!("--keys: {} {how} at frame {}", f.def().key, *frame_no);
         }
     };
+    if let Some(h) = &mut globe {
+        **h = Default::default();
+    }
+    // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
+    let pad_e = wheel
+        .pick_pad(gamepads.iter().map(|(e, _)| e))
+        .filter(|_| wheel.capture.is_none());
+    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
+    // (On the globe, which holds the game too, the controllers work the globe.)
     if flags.frozen {
-        let _ = wheel.poll();
+        let wi = wheel.poll();
+        if let Some(h) = &mut globe {
+            **h = crate::globe::Hands::read(pad, &wi);
+        }
         said("dropped (the game holds the keys)");
         return;
     }
@@ -335,11 +390,6 @@ pub(crate) fn gather_input(
         .pressed
         .insert_if(Function::Quit, fixed(Function::Quit));
 
-    // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
-    let pad_e = wheel
-        .pick_pad(gamepads.iter().map(|(e, _)| e))
-        .filter(|_| wheel.capture.is_none());
-    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
     let mut active = if pad.is_some() {
         "pad".to_string()
     } else {
@@ -465,6 +515,10 @@ pub(crate) fn gather_input(
     r.clutch = wi.clutch.unwrap_or(0.0);
     for w in crate::wheel::Func::ALL {
         let f = Function::from(w);
+        // (The globe's: read above, while it is open.)
+        if !f.def().when.driving {
+            continue;
+        }
         asked.held.insert_if(f, wi.held[w.idx()]);
         asked
             .pressed
@@ -666,7 +720,7 @@ pub(crate) fn choose_scene(
     }
 }
 
-/// The next-scene key: in a scene of bricks the next place, whose name is returned (in
+/// The next-place key (`next_scene` in the keyboard file): in a scene of bricks the next place, whose name is returned (in
 /// another area of the folder: what the screen says while it opens, `going`); else
 /// the next scene: the parking lot, then the world where this run has one to open; without one
 /// the lot stays as it is and why is returned. During a timed run neither (`choose_scene`'s
@@ -1911,6 +1965,35 @@ mod tests {
         }
     }
 
+    /// Every row of the globe's map acts there, none of them twice on one input; and a frame
+    /// on the globe (which holds the game) gives them to it and asks nothing of the car.
+    #[test]
+    fn a_gamepad_on_the_globe_moves_no_car() {
+        use super::{PadIn, PAD_GLOBE};
+        use crate::controls::Seat;
+        use crate::globe::Hands;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        for (n, (i, f)) in PAD_GLOBE.iter().enumerate() {
+            assert!(f.def().when.globe, "{f:?}");
+            assert!(!PAD_GLOBE[n + 1..].iter().any(|(j, _)| i == j), "{i:?} twice");
+        }
+        for frozen in [true, false] {
+            let mut w = world(crate::sim::Sim::new());
+            w.init_resource::<Hands>();
+            w.resource_mut::<crate::UiFlags>().frozen = frozen;
+            let mut pad = Gamepad::default();
+            pad.digital_mut().press(GamepadButton::East);
+            pad.analog_mut().set(GamepadButton::RightTrigger2, 1.0);
+            assert!(PadIn::Trigger(GamepadButton::RightTrigger2).travel(&pad) == 1.0);
+            w.spawn(pad);
+            w.run_system_once(super::gather_input).unwrap();
+            let a = *w.resource::<Seat>().frame();
+            assert_eq!(w.resource::<Hands>().back, frozen);
+            assert_eq!(a.pressed.is_empty() && a.raw.throttle == 0.0, frozen);
+        }
+    }
+
     /// A bound wheel's two buttons: "Start run" asks for the start, "Car's own control"
     /// works the hatchback 4x4's lever (both unbound until the driver binds them).
     #[test]
@@ -2173,116 +2256,48 @@ mod tests {
         }
     }
 
-    /// `--autodrive` over the whole 29 km of `tusa-cefalu`, each way: no wheel leaves the
-    /// asphalt (paint counts), nothing is hit (rails, walls, parapets, kerbs, signs,
-    /// buildings). About 35 min of simulated time each way; a few minutes of real time.
-    /// Skipped without the baked scene:
-    /// `cargo test --release -p m7-app autodrive_both_ways_on_tusa_cefalu -- --ignored --nocapture`
+    /// `--autodrive` along the made-up country's main road, 2 km over a bridge and through a
+    /// tunnel, each way: no wheel leaves the asphalt (paint counts), nothing is hit (rails,
+    /// walls, parapets, the bore), and the car stops short of the road's end and stays there.
     #[test]
-    #[ignore]
-    fn autodrive_both_ways_on_tusa_cefalu() {
-        autodrive_both_ways(SceneId::TusaCefalu, 3_500_000, 28_000.0);
-    }
-
-    fn autodrive_both_ways(id: SceneId, max_ticks: usize, min_len: f64) {
-        let mut sim = crate::sim::Sim::new();
-        if let Err(e) = sim.set_scene(id) {
-            eprintln!("{} not baked ({e}): autodrive test skipped", id.key());
-            return;
-        }
-        let t_start = std::time::Instant::now();
-        let road = sim.road.clone().unwrap();
-        let t = road.terrain.clone();
-        let ss = t.samples(0);
-        let open: Vec<f64> = ss
-            .iter()
-            .filter(|q| q.flags & m7_scene::format::flags::CLOSED == 0)
-            .map(|q| q.s)
-            .collect();
-        let (a, b) = (open[0] + 20.0, open[open.len() - 1] - 20.0);
-        for (name, s0, flip) in [("eastbound", a, false), ("westbound", b, true)] {
-            let (p, yaw, _) = t.road_point(0, s0, 0.0);
-            let yaw = if flip {
-                yaw + std::f64::consts::PI
-            } else {
-                yaw
-            };
-            let (p, y, lvl) = sim.road_reset_point(p, yaw).unwrap();
-            sim.teleport_level(0, p, y, lvl);
-            let (mut peak, mut off, mut lo, mut hi) =
-                (0.0f64, 0usize, f64::INFINITY, f64::NEG_INFINITY);
-            for k in 0..max_ticks {
-                let raw = super::autodrive_road(&mut sim);
-                sim.tick(&raw);
-                assert!(sim.cars[0].car_is_finite(), "{name}: NaN");
-                if k > 3000 {
-                    if sim.cars[0].stats.force > peak {
-                        let cg = sim.cars[0].car.cg_position();
-                        if sim.cars[0].stats.force > 1.0 && peak <= 1.0 {
-                            eprintln!("  {name}: first contact at ({:.1}, {:.1}, {:.1}) road position {:?}, speed {:.1}", cg.x, cg.y, cg.z, sim.road_position(0), sim.cars[0].car.telemetry().speed);
-                        }
-                        peak = sim.cars[0].stats.force;
-                    }
-                    for w in &sim.cars[0].car.telemetry().wheels {
-                        if w.fz > 10.0 {
-                            let (srf, _) =
-                                t.surface_near(w.contact.x, w.contact.z, w.contact.y + 0.3);
-                            if !matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint)
-                            {
-                                off += 1;
-                            }
-                        }
-                    }
-                }
-                let cg = sim.cars[0].car.cg_position();
-                if let Some((s, _, _)) = t.nearest_on(0, cg.x, cg.z) {
-                    lo = lo.min(s);
-                    hi = hi.max(s);
-                    // The lap ends where autodrive stops for the end barrier.
-                    if (!flip && s > b + 30.0) || (flip && s < a - 30.0) {
-                        panic!("{name}: ran on to s = {s:.0} m (barrier zone)");
-                    }
-                }
-                if k > 20_000 && sim.cars[0].car.telemetry().speed < 0.05 {
-                    // Stopped: it must hold short of the barrier for 5 s.
-                    let s_stop = t
-                        .nearest_on(
-                            0,
-                            sim.cars[0].car.cg_position().x,
-                            sim.cars[0].car.cg_position().z,
-                        )
-                        .map_or(0.0, |o| o.0);
-                    for _ in 0..5000 {
-                        let raw = super::autodrive_road(&mut sim);
-                        sim.tick(&raw);
-                    }
-                    let s_hold = t
-                        .nearest_on(
-                            0,
-                            sim.cars[0].car.cg_position().x,
-                            sim.cars[0].car.cg_position().z,
-                        )
-                        .map_or(0.0, |o| o.0);
-                    let barrier = if flip { open[0] } else { open[open.len() - 1] };
-                    eprintln!("  {name}: stopped at s {s_stop:.1} m, {:.1} m short of the barrier; after 5 s at {s_hold:.1} m (speed {:.2} m/s)", (barrier - s_stop).abs(), sim.cars[0].car.telemetry().speed);
-                    assert!(
-                        (s_hold - s_stop).abs() < 0.3,
-                        "{name}: creeps on after stopping ({s_stop:.1} -> {s_hold:.1})"
-                    );
-                    assert!(
-                        (barrier - s_hold).abs() > 5.0,
-                        "{name}: stopped too close to the barrier"
-                    );
+    fn autodrive_both_ways_through_a_world() {
+        use m7_scene::roads::Which;
+        let _script = super::the_script();
+        let m = crate::made::middle(crate::made::cell());
+        for (name, x, yaw) in [("east", -960.0, 0.0), ("west", 960.0, std::f64::consts::PI)] {
+            let mut sim = crate::road_bricks_tests::in_world(crate::world_folders::country(), None);
+            // (on the right of the way it goes)
+            let z = if yaw == 0.0 { 1.75 } else { -1.75 };
+            for _ in 0..2 {
+                sim.teleport_level(0, [m[0] + x, m[1] + z], yaw, 30.0);
+                crate::lot_brick::settle(&mut sim);
+            }
+            let from = sim.cars[0].car.cg_position();
+            let (mut peak, mut off, mut held) = (0.0f64, 0, 0);
+            for _ in 0..240_000 {
+                let raw = super::autodrive(&mut sim);
+                sim.advance(crate::sim::DT, &raw);
+                peak = peak.max(sim.cars[0].stats.force);
+                let tel = sim.cars[0].car.telemetry();
+                let w = sim.world.as_ref().unwrap();
+                let on = |c: &m7_physics::nalgebra::Point3<f64>| {
+                    let t = w.terrain.tile_at(c.x, c.z).expect("the ground under the car");
+                    matches!(t.terrain.surface_near(c.x, c.z, c.y + 0.3).0, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint)
+                };
+                off += tel.wheels.iter().filter(|q| q.fz > 10.0 && !on(&q.contact)).count();
+                let gone = (sim.cars[0].car.cg_position() - from).norm();
+                held = if gone > 1000.0 && tel.speed < 0.05 { held + 1 } else { 0 };
+                if held == 5000 {
                     break;
                 }
             }
-            eprintln!("autodrive {name}: covered s {lo:.0} .. {hi:.0} m, peak contact force {peak:.0} N, wheel-ticks off the asphalt {off} ({:.0} s real time so far)", t_start.elapsed().as_secs_f64());
-            assert!(
-                hi - lo > min_len,
-                "{name}: stopped early at {lo:.0} .. {hi:.0}"
-            );
-            assert!(peak < 1.0, "{name}: hit something ({peak:.0} N)");
-            assert_eq!(off, 0, "{name}: wheels off the asphalt");
+            let p = sim.cars[0].car.cg_position();
+            let on = sim.roads().unwrap().street_at(p.x, p.z, 20.0, Which::Any).expect("on the road");
+            let left = if yaw == 0.0 { on.open_ends()[1] - on.s } else { on.s - on.open_ends()[0] };
+            println!("{name}: {:.0} m driven, {left:.1} m short of the end; peak force {peak:.0} N, {off} wheel ticks off the asphalt", (p - from).norm());
+            assert!(held == 5000 && (5.0..40.0).contains(&left), "{name}: {left:.1} m before the end, still for {held} ticks");
+            assert!((p - from).norm() > 1850.0, "{name}");
+            assert!(peak < 1.0 && off == 0, "{name}: {peak:.0} N, {off} wheel ticks off the asphalt");
         }
     }
 }

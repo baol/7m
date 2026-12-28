@@ -1,0 +1,18 @@
+[package]
+name = "m7-osm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The ODbL Baker: OpenStreetMap in, 7m's scene bricks' folder osm/ out, and no way to any other source."
+
+[[bin]]
+name = "m7-osm"
+path = "src/main.rs"
+
+# These and no others (crates/m7-cells/tests/walls.rs): nothing here can read heights or
+# photos; of ours it is given the rule file of its run.
+[dependencies]
+m7-cells = { path = "../m7-cells" }
+m7-osm-format = { path = "../m7-osm-format" }
+m7-inputs = { path = "../m7-inputs" }
+serde_json = "1"

@@ -377,7 +377,6 @@ fn setup_effects(
 
 fn skid_marks(
     mut sim: ResMut<SimRes>,
-    streamer: Option<Res<crate::stream::Streamer>>,
     flags: Res<crate::UiFlags>,
     rewind: Res<crate::telemetry::Rewind>,
     mut skids: ResMut<Skids>,
@@ -391,12 +390,8 @@ fn skid_marks(
     }
     // Paused / replaying: the live car does not move, nothing new to lay down.
     if !flags.paused && !flags.frozen {
-        let ground = |x: f64, z: f64, y: f64| match &streamer {
-            Some(st) => st.mark_ground(x, z, y),
-            None => y,
-        };
         let max = crate::quality::current().skid_quads().min(MAX_SKID_QUADS);
-        lay_skids(&mut sim.0, &mut skids.wheels, &ground, max);
+        lay_skids(&mut sim.0, &mut skids.wheels, max);
     }
     // Rebuilt when marks were added, a replay shows others or the render origin moved.
     let (o, at) = (crate::origin::get(), At::shown(&rewind));
@@ -416,17 +411,15 @@ fn skid_marks(
 /// The longest a straight print is drawn as one strip [m].
 const PRINT_RUN: f64 = 3.0;
 
-/// `ground(x, z, y)`: the height a mark on the ground under a tyre (at height `y`) is
-/// drawn at (`stream::Streamer::mark_ground`). `max`: the quads kept.
+/// The marks of every car. `max`: the quads kept.
 fn lay_skids(
     sim: &mut crate::sim::Sim,
     wheels: &mut Vec<Wheels>,
-    ground: &dyn Fn(f64, f64, f64) -> f64,
     max: usize,
 ) {
     wheels.resize(sim.cars.len(), Wheels::default());
     for (i, w) in wheels.iter_mut().enumerate() {
-        lay_car_skids(sim, i, w, ground, max);
+        lay_car_skids(sim, i, w, max);
     }
 }
 
@@ -435,7 +428,6 @@ fn lay_car_skids(
     sim: &mut crate::sim::Sim,
     car: usize,
     skids: &mut Wheels,
-    ground: &dyn Fn(f64, f64, f64) -> f64,
     max: usize,
 ) {
     let t = sim.cars[car].car.telemetry();
@@ -461,14 +453,13 @@ fn lay_car_skids(
         // under the centre; in a rut the contact is below the ground's surface).
         // World coordinates; drawn relative to the render origin.
         let pt = if style.is_some() && w.contact.x.is_finite() && w.contact.z.is_finite() {
-            let under = match style {
+            let y = match style {
                 Some(s) if s.print => {
                     sim.terrain
                         .height_near(w.contact.x, w.contact.z, w.contact.y)
                 }
                 _ => w.terrain_height,
             };
-            let y = ground(w.contact.x, w.contact.z, under);
             DVec3::new(w.contact.x, y + SKID_Y, w.contact.z)
         } else {
             DVec3::new(w.contact.x, w.terrain_height + SKID_Y, w.contact.z)
@@ -502,7 +493,7 @@ fn lay_car_skids(
                 [0.25, 0.5, 0.75].iter().all(|&f| {
                     let m = a + (pt - a) * f;
                     let h = sim.terrain.height_near(m.x, m.z, m.y);
-                    (ground(m.x, m.z, h) + SKID_Y - m.y).abs() < 0.004
+                    (h + SKID_Y - m.y).abs() < 0.004
                 })
             };
             if let Some(m) = run.and_then(|(id, _)| sim.changes.mark(id)) {
@@ -672,14 +663,58 @@ mod tests {
     /// The marks one car lays, on five grounds, driving and spinning its wheels in turn: every
     /// mark kept after each of 720 frames, hashed as raw bits. The figures are those of the
     /// build before the marks moved into the shared list, so the move changed none of them.
-    /// Of a macOS build, as la Scheggia's trace: another maths library differs in the last digits.
+    /// The hashes are of a macOS arm64 build and compared there, as la Scheggia's trace: another
+    /// maths library differs in the last digits. On every system the counts are the same and
+    /// the averages of the values (`near.rs`) within `NEAR`: about ten times 2.6e-13 m, the most
+    /// a portable maths library was measured to move a mark (assumed margin).
     #[test]
-    #[cfg_attr(
-        not(all(target_os = "macos", target_arch = "aarch64")),
-        ignore = "its hashes are of a macOS build"
-    )]
     fn one_cars_marks_are_the_same_to_the_bit() {
         use crate::cars::CarKind::{self, Camoscio, Scheggia};
+        use crate::near::{differs, Kept, Near, EXACT_HERE};
+        const NEAR: f64 = 3e-12;
+        const VALUES: [[Kept; 5]; 2] = [
+            [
+                (592222504782790157, [-36.02244936323628, -18.01126750125229]),
+                (
+                    18021805014898579807,
+                    [-31.7929028524402, -15.897510212791207],
+                ),
+                (
+                    5258410423797117224,
+                    [-20.570592889297124, -10.285444422950993],
+                ),
+                (
+                    6729175213048033197,
+                    [-15.712743912220095, -7.855789235425487],
+                ),
+                (
+                    17147379014776264422,
+                    [-35.83462204047346, -17.9188075747013],
+                ),
+            ],
+            [
+                (
+                    18199558674287735941,
+                    [-36.10176936696786, -18.050749281630566],
+                ),
+                (
+                    3272807324345110496,
+                    [-33.560179048831884, -16.78000470301351],
+                ),
+                (
+                    12379254874323739015,
+                    [-20.813849831503315, -10.406881077125318],
+                ),
+                (
+                    8744871003853711541,
+                    [-14.955909209842831, -7.478738420555012],
+                ),
+                (
+                    3850708122442899857,
+                    [-35.99516978662597, -17.99783222435506],
+                ),
+            ],
+        ];
         const GROUNDS: [&str; 5] = ["asphalt", "gravel", "dry-sand", "mud-pit", "sand-20"];
         // (the hash, the marks hashed over all frames, the most kept at once)
         type Want = [(u64, u64, usize); 5];
@@ -708,8 +743,8 @@ mod tests {
         let _script = crate::input::the_script();
         let area = crate::training::Area::new();
         let mut wrong = Vec::new();
-        for (kind, wants) in WANT {
-            for (ground, want) in GROUNDS.into_iter().zip(wants) {
+        for ((kind, wants), values) in WANT.into_iter().zip(VALUES) {
+            for ((ground, want), was) in GROUNDS.into_iter().zip(wants).zip(values) {
                 let mut sim = crate::sim::Sim::new();
                 sim.set_car(0, kind);
                 let (p, yaw) = area.start(ground).unwrap();
@@ -717,6 +752,7 @@ mod tests {
                 sim.ticks = 0;
                 let mut wheels = Vec::new();
                 let mut got = (0xcbf2_9ce4_8422_2325u64, 0, 0);
+                let mut near = Near::default();
                 for f in 0..720 {
                     for _ in 0..16 {
                         let mut raw = crate::input::autodrive(&mut sim);
@@ -726,7 +762,7 @@ mod tests {
                         }
                         sim.tick(&raw);
                     }
-                    lay_skids(&mut sim, &mut wheels, &|_, _, y| y, 400);
+                    lay_skids(&mut sim, &mut wheels, 400);
                     let mut kept = 0;
                     for m in sim.changes.marks(At::Now) {
                         kept += 1;
@@ -736,14 +772,18 @@ mod tests {
                             m.a.x, m.a.y, m.a.z, m.b.x, m.b.y, m.b.z, half, r, alpha, lines, print,
                         ] {
                             got.0 = (got.0 ^ v.to_bits()).wrapping_mul(0x100_0000_01b3);
+                            near.f(v);
                         }
                     }
                     got.1 += kept as u64;
                     got.2 = got.2.max(kept);
                 }
-                if got != want {
+                println!("{:?}, // {kind:?} on {ground}", near.kept());
+                if (got.1, got.2) != (want.1, want.2) || (EXACT_HERE && got.0 != want.0) {
                     wrong.push(format!("{kind:?} on {ground}: {got:x?}, was {want:x?}"));
                 }
+                let e = differs(near.kept(), was, NEAR);
+                wrong.extend(e.map(|e| format!("{kind:?} on {ground}: {e}")));
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -858,7 +898,7 @@ mod tests {
                 for _ in 0..16 {
                     sim.tick(&raw);
                 }
-                lay_skids(&mut sim, &mut wheels, &|_, _, y| y, MAX_SKID_QUADS);
+                lay_skids(&mut sim, &mut wheels, MAX_SKID_QUADS);
             }
             sim.changes
         };
@@ -924,7 +964,7 @@ mod tests {
                     .iter()
                     .filter(|w| w.sliding > 0.3)
                     .count();
-                lay_skids(&mut sim, &mut wheels, &|_, _, y| y, max);
+                lay_skids(&mut sim, &mut wheels, max);
                 assert!(sim.changes.quads() <= max);
                 assert_eq!(
                     sim.changes.quads(),
@@ -1059,7 +1099,7 @@ mod costs {
                 sim.tick(&raw);
             }
             let t0 = Instant::now();
-            lay_skids(&mut sim, &mut wheels, &|_, _, y| y, MAX_SKID_QUADS);
+            lay_skids(&mut sim, &mut wheels, MAX_SKID_QUADS);
             lay += t0.elapsed().as_secs_f64();
             let t0 = Instant::now();
             std::hint::black_box(crate::audio::live_inputs(&sim, &mut st, 1.0 / 60.0));

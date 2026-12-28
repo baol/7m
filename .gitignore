@@ -36,9 +36,9 @@ controls.json
 /data/etna/*.json
 !/data/etna/window.json
 
-# Baked real-road scenes (made from /data; kept out of the repository and the packages)
+# The scene files earlier versions read (a checkout may still hold them)
 /assets/scenes/
-# The world scene's baked objects (7m --bake-world; served from object storage)
+# The world scene's baked objects (served from object storage)
 /assets/world/
 
 # Web build output (web/build.sh)
