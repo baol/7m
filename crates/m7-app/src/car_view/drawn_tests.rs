@@ -59,6 +59,60 @@ const COLOUR: f64 = 1e-4;
 /// second build.
 const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/car_view/drawn_values.txt");
 
+/// The body of the same rows as a set of triangles (`Triangles`), one line each: how many, and
+/// `WAVES` sums over them. Unlike the digests and `VALUES`, it does not ask which node a
+/// triangle is in: a part that becomes a node of its own changes those and leaves this.
+/// Recorded from main b4247e2d, whose mirrors, plates and wings were in the body's mesh.
+/// `M7_RECORD_DRAWN_TRIANGLES=1` writes it.
+const TRIANGLES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/src/car_view/drawn_triangles.txt"
+);
+
+/// How many waves a triangle is put through: that two sets agree in all of them by chance is
+/// out of the question at 8. (Our own choice.)
+const WAVES: usize = 8;
+
+/// How far a sum of `TRIANGLES` may be: each triangle adds a number between -1 and 1, so one
+/// that is missing, added or of another colour shows in several of the waves, and one moved by
+/// a centimetre in most. (Our own choice; the test prints the largest difference.)
+const TRIANGLES_NEAR: f64 = 0.01;
+
+/// A set of triangles, whatever their order and whichever meshes they are in: each one's
+/// corners, normals, colours and material together are the phase of `WAVES` cosines, and the
+/// cosines are summed.
+#[derive(Clone, Copy, Default)]
+struct Triangles {
+    n: u64,
+    sums: [f64; WAVES],
+}
+
+impl Triangles {
+    /// `v`: the triangle's figures, each with how fast it turns the phase [rad per unit].
+    fn add(&mut self, v: &[(f64, f64)]) {
+        self.n += 1;
+        for (wave, sum) in self.sums.iter_mut().enumerate() {
+            // (Weights between 1/2 and 1, no two alike, the same on every system.)
+            let weight = |k: usize| {
+                let of = (wave * 64 + k + 1) as u32;
+                0.5 + f64::from(of.wrapping_mul(0x9E37_79B9)) / 8_589_934_592.0
+            };
+            let phase: f64 = (v.iter().enumerate())
+                .map(|(k, (x, turn))| x * turn * weight(k))
+                .sum();
+            *sum += phase.cos();
+        }
+    }
+
+    fn join(mut self, other: &Triangles) -> Triangles {
+        self.n += other.n;
+        for (a, b) in self.sums.iter_mut().zip(other.sums) {
+            *a += b;
+        }
+        self
+    }
+}
+
 /// How far a row's sums may be. The figures are f32, whose last digit is 7.6e-6 past 64 m, where
 /// the cars stand: one of a place's 12 numbers falling the other way moves a sum by 6.3e-7, and
 /// 16 of them, all to one side, by this. (An estimate from the
@@ -107,6 +161,7 @@ struct One {
     physics: bool,
     digest: u64,
     near: [Kept; 2],
+    triangles: Triangles,
     says: String,
 }
 
@@ -125,9 +180,15 @@ fn one(w: &World, entity: Entity) -> One {
     let mut fold = Fold::new();
 
     // Where it is in the world, and whether it or what it hangs on is hidden.
+    // (`on_car`: on the car's root, near which an f32 is fine enough to tell the parts of one
+    // mesh from the same parts in several.)
     let (mut at, mut shown, mut up) = (DAffine3::IDENTITY, true, Some(entity));
+    let mut on_car = None;
     while let Some(x) = up {
         let x = w.entity(x);
+        if x.contains::<CarRoot>() {
+            on_car = Some(at);
+        }
         let t = x.get::<Transform>().copied().unwrap_or_default();
         let own = DAffine3::from_scale_rotation_translation(
             t.scale.as_dvec3(),
@@ -193,6 +254,52 @@ fn one(w: &World, entity: Entity) -> One {
     };
     fold.bytes(casts.as_bytes());
 
+    let mut triangles = Triangles::default();
+    let on_car = on_car.unwrap_or(at);
+    let floats = |a| match mesh.attribute(a) {
+        Some(VertexAttributeValues::Float32x3(v)) => v.as_slice(),
+        _ => &[],
+    };
+    let places = floats(Mesh::ATTRIBUTE_POSITION);
+    let normals = floats(Mesh::ATTRIBUTE_NORMAL);
+    let colours = match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+        Some(VertexAttributeValues::Float32x4(v)) => v.as_slice(),
+        _ => &[],
+    };
+    let corners: Vec<usize> = match mesh.indices() {
+        Some(i) => i.iter().collect(),
+        None => (0..places.len()).collect(),
+    };
+    // (What it is said to be, as one number.)
+    let mut words = Fold::new();
+    words.digest(says.as_bytes());
+    words.digest(casts.as_bytes());
+    let words = (words.0 % 1_000_003) as f64;
+    // (A place turns the phase by 20 rad in a metre, the rest by 3 from none to all of it.)
+    for t in corners.chunks_exact(3) {
+        let mut v = vec![(words, 1.0)];
+        for &i in t {
+            let p = on_car.transform_point3(Vec3::from(places[i]).as_dvec3());
+            v.extend(p.to_array().map(|x| (x, 20.0)));
+            if let Some(n) = normals.get(i) {
+                let n = on_car.transform_vector3(Vec3::from(*n).as_dvec3());
+                v.extend(n.normalize_or_zero().to_array().map(|x| (x, 3.0)));
+            }
+            // (The colour that is seen: the corner's over the material's.)
+            let c = colours.get(i).copied().unwrap_or([1.0; 4]);
+            v.extend((0..4).map(|k| (f64::from(c[k]) * f64::from(base[k]), 3.0)));
+        }
+        let of = [
+            m.perceptual_roughness,
+            m.reflectance,
+            m.metallic,
+            m.depth_bias,
+        ];
+        v.extend(of.map(|x| (f64::from(x), 3.0)));
+        v.extend(m.emissive.to_f32_array().map(|x| (f64::from(x), 3.0)));
+        triangles.add(&v);
+    }
+
     let physics = [
         (e.contains::<LinkRod>(), "link"),
         (e.contains::<DeDionTube>(), "de Dion tube"),
@@ -223,6 +330,7 @@ fn one(w: &World, entity: Entity) -> One {
         physics: physics.iter().any(|(is, _)| *is),
         digest: fold.0,
         near: [place, fold.1.kept()],
+        triangles,
         says: format!(
             "{is}, {} corners at ({:.5}, {:.5}, {:.5}), colour {base:.4?} rough {} reflect {} {says}, \
              {casts}, metallic {} emissive {:.4?} depth bias {}",
@@ -259,6 +367,12 @@ fn values(all: &[One]) -> [Kept; 2] {
                 (w.wrapping_add(v), [a + x, b + y])
             })
     })
+}
+
+/// The triangles of the body, however it is split.
+fn body_triangles(all: &[One]) -> Triangles {
+    let of = all.iter().filter(|o| !o.physics);
+    of.fold(Triangles::default(), |sum, o| sum.join(&o.triangles))
 }
 
 /// The car of `v` put somewhere else by hand: turned and leaning, its wheels up and down on
@@ -521,6 +635,39 @@ fn what_each_car_draws() {
         }
         println!("the values: at most {most:.1e} apart, {NEAR:.0e} allowed");
     }
+    // The triangles, before the digests: when those differ and these do not, the same car is
+    // drawn from other pieces.
+    let line = |(car, state, all): &(String, &str, Vec<One>)| {
+        let t = body_triangles(all);
+        let sums = t.sums.map(|x| format!("{x:.6}")).join(" ");
+        format!("{car}, {state} | {} {sums}", t.n)
+    };
+    let sets: Vec<String> = got.iter().map(line).collect();
+    if std::env::var("M7_RECORD_DRAWN_TRIANGLES").is_ok_and(|v| v == "1") {
+        std::fs::write(TRIANGLES, sets.join("\n") + "\n").unwrap();
+        return;
+    }
+    let was = std::fs::read_to_string(TRIANGLES).unwrap_or_default();
+    assert_eq!(was.lines().count(), sets.len(), "the rows of the triangles");
+    let (mut other, mut most) = (Vec::new(), 0.0f64);
+    for (now, was) in sets.iter().zip(was.lines()) {
+        let cut = |l: &str| -> (String, Vec<f64>) {
+            let (row, v) = l.split_once(" | ").unwrap();
+            (
+                row.into(),
+                v.split(' ').map(|x| x.parse().unwrap()).collect(),
+            )
+        };
+        let ((row, a), (of, b)) = (cut(now), cut(was));
+        assert_eq!((&row, a.len()), (&of, b.len()), "the rows of the triangles");
+        let off = (a.iter().zip(&b).skip(1)).fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
+        most = most.max(off);
+        if a[0] != b[0] || off > TRIANGLES_NEAR {
+            other.push(format!("{row}: {now}, recorded {was}"));
+        }
+    }
+    println!("the triangles: the sums at most {most:.1e} apart, {TRIANGLES_NEAR} allowed");
+    assert!(other.is_empty(), "other triangles are drawn: {other:#?}");
     let (mut missing, mut wrong) = (Vec::new(), Vec::new());
     for (car, state, all) in &got {
         let (now, was) = (digests(all), recorded(car, state));

@@ -562,7 +562,8 @@ fn run(args: Vec<String>) {
             .filter(|a| !a.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| paths::telemetry_file().display().to_string());
-        // (The car's contact outline is its model's: the one it was driven with.)
+        // (La Scheggia's, whichever car was driven: a recording does not say which. Her contact
+        // outline is her model's.)
         if let Err(e) = models::install(models::source(&args).as_deref()) {
             eprintln!("7m: {e}");
             std::process::exit(1);

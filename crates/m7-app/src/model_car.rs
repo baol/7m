@@ -690,6 +690,8 @@ impl DrivenCar {
             ));
         }
         said.extend(hidden_said(f));
+        // (None when the file gives none: it is refused below.)
+        said.extend(outlines.iter().take(1).flat_map(|s| contact_said(f, s)));
         // (A part the car must have is refused above when it is missing.)
         let needed = contract::driven(kind).parts;
         for (name, what) in STILL {
@@ -756,7 +758,11 @@ impl DrivenCar {
     /// Its contact outline in the chassis' frame with the parameters `p` fitted.
     pub fn outline(&self, p: &CarParams) -> &CarShape {
         let sets = self.kind.def().tyre_sets.as_ref();
-        let set = sets.map_or(0, |s| (s.on)(p));
+        // (Asked every tick: which set is fitted only matters to a car with an outline for each.)
+        let set = match (sets, self.outlines.len()) {
+            (Some(s), 2..) => (s.on)(p),
+            _ => 0,
+        };
         self.outlines.get(set).unwrap_or(&self.outlines[0])
     }
 
@@ -904,6 +910,33 @@ pub fn wheels_off(f: &ModelFile, want: [Vec3; 4]) -> Vec<String> {
         }
     }
     bad
+}
+
+/// What a car's file makes of its contact outline, for the start line: the body's box, in which a
+/// mirror or a plate counts when it is of the `body`, and the wings that count nowhere.
+fn contact_said(f: &ModelFile, s: &CarShape) -> Vec<String> {
+    let (b, y) = (s.pieces[0], s.piece_y[0]);
+    let mut said = vec![format!(
+        "its body touches things as a box {:.2} m long, {:.2} m wide, {:.2} to {:.2} m high",
+        b.1 - b.0,
+        b.3 - b.2,
+        y.0,
+        y.1
+    )];
+    for n in f.nodes.iter().filter(|n| n.name.starts_with("wing_")) {
+        let mark = n
+            .extras
+            .as_ref()
+            .and_then(|e| e.get(model_outline::CONTACT));
+        if mark.is_none() {
+            said.push(format!(
+                "node \"{}\" has no `{}`: it touches nothing (\"corner\" puts it with its wheel)",
+                n.name,
+                model_outline::CONTACT
+            ));
+        }
+    }
+    said
 }
 
 /// Where the file marks as hidden (`m7_hidden`) another part than the game hides when the car is
@@ -2097,6 +2130,11 @@ mod tests {
         }
     }
 
+    /// How far a wheel of the game's own files may be from the physics' [m]: a tenth of a
+    /// millimetre, as la Scheggia's frame was held (our own choice; measured: under 0.005 mm on
+    /// all six).
+    const OWN_MISS: f32 = 1e-4;
+
     /// A car sits where its file says the chassis' origin is: the model and its origin moved
     /// together are the same car. (Parked, it stands by the file's own frame: the parked kind is
     /// refused.) An origin that is wrong by itself is found by the wheels.
@@ -2118,6 +2156,8 @@ mod tests {
                 own.own_frame,
                 miss * 1e3
             );
+            // (Closer than the 5 mm that a file is let through with.)
+            assert!(miss < OWN_MISS, "{kind:?}: {:.2} mm", miss * 1e3);
             let origin = |s: &mut glb::Scene| {
                 let says = s.nodes[0].extras.as_mut().unwrap();
                 let y = &mut says[model_outline::ORIGIN][1];
@@ -2138,8 +2178,8 @@ mod tests {
             let (a, b) = (&own.outlines[0], &moved.outlines[0]);
             // (Each is rounded to the millimetre.)
             let near = |a: f64, b: f64| (a - b).abs() < 0.0015;
-            for ((a, b), (ya, yb)) in (a.pieces.iter().zip(&b.pieces))
-                .zip(a.piece_y.iter().zip(&b.piece_y))
+            for ((a, b), (ya, yb)) in
+                (a.pieces.iter().zip(&b.pieces)).zip(a.piece_y.iter().zip(&b.piece_y))
             {
                 let same = near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3);
                 assert!(same && near(ya.0, yb.0) && near(ya.1, yb.1), "{kind:?}");
@@ -2150,6 +2190,48 @@ mod tests {
                 let said = said.err().expect("taken").to_string();
                 assert!(said.contains("in the file's frame"), "{said}");
             }
+        }
+    }
+
+    /// The physics' sill contact points of the bus and the four-door (the undersides under their
+    /// sill nodes, three a side) against the sills their files draw, on the settled car: within
+    /// 3 mm of the bus's. A known miss, held here so that it does not grow: the four-door's stand
+    /// 55 mm under the drawn ones.
+    #[test]
+    fn the_physics_sills_are_the_drawn_ones() {
+        for (kind, points, over) in [
+            (CarKind::Bus, ["B0", "C0", "D0"], 0.0),
+            (CarKind::Paciosa, ["BB", "SB", "SR"], 0.055),
+        ] {
+            let s = driven_scene(kind);
+            let low = glb::faces(&s, &|n| n == "body")
+                .into_iter()
+                .flat_map(|(_, t)| t)
+                .filter(|p| p.x.abs() < 0.9 && p.z.abs() > 0.5)
+                .fold(f32::MAX, |low, p| low.min(p.y));
+            let car = m7_physics::Car::new(kind.params());
+            let pose = car.chassis_pose();
+            let own = crate::models::own_car(kind).own_frame.y;
+            let drawn = pose.translation.vector.y + f64::from(own + low);
+            let def = &car.frame_model().def;
+            let mut seen = 0;
+            for (name, dy) in &car.params().body.contact.points {
+                if !points.contains(&name.as_str()) {
+                    continue;
+                }
+                for side in ["_l", "_r"] {
+                    let node = car.frame_nodes()[def.index(&format!("{name}{side}"))];
+                    let y = (pose * node).y + dy;
+                    let off = drawn - y - over;
+                    println!("{kind:?} {name}{side}: {y:.4} m, the drawn sill {drawn:.4} m");
+                    assert!(
+                        off.abs() < 0.003,
+                        "{kind:?} {name}{side}: {y} under {drawn}"
+                    );
+                    seen += 1;
+                }
+            }
+            assert_eq!(seen, 6, "{kind:?}");
         }
     }
 
