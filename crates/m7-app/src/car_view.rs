@@ -670,6 +670,7 @@ fn live_view(car: &SimCar) -> View {
     ch[ch::GEAR] = c.gearbox().gear as f32;
     ch[ch::RPM] = t.rpm as f32;
     ch[ch::STEER] = car.controls.steer as f32;
+    ch[ch::TRANSFER] = crate::transfer_lever::index(c.transfer_place()) as f32;
     let mut ends = Vec::new();
     c.links(&mut ends);
     View {

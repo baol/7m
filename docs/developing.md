@@ -566,6 +566,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
 | `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the bus's `"1.5"`) |
 | `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"` |
+| `set_transfer` | the 4x4 lever: `place` is `"2wd"`, `"4wd"` or, with a low range, `"4wd_low"` (`true` and `false` are 4wd and 2wd); an error says why the low range does not go in or out. `car_status` gives `transfer`, `transfer_places` and, as before, `four_wheel_drive` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
 | `show_toast` | one short line (`text`; longer text is cut at 120 characters) on the driver's screen for `seconds` (1 to 30, default 4), as the game's own messages show; up to six lines at once |

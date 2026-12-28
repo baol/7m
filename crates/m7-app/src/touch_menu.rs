@@ -33,7 +33,7 @@ pub enum MenuItem {
     Replay,
     /// The records pane (`records_pane`): the challenges and their halls of fame.
     Records,
-    /// The hatchback 4x4's lever: the rear axle in or out (no low range in the model).
+    /// The 4x4 lever's next place (`transfer_lever::step`).
     FourByFour,
     TractionAid,
     /// The next engine (only on a car with two), as the engine key.
@@ -132,7 +132,9 @@ pub fn activate(
         // (The pane is opened by the menu's system and makes its own pause.)
         MenuItem::Records => MenuOutcome::Records,
         MenuItem::FourByFour => {
-            sim.cars[0].toggle_transfer();
+            if let Some(said) = crate::transfer_lever::step(&mut sim.cars[0]) {
+                return Err(said);
+            }
             MenuOutcome::Stay
         }
         MenuItem::TractionAid => {
@@ -603,10 +605,7 @@ fn menu_rows(
             MenuItem::StartRun => "Start the run".to_string(),
             MenuItem::Replay => "Replay".to_string(),
             MenuItem::Records => "Records".to_string(),
-            MenuItem::FourByFour => format!(
-                "4x4 lever (rear drive): {}",
-                on_off(sim.cars[0].car.transfer_engaged())
-            ),
+            MenuItem::FourByFour => crate::transfer_lever::menu_line(&sim.cars[0]),
             MenuItem::TractionAid => {
                 format!("Traction aid: {}", on_off(sim.aids.traction))
             }
