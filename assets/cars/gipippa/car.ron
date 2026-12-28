@@ -428,18 +428,6 @@
         // deeper, rougher note than la Paciosa's six and a little louder, on a short exhaust under an open car. The weights are
         // chosen by analogy with the other cars' (assumed: no recording was used and nobody has listened to it yet).
         voice: (orders: (0.62, 0.32, 0.18, 0.0), edge: 1.8, hiss: 0.13, volume: 0.17, pulse: 0.0),
-        // It can be shown standing (`--show-vehicle`) and is parked nowhere. Sizes: manual.
-        parked: (
-            order: 7,
-            size: (3.891, 1.659, 1.801),
-            wheelbase: 2.372,
-            track: (1.417, 1.400),
-            tyre: (0.7335, 0.235),
-            front_overhang: 0.597,
-            ground_clearance: 0.191,
-            // (1,500 for the body, 700 for the open tub, five wheels of 100: the spare is one.)
-            triangles: 2700,
-        ),
         model: (needs: ["steering_wheel", "needle_speed", "gear_lever", "transfer_lever"]),
         // Rigid axles have no camber or toe to set at the rear.
         hidden_rows: ["rear.camber_deg", "rear.toe_in_deg"],

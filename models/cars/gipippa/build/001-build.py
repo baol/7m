@@ -20,7 +20,7 @@ from mathutils import Matrix
 def lin(c): return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
 def hexcol(h): return tuple(lin(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4))
 SEAT, HUB, BLACK, FACE = "c_8A5A34", "c_A8ABAD", "c_141416", "c_1A1A1B"
-NEW_MATS.update({"paint": (hexcol("E8641B"), 0, .5), "dark": (hexcol("1C1C1E"), 0, .5), "tyre": (hexcol("151516"), 0, .55),
+NEW_MATS.update({"paint": (hexcol("E8641B"), 0, .5), "dark": (hexcol("1C1C1E"), 0, .5), "tyre": (hexcol("151516"), 0, .5),
     "glass": (hexcol("B8C8CC"), 0, .12), "lamp": (hexcol("FFFAD9"), 0, .5), "amber": (hexcol("FF9E1F"), 0, .5), "red": (hexcol("CC140F"), 0, .5),
     "white": (hexcol("F0EDE3"), 0, .5), "plate": (hexcol("E6E6DB"), 0, .5), "chrome": ((.80, .80, .82), 1.0, .5)})
 for c in (SEAT, HUB, BLACK, FACE): NEW_MATS[c] = (hexcol(c[2:]), 0, .5)
