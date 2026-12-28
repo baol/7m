@@ -1421,7 +1421,7 @@ do not, in the custom property `m7_contact` on a node:
 A node without a mark counts only when it is `body` (or `body_2`, `body_3`, ...).
 
 La Scheggia's four wings are `"corner"`, and her roll hoop is in the `body`. The mirrors, the number
-plates and il Camoscio's mudflaps are `"none"`.
+plates, il Camoscio's mudflaps and la Scheggia's exhaust (`tailpipe`) are `"none"`.
 
 - **The body's box** is the bounding box of the contact body. What hangs lowest is the
   underside of the whole box: a mudflap or an exhaust that gives way is better a node of its

@@ -448,7 +448,7 @@ def main():
     say_contact("corner", "wing_fl", "wing_fr")
     apart("wing_rl", "corner", (.644, 1.113, .426)); apart("wing_rr", "corner", (-.644, 1.113, .426))
     # The exhaust, the silencer and its pipe, hangs beside the tub on the left alone and gives way: the outline is the tub's.
-    apart("exhaust", "none", (.585, .050, .270), (.4575, -.645, .315))
+    apart("tailpipe", "none", (.585, .050, .270), (.4575, -.645, .315))
     # Where the people sit: markers without a mesh, read by the game, which seats the figure of assets/models/people/
     # at the driver's (models/README.md, "The driver's place"). A seat marker is the hip point, 9 cm above the cushion and 13 cm ahead of the seat
     # back, turned as the trunk leans; `m7_outfit` names the figure's outfit. The hand markers are children of the
