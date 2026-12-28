@@ -2,7 +2,7 @@
 // each end, a big slow in-line six ahead, a five-speed gearbox, rear drive with the front axle coupled by a lever, and a low
 // range. Front discs, rear drums, a vacuum servo; an assisted steering box with a drop arm and a drag link.
 //
-// DRAFT. Not in the game yet: it needs the steered leaf axle and the low range in the physics, and has no `game:` part.
+// Not in the game yet: her model file and her `game:` part are to come.
 //
 // Where the figures come from, by the word beside each:
 // - manual: the factory workshop manual (1984-85), supplied by the owner
@@ -30,6 +30,9 @@
 //
 // Not fitted: the front anti-roll bar, standard with the hard top alone (manual). Not found: spring rates, damper rates, a drag
 // coefficient, axle weights and the low range's loss in any factory source; the manual was searched whole for the first two.
+//
+// Known misses: she rolls about 15 degrees per g, too much, because the leaves' own twist as the axle tilts is not modelled;
+// 0-60 mph comes out at 11.1 s; the turning circle 3 % wide.
 //
 // Metres, kilograms, newtons, seconds unless a line says otherwise. X forward, Y up, Z right, from the ground at
 // mid-wheelbase on the centreline; right-hand points, mirrored for the left.
@@ -196,19 +199,20 @@
                     // The joints 0.22 m apart (estimate: only their line matters).
                     lower_joint: (1.1975611548899, 0.24, 0.6208959678792),
                     upper_joint: (1.1744388451101, 0.46, 0.5821040321208),
-                    // Arms ahead of the axle, 0.165 m from the pin (estimate: about the drop arm's length). The track
-                    // rod's turned out 19.49 degrees, from which the wheels' angles follow: 26 outer (derived from the 10.9 m
-                    // turning circle, manual, by the outer wheel alone) with 30.5 inner (the lock, 30-31, manual).
-                    // Driven, the two together give 11.56 m, a miss (`turning_circle` in the test).
-                    track_rod_ball: (1.3446997734, 0.32, 0.6618374393),
-                    // Turned out 22.23 degrees, for the same lock both ways from the same swing of the drop arm (derived).
-                    drag_link_ball: (1.3366307183, 0.37, 0.6604049396),
-                    // The box on the left-hand rail, its shaft upright ahead of the axle and the arm pointing back
-                    // (estimate). The arm's length: 165-171 mm in owners' measurements (forum). Its ball stands where the
-                    // drag link comes out at 0.813 m (forum: one owner's 32 in between centres).
+                    // Arms ahead of the axle, 0.165 m from the pin (estimate: about the drop arm's length), straight ahead when the
+                    // wheels are (estimate). The manual gives one lock, 30-31, with a stop on each knuckle: straight arms give 30.5
+                    // inner and 30.7 outer, and a driven circle of 11.0 to 11.1 m to the outer tyre's middle, 11.2 to 11.3 to its
+                    // outside, beside the manual's 10.9 kerb to kerb: 3 % wide, and that is left as it is.
+                    track_rod_ball: (1.3541530422427, 0.32, 0.6067898094216),
+                    // Turned out 3.47 degrees, for the same lock both ways from the same swing of the drop arm (derived).
+                    drag_link_ball: (1.3485946463473, 0.37, 0.6079737306643),
+                    // The box on the left-hand rail, its shaft upright ahead of the axle and the arm pointing back (estimate),
+                    // along the car with the wheels straight ahead (manual). The arm's length: 165-171 mm in owners'
+                    // measurements (forum). Its ball stands where the drag link comes out at 0.813 m (forum: one owner's 32 in
+                    // between centres).
                     box_node: "SB_l",
-                    drop_arm_ball: (1.3366307183, 0.42, -0.1510560864),
-                    drop_arm_shaft: (1.5046307183, 0.42, -0.1510560864),
+                    drop_arm_ball: (1.3485946463473, 0.42, -0.2034872973586),
+                    drop_arm_shaft: (1.5165946463473, 0.42, -0.2034872973586),
                     drop_arm_axis: (0.0, 1.0, 0.0),
                 ),
             ),
@@ -366,9 +370,9 @@
         // included, without a driver; the coefficient that of an open car, 0.6-0.7 in an engineering table (estimate).
         aero: (rho: 1.225, cda: 1.607, cla_front: 0.0, cla_rear: 0.0, centre_of_pressure: (0.0, 0.975, 0.0)),
         steering: (
-            // The drop arm's 0.168 m through 25.33 degrees each way, for the lock above (derived): 2.46 turns of the
-            // steering wheel from lock to lock at 17.5:1.
-            rack_travel: 0.0742845,
+            // The drop arm's 0.168 m through 29.57 degrees each way, for the lock above (derived): 2.87 turns of the steering wheel
+            // from lock to lock at 17.5:1.
+            rack_travel: 0.0866927,
             rack_per_rad: 0.0096, // 0.168 / 17.5 (manual)
             tau: 0.03,
             // The usual size of such a pump's help (estimate): it does the last three quarters of the work of turning
