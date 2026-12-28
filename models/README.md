@@ -17,6 +17,7 @@ next build starts again from the scripts.
 | la Lepre, the sports saloon | [`cars/lepre`](cars/lepre/README.md) |
 | la Zeppa, the wedge saloon | [`cars/zeppa`](cars/zeppa/README.md) |
 | la Scatoletta | [`cars/scatoletta`](cars/scatoletta/README.md) |
+| la Gipippa, the open 4x4 | [`cars/gipippa`](cars/gipippa/README.md) |
 
 Seven cars also have a `start.glb`, the file their build opens first. It gives the places of the
 wheels, the materials and, for five cars, some parts that no script makes yet; each car's README

@@ -1,0 +1,21 @@
+# La Gipippa: the driver's place, what the car says to the game, and the file.
+# Run:  blender -b --python-exit-code 1 target/models/gipippa/gipippa.blend --python models/cars/gipippa/build/002-people.py -- OUT.glb OUT.blend
+# The seat, feet and hands are estimates, checked with models/check-seating.py: every
+# check passes but one, an upper arm 0.1 cm inside the figure's jacket with the wheel at 35 degrees. The speedometer's 160 km/h is the drawn dial's own
+# figure, assumed. The levers' leans are estimates; the gate's order is the gearbox's: first, third and fifth ahead, second, fourth
+# and reverse back. The leaves: the fixed eyes 1246 mm apart along the car and 0.26 m up (frame chart; how high the frame stands
+# is an estimate), the rails' width from the same chart, the shackles' ends and all thicknesses by eye.
+import bpy, sys, os
+for f in ("people.py", "game.py"):
+    exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", f)).read())
+place_driver(seat=(.370, .470, .835), feet=((.450, -.235, .612), (.290, -.235, .612)), outfit="suit", lean=10, hands=0)
+say_dial("needle_speed", 160)
+say_gate([-10, 10, 10, -6, -10, -6, 10, 0, -10, 0, 10, 10])
+for side, s in (("l", 1), ("r", -1)):
+    say_rod("leaf_front_" + side, body=(s * .39, -.623, .285), end=(s * .39, 0, .055), radius=.022, to="axle_front")
+    say_rod("leaf_front_ahead_" + side, body=(s * .39, -1.690, .400), end=(s * .39, 0, .055), radius=.022, to="axle_front")
+    say_rod("leaf_rear_" + side, body=(s * .45, .623, .285), end=(s * .45, 0, -.055), radius=.022)
+    say_rod("leaf_rear_behind_" + side, body=(s * .45, 1.700, .400), end=(s * .45, 0, -.055), radius=.022)
+say_rod("shaft_front", body=(-.085, -.300, .400), end=(-.085, .200, .010), radius=.028, to="axle_front")
+say_rod("shaft_rear", body=(0, .380, .400), end=(-.085, -.200, .010), radius=.028)
+write(sys.argv[sys.argv.index("--") + 1:])
