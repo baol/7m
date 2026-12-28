@@ -22,7 +22,7 @@ on the web on 28 December 2026 as a car, a maker and a nickname, in Italian and 
 
 ## Figures
 
-Kinds: **manual** = factory workshop manual (1984–85) or body manual (1982); **database** = published specification
+Kinds: **measured** = a published measurement of a whole car; **manual** = factory workshop manual (1984–85) or body manual (1982); **database** = published specification
 databases; **derived** = computed from the figures here; **estimate** and **assumed** are flagged in the code too.
 
 | Figure | Value | Basis |
@@ -40,10 +40,13 @@ databases; **derived** = computed from the figures here; **estimate** and **assu
 | Tyres | off-road tread, 235/75 R15, 367 mm unloaded; with two aboard 1.9 bar, 2.1 bar for long drives above 105 km/h | manual (standard on the better trims, optional on the rest); radius derived |
 | Loaded radius | 350 mm | estimate |
 | Grip and rolling drag of the off-road tread | to be set in stage 3, beside il Camoscio's off-road set | estimate |
-| Kerb mass | 1230 kg | assumed; databases say 1180 to 1340 |
+| Mass, tank full, nobody aboard | 1391 kg, 48.7 % on the front axle | measured: the US road-safety agency's published data, a 1983 car; what it wore (top, doors) is not stated. Databases say 1180 to 1340 |
+| Mass centre | 0.664 m up | measured, the same car |
+| Moments of inertia, pitch, roll, yaw | 1872, 486, 1986 kg m² | measured, the same car |
+| Period test | 0–60 mph 13.7 s, quarter mile 19.0 s at 71 mph | test of a 1982 car, as a database lists it |
 | Largest laden mass | 1700 kg; 1882 kg on the heavy springs | manual |
 | Engine | six in line, 95.25 × 98.93 mm, 4.2 l, 8.6:1 | manual; another of its tables gives 9.2:1 |
-| Idle | 700 rpm | assumed |
+| Idle | 680 rpm | manual |
 | Firing order | 1-5-3-6-2-4 | manual |
 | Power | 83.5 kW net at 3200 rpm | database |
 | Torque | 285 Nm at 2000 rpm | database (one gives 1800 rpm, one 266 Nm) |
@@ -55,8 +58,9 @@ databases; **derived** = computed from the figures here; **estimate** and **assu
 | Front brakes | discs 297 mm, one 66 mm piston | manual |
 | Rear brakes | drums 254 × 44 mm, 22.2 mm cylinders | manual |
 | Master cylinder, servo | 25.4 mm; one 203 mm diaphragm | manual |
-| Springs | leaves along the frame rails; front: shackle ahead, fixed eye behind; rear: fixed eye ahead, shackle behind; the rear leaves pass under the axle | manual |
-| Spring rate, front | about 25 kN/m for each whole spring | estimate, from one owner's calculation (144 lb/in); the rear is still to be found |
+| Springs | leaves along the frame rails; front: shackle ahead, fixed eye behind; rear: fixed eye ahead, shackle behind; both pairs pass under their axles | manual |
+| Spring rate, front / rear | 25.2 / 37.5 kN/m for each whole spring | one owner's calculation (144 lb/in) / a retailer's answer (214 lb/in): both weak |
+| Dampers | the same resistance both ways | manual; rates assumed |
 
 First gear in low range is 34.7:1 overall (4.03 × 2.6 × 3.31, derived). Il Camoscio's first is 21.3:1.
 
@@ -64,8 +68,8 @@ First gear in low range is 34.7:1 overall (4.03 × 2.6 × 3.31, derived). Il Cam
 
 - **For stage 2, the steering:** the pins' spacing and their offset at the ground, the knuckle arms' length and angle, the ends of track rod and
   drag link, the drop arm's length and swing, the box's place, the assistance's law.
-- **For stage 3, the car:** axle loads, centre of gravity, rear spring rate, damper rates, drag area, the axles' masses, the low range's loss,
-  the front anti-roll bar (optional on the open car: left off).
+- **For stage 3, the car:** found or estimated in the draft `assets/cars/gipippa/car.ron`, each with its basis there. The front
+  anti-roll bar comes with the hard top alone (manual): left off.
 
 ## The steered live axle
 
@@ -160,7 +164,8 @@ Stage 4 uses the roof states and the upper contact box that the cars' model file
 | Low range: wheel torque in first | the low range's ratio times high range's, less its loss |
 | Crawl at idle in first, low | about 2.7 km/h (derived), clutch closed |
 | Steepest climb on dry ground, low range | grip sets the limit |
-| Top speed, acceleration, braking | period road test: still to be found |
+| Acceleration | the period test above; its final drive is not stated |
+| Top speed, braking | no period figure found: plausibility bands |
 | Side slope and roll-over | centre of gravity and track, worked out by hand |
 | Energy, step cost | as for the other cars |
 
