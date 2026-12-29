@@ -951,6 +951,7 @@ a tolerance written beside them with its basis:
 | `controls_parity` | averages, `controls_values.txt` | 1e-14 |
 | `lot_guard_tests`, `lot_brick` | averages, `NEAR` | 1e-12 |
 | `what_each_car_draws` | sums of averages, `car_view/drawn_values.txt` | 1e-5 |
+| `what_each_car_draws`, the body's triangles | sums of cosines, `car_view/drawn_triangles.txt` | 0.01 (`TRIANGLES_NEAR`) |
 | `selftest_lines` | the saved lines themselves | one unit of a decimal's last digit |
 
 An average (`crates/m7-physics/tests/common/near.rs`) does not see a change smaller than its
@@ -992,6 +993,12 @@ wheels, the links and the body on them stand), or the lot's start point, where i
 put zeros in it, run the test, and copy the table it prints, then write the
 values with `M7_RECORD_DRAWN_VALUES=1`. The digests are compared on a macOS build on Apple silicon,
 where they are recorded; the values on every system.
+
+The digests also change when a part of the body becomes a node of its own, though the picture is
+the same. So the test compares each car's body a third way, as one set of triangles with their
+places, normals, colours and materials, whichever node each is in (`drawn_triangles.txt`): when
+only the digests and the values differ, the same triangles are drawn from other pieces. When the
+picture is meant to change, `M7_RECORD_DRAWN_TRIANGLES=1` writes the triangles anew.
 
 ```sh
 cargo test --release -p m7-app -- what_each_car_draws --nocapture
@@ -1088,15 +1095,17 @@ Each is a node of its own, on driven cars and parked kinds alike
 it without them:
 
 - Any of them may be on any model, none is needed, and each may come in pieces
-  (`tailpipe_2`). After `mirror_`, `wiper_`, `rack_` and `trim_` comes a word of small
-  letters, digits and `_` that says which one.
+  (`tailpipe_2`). After `mirror_`, `wiper_`, `rack_`, `trim_`, `plate_` and `mudflap_` comes a
+  word of small letters, digits and `_` that says which one.
 - They are drawn with the body, driven and parked, in its paint where the material says so.
   With the body's roughness they are joined to its mesh when the file is read and cost no
   draw of their own; with another they are drawn apart.
 - They are no part of the vehicle's length, height and width, except what lies on its surface (what
   a trim adds, a number plate), which does not give way and is measured with the body. Their
   triangles count.
-- A file that has them inside `body` is read as before.
+- A file that has them inside `body` is read and drawn as before, but they then count as body: a
+  driven car's contact box is as wide as its mirrors ([the contact outline](#the-contact-outline)).
+  The start line gives the box's size, and names a wing without a mark, which touches nothing.
 
 The builders make them in one mesh with the body, so the export takes them out by a rule:
 each connected piece of the body that lies wholly in a box given for that part is the
@@ -1110,7 +1119,7 @@ each must find. What the models have:
 | la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` (il Camoscio's file: two mirrors, two plates, four mudflaps) |
 | la Peperina parked | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` (from her file: the two mirrors) |
 | bus | two mirrors, two plates (la Berta parked, built in code, has none) |
-| la Scheggia | none (its hoop and its exhaust along the side are in the `body`) |
+| la Scheggia | `tailpipe`, its exhaust along the side (its hoop is in the `body`) |
 | la Lepre | none |
 
 | Material | What it is |
@@ -1220,8 +1229,9 @@ mkdir -p my-models/parked && cp assets/cars/lepre/lepre.glb my-models/parked/   
 The export options write the files as the game has them
 (`--models` with one of them is refused; `M7_MODELS` is not read there). `--where`, `--ffb-test` and
 `--ffb-trace` draw nothing and do not read the models. `--replay` draws nothing either, and reads
-them as a run does, as a car's contact outline is measured from its model: replay a drive made with
-a tried model with the same `--models`. `--selftest` reads the game's own model files first, as a
+them as a run does, as a car's contact outline is measured from its model. It drives la Scheggia
+whichever car the recording is of (it does not say which): replay a drive of hers made with a tried
+model with the same `--models`. `--selftest` reads the game's own model files first, as a
 start does (its `models:` line, near the end), and drives with their outlines, whatever `--models`
 or `M7_MODELS` says; a package whose files are refused fails it. The
 colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.
@@ -1249,7 +1259,7 @@ These are the checks of a parked kind's own file, one with the six parts and its
 | turns are turns, and a matrix has no shear | `node "body" has a matrix that is not a turn, a scale and a move (sheared)` |
 | no images or textures | `1 images and 1 textures: a model has colours only` |
 | wheel origins within 5 mm of the kind's wheel centres | `wheel_fl at x 1.360, the kind's is 1.375` |
-| length, height and width within 2 cm of the kind's (without the attachments that give way, with what a trim adds; for a file of il Camoscio or la Peperina with its mirrors in the `body`, the width below them) | `length 4.358, the kind's is 4.270` |
+| length, height and width within 2 cm of the kind's (without the attachments that give way, with what lies on its surface, a trim part or a number plate; for a file of il Camoscio or la Peperina with its mirrors in the `body`, the width below them) | `length 4.358, the kind's is 4.270` |
 | on the ground within 1 cm; its middle within 2.5 cm along and 5 mm across of the origin | `stands 0.030 m from the ground` |
 | triangles within the kind's budget: 3000 for la Piera, 1500 for the others, and la Peperina's wheels on top of its 1500 | `1602 triangles, the kind's budget is 1500` |
 
