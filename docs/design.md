@@ -26,8 +26,8 @@ low-fi and fun.
 
 Cargo workspace:
 
-- `crates/m7-physics`: pure library. Depends on `nalgebra` only. `f64` throughout. No
-  Bevy, no I/O, deterministic.
+- `crates/m7-physics`: a library of its own. Depends on `nalgebra`, and on `serde` and `ron`
+  to read a car's file. `f64` throughout. No Bevy, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
 - `crates/m7-scene`: real-road scenes. The join of the scene bricks' folders, the scene it makes, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`

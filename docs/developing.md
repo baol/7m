@@ -167,7 +167,7 @@ Packages:
 
 Workspace:
 
-- `crates/m7-physics`: the vehicle model, a plain library (nalgebra only, no Bevy, no I/O).
+- `crates/m7-physics`: the vehicle model, a plain library (nalgebra, and serde and ron to read a car's file; no Bevy).
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
@@ -570,7 +570,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | la Peperina's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
-| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
+| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body, and with `--car gipippa` la Gipippa's: any palette colour (tool runs: orange). A colour the run's car does not have stops the run with that car's list |
 | `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
@@ -1408,9 +1408,8 @@ mkdir -p my-models/parked && cp assets/cars/lepre/lepre.glb my-models/parked/   
 The export options write the files as the game has them
 (`--models` with one of them is refused; `M7_MODELS` is not read there). `--where`, `--ffb-test` and
 `--ffb-trace` draw nothing and do not read the models. `--replay` draws nothing either, and reads
-them as a run does, as a car's contact outline is measured from its model. It drives la Scheggia
-whichever car the recording is of (it does not say which): replay a drive of hers made with a tried
-model with the same `--models`. `--selftest` reads the game's own model files first, as a
+them as a run does, as a car's contact outline is measured from its model: replay a drive made with
+a tried model with the same `--models`. `--selftest` reads the game's own model files first, as a
 start does (its `models:` line, near the end), and drives with their outlines, whatever `--models`
 or `M7_MODELS` says; a package whose files are refused fails it. The
 colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.

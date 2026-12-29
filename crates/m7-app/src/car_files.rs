@@ -540,6 +540,15 @@ mod tests {
             let e = parse("piera/car.ron", &bad).map(|_| ()).unwrap_err();
             assert!(e.contains(why) && e.contains(", line "), "{to}: {e}");
         }
+        // (Each setup is a file read at the start: one of a name, and no more than a car can use.)
+        let text_of = |n: usize, name: &dyn Fn(usize) -> String| {
+            let list: String = (0..n).map(|i| format!("(name: \"{}\"), ", name(i))).collect();
+            text.replacen("        label: \"la Piera\",", &format!("        label: \"la Piera\", setups: [{list}],"), 1)
+        };
+        for (bad, why) in [(text_of(2, &|_| "a".into()), "\"a\" is there twice"), (text_of(51, &|i| format!("s{i}")), "50 at most")] {
+            let e = parse("piera/car.ron", &bad).map(|_| ()).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
         let own = scratch("built");
         let from = text.find("mount: Body([").unwrap();
         let body_mount = &text[from..from + text[from..].find("])").unwrap() + 2];

@@ -178,7 +178,7 @@ flowchart TB
 
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
-| `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 11 000 lines |
+| `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 12 000 lines |
 | `m7-cells` | library | `miniz_oxide` | about 1 900 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
@@ -774,7 +774,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
 
 | Choice | Why it pays |
 | --- | --- |
-| Physics with `nalgebra` only, f64, no I/O | Deterministic, testable alone; the hashed regression trace is possible at all. |
+| Physics on `nalgebra`, f64; its one file is a car's, read before anything moves | Deterministic, testable alone; the hashed regression trace is possible at all. |
 | A `Sim` with no Bevy in it | The self-test, replays, `--where`, the road evaluation and the control handler run headless on the code the game runs. |
 | The `Terrain` trait at the bottom | Real roads plug into the physics without the physics knowing about maps. |
 | One folder per car | The rest of the game is car-agnostic; command-line flags cannot fall behind; a car needs no build. |

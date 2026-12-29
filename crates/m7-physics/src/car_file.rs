@@ -398,6 +398,15 @@ impl CarFile {
     fn faults(&self) -> Vec<Fault> {
         let p = &self.physics;
         let mut bad = Faults(Vec::new());
+        // (Not looked at further: what follows takes a time that goes with their number.)
+        if p.chassis.nodes.len() > MOST_NODES {
+            bad.say(None, format!("chassis: nodes: {}, and it takes {MOST_NODES} at most", p.chassis.nodes.len()));
+            return bad.0;
+        }
+        if p.tyres.len() > MOST_TYRES {
+            bad.say(None, format!("tyres: {} sets, and a car has {MOST_TYRES} at most", p.tyres.len()));
+            return bad.0;
+        }
         if p.engines.is_empty() {
             bad.say(None, "engines: a car needs one".into());
         }
@@ -474,9 +483,6 @@ impl CarFile {
         }
         if c.contact.points.len() + c.contact.skin.len() > MAX_CONTACT_PAIRS {
             bad.say(None, format!("chassis: contact: more than {MAX_CONTACT_PAIRS} points and skin points together"));
-        }
-        if c.nodes.len() > MOST_NODES {
-            bad.say(None, format!("chassis: nodes: {}, and it takes {MOST_NODES} at most", c.nodes.len()));
         }
         for (i, (name, (_, _, z))) in c.nodes.iter().enumerate() {
             if c.nodes[..i].iter().any(|o| o.0 == *name) {
@@ -609,6 +615,8 @@ impl CarFile {
 
 /// The most nodes a chassis has in its file: the time it takes to build goes with their cube. (The game's own have up to 51.)
 const MOST_NODES: usize = 100;
+/// The most tyre sets: the car is built and settled on each at the start. (A choice; the game's own have up to two.)
+const MOST_TYRES: usize = 20;
 
 /// The format alone, whatever else is in the file.
 #[derive(Deserialize)]

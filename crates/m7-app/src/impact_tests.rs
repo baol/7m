@@ -534,9 +534,12 @@ fn impact_a_leaning_car_comes_to_rest() {
 
 /// Every car of the game into what stands beside a road: a guard rail at 25 degrees, the end of a
 /// wall with one front corner, a pole and a wall square on, at 50 and 90 km/h. What `check` asks
-/// holds for each, and no wall or pole pushes a car that moves on. All that fail are named.
+/// holds for each, no wall or pole pushes a car that moves on, and no rail speeds one up. All that
+/// fail are named, each by what it fails first.
 #[test]
 fn impact_every_car_into_rail_wall_and_pole() {
+    /// The most a car may gain along the rail after the hit [km/h] (a band: 0.2 at most was measured).
+    const GAINED: f64 = 1.0;
     let (s, c) = 25f64.to_radians().sin_cos();
     let pole = Obstacle { shape: Shape::Circle { c: [8.0, 0.0], r: 0.15 }, kind: ObstacleKind::Pole };
     let hits = [
@@ -551,6 +554,12 @@ fn impact_every_car_into_rail_wall_and_pole() {
             for kmh in [50.0, 90.0] {
                 let mut sim = flat_sim(vec![ob]);
                 sim.set_car(0, kind);
+                // (Out of gear, as `flat_sim` has la Scheggia: at these speeds first gear would have the
+                // engine far over its limiter, and it would drive on into the wall.)
+                let mut p = kind.params();
+                p.start_gear = 0;
+                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car.set_terrain(sim.terrain.clone());
                 sim.teleport(0, [0.0, 0.0], 0.0);
                 run(&mut sim, 0.5, 0.5, none);
                 let pose = sim.cars[0].car.chassis_pose();
@@ -558,13 +567,26 @@ fn impact_every_car_into_rail_wall_and_pole() {
                 place(&mut sim, pose.translation.vector, pose.rotation, Vector3::new(kmh / 3.6, 0.0, 0.0), still);
                 sim.cars[0].stats = Default::default();
                 let name = format!("{kind:?}, {what} at {kmh} km/h");
-                let r = run(&mut sim, 4.0, 1.0, none);
+                // How much faster she is than she was at her slowest since the hit: thrown back, or pushed on.
+                let (mut slowest, mut gained) = (f64::INFINITY, 0.0f64);
+                let r = run_seen(&mut sim, 4.0, 1.0, none, |sim| {
+                    let v = sim.cars[0].car.velocity().norm() * 3.6;
+                    if sim.cars[0].stats.active > 0 || slowest.is_finite() {
+                        slowest = slowest.min(v);
+                        gained = gained.max(v - slowest);
+                    }
+                });
+                eprintln!("{name}: {gained:.1} km/h gained since the slowest");
                 let held = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     check(&name, &r);
                     assert!(r.first_contact_kmh > 0.8 * kmh, "{name}: met at {:.1} km/h", r.first_contact_kmh);
-                    // (Along a rail, with nobody at the wheel, she may be sliding on it still.)
-                    let slides = ob.kind == ObstacleKind::Rail;
-                    assert!(slides || !r.still_pushed(), "{name}: still pushed at {:.1} km/h", r.end_kmh);
+                    // (Along a rail, with nobody at the wheel, she may be sliding on it still: that
+                    // slows her. Nothing speeds her up there.)
+                    if ob.kind == ObstacleKind::Rail {
+                        assert!(gained < GAINED, "{name}: {gained:.1} km/h gained along the rail");
+                    } else {
+                        assert!(r.end_kmh < 2.0 || r.since_contact > 0.2, "{name}: pushed {:.2} s before the end, at {:.1} km/h", r.since_contact, r.end_kmh);
+                    }
                 }));
                 if let Err(e) = held {
                     wrong.push(e.downcast_ref::<String>().cloned().unwrap_or(name));

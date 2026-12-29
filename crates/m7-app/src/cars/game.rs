@@ -71,6 +71,9 @@ pub struct Game {
     pub self_test: Option<SelfTest>,
 }
 
+/// The most setups that come with a car: each is a file read at the start (a choice; the game's own have up to two).
+const MOST_SETUPS: usize = 50;
+
 /// A setup that comes with a car.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -685,6 +688,12 @@ impl Game {
         }
         for (word, what) in self.parked.iter().flat_map(Parked::faults) {
             say(&word, what);
+        }
+        if self.setups.len() > MOST_SETUPS {
+            say("setups", format!("setups: {}, and a car has {MOST_SETUPS} at most", self.setups.len()));
+        }
+        for (_, s) in self.setups.iter().enumerate().take(MOST_SETUPS).filter(|(i, s)| self.setups[..*i].iter().any(|o| o.name == s.name)) {
+            say(&s.name, format!("setups: \"{}\" is there twice", s.name));
         }
         let common = crate::tuning::common_names();
         for name in self.hidden_rows.iter().chain(self.ranges.iter().map(|(n, ..)| n)) {

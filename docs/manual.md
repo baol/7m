@@ -288,8 +288,8 @@ Peperina, with its short nose, shows the road from about 7 m ahead of its driver
 **The Car row** has one thing for this car: **Paint**, any of the palette's sixteen
 colours (mustard unless you choose another), as on the parked saloons along the road.
 The choice is remembered in `car.json`; `--paint bronze` sets it for one run
-when la Paciosa is the car driven (with the bus driven it is the bus's, with any other
-car la Piera's).
+when la Paciosa is the car driven (with another car that has a paint it is that car's,
+and with one that has none la Piera's).
 
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.8 and 2.0 bar; on
 this car the pressure changes how stiff the tyre is as a spring, so the car sits lower and
@@ -2580,10 +2580,10 @@ start; see [Where your files live](#where-your-files-live)). The last columns sa
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N) and `car` (`scheggia` or `camoscio`). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+N) and `car` (the name of its folder: `scheggia`, `camoscio`, ...). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
 a slow spot can be found by position afterwards. After them come the car's attitude (`qw` to `qz`), its
-speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`) and the `area` of the world: with them
+speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`), the `area` of the world and the place of the 4x4 `lever` (`2wd`, `4wd`, `4wd_low`; `2wd` on a car without one): with them
 `7m --replay` starts the recorded car where, and as fast as, the first row has it, and puts it
 again wherever it was put in the drive. Older recordings without these columns
 still replay, from the scene's start with la Scheggia.

@@ -170,12 +170,17 @@ fn sources(folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// What the map's data calls a thing beside the road, in words a car's name is one of.
+/// What the map's data calls a thing beside the road, in words a car's name is one of, and the
+/// crates that read the map.
 const ON_THE_MAP: &str = " bus stop ";
+const MAP_READERS: [&str; 2] = ["crates/m7-osm/", "crates/m7-osm-format/"];
 
 fn found(file: &str, code: &str, names: &BTreeSet<String>) -> Vec<String> {
     let of = |(n, line): (usize, &str)| {
-        let line_words = format!(" {} ", words(line).join(" ")).replace(ON_THE_MAP, " | ");
+        let mut line_words = format!(" {} ", words(line).join(" "));
+        if MAP_READERS.iter().any(|c| file.starts_with(c)) {
+            line_words = line_words.replace(ON_THE_MAP, " | ");
+        }
         let named = names.iter().find(|n| line_words.contains(&format!(" {n} ")))?;
         Some(format!("{file}:{}: \"{named}\" in: {}", n + 1, line.trim()))
     };
@@ -253,6 +258,7 @@ fn i() { "a truck, big" }
     let lines: Vec<String> = found("x", &code, &names).iter().map(|f| f.split(':').nth(1).unwrap().into()).collect();
     assert_eq!(lines, ["7", "11", "12", "13"], "{code}");
     let bus = BTreeSet::from(["bus".to_string()]);
-    let of = |line: &str| found("x", line, &bus).len();
-    assert_eq!([of("const BUS_STOP: u8 = 8;"), of("BUS_STOP, Bus"), of("CarKind::Bus")], [0, 1, 1]);
+    let of = |file: &str, line: &str| found(file, line, &bus).len();
+    let map = "crates/m7-osm/src/land.rs";
+    assert_eq!([of(map, "BUS_STOP: u8 = 8;"), of(map, "BUS_STOP, Bus"), of("crates/m7-app/src/x.rs", "Bus.stop()")], [0, 1, 1]);
 }
