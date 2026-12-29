@@ -448,6 +448,8 @@ def main():
         de_dion_arms=look(.012, dedion, .5, links=(10, 11, 12, 13)),
         de_dion_tube=look(.035, dedion, .5, between="wheel_rl wheel_rr"),
         coils=look(.032, (1, .45, .05), .4, links=(14, 15, 16, 17)))
+    # Halogen headlamps, as the parts sold for such cars show (which years is assumed): the 1980s' measured beam.
+    say_lamps("halogen-1985")
     bpy.data.materials["glass"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = GLASS
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
