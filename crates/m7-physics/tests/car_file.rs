@@ -96,6 +96,12 @@ fn what_would_fail_in_the_building_is_told_before() {
     for why in ["inertia is 0", "gearbox: ratios is -2", "brakes: front_max is -1", "aero: cda is -0.6", "rear: muy is 0"] {
         assert!(e.contains(why), "{why}: {e}");
     }
+    for give in [0.0, -0.1, 0.5] {
+        let mut car = CarFile::of_the_repository("peperina");
+        car.physics.tyres[1].rim.bottoming = give;
+        let e = of(&car);
+        assert!(e.contains("rim: bottoming is above 0"), "{give}: {e}");
+    }
     // (Too many of what takes long is told alone, before anything goes through them.)
     let mut car = CarFile::of_the_repository("peperina");
     let set = car.physics.tyres[0].clone();

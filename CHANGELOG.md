@@ -5,7 +5,7 @@
 - **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,
   rear drive and a lever with three places, 2WD, 4WD and 4WD low (X or J). She has any of the sixteen paints and a setup of her own,
   `highway`. The low range goes in and out below 5 km/h with the clutch open.
-- In a replay the 4X4 lamp shows where the lever was, on il Camoscio too. The control channel and the tuning server move the lever
+- In a replay the 4X4 lamp shows where the lever was, on il Camoscio too. A recorded drive holds the lever's place, and `--replay` moves it. The control channel and the tuning server move the lever
   with `set_transfer`, and `car_status` says its place (`transfer`) and the places it has (`transfer_places`).
 - The drawer's **Final drive** moves both axles' on a car with a 4x4 lever. On il Camoscio it moved the front's alone, and with
   the lever in the axles then fought each other.
@@ -306,6 +306,10 @@
 - In the world scene one folder or zip can hold scenes far apart, such as the coast road and
   the Busa, and G goes through the places of them all. On the way from one to the
   other the screen names the place and says its ground is being loaded.
+- A wheel corner that is crushed away at the end of a wall no longer goes on braking the car:
+  the body or the next wheel meets the wall instead. And a cabin goes in with a side that a
+  rail has pressed in below it, so it no longer catches the end of the next wall and throws the
+  car up.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
   drew it straight. Nothing changes in the driving.

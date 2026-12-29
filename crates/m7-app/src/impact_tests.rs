@@ -12,7 +12,7 @@ use crate::crash_tests::{crash, show, Barrier};
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
-use m7_physics::nalgebra::{UnitQuaternion, Vector3};
+use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
 use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
@@ -468,6 +468,74 @@ fn impact_out_of_a_bend_past_a_walls_end() {
         // (at the structures' plateaus)
         assert!(r.peak_force < 450e3, "{name}: peak {:.0} kN", r.peak_force / 1e3);
     }
+}
+
+/// Every car into the end of a wall, a barrier and a rail, from its outermost wheel to its middle, and
+/// glancing along a wall and a rail to where they end: a corner that is crushed away lets the car on, but its
+/// body does not go through what stood in front of it. (It did not before a corner had an end either: this
+/// guards that.)
+#[test]
+fn impact_walls_ends_for_every_car() {
+    use crate::cars::CarKind;
+    let mut worst = (0.0f64, String::new());
+    for kind in CarKind::ALL {
+        let mut its = (0.0f64, String::new());
+        for (what, ob) in [("wall", wall as fn(_, _) -> _), ("barrier", concrete as fn(_, _) -> _), ("rail", rail as fn(_, _) -> _)] {
+            for kmh in [50.0, 100.0, 150.0] {
+                for (over, deg) in [(0.05, 0.0f64), (0.15, 0.0), (0.25, 0.0), (0.4, 0.0), (0.8, 0.0), (0.2, 12.0), (0.2, -12.0)] {
+                    let mut sim = flat_sim(vec![ob([0.0, 0.0], [40.0, 0.0])]);
+                    sim.set_car(0, kind);
+                    // (Out of gear, as `flat_sim` has la Scheggia: first gear would have the engine far over
+                    // its limiter at these speeds, and it would drive the car on into the wall.)
+                    let mut p = kind.params();
+                    p.start_gear = 0;
+                    sim.cars[0].car = Car::new(p);
+                    sim.cars[0].car.set_terrain(sim.terrain.clone());
+                    let [_, hi] = extent(sim.cars[0].outline());
+                    // (`over`: how much of the car's width meets the end, 6 m on.)
+                    let yaw = yaw_q(deg.to_radians());
+                    let ahead = yaw * Vector3::x();
+                    let r = match ob([0.0; 2], [1.0; 2]).shape { Shape::Segment { r, .. } => r, _ => 0.0 };
+                    let at = Vector3::new(0.0, 0.0, over - r - hi.z) - ahead * (6.0 + hi.x);
+                    place(&mut sim, at, yaw, ahead * (kmh / 3.6), Vector3::zeros());
+                    let name = format!("{kind:?} at {kmh} km/h, {deg} deg, {over} m over a {what}'s end");
+                    let mut inside = 0.0f64;
+                    let r = run_seen(&mut sim, 2.0, 1.0, none, |sim| inside = inside.max(in_the_body(sim)));
+                    check(&name, &r);
+                    if inside > its.0 {
+                        its = (inside, name);
+                    }
+                }
+            }
+        }
+        eprintln!("deepest in its body, past its crush: {:.3} m, {}", its.0, its.1);
+        if its.0 > worst.0 {
+            worst = its;
+        }
+    }
+    assert!(worst.0 < 0.1, "{:.3} m: {}", worst.0, worst.1);
+}
+
+/// (What the body is crushed by is no part of it, nor is the cabin's height looked at.)
+/// How deep a line obstacle's middle line is in the car's body, less what the body is crushed on each side and the most
+/// that a rail has given anywhere [m]. (A rail met end-on is pushed back along itself, all of it that the car comes
+/// to: its give at one place does not say so. For a rail the figure is so much the kinder.)
+fn in_the_body(sim: &Sim) -> f64 {
+    let car = &sim.cars[0];
+    let (pose, shape) = (car.car.chassis_pose(), car.outline());
+    let (b, y, c) = (shape.pieces[0], shape.piece_y[0], &car.contact_state.crush[0]);
+    let mut deep = 0.0f64;
+    for o in &sim.layout.obstacles {
+        let Shape::Segment { a, b: e, y: oy, .. } = o.shape else { continue };
+        for k in 0..=400 {
+            let t = k as f64 / 400.0;
+            let p = Point3::new(a[0] + t * (e[0] - a[0]), 0.5 * (oy[0].max(0.0) + oy[1].min(1.0)), a[1] + t * (e[1] - a[1]));
+            let l = pose.inverse_transform_point(&p);
+            let far = [b.1 - c[0] - l.x, l.x - b.0 - c[1], b.3 - c[2] - l.z, l.z - b.2 - c[3], y.1 - c[4] - l.y, l.y - y.0 - c[5]];
+            deep = deep.max(far.into_iter().fold(f64::INFINITY, f64::min));
+        }
+    }
+    deep - crate::contact::max_rail_deflection(&sim.changes)
 }
 
 /// A car let go leaning against a barrier or a rail, or on her roof above it: her body's two boxes

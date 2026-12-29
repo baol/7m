@@ -5090,8 +5090,13 @@ reach of the side roads).
     roof are two surfaces); the face that a wall presses is the lower box's, judged anew on
     every piece of a wall as one box's is (the upper box's as long as it touches alone). So a
     car that swings round to a wall is not held by the nose of one box and the side of the
-    other, and one that lies on her side does not catch on the cut. A floor or a roof is pressed
-    in through the whole height of the body. Limits: a car on a side or on her roof that is
+    other, and one that lies on her side does not catch on the cut. While both touch, a
+    face is only pressed inwards: where a wall's end would push the upper box along the face or
+    out of it, the lower box alone is pushed. A floor or a roof is pressed in through the whole height of the body. What
+    stands above a side goes in with it: where the lower box is crushed by more than the upper one
+    stands back from it, the upper one is crushed as far (assumed, and along the whole side). (La Scheggia's stands back 3 cm a side.
+    Until that was so it stood out by 22 cm over a flank that a rail had pressed in by 26, and
+    caught the end of the next wall 0.4 m above her centre of gravity.) Limits: a car on a side or on her roof that is
     pushed on over a low wall may be found deep on another face at once, as one box is, somewhat
     more often (`nothing_begins_deep_in_a_body`); two things that press one side at once, one at
     each box, count as one push; at a joint of a wall's pieces, where the force of one box dips
@@ -5128,6 +5133,16 @@ reach of the side roads).
     at 1.26 m (`assets/cars/scheggia/car.ron`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
     begins 16 cm further back on the car than it did: 24 cm behind the mounts, 16 cm ahead of
     the bulkhead. No figure was changed for it.
+    A wheel corner is used up when it is crushed by its own length, height or width (the box's, from
+    the car's model; across, until the body's side has been pressed as well): it no longer pushes, and
+    what stands behind it, the body or the next wheel, meets the wall. Its last stretch, as long as
+    the tyre gives before the rim bears (`Rim::bottoming`, 85 mm for la Scheggia), is the far side of
+    the tyre: its strength goes evenly to nothing over it, not all at once
+    (`contact::corner_strength`; that it goes evenly, and as far the other ways, is assumed). A
+    limit: a thing too low for the body's box, which only the corners meet, no longer stops a car
+    whose corner is used up, until the reset. Until 29
+    December 2026 it had no end: at the end of a wall a corner 0.60 m long was crushed by up to 1.94 m
+    and pushed all the way.
   - *Passivity.* A face's normal force gives back no more work than it took from the
     car: each face keeps an account of the work its normal force absorbed (power at the
     start of the tick), never more than the elastic energy it stores now, and where the
