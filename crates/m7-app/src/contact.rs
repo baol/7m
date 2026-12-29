@@ -1143,6 +1143,15 @@ fn obstacle_hits(
     let mut pts = Vec::with_capacity(32);
     let mut hull = Vec::with_capacity(16);
     let centre = [geo.centre.x, geo.centre.z];
+    // The one box round both parts of a cut body, and what of it is within the obstacle's height.
+    let body = (geo.count > UPPER).then(|| {
+        let all = piece_box(kin, 0);
+        let (mut pts, mut hull) = (Vec::with_capacity(32), Vec::with_capacity(16));
+        clip_slab(&all, y, &mut pts);
+        hull2(&pts, &mut hull);
+        let ymid = pts.iter().map(|p| p.y).sum::<f64>() / pts.len().max(1) as f64;
+        (all, pts, hull, ymid)
+    });
     for (pi, bx) in geo.boxes[..geo.count].iter().enumerate() {
         // The part of the piece within the obstacle's height range (none: it passes over
         // or under, e.g. a deck above a valley wall, the top of a retaining wall).
@@ -1230,15 +1239,28 @@ fn obstacle_hits(
                     )
                     .is_some()
             };
+            // (Of a cut body too: how deep the line is in the floor and in the side is measured
+            // in the one box round both parts.)
+            let (all, slab) = match (&body, structure(pi)) {
+                (Some(body), 0) => (&body.0, (&body.1, &body.2, body.3)),
+                _ => (bx, (&pts, &hull, ymid)),
+            };
+            // (The floor's crush is the lower part's, the roof's the upper's.)
+            let owner = match (geo.count > UPPER, down()) {
+                (true, 4) if pi == 0 => UPPER,
+                (true, 5) if pi == UPPER => 0,
+                _ => pi,
+            };
             let top = match stick.or(first) {
                 Some(st) => st.top,
                 None => {
                     a != b
                         && y[1].is_finite()
                         && ycentre > y[1]
-                        && face_line_depth(bx, down(), a, b, r, y[1]).is_none_or(|(v, ..)| {
-                            let v = v - memory.0[pi][down()];
-                            capsule_hit(kin, &pts, &hull, ymid, a, b, r, None, &hint, centre)
+                        && face_line_depth(all, down(), a, b, r, y[1]).is_none_or(|(v, ..)| {
+                            let v = v - memory.0[owner][down()];
+                            let (pts, hull, ymid) = slab;
+                            capsule_hit(kin, pts, hull, ymid, a, b, r, None, &hint, centre)
                                 .is_none_or(|(h, _, _, t, st)| {
                                     let q = match ob.kind {
                                         ObstacleKind::Rail => {
@@ -1493,13 +1515,24 @@ pub fn resolve(
     let mut nodes: Vec<(u32, usize)> = Vec::new();
     let mut gi = Vec::with_capacity(hits.len());
     let mut bi = Vec::with_capacity(hits.len());
+    // The rail's node that a contact presses: of a cut body's upper part that of the lower's
+    // contact beside it, if there is one. (Two parts that lean on the beam a hand's breadth apart
+    // may be nearest to two nodes, and the beam would hold them with the strength of both.)
+    let node = |h: &Hit| {
+        let (o, k) = h.rail?;
+        let near = (hits.iter())
+            .filter(|l| h.piece == UPPER && (l.piece, l.face) == (0, h.face))
+            .filter_map(|l| l.rail.filter(|l| l.0 == o && l.1.abs_diff(k) <= 1))
+            .min_by_key(|l| l.1.abs_diff(k));
+        near.or(h.rail)
+    };
     for h in &hits {
         let g = (h.piece, h.face);
         gi.push(groups.iter().position(|x| *x == g).unwrap_or_else(|| {
             groups.push(g);
             groups.len() - 1
         }));
-        bi.push(h.rail.map(|b| {
+        bi.push(node(h).map(|b| {
             nodes.iter().position(|x| *x == b).unwrap_or_else(|| {
                 nodes.push(b);
                 nodes.len() - 1
@@ -2101,6 +2134,94 @@ mod tests {
                 "{piece} m: {all:?}"
             );
         }
+    }
+
+    /// Whatever way she comes to a rail, a barrier or its end: a body cut into two boxes of one
+    /// plan is the one box, so the wall takes her at once as it takes that, by the same face and
+    /// as hard. (Judged by the lower box alone, she lay on a rail's end 0.6 m deep at the first
+    /// touch, and it let her through.)
+    #[test]
+    fn a_cut_body_leans_or_lies_as_one_box_does() {
+        let p = crate::cars::CarKind::Scheggia.shape().pieces[0];
+        let plan = (p.0, p.1, p.2, p.3);
+        let shapes = cut_at_07(plan, plan);
+        let (mut lean, mut lie, mut runs, mut differ) = (0, 0, 0, Vec::new());
+        for kind in [ObstacleKind::Rail, ObstacleKind::Barrier] {
+            let layout = Layout {
+                obstacles: vec![Obstacle {
+                    shape: Shape::Segment {
+                        a: [-9.0, 0.0],
+                        b: [0.3, 0.0],
+                        r: 0.12,
+                        y: if kind == ObstacleKind::Rail {
+                            crate::layout::RAIL_BEAM
+                        } else {
+                            [0.0, 0.8]
+                        },
+                    },
+                    kind,
+                }],
+                ..Default::default()
+            };
+            for (yaw, roll, up, side) in (0..4).flat_map(|yaw| {
+                (-9..=9).flat_map(move |roll| {
+                    (0..12).flat_map(move |up| {
+                        [-1.0, 1.0]
+                            .map(|side| (f64::from(yaw), f64::from(roll), f64::from(up), side))
+                    })
+                })
+            }) {
+                let mut st = [ContactState::default(), ContactState::default()];
+                // (Towards the line at 9 m/s, 60 ms from the first touch on.)
+                let (mut since, mut sum) = (0, [0.0f64; 2]);
+                for k in 0..500 {
+                    let hits = [0, 1].map(|i| {
+                        let mut kin = standing(shapes[i], 0.0, 0.0, 0.0);
+                        kin.pose.rotation =
+                            UnitQuaternion::from_axis_angle(&Vector3::y_axis(), yaw * 0.4)
+                                * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), roll * 0.17);
+                        kin.pose.translation.y = 0.1 * up;
+                        kin.pose.translation.z = side * (2.6 - 0.009 * f64::from(k));
+                        kin.v = Vector3::new(0.0, 0.0, -9.0 * side);
+                        let mut out = Vec::new();
+                        resolve(&kin, &layout, &mut Changes::default(), &mut st[i], &mut out);
+                        let (one, two) = (body_force(&out).0, st[i].sticks.iter());
+                        let mut two: Vec<_> = two
+                            .filter(|e| structure(e.0 .0 as usize) == 0)
+                            .map(|e| (e.1.top, e.1.face))
+                            .collect();
+                        two.sort_unstable();
+                        two.dedup();
+                        (one, two)
+                    });
+                    let [(f, on), (g, cut)] = &hits;
+                    since += usize::from(!on.is_empty() || !cut.is_empty());
+                    if since > 60 {
+                        break;
+                    }
+                    lean += usize::from(on.iter().any(|t| !t.0));
+                    lie += usize::from(on.iter().any(|t| t.0));
+                    let what = format!("{kind:?} yaw {yaw} roll {roll} up {up} side {side} {k}");
+                    assert_eq!(on, cut, "{what}");
+                    sum = [sum[0] + f.norm() * 1e-3, sum[1] + g.norm() * 1e-3];
+                }
+                runs += 1;
+                if (sum[0] - sum[1]).abs() > 0.05 * sum[0].max(500.0) {
+                    differ.push(format!(
+                        "{:.2} {sum:.0?} N s {kind:?} yaw {yaw} roll {roll} up {up} side {side}",
+                        sum[1] / sum[0]
+                    ));
+                }
+            }
+        }
+        eprintln!(
+            "leaning {lean}, lying {lie} ticks; {} of {runs} differ",
+            differ.len()
+        );
+        assert!(lean > 10_000 && lie > 1_000, "{lean} {lie}");
+        // (The push of 60 ms within a twentieth, but for the few where the body and a wheel beside
+        // it are nearest to two nodes of the beam with the one and to the same with the other.)
+        assert!(differ.len() * 100 < runs, "{differ:#?}");
     }
 
     /// On her side on the top of a barrier along her, slid over it from her roof's side to her
