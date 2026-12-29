@@ -522,6 +522,15 @@ mod tests {
         let low = boxed("body", [-1.5, 0.125, -0.75], [1.5, 0.625, 0.75]);
         let high = boxed("body_2", [-1.5, 0.625, -0.6563], [1.5, 1.125, 0.6563]);
         assert_eq!(of(vec![low, high]).cut, None);
+        // (A sheet without width, and a cabin on whose roof one stands: never a box of it.)
+        let low = || boxed("body", [-1.5, 0.125, -0.75], [1.5, 0.625, 0.75]);
+        let sheet = |y: f32| boxed("body_3", [-0.5, y, 0.0], [0.5, y + 0.5, 0.0]);
+        assert_eq!(of(vec![low(), sheet(0.625)]).cut, None);
+        let high = boxed("body_2", [-1.0, 0.625, -0.5], [0.5, 1.125, 0.5]);
+        assert_eq!(
+            of(vec![low(), high, sheet(1.125)]).cut.map(|c| c.y),
+            Some(0.625)
+        );
     }
 
     /// What the file is refused for.

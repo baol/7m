@@ -4782,33 +4782,32 @@ reach of the side roads).
   buildings `Wall` (rigid); the lot's poles, shrubs, parked cars and perimeter walls use
   the same law (boxes as their four sides, poles as points, all of unbounded height).
   Trees are not obstacles.
-  - *Geometry* (world coordinates, any attitude). Each car piece is a box in the chassis
-    frame (`contact::CarShape`: a footprint and a height each). The part of a box inside an
-    obstacle's height range is projected on the ground and tested against the obstacle
-    there: the normal is the obstacle's face (horizontal) and the force acts at the height
-    where the two overlap. A piece whose box centre (for the body, cut or not, the whole
-    body's) is above the top of a line obstacle (a guard rail, a concrete barrier, a wall or
-    a building side) and that came down onto it (the top edges less deep in its lower face
-    than the line is in its side, each beyond that face's crush and the rail's deflection
-    there), while the same piece is not against the side of that polyline within 6 m, bears
-    on its top edges instead: the face of the box that looked down when the contact started,
-    its depth the deepest point of the top edges inside the box, along that face's normal.
-    Faces: front, rear, sides, top, bottom (a push within 50 degrees of the car's axis loads
-    front / rear). Before (la Peperina through a rail on tusa-cefalu, s 21300-21960): the
-    centre alone decided. A hatchback's body box (sills to roof) has its centre 0.74-0.79 m
-    up, at the top of the beam (0.80 m), and above it where the road falls towards the rail:
-    a side hit became the floor resting on the beam (up to 238 kN upward, nothing sideways)
-    and the car rode over. The same held for barriers and walls with a top: on ground
-    falling towards them a tall body's side hit now stays a side hit there too. Another
-    piece's side contact does not stop a piece that came down onto the top (a car going over
-    a rail with a wheel still against it rests on the beam). Before (the cause of the
-    tusa-cefalu crash): the contact was solved in the chassis plane, with the obstacle's
-    points projected along the chassis Y axis, and the force applied 0.27-0.32 m up, below
-    the CG (0.37 m), against a rail that reached from 0.5 m below to 1.0 m above the road. A
-    rail hit rolled the car (a tripping moment the real beam, above this car's CG, does not
-    give), and once the car was on its side the projection put the rail deep inside its
-    footprint: the crush ran past the plateaus into the 5e6 N/m backstop (2-7 MN, -115 g),
-    the suspension was driven past its linkage limit and the step went NaN.
+  - *Geometry* (world coordinates, any attitude). Each car piece is a box in the chassis frame
+    (`contact::CarShape`: a footprint and a height each). The part of a box inside an obstacle's
+    height range is projected on the ground and tested against the obstacle there: the normal is
+    the obstacle's face (horizontal) and the force acts at the height where the two overlap. A
+    piece whose box centre (for the body, cut or not, the whole body's) is above the top of a
+    line obstacle (a guard rail, a concrete barrier, a wall or a building side) and that came
+    down onto it (the top edges less deep in its lower face than the line is in its side, each
+    beyond that face's crush and the rail's deflection there), while the same piece is not
+    against the side of that polyline within 6 m, bears on its top edges instead: the face of
+    the box that looked down when the contact started, its depth the deepest point of the top
+    edges inside the box, along that face's normal. Faces: front, rear, sides, top, bottom (a
+    push within 50 degrees of the car's axis loads front / rear). Before (la Peperina through a
+    rail on tusa-cefalu, s 21300-21960): the centre alone decided. A hatchback's body box (sills
+    to roof) has its centre 0.74-0.79 m up, at the top of the beam (0.80 m), and above it where
+    the road falls towards the rail: a side hit became the floor resting on the beam (up to 238
+    kN upward, nothing sideways) and the car rode over. The same held for barriers and walls
+    with a top: on ground falling towards them a tall body's side hit now stays a side hit there
+    too. Another piece's side contact does not stop a piece that came down onto the top (a car
+    going over a rail with a wheel still against it rests on the beam). Before (the cause of the
+    tusa-cefalu crash): the contact was solved in the chassis plane, with the obstacle's points
+    projected along the chassis Y axis, and the force applied 0.27-0.32 m up, below the CG (0.37
+    m), against a rail that reached from 0.5 m below to 1.0 m above the road. A rail hit rolled
+    the car (a tripping moment the real beam, above this car's CG, does not give), and once the
+    car was on its side the projection put the rail deep inside its footprint: the crush ran
+    past the plateaus into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension was driven past
+    its linkage limit and the step went NaN.
   - *The contact outline.* The five boxes and the front lower edge are measured from the car's
     model file (`model_outline`; the rule and its marks are in `docs/developing.md`, "The
     contact outline"). The body is two boxes, one above the other, where a cabin or a roll hoop
@@ -4833,8 +4832,9 @@ reach of the side roads).
     the other without a step when the car leans, and acts where the one box's did when a wall
     presses both alike. The elastic energy is shared the same way; a rail bends under the shared
     push. The body touches a line as one: whether it leans on a rail or lies on it is judged by
-    the middle of the whole body, and the part that comes to it second touches it as the first
-    does, with the same face. So a car that swings round to a wall is not held by the nose of one
+    the middle of the whole body, for both boxes alike, and the face that a wall presses is the
+    lower box's, judged anew on every piece of a wall as one box's is (the upper box's as long
+    as it touches alone). So a car that swings round to a wall is not held by the nose of one
     box and the side of the other, and one that lies on her side does not catch on the cut. A
     floor or a roof is pressed in through the whole height of the body. Limits: two things that
     press one side at once, one at each box, count as one push; where the harder pressed box

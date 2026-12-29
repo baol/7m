@@ -943,29 +943,27 @@ fn side_hint<'a>(
     })
 }
 
-/// The contact in progress that the body's other part has on the line `sub` of obstacle `oi`, or
-/// on the nearest segment of the same polyline (as `side_hint`). `others`: that part's contacts.
+/// The contact that the body's other part has on the line `sub` of obstacle `oi` (true: on this
+/// very line), or on the nearest segment of the same polyline (as `side_hint`). `others`: that
+/// part's contacts, this tick's first.
 fn other_part<'a>(
     layout: &Layout,
     oi: u32,
     sub: u8,
     ab: ([f64; 2], [f64; 2]),
     others: impl Iterator<Item = &'a ((u8, u32, u8), Stick)> + Clone,
-) -> Option<Stick> {
+) -> Option<(Stick, bool)> {
     if let Some((_, st)) = others.clone().find(|((_, o, s), _)| (*o, *s) == (oi, sub)) {
-        return Some(*st);
+        return Some((*st, true));
     }
     // (Of a polyline's segments, not their ends.)
-    let lines = || {
-        others
-            .clone()
-            .filter(|((_, _, s), st)| *s == 0 && st.end == 0)
-    };
+    let lines = || (others.clone()).filter(|((_, _, s), st)| *s == 0 && st.end == 0);
     if sub != 0 || ab.0 == ab.1 || lines().next().is_none() {
         return None;
     }
-    let on = |(o, _)| lines().find(|((_, so, _), _)| *so == o).map(|(_, st)| *st);
-    chain(layout, oi, ab).into_iter().find_map(on)
+    let on = |(o, _)| lines().find(|((_, so, _), _)| *so == o);
+    let (_, st) = chain(layout, oi, ab).into_iter().find_map(on)?;
+    Some((*st, false))
 }
 
 /// Does another segment start at the end `e.0` of segment `oi` (other end `e.1`) and go
@@ -1035,6 +1033,20 @@ impl CarGeom {
             whole,
             centre: Point3::from(c),
         }
+    }
+
+    /// Is some of a line of the radius `r` within the ground that a cut body's box covers?
+    fn over(&self, a: [f64; 2], b: [f64; 2], r: f64) -> bool {
+        let Some(whole) = &self.whole else {
+            return false;
+        };
+        let ground = |of: fn(&Point3<f64>) -> f64| {
+            (whole.iter().flatten().map(of))
+                .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)))
+        };
+        let meets =
+            |k: usize, (lo, hi): (f64, f64)| a[k].min(b[k]) - r <= hi && a[k].max(b[k]) + r >= lo;
+        meets(0, ground(|p| p.x)) && meets(1, ground(|p| p.z))
     }
 
     /// The box that a contact on the face `face` of box `pi` is measured in when the car lies on
@@ -1150,19 +1162,25 @@ fn obstacle_hits(
                 })
             };
             let down = || face_of3(kin.pose.rotation.inverse() * -Vector3::y());
-            // A body cut in two touches a line as one: the part that comes to it second leans on
-            // it or lies on it as the first does, and with the same face. (Each judged for
-            // itself, a wall that the car swings round to would press the nose of one and the side
-            // of the other, twice the body's strength; and a car lying on her side would catch
-            // on the cut, which is no surface of hers.)
-            let first = match (stick, structure(pi), &geo.whole) {
-                (None, 0, Some(_)) => {
+            // A body cut in two touches a line as one. (Each part judged for itself, a wall that
+            // the car swings round to would press the nose of one and the side of the other,
+            // twice the body's strength; and a car lying on her side would catch on the cut,
+            // which is no surface of hers.) The part that comes to it second leans on it or lies
+            // on it as the first does: on the same line, or on the next of a polyline if that
+            // one's top is below the body's centre too.
+            let other = || match &geo.whole {
+                Some(_) if structure(pi) == 0 => {
                     let others =
-                        (old.iter().chain(sticks.iter())).filter(|e| e.0 .0 as usize == UPPER - pi);
+                        (sticks.iter().chain(old)).filter(|e| e.0 .0 as usize == UPPER - pi);
                     other_part(layout, oi, sub as u8, (a, b), others)
                 }
                 _ => None,
             };
+            let first = (stick.is_none() && geo.over(a, b, r))
+                .then(other)
+                .flatten()
+                .filter(|(st, same)| !st.top || *same || (y[1].is_finite() && ycentre > y[1]))
+                .map(|(st, _)| st);
             // A piece whose centre is above the top of a line obstacle (a guard rail, a
             // barrier, a wall or a building side with a top) rests on it if it came down
             // onto it: the top edges are less deep in its lower face than the line is in
@@ -1256,8 +1274,16 @@ fn obstacle_hits(
             else {
                 continue;
             };
-            if let Some(first) = first {
-                st.face = first.face;
+            // And with one face: the lower part's, which is judged as one box's is, when it comes
+            // to the wall and on every new segment of it. Only where the upper part was at the
+            // wall first the lower one begins with that one's.
+            let lead = match pi {
+                UPPER => other().map(|(st, _)| st),
+                _ if first.is_some() && !beside() => first,
+                _ => None,
+            };
+            if let Some(lead) = lead.filter(|l| !l.top) {
+                st.face = lead.face;
             }
             // The end of a segment where the line goes on nearly straight (a rail or wall
             // polyline) is not an end: the next segment's line takes the contact.
@@ -1995,6 +2021,61 @@ mod tests {
         }
     }
 
+    /// The same along a wall of short pieces, slid on along it as she swings round and after: on
+    /// every piece the body is judged anew, as one box is, and both parts with it.
+    #[test]
+    fn a_cut_body_slides_along_a_wall_of_pieces_as_one_box() {
+        let p = crate::cars::CarKind::Scheggia.shape().pieces[0];
+        let plan = (p.0, p.1, p.2, p.3);
+        let shapes = cut_at_07(plan, (-1.13, 0.35, p.2 + 0.03, p.3 - 0.03));
+        for piece in [1.0, 3.0, 4.0] {
+            let layout = Layout {
+                obstacles: (-10..20)
+                    .map(|k| Obstacle {
+                        shape: Shape::Segment {
+                            a: [f64::from(k) * piece, 3.0],
+                            b: [f64::from(k + 1) * piece, 3.0],
+                            r: 0.0,
+                            y: [0.0, 2.0],
+                        },
+                        kind: ObstacleKind::Wall,
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let mut st = [ContactState::default(), ContactState::default()];
+            let mut force = [Vec::new(), Vec::new()];
+            for k in 0..=12_000 {
+                let part = f64::from(k) / 12_000.0;
+                let turn = -(1.0 - 8.0 * part).max(0.0) * std::f64::consts::FRAC_PI_4;
+                for i in 0..2 {
+                    let mut kin = standing(shapes[i], 0.0, 0.0, 0.0);
+                    kin.pose.rotation = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), turn);
+                    let far = piece_box(&kin, 0)
+                        .map(|c| c.z)
+                        .into_iter()
+                        .fold(f64::MIN, f64::max);
+                    kin.pose.translation.z = 3.0 - far + 0.30 + 0.10 * part;
+                    kin.pose.translation.x = 12.0 * part;
+                    let mut out = Vec::new();
+                    resolve(&kin, &layout, &mut Changes::default(), &mut st[i], &mut out);
+                    force[i].push(body_force(&out).0.norm());
+                }
+            }
+            let mean = |f: &[f64]| f.iter().sum::<f64>() / f.len() as f64;
+            let most = |f: &[f64]| f.iter().copied().fold(0.0, f64::max);
+            let all = [0, 1].map(|i| [mean(&force[i]), most(&force[i])]);
+            eprintln!(
+                "pieces of {piece} m, mean and largest: one {:.0?}, cut {:.0?} N",
+                all[0], all[1]
+            );
+            assert!(
+                (all[0][0] - all[1][0]).abs() < 0.01 * all[0][0] && all[1][1] < 1.1 * all[0][1],
+                "{piece} m: {all:?}"
+            );
+        }
+    }
+
     /// On her side on the top of a barrier along her, slid over it from her roof's side to her
     /// floor's and back: it bears her up all the way, and the cut between her two boxes, which is
     /// no surface of hers, catches on nothing.
@@ -2027,7 +2108,7 @@ mod tests {
                         let y = 0.5 + 0.4 * if down { 1.0 - part } else { part };
                         let mut kin = standing(cut, 0.0, 0.0, roll);
                         kin.pose.translation.z = -(kin.pose.rotation * Vector3::new(0.0, y, 0.0)).z;
-                        kin.pose.translation.y = 0.8 + p.3 - 0.001;
+                        kin.pose.translation.y = 0.8 + p.3 - 0.005;
                         let mut out = Vec::new();
                         resolve(&kin, &layout, &mut Changes::default(), &mut st, &mut out);
                         out.retain(|c| structure(c.piece as usize) == 0);
