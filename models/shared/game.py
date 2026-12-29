@@ -59,7 +59,8 @@ def _glass(material, ahead):
             if mid[0] <= 0 or (mid[1] < 0) != ahead: continue
             size = (hi[0] - lo[0]) * (hi[2] - lo[2])
             if best is None or size > best[0]: best = (size, V((mid[0], lo[1] if ahead else hi[1], mid[2])))
-    if best is None and material == "amber" and not ahead: return _glass("red", ahead) # (the red lamps signal too: the light is red)
+    if best is None and material == "amber" and not ahead:
+        print("no glass in `amber` at the tail: the red lamps are the turn signals too"); return _glass("red", ahead)
     if best is None: raise SystemExit("no glass in `%s` at the %s, on the left" % (material, "nose" if ahead else "tail"))
     return best[1]
 

@@ -408,8 +408,9 @@ about 3 km/h, and on dry tarmac grip, not the engine, ends the climb, at about 7
 - The engine pulls from idle and has given its best by 3200 rpm. Change up early: 0 to 100 km/h takes about 12 s. She is
   fastest in fourth, about 147 km/h; fifth is a long gear for a quiet cruise, and 142 is all it reaches.
 - It leans about 15 degrees per g, more than any car here. Turn in gently and wait for it to settle.
-- Brake before a fast bend, not in it. At about 70 km/h, in a bend of half a g, taking your foot off hardly moves the
-  tail; a light touch of the brake with the wheel held still swings it out by some 14 degrees.
+- Slow down before a fast bend, not in it. When you lift off or brake with the wheel held still, the bend tightens and the
+  tail can come round. In a bend of half a g, lifting off hardly moves it at 70 km/h and spins her at 90 in third gear; with a
+  light touch of the brake she spins from about 75. A higher gear, or opening the wheel as you lift, helps.
 - The two rigid axles tilt with the ground, so the wheels stay on it where it is rough. A wheel that hangs in the
   air spins (both differentials are open).
 
@@ -456,7 +457,7 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
-them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, la Piera to 80, the bus
+them (checked at 30, 60, 100 and 140 km/h; il Camoscio and la Gipippa to 130, la Piera to 80, the bus
 to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
 nothing: the lever is fully up while held (it takes about a tenth of a second to get
 there) and down when released.
@@ -631,7 +632,7 @@ clay (la Peperina on slicks stops in the clay after about 35 m). Dry sand is the
 test: from rest only a 4x4 with the lever in gets going (the soil tables, in ten seconds: la Gipippa 58 m,
 il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the bus 4 m, the others under 2 m); with the short run-up from the yard la
 Scheggia, la Piera, the bus and the 4x4 with the lever in get across, the 4x4 with the lever
-out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. The mud pit lets only the 4x4
+out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. Of the six cars driven over it, the mud pit lets only the 4x4
 with the lever in through, its floor dragging (the bus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
 floor within a few metres.
 

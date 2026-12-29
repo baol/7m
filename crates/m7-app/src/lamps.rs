@@ -245,14 +245,15 @@ impl CarLamps {
                     }));
                 }
             }
-            // (The glass makes the light's colour.)
-            if let Some(tail) = says("light_rear", 1, None)
-                .expect("the game's own")
-                .tail
-                .filter(|_| shared)
-            {
-                for turn in own.iter_mut().filter_map(|l| l.says.turn.as_mut()) {
-                    turn.colour = tail.colour;
+            if shared {
+                // (The glass makes the light's colour, where the file says none.)
+                let tail = lamps.iter().find_map(|l| l.says.tail.as_ref());
+                let game = says(base, kind, None).expect("the game's own").turn;
+                if let (Some(red), Some(game)) = (tail.map(|b| b.colour), game) {
+                    let turns = own.iter_mut().filter_map(|l| l.says.turn.as_mut());
+                    for turn in turns.filter(|t| t.colour == game.colour) {
+                        turn.colour = red;
+                    }
                 }
                 turns_red = own.iter().map(|l| l.at).collect();
             }
@@ -303,11 +304,9 @@ impl CarLamps {
 
     /// Whether a lamp's glass is a turn signal's too.
     fn red_turns(&self, l: &Lamp) -> bool {
-        let near = |g: &Glow| {
-            let (lo, hi) = g.bounds();
-            !g.pos.is_empty() && ((lo + hi) / 2.0 - l.at).yz().length() < AT_ITS_GLASS
-        };
-        self.faces[RED_TURN..].iter().any(near)
+        let near = |t: &Lamp| (t.at - l.at).yz().length() < AT_ITS_GLASS;
+        let mut turns = (self.lamps.iter()).filter(|t| t.says.turn.is_some() && t.at.x < 0.0);
+        self.faces[RED_TURN..].iter().any(|g| !g.pos.is_empty()) && turns.any(near)
     }
 
     /// The lamps with the model's frame at `offset` in the chassis'.
@@ -568,7 +567,8 @@ struct LampLight {
     cd: f32,
     colour: LinearRgba,
     shadows: bool,
-    /// The side whose turn signal the same bulb is (`CarLamps::of`): as a stop lamp it waits while it signals.
+    /// The side whose turn signal the same bulb is (`CarLamps::of`): as a stop lamp it waits while it signals, and is the
+    /// tail lamp between two flashes.
     signals: Option<Side>,
 }
 
@@ -623,7 +623,8 @@ fn fit_lamps(
                     cd: c.cd,
                     colour,
                     shadows: c.shadows,
-                    signals: (when == When::Stop && lamps.red_turns(l)).then_some(side_of(l)),
+                    signals: (matches!(when, When::Stop | When::Tail) && lamps.red_turns(l))
+                        .then_some(side_of(l)),
                 },
                 SpotLight {
                     color: colour.into(),
@@ -764,11 +765,15 @@ fn set_lamps(
     for (l, mut light, mut seen) in &mut lights {
         let car = &sim.0.cars[l.car];
         let (s, stop) = (&car.lamps, braking(l.car));
+        let signals = l.signals.filter(|side| s.to(*side));
         let on = match l.when {
             When::Low => s.on && !s.high,
             When::High => s.on && s.high,
-            When::Tail => s.on && !stop,
-            When::Stop => stop && !l.signals.is_some_and(|side| s.to(side)),
+            When::Tail => match signals {
+                Some(side) => s.on && !s.flash(side, of_kind(car.kind).flash),
+                None => s.on && !stop,
+            },
+            When::Stop => stop && signals.is_none(),
             When::Turn(side) => s.flash(side, of_kind(car.kind).flash),
         };
         // (Lit where the car itself is not drawn too: a note's view, `--shots` look.)
@@ -1305,12 +1310,12 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         let kind = CarKind::Gipippa;
         let flash = of_kind(kind).flash;
-        for (brake, on_for, stops, turns, bright) in [
-            (0.0, None, 0, 0, [false, false]),
-            (1.0, None, 2, 0, [true, true]),
-            (1.0, Some(0.0), 1, 1, [true, true]),
-            (1.0, Some(flash.lit + 0.1), 1, 0, [false, true]),
-            (0.0, Some(0.0), 0, 1, [true, false]),
+        for (brake, on_for, stops, turns, tails, bright) in [
+            (0.0, None, 0, 0, 2, [false, false]),
+            (1.0, None, 2, 0, 0, [true, true]),
+            (1.0, Some(0.0), 1, 1, 0, [true, true]),
+            (1.0, Some(flash.lit + 0.1), 1, 0, 1, [false, true]),
+            (0.0, Some(0.0), 0, 1, 1, [true, false]),
         ] {
             let mut sim = crate::sim::Sim::new();
             sim.set_car(0, kind);
@@ -1322,6 +1327,7 @@ mod tests {
             }
             let mut w = World::new();
             w.insert_resource(SimRes(sim));
+            let dusk = Dusk { sun_deg: -60.0 };
             w.insert_resource(Dusk { sun_deg: -60.0 });
             w.init_resource::<crate::telemetry::Rewind>();
             w.init_resource::<ViewSettings>();
@@ -1338,6 +1344,7 @@ mod tests {
             .map(|(l, _, light, _)| (l.when, light.color.to_linear()))
             .collect();
             let count = |of: fn(&When) -> bool| lit.iter().filter(|(w, _)| of(w)).count();
+            assert_eq!(count(|w| *w == When::Tail), tails, "{brake} {on_for:?}");
             assert_eq!(count(|w| *w == When::Stop), stops, "{brake} {on_for:?}");
             assert_eq!(
                 count(|w| matches!(w, When::Turn(_))),
@@ -1358,9 +1365,8 @@ mod tests {
             for (k, m) in mats {
                 red[k] = of.get(&m).unwrap().base_color.to_linear().red;
             }
-            let most = red[0].max(red[1]);
             let want = bright.map(|b| if b { stop } else { tail });
-            let share = most / want[0].max(want[1]);
+            let share = (-dusk.meter_opens()).exp2();
             for k in 0..2 {
                 assert!(
                     (red[k] / share / want[k] - 1.0).abs() < 1e-3,

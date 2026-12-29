@@ -675,15 +675,21 @@ the car with a 75 kg driver, every figure with the kind of its source beside it;
 - Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
   rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
   drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
-- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes (13.7), a quarter mile in 19.1 s at
+- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
+  just before 60 mph, and it is 13.7 with the quarter mile in 19.3; the test does not say where its driver changed), a quarter mile in 19.1 s at
   71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
 - Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
   steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on
   the rear wheels alone.
-- **In a fast bend she holds on lifting off and slides on the brake**: with the wheel held at 72 km/h and 0.5 g the body slips
-  to 3.4 degrees, and to 14 with light braking (il Camoscio: 3.7 and 6.9); no measured handling was found to compare it with. It hangs on the
-  tyres' reference load, 5687 N, his 2400 N scaled by the tyre's size (derived; the two sizes' load ratings agree). An
-  earlier 3500 N, a corner's mean load, made her spin (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+- **In a fast bend she spins when the throttle is closed or the brake touched, and the edge is sharp.** Everything here is with the
+  steering wheel held, from a steady 0.5 g. On lifting off the body slips to 3.4 degrees at 72 km/h in third, 6.4 at 90 in fourth, and
+  she spins at 90 in third. With a light brake it is 5.9 degrees at 68 km/h, 14 at 72, and a spin from about 75. Il Camoscio
+  slips to 4.8 degrees at 90 in fourth; la Piera spins there. What makes it: the bend tightens as she slows, from 0.5 to
+  0.75 g at 90 in fourth, which is the limit of her grip; the engine drags on the rear wheels alone (with the clutch down 4.2 degrees
+  instead of 6.4), and the weight that moves forward leaves the rear axle less. How near the edge is hangs on estimates: without the front
+  leaves' twist she spins at 90 in fourth, with three times it she slips to 3.9; and on the tyres' reference load, 5687 N, his 2400 N
+  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 14 degrees into 43. No measured
+  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`).
 - Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
   or play; the tyres' grip does not follow their pressure.
 - She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
@@ -1707,7 +1713,7 @@ damping; rigid body bounded against the energy stored in the springs, the flexin
 printed), the tyre curves, the step cost against the other cars and abusive driving.
 
 `tests/handbrake.rs` pulls the handbrake on every car (la Peperina in both trims)
-for two seconds at 30, 60, 100 and 140 km/h (the 4x4 to 130, la Piera to 80), in
+for two seconds at 30, 60, 100 and 140 km/h (il Camoscio and la Gipippa to 130, la Piera to 80), in
 gear with the feet off and with the clutch pedal down: both rear wheels stop within the
 car's band and stay stopped, the front wheels keep turning with no more slip than
 engine braking and drag give, and the slowing on the locked rears is printed and
@@ -2370,7 +2376,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   floor square on). Left astride a windrow's crest, its floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
   la Piera get off in 2.6 to 3.7 s, la Scheggia in 27 s; la Peperina on
-  either tyres, la Paciosa and the bus stay beached. It goes by the place: before the
+  either tyres, la Paciosa, the bus and la Gipippa with the lever out stay beached. It goes by the place: before the
   trees were moved back from the ways the test stood at 901 m (0.31 m), where la
   Scheggia, la Peperina on slicks and la Paciosa stayed beached, la Peperina
   on road tyres got off, and several cars only climbed back at 45° on a light throttle,
@@ -2871,9 +2877,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   la Paciosa have it. The tungsten tables are derived, one from each: the same light by the share
   that the approval rules ask of a tungsten lamp against a halogen one, two thirds on main beam,
   half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and il Bus have the one
-  built on the lamps of 2000, il Camoscio that of the 1980s; the rules do not tell a small lamp from
+  built on the lamps of 2000, il Camoscio and la Gipippa that of the 1980s; the rules do not tell a small lamp from
   a large one. Which lamp a car has rests on little: la Scheggia's halogen on the parts sold for
-  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Paciosa's halogen
+  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Gipippa's on nothing
+  (assumed: her manual says sealed units, not of which kind), la Paciosa's halogen
   on nothing (assumed: both kinds are sold for such saloons). Under 5 degrees down, on the road
   nearer than some 7 m, there is no measurement: the beam goes on falling, all of it at one rate,
   taken from the table's own last measured rows (assumed); left at its lowest figures it painted a

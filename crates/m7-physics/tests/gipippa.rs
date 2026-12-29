@@ -134,6 +134,14 @@ fn the_files_figures_follow_from_their_workings() {
     let size = ((0.235 * 0.7335) / (0.145 * 0.5622f64)).sqrt();
     close(p.tyre_front.k_radial, 118_324.607 * 28.0 * 0.068_947_6 / 1.8 * size, "tyre rate");
     close(1e3 * p.tyre_front.radius, 15.0 * 12.7 + 0.75 * 235.0, "tyre radius [mm]");
+    // What follows from il Camoscio's like tread: the same share of the section's height, and the lengths with the contact's.
+    let his = CarFile::of_the_repository("camoscio").params().tyre_front;
+    let (t, section) = (&p.tyre_front, [0.75 * 0.235, 0.8 * 0.145]);
+    let load = his.fz0 / his.k_radial / section[1] * section[0] * t.k_radial;
+    close(t.fz0, load, "tyre reference load");
+    let contact = |t: &m7_physics::tyre::TyreParams, d: f64| (2.0 * t.radius * d - d * d).sqrt();
+    let longer = contact(t, t.fz0 / t.k_radial) / contact(&his, his.fz0 / his.k_radial);
+    close(1e3 * t.trail0, 1e3 * his.trail0 * longer, "pneumatic trail [mm]");
     let lb_in = 4.448_222 / 0.0254;
     close(leaves(&p.front.suspension).leaf_rate, 144.0 * lb_in, "front leaf");
     close(leaves(&p.rear.suspension).leaf_rate, 214.33 * lb_in, "rear leaf");
@@ -209,11 +217,11 @@ fn one_wheel_up() {
     }
 }
 
-/// Flat out from where it is, changing up at 4000 rpm; `each(car, t)` ends it.
-fn flat_out(car: &mut Car, top: i32, t_end: f64, mut each: impl FnMut(&Car, f64) -> bool) {
+/// Flat out from where it is, changing up at `up` rpm; `each(car, t)` ends it.
+fn flat_out(car: &mut Car, up: f64, top: i32, t_end: f64, mut each: impl FnMut(&Car, f64) -> bool) {
     let (mut t, mut last) = (0.0, -1.0);
     while t < t_end {
-        let shift_up = car.telemetry().rpm > 4000.0 && (1..top).contains(&car.gear()) && t - last > 0.6;
+        let shift_up = car.telemetry().rpm > up && (1..top).contains(&car.gear()) && t - last > 0.6;
         if shift_up {
             last = t;
         }
@@ -227,9 +235,9 @@ fn flat_out(car: &mut Car, top: i32, t_end: f64, mut each: impl FnMut(&Car, f64)
 }
 
 /// Time to 60 mph and over a quarter mile from rest, and the speed there [s, s, mph].
-fn sprint(car: &mut Car) -> (f64, f64, f64) {
+fn sprint(car: &mut Car, up: f64) -> (f64, f64, f64) {
     let (mut to_60, mut quarter, mut x) = (None, None, 0.0);
-    flat_out(car, 4, 40.0, |c, t| {
+    flat_out(car, up, 4, 40.0, |c, t| {
         let v = c.telemetry().speed;
         x += v * DT;
         if to_60.is_none() && v > 60.0 * MPH {
@@ -246,28 +254,32 @@ fn sprint(car: &mut Car) -> (f64, f64, f64) {
 
 /// Beside a period test of a 1982 car: 0-60 mph 13.7 s, quarter mile 19.0 s at 71 mph (its final drive and tyres are not
 /// stated). Once with the game's quick changes and once with a driver's, 0.8 s without drive (assumed), which is the fair
-/// comparison: the quarter mile then agrees within 3 %. The time to 60 mph is a miss all the same, about a second quick.
+/// comparison: the quarter mile then agrees within 3 %. The time to 60 mph hangs on where the driver changes, which the test does
+/// not say: at 4000 rpm third gear lasts past 60 and she is 1.4 s quick; at 3600 the change into fourth comes just before it.
 #[test]
 fn acceleration_beside_the_period_test() {
-    let (to_60, quarter, mph) = sprint(&mut car());
+    let (to_60, quarter, mph) = sprint(&mut car(), 4000.0);
     println!("the game's changes: 0-60 mph {to_60:.1} s, quarter mile {quarter:.1} s at {mph:.0} mph");
     assert!((10.5..12.0).contains(&to_60) && (17.8..19.0).contains(&quarter), "{to_60} {quarter}");
     let mut p = params();
     p.driveline.upshift_cut = 0.8;
-    let (to_60, quarter, mph) = sprint(&mut Car::new(p));
+    let (to_60, quarter, mph) = sprint(&mut Car::new(p.clone()), 4000.0);
     println!("a driver's changes: 0-60 mph {to_60:.1} s (13.7), quarter mile {quarter:.1} s at {mph:.0} mph (19.0 at 71)");
     assert!((quarter / 19.0 - 1.0).abs() < 0.03 && (mph / 71.0 - 1.0).abs() < 0.03, "{quarter} {mph}");
     assert!((11.8..13.2).contains(&to_60), "{to_60}");
+    let (early, quarter, mph) = sprint(&mut Car::new(p), 3600.0);
+    println!("changing at 3600 rpm: 0-60 mph {early:.1} s, quarter mile {quarter:.1} s at {mph:.0} mph");
+    assert!((early / 13.7 - 1.0).abs() < 0.05 && (quarter / 19.0 - 1.0).abs() < 0.03, "{early} {quarter}");
 }
 
 /// Top speed in fourth and in fifth, the overdrive, which is slower. No period figure was found: regression bands.
 #[test]
 fn top_speed() {
     let mut car = car();
-    flat_out(&mut car, 4, 90.0, |_, _| false);
+    flat_out(&mut car, 4000.0, 4, 90.0, |_, _| false);
     let fourth = (car.gear(), 3.6 * car.telemetry().speed, car.telemetry().rpm);
     car.step(DT, &Controls { throttle: 1.0, shift_up: true, ..Default::default() });
-    flat_out(&mut car, 5, 60.0, |_, _| false);
+    flat_out(&mut car, 4000.0, 5, 60.0, |_, _| false);
     let fifth = (car.gear(), 3.6 * car.telemetry().speed, car.telemetry().rpm);
     println!("top speed: gear, km/h, rpm {fourth:.0?} {fifth:.0?}");
     assert_eq!((fourth.0, fifth.0), (4, 5));
@@ -565,10 +577,9 @@ fn a_push_at_speed_dies_away() {
 
 /// Lifting off, and lifting off with a light brake, in a steady bend, the steering wheel held for twelve seconds after.
 ///
-/// At 0.5 g her line hardly changes, at 43 km/h in 2nd or at 72 in 3rd; with the brake at 72 km/h her tail steps out by
-/// some 14 degrees and she gathers herself. Il Camoscio, on a like tread, stays under 7 degrees in the same bend. No measured
-/// handling found: these are the model's, and they hang on the tyres' reference load, which is derived (the car's file): with a
-/// load of 3500 N in its place she spins.
+/// At 0.5 g she holds at 43 km/h in 2nd, on lifting off at 72 in 3rd, and with the brake at 68. The edge is close and sharp: with
+/// the brake it is 14 degrees at 72 km/h and a spin at 76, on lifting off a spin at 90 in 3rd. Those are printed and not held to:
+/// no measured handling was found, and a small change of an estimate moves them far (`docs/design.md`).
 #[test]
 fn lift_off_in_a_bend() {
     let run = |v: f64, gear: i32, brake: f64| {
@@ -606,14 +617,18 @@ fn lift_off_in_a_bend() {
         assert_eq!(car.fault(), None);
         println!("{:.0} km/h, {g:.2} g, lift off with brake {brake}: body slip {before:.1} deg, then up to {after:.1}, roll up to {lean:.1} deg", 3.6 * v);
         assert!((g - 0.5).abs() < 0.02 && before < 5.0, "not steady: {g} {before}");
-        assert!(lean < 16.0, "{lean}"); // (she tips at 41 degrees of slope)
+        // (She tips at 41 degrees of slope.)
+        assert!(lean < 16.0 || after > 20.0, "{lean}");
         after
     };
     for brake in [0.0, 0.15] {
         let slip = run(12.0, 2, brake);
         assert!(slip < 5.0, "{slip}");
-        let slip = run(20.0, 3, brake);
-        assert!(slip < if brake > 0.0 { 18.0 } else { 5.0 }, "{slip}");
+        let slip = run(if brake > 0.0 { 19.0 } else { 20.0 }, 3, brake);
+        assert!(slip < 8.0, "{slip}");
+    }
+    for (v, brake) in [(20.0, 0.15), (21.0, 0.15), (25.0, 0.0)] {
+        run(v, 3, brake);
     }
 }
 

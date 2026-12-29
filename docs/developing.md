@@ -601,7 +601,8 @@ without faces, `light_head`, `light_rear`, `light_turn_front` and `light_turn_re
 left or in its middle (the game sets the right one opposite; `light_head_2` is a second pair).
 A lamp stands at its glass, a piece of the body in the material `lamp`, `red` or `amber`, and
 lights along its node's own forwards. A car without `amber` glass at the tail signals with the `red`
-lamps there: they flash red, and the stop lamp of that side waits meanwhile. `say_lamps` in `models/shared/game.py` writes them, and a
+lamps there: they flash in the tail lamps' colour, unless the file gives `m7_turn` a `colour`, and
+the stop lamp of that side waits meanwhile. `say_lamps` in `models/shared/game.py` writes them, and a
 new car brings its lights with its file.
 
 A headlamp's light is a file of [`assets/beams/`](../assets/beams), which the car's file names:
@@ -613,7 +614,7 @@ candela by angle, for the low and the high beam, on angles of the file's own. Wi
 | `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa |
 | `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; the game's own beam, for a car that names none |
 | `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, il Bus |
-| `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio |
+| `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio, la Gipippa (assumed) |
 
 Each file says in words where its figures come from and what is assumed.
 
@@ -863,9 +864,9 @@ cargo test --release -p m7-app -- course_tests --nocapture
 ```
 
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
-of `loop_tests::LAPS` (0 the 4x4 with the lever in, 1 lever out, 2 la Scheggia, 3
+of `loop_tests::LAPS` (0 il Camoscio with the lever in, 1 lever out, 2 la Scheggia, 3
 la Piera, the default, 4 and 5 la Peperina on slicks and on road tyres, 6 la
-Paciosa, 7 the bus) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
+Paciosa, 7 the bus, 8 la Gipippa with the lever out, 9 lever in) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
 quarter second between those distances along the lap [m]:
 
 ```sh

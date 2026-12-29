@@ -261,7 +261,9 @@ def main():
     node("needle_speed", made(needle()), frame(DIAL + V((0, .0105, 0)), (0, 1, 0), (0, 0, 1)))
     node("gear_lever", made(stick(.330, .070, .026)), Matrix.Translation(LEVER)); node("transfer_lever", made(stick(.230, .030, .022)), Matrix.Translation(LEVER2))
     node("axle_front", made(axle(TF - WT + .02, -1)), Matrix.Translation((0, YF, ZW))); node("axle_rear", made(axle(TR - WT + .02, 1)), Matrix.Translation((0, YR, ZW)))
-    # (The wheels as the physics has them at rest, its springs settled under the driver: up to 0.2 mm off the round figures.)
+    # (The wheels as the physics has them at rest, its springs settled under the driver: up to 0.2 mm off the round figures.
+    # When a spring, a mass or a tyre of hers changes, take them anew: `chassis_pose().inverse() * wheel_pose(i)` of a new `Car`; the game's
+    # test `a_car_sits_where_its_file_says` allows 0.1 mm.)
     for name, s, at in (("wheel_fl", 1, (.708587, -1.186126, .350170)), ("wheel_fr", -1, (-.708413, -1.186003, .349883)),
                         ("wheel_rl", 1, (.699958, 1.186026, .350142)), ("wheel_rr", -1, (-.700042, 1.186035, .349890))):
         w = Part(); wheel(w, V((0, 0, 0)), V((s, 0, 0)), V((0, 1, 0))); node(name, made(w, angle=40), Matrix.Translation(at))

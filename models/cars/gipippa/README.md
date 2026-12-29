@@ -16,5 +16,5 @@ Her lamps shine with the tungsten beam of `assets/beams/` (assumed: that beam is
 so the red lamps are the rear turn signals. The mirrors and the plates are nodes of their own and do not count where the car
 touches things.
 
-The body is 1,492 triangles, and its spare wheel 94 more, counted as a wheel; the cabin is 310, a wheel 94. She is the
+The body is 1,396 triangles with 96 more for the mirrors and the plates, and its spare wheel 94, counted as a wheel; the cabin is 310, a wheel 94. She is the
 first car with an `axle_front`, a `transfer_lever` and rods tied to the front axle.
