@@ -1143,15 +1143,6 @@ fn obstacle_hits(
     let mut pts = Vec::with_capacity(32);
     let mut hull = Vec::with_capacity(16);
     let centre = [geo.centre.x, geo.centre.z];
-    // The one box round both parts of a cut body, and what of it is within the obstacle's height.
-    let body = (geo.count > UPPER).then(|| {
-        let all = piece_box(kin, 0);
-        let (mut pts, mut hull) = (Vec::with_capacity(32), Vec::with_capacity(16));
-        clip_slab(&all, y, &mut pts);
-        hull2(&pts, &mut hull);
-        let ymid = pts.iter().map(|p| p.y).sum::<f64>() / pts.len().max(1) as f64;
-        (all, pts, hull, ymid)
-    });
     for (pi, bx) in geo.boxes[..geo.count].iter().enumerate() {
         // The part of the piece within the obstacle's height range (none: it passes over
         // or under, e.g. a deck above a valley wall, the top of a retaining wall).
@@ -1198,7 +1189,8 @@ fn obstacle_hits(
             // twice the body's strength; and a car lying on her side would catch on the cut,
             // which is no surface of hers.) The part that comes to it second leans on it or lies
             // on it as the first does: on the same line, or on the next of a polyline if that
-            // one's top is below the body's centre too.
+            // one's top is below the body's centre too. Not on her roof: the bonnet and the roof
+            // are two surfaces, one above the other, and each part judges by its own.
             let other = || match &geo.whole {
                 Some(_) if structure(pi) == 0 => {
                     let others =
@@ -1207,10 +1199,12 @@ fn obstacle_hits(
                 }
                 _ => None,
             };
-            let first = (stick.is_none() && geo.over(a, b, r))
+            let first = (stick.is_none() && down() != 4 && geo.over(a, b, r))
                 .then(other)
                 .flatten()
-                .filter(|(st, same)| !st.top || *same || (y[1].is_finite() && ycentre > y[1]))
+                .filter(|(st, same)| {
+                    !st.top || st.face < 4 && (*same || y[1].is_finite() && ycentre > y[1])
+                })
                 .map(|(st, _)| st);
             // A piece whose centre is above the top of a line obstacle (a guard rail, a
             // barrier, a wall or a building side with a top) rests on it if it came down
@@ -1239,29 +1233,30 @@ fn obstacle_hits(
                     )
                     .is_some()
             };
-            // (Of a cut body too: how deep the line is in the floor and in the side is measured
-            // in the one box round both parts.)
-            let (all, slab) = match (&body, structure(pi)) {
-                (Some(body), 0) => (&body.0, (&body.1, &body.2, body.3)),
-                _ => (bx, (&pts, &hull, ymid)),
+            // (Of a cut body each part judges by its own faces: how deep the line is in the face
+            // it would lie on, measured as it is when it does, and in its own side. The upper
+            // part's underside is inside the car: there it is the lower part's floor.)
+            let under = match (pi, down()) {
+                (UPPER, 5) => (0, 5),
+                (_, face) => (pi, face),
             };
-            // (The floor's crush is the lower part's, the roof's the upper's.)
-            let owner = match (geo.count > UPPER, down()) {
-                (true, 4) if pi == 0 => UPPER,
-                (true, 5) if pi == UPPER => 0,
-                _ => pi,
-            };
+            let own_side = || capsule_hit(kin, &pts, &hull, ymid, a, b, r, None, &hint, centre);
+            // A part that the line does not reach has no contact with it, however deep the line
+            // is in the body as a whole: that is the other part's to say.
+            let cut = geo.count > UPPER && structure(pi) == 0;
+            if cut && stick.or(first).is_none() && own_side().is_none() {
+                continue;
+            }
             let top = match stick.or(first) {
                 Some(st) => st.top,
                 None => {
                     a != b
                         && y[1].is_finite()
                         && ycentre > y[1]
-                        && face_line_depth(all, down(), a, b, r, y[1]).is_none_or(|(v, ..)| {
-                            let v = v - memory.0[owner][down()];
-                            let (pts, hull, ymid) = slab;
-                            capsule_hit(kin, pts, hull, ymid, a, b, r, None, &hint, centre)
-                                .is_none_or(|(h, _, _, t, st)| {
+                        && face_line_depth(geo.lying(under.0, under.1), under.1, a, b, r, y[1])
+                            .is_none_or(|(v, ..)| {
+                                let v = v - memory.0[under.0][under.1];
+                                own_side().is_none_or(|(h, _, _, t, st)| {
                                     let q = match ob.kind {
                                         ObstacleKind::Rail => {
                                             let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -1275,7 +1270,7 @@ fn obstacle_hits(
                                     };
                                     v <= h - q - memory.0[pi][st.face as usize]
                                 })
-                        })
+                            })
                         && !beside()
                 }
             };
@@ -2222,6 +2217,96 @@ mod tests {
         // (The push of 60 ms within a twentieth, but for the few where the body and a wheel beside
         // it are nearest to two nodes of the beam with the one and to the same with the other.)
         assert!(differ.len() * 100 < runs, "{differ:#?}");
+    }
+
+    /// Every car, whatever way she lies in the air or on the ground, comes to low walls and rails
+    /// sideways or from above. Nothing should be found deep inside her that was not there a tick
+    /// before. With one box that happens in 21 to 39 of 1500 ways, most of them on a side or a
+    /// roof (a line that changes from one face to another); cut in two, a body does it in 7 to
+    /// 17 ways more, and no deeper. (The limits are bands round that.) (Lying on her roof, a
+    /// wall under her bonnet that came to the windscreen was taken for one that bore her roof,
+    /// 0.3 m deep: the two parts must not hand that on.)
+    #[test]
+    fn nothing_begins_deep_in_a_body() {
+        for kind in crate::cars::CarKind::ALL {
+            let [one, cut] = [true, false].map(|one| {
+                let mut shape = kind.shape().clone();
+                if one {
+                    shape.cut = None;
+                }
+                let shape: &'static CarShape = Box::leak(Box::new(shape));
+                (0..1500)
+                    .map(|n| begins_deep(shape, n))
+                    .filter(|d| *d > 0.05)
+                    .fold((0, 0.0f64), |(n, most), d| (n + 1, most.max(d)))
+            });
+            eprintln!("{}: one box {one:.3?}, cut {cut:.3?}", kind.key());
+            assert!(cut.0 <= one.0 + 30, "{kind:?}: {one:?} {cut:?}");
+            assert!(cut.1 <= one.1 + 0.05, "{kind:?}: {one:?} {cut:?}");
+        }
+    }
+
+    /// Way `n` of `nothing_begins_deep_in_a_body`: the most that a face of the body is crushed in
+    /// one tick, 4 mm on, in the 0.4 m from the first touch on [m].
+    fn begins_deep(shape: &'static CarShape, n: u32) -> f64 {
+        // (Spread evenly over the ways: Weyl's sequence, one root for each figure.)
+        let u = |root: f64| (f64::from(n) * root.sqrt()).fract();
+        let tall = 0.2 + 0.9 * u(2.0);
+        let beam = n % 2 == 0;
+        let layout = Layout {
+            obstacles: vec![Obstacle {
+                shape: Shape::Segment {
+                    a: [if n % 3 == 0 { -0.5 } else { -9.0 }, 0.0],
+                    b: [if n % 3 == 1 { 0.5 } else { 9.0 }, 0.0],
+                    r: 0.12,
+                    y: [if beam { tall - 0.2 } else { 0.0 }, tall],
+                },
+                kind: if beam {
+                    ObstacleKind::Rail
+                } else {
+                    ObstacleKind::Wall
+                },
+            }],
+            ..Default::default()
+        };
+        // (Upright, on her roof, on a side or anyhow, and a little more.)
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let lie = [0.0, 2.0, 1.0, -1.0, 4.0 * u(3.0), 2.0][n as usize % 6] * quarter;
+        let turned = |axis, by| UnitQuaternion::from_axis_angle(&axis, by);
+        let mut kin = standing(shape, 0.0, 0.0, 0.0);
+        kin.pose.rotation = turned(Vector3::y_axis(), 4.0 * quarter * u(5.0))
+            * turned(Vector3::x_axis(), lie + 0.3 * (u(7.0) - 0.5))
+            * turned(Vector3::z_axis(), 0.3 * (u(11.0) - 0.5));
+        let low = (0..5)
+            .flat_map(|p| piece_box(&kin, p))
+            .map(|c| c.y - kin.pose.translation.y)
+            .fold(f64::MAX, f64::min);
+        let slant = 2.0 * (u(13.0) - 0.5);
+        let (step, from, steps) = if n % 4 == 3 {
+            let from = Vector3::new(0.0, tall + 0.05 - low, 3.0 * slant);
+            (Vector3::new(0.0, -0.004, 0.004 * slant), from, 150)
+        } else {
+            let step = Vector3::new(0.004 * slant, -0.0005 * u(17.0), 0.004);
+            let from = Vector3::new(-1000.0 * step.x, 0.02 - low + 0.6 * u(17.0), -4.0);
+            (step, from, 1200)
+        };
+        kin.v = step / TICK;
+        let (mut st, mut out) = (ContactState::default(), Vec::new());
+        let (mut since, mut most) = (0, 0.0f64);
+        for k in 0..steps {
+            kin.pose.translation.vector = from + step * f64::from(k);
+            let was = st.crush;
+            resolve(&kin, &layout, &mut Changes::default(), &mut st, &mut out);
+            out.retain(|c| structure(c.piece as usize) == 0);
+            since += usize::from(!out.is_empty());
+            if since > 100 {
+                break;
+            }
+            for c in &out {
+                most = most.max(c.crush - was[c.piece as usize][c.face as usize]);
+            }
+        }
+        most
     }
 
     /// On her side on the top of a barrier along her, slid over it from her roof's side to her

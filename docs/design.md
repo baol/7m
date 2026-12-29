@@ -4832,17 +4832,20 @@ reach of the side roads).
     the other without a step when the car leans, and acts where the one box's did when a wall
     presses both alike. The elastic energy is shared the same way; a rail bends under the shared
     push, at one node of its beam where the two press it side by side. The body touches a line
-    as one: whether it leans on a rail or lies on it is judged by the one box round both, for
-    both alike, and the face that a wall presses is the lower box's, judged anew on every piece
-    of a wall as one box's is (the upper box's as long as it touches alone). So a car that
-    swings round to a wall is not held by the nose of one box and the side of the other, and one
-    that lies on her side does not catch on the cut. A floor or a roof is pressed in through the
-    whole height of the body. Limits: two things that press one side at once, one at each box,
-    count as one push; at a joint of a wall's pieces, where the force of one box dips as its
-    corners change over, a cut body's dips less; where the harder pressed box leaves the height
-    of an obstacle (the top of a rail stands 8 cm above la Scheggia's cut) the force falls to
-    the other's at once; and a car let go gets back a little less than one box would when one
-    part is free before the other.
+    as one: each box judges by its own faces whether it leans on a rail or lies on it, and the
+    one that comes to it second does as the first (but on her roof, where the bonnet and the
+    roof are two surfaces); the face that a wall presses is the lower box's, judged anew on
+    every piece of a wall as one box's is (the upper box's as long as it touches alone). So a
+    car that swings round to a wall is not held by the nose of one box and the side of the
+    other, and one that lies on her side does not catch on the cut. A floor or a roof is pressed
+    in through the whole height of the body. Limits: a car on a side or on her roof that is
+    pushed on over a low wall may be found deep on another face at once, as one box is, somewhat
+    more often (`nothing_begins_deep_in_a_body`); two things that press one side at once, one at
+    each box, count as one push; at a joint of a wall's pieces, where the force of one box dips
+    as its corners change over, a cut body's dips less; where the harder pressed box leaves the
+    height of an obstacle (the top of a rail stands 8 cm above la Scheggia's cut) the force
+    falls to the other's at once; and a car let go gets back a little less than one box would
+    when one part is free before the other.
   - *Force law.* Each contact is a car piece face (`CarShape`, faces front / rear /
     sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
     crush + permanent rail deflection + elastic part; normal force = stiffness x elastic
