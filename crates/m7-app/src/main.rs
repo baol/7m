@@ -1008,6 +1008,9 @@ fn run(args: Vec<String>) {
                 "--setup: loaded {name} ({})",
                 r["source"].as_str().unwrap_or("")
             );
+            if let Some(why) = r["transfer_not_moved"].as_str() {
+                warn!("--setup: {why}");
+            }
         } else {
             let e = r["error"].as_str().unwrap_or("error").to_string();
             let names = control::setup_names_for(&dir, sim.0.cars[0].kind);
