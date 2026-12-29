@@ -482,7 +482,7 @@ fn impact_a_leaning_car_comes_to_rest() {
             ("barrier", concrete([-60.0, 0.0], [60.0, 0.0])),
             ("rail", rail([-60.0, 0.0], [60.0, 0.0])),
         ] {
-            for deg in [60.0f64, 180.0] {
+            for deg in [60.0f64, 90.0, 180.0] {
                 let mut sim = flat_sim(vec![ob]);
                 sim.set_car(0, kind);
                 let shape = sim.cars[0].outline();
@@ -522,7 +522,7 @@ fn impact_a_leaning_car_comes_to_rest() {
                 eprintln!("{name}: {changes} changes, {late:.2} at the end, +{gain:.0} J");
                 assert_eq!(sim.cars[0].faults, 0, "{name}");
                 assert!(gain <= E_TOL, "{name}: +{gain:.0} J");
-                assert!(changes < 200 && late < 1.0, "{name}: {changes}, {late:.2}");
+                assert!(changes < 120 && late < 0.6, "{name}: {changes}, {late:.2}");
             }
         }
     }

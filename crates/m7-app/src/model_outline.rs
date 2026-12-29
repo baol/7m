@@ -191,14 +191,15 @@ const CUT_STEP: f64 = 0.01;
 /// The least part of the body's box that a cut has to save. A body with straight sides from the
 /// sills to the roof has no cabin that stands back from it: a cut saves only its rounded edges,
 /// and nearly as much at any height, so its place would say nothing about the car. (Our own
-/// choice, one for all cars. Of the game's six bodies the one that is a single box saves 5 %,
-/// at a height that could as well be anywhere between a quarter of a metre over its sills and
-/// its roof; the other five save 14 to 20 %.)
+/// choice, one for all cars. Of the game's six bodies the one that is a single box saves 5 % at
+/// 1.43 m, and within 1 % of the box as much anywhere from 0.46 to 1.62 m; the other five save
+/// 14 to 20 %.)
 const CUT_SAVES: f64 = 0.1;
 
 /// Where the box `hull` of `body` is cut in two: at the height where the boxes of what is below
 /// and of what is above take up the least room together, the lowest of equal ones. None: no cut
-/// saves `CUT_SAVES` of it.
+/// saves `CUT_SAVES` of it, or one of the parts would have no length or no width (a thin sheet
+/// that stands on the body).
 fn cut_in_two(body: &[Tri], hull: &Bounds) -> Option<Cut> {
     let plan = |b: &Bounds| (b.lo[0], b.hi[0], b.lo[2], b.hi[2]);
     let floor = |b: &Bounds| (b.hi[0] - b.lo[0]) * (b.hi[2] - b.lo[2]);
@@ -218,15 +219,18 @@ fn cut_in_two(body: &[Tri], hull: &Bounds) -> Option<Cut> {
     // (A body of any height a file may have: the reach is judged after this.)
     let steps = ((hi - lo).min(2.0 * MAX_REACH) / CUT_STEP) as usize;
     let (room, at) = (1..steps.max(1))
-        .map(|k| {
+        .filter_map(|k| {
             let y = mm(lo + k as f64 * CUT_STEP);
             let (low, high) = (part(y, -1.0), part(y, 1.0));
+            if floor(&low) <= 0.0 || floor(&high) <= 0.0 {
+                return None;
+            }
             let at = Cut {
                 y,
                 low: plan(&low),
                 high: plan(&high),
             };
-            (floor(&low) * (y - lo) + floor(&high) * (hi - y), at)
+            Some((floor(&low) * (y - lo) + floor(&high) * (hi - y), at))
         })
         .reduce(|a, b| if b.0 < a.0 { b } else { a })?;
     (room <= (1.0 - CUT_SAVES) * floor(hull) * (hi - lo)).then_some(at)
@@ -1016,7 +1020,24 @@ mod tests {
                     // (The body's edge ahead lies between its underside and its top.)
                     assert!(b.4 >= y.0 && b.4 < y.1, "{on} {i}: {}", b.4);
                 }
+                // (The bus is one box from its sills to its roof; the others have a cabin or a
+                // hoop that stands on the body.)
                 eprintln!("{on:18} cut  {:?}", s.cut);
+                assert_eq!(s.cut.is_some(), k != CarKind::Bus, "{on}");
+                if let Some(c) = &s.cut {
+                    for p in &again.body {
+                        let on_this = |b: (f64, f64, f64, f64)| {
+                            b.0 - 0.000_51 <= p[0]
+                                && p[0] <= b.1 + 0.000_51
+                                && b.2 - 0.000_51 <= p[2]
+                                && p[2] <= b.3 + 0.000_51
+                        };
+                        assert!(
+                            on_this(if p[1] < c.y { c.low } else { c.high }),
+                            "{on}: {p:?}"
+                        );
+                    }
+                }
                 // Half a millimetre of rounding, and what an f32 leaves.
                 let off = 0.000_51;
                 let within = |i: usize, lo: P, hi: P| {

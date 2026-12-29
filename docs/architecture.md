@@ -431,8 +431,8 @@ Points that hold the design together:
   cloth roof with the daylight through it (`cloth_roof`), which `model_car` spawns for a file
   that has a cabin under a closed roof and one under an open roof.
 - **What a car touches things with is what is drawn.** `model_outline` measures the contact
-  outline from the car's file as it is read (the body's box, a box for each wheel corner, the
-  front lower edge; the marks `m7_contact` say what a node's name does not) and `DrivenCar`
+  outline from the car's file as it is read (the body's box, the height that it is cut in two at
+  where a cabin stands on it, a box for each wheel corner, the front lower edge; the marks `m7_contact` say what a node's name does not) and `DrivenCar`
   keeps it, one for each tyre set where the wheels are drawn as fitted. The contact, the cones,
   the timing's nose and the yard's stops ask `CarKind::shape_on`, which takes this run's file
   or, where the run has read none (the self-test, the tests), the game's own. So the data goes
