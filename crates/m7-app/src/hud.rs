@@ -1785,7 +1785,9 @@ mod tests {
             assert!(parts[1].starts_with(&sim.cars[0].car.params().engine.name), "{line}");
             assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
             assert!(!line.contains("| 4x4 "), "the lamp shows it: {line}");
-            assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));
+            let word = crate::transfer_lever::status_word(&sim.cars[0]);
+            assert_eq!(word, k.has_transfer().then_some(if k == crate::cars::CarKind::Gipippa { "2WD" } else { "4x4 out" }));
+            assert!(word.is_none_or(|w| usual(k, true).contains(&format!("| {w} "))), "{line}");
             // (on the PC the aids are the dash's lamp)
             assert!(line.ends_with("| keyboard | H help"), "{line}");
             for o in k.options() {

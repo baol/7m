@@ -838,7 +838,7 @@ mod tests {
         let k = CarKind::Bus;
         assert_eq!((k.key(), k.label()), ("bus", "il Bus"));
         assert_eq!(CarKind::parse("bus"), Some(k));
-        assert_eq!(CarKind::ALL.last(), Some(&k));
+        assert_eq!(CarKind::ALL[5], k);
         let d = k.dials();
         assert_eq!(
             (

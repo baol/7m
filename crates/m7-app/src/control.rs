@@ -1561,31 +1561,37 @@ mod tests {
     /// `drift`.
     #[test]
     fn builtin_setups_parse_and_validate() {
-        let named: Vec<&str> = builtins(CarKind::Scheggia).iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(named, ["road", "drift"]);
-        assert!(CarKind::ALL[1..].iter().all(|k| builtins(*k).is_empty()));
+        let named = |k: CarKind| -> Vec<&str> { builtins(k).iter().map(|(n, _)| n.as_str()).collect() };
+        for k in CarKind::ALL {
+            let want: &[&str] = match k {
+                CarKind::Scheggia => &["road", "drift"],
+                CarKind::Gipippa => &["highway"],
+                _ => &[],
+            };
+            assert_eq!(named(k), want, "{k:?}");
+        }
         let dir = tmpdir("builtins");
-        for (name, text) in builtins(CarKind::Scheggia) {
+        for (kind, (name, text)) in CarKind::ALL.into_iter().flat_map(|k| builtins(k).iter().map(move |b| (k, b))) {
             valid_setup_name(name).unwrap();
-            let (p, doc) = setup_from_json(name, text).unwrap_or_else(|e| panic!("{e}"));
+            let (p, doc) = setup_from_json_for(kind, name, text).unwrap_or_else(|e| panic!("{e}"));
             tuning::validate(&p).unwrap();
             let values = doc["values"].as_object().unwrap();
             assert!(!values.is_empty(), "{name} changes something");
             for (k, v) in values {
-                let t = tuning::find(k).unwrap_or_else(|| panic!("{name}: unknown tunable {k}"));
+                let t = tuning::find_on(kind, &p, k).unwrap_or_else(|| panic!("{name}: unknown tunable {k}"));
+                let (min, max) = tuning::range(t, kind);
                 let x = v.as_f64().unwrap();
                 assert!(
-                    x >= t.min && x <= t.max,
-                    "{name}: {k} = {x} outside [{}, {}]",
-                    t.min,
-                    t.max
+                    x >= min && x <= max,
+                    "{name}: {k} = {x} outside [{min}, {max}]"
                 );
                 assert!(
-                    differs(t, &p, &crate::cars::CarKind::Scheggia.params()),
+                    differs(t, &p, &kind.params()),
                     "{name}: {k} equals the default"
                 );
             }
             let mut s = sim();
+            s.set_car(0, kind);
             let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": name}));
             assert_eq!(v["ok"], true, "{name}: {v}");
             assert_eq!(v["source"], "built-in");

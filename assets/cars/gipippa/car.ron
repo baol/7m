@@ -431,6 +431,8 @@
         model: (needs: ["steering_wheel", "needle_speed", "gear_lever", "transfer_lever"]),
         // Rigid axles: no camber to set, and toe only in front, by the track rod.
         hidden_rows: ["front.camber_deg", "rear.camber_deg", "rear.toe_in_deg"],
+        // (Her drag area, 1.61 m2, is over the common range.)
+        ranges: [("aero.cda", 0.8, 2.4)],
         // Her tyre pressures (which set the tyres' radial rates and, in her tyres, nothing else).
         rows: [
             (
