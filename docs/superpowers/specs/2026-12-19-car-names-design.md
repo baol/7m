@@ -31,6 +31,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | cup hatchback (`cup-hatchback`) | **la Peperina** (`peperina`) | coppa | A peperina is a peppery, lively one; coppa is the common word for a cup race. |
 | saloon (`saloon`) | **la Paciosa** (`paciosa`) | berlina | Placid, easy-going, as a soft six-cylinder family saloon is. |
 | bus (`bus`) | **il Bus** (`bus`, unchanged) | | The plain word, as Italians say it. |
+| open 4x4 | **la Gipippa** (`gipippa`) | 4x4 | A playful made-up word, given by the owner. |
 | sports saloon (not yet drivable) | **la Lepre** (`lepre`) | berlina sport | The hare. |
 | van (not yet drivable) | **la Berta** (`berta`) | furgone | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. |
 | cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. |
