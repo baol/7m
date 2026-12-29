@@ -4837,10 +4837,11 @@ reach of the side roads).
     as it touches alone). So a car that swings round to a wall is not held by the nose of one
     box and the side of the other, and one that lies on her side does not catch on the cut. A
     floor or a roof is pressed in through the whole height of the body. Limits: two things that
-    press one side at once, one at each box, count as one push; where the harder pressed box
-    leaves the height of an obstacle (the top of a rail stands 8 cm above la Scheggia's cut) the
-    force falls to the other's at once; and a car let go gets back a little less than one box
-    would when one part is free before the other.
+    press one side at once, one at each box, count as one push; at a joint of a wall's pieces,
+    where the force of one box dips as its corners change over, a cut body's dips less; where
+    the harder pressed box leaves the height of an obstacle (the top of a rail stands 8 cm above
+    la Scheggia's cut) the force falls to the other's at once; and a car let go gets back a
+    little less than one box would when one part is free before the other.
   - *Force law.* Each contact is a car piece face (`CarShape`, faces front / rear /
     sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
     crush + permanent rail deflection + elastic part; normal force = stiffness x elastic

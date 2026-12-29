@@ -1060,6 +1060,28 @@ impl CarGeom {
     }
 }
 
+/// A wall presses both parts of a body that is cut on one face: the lower part's, which is judged
+/// as one box's is, when it comes to the wall and on every new segment of it. Done when all of
+/// this tick's contacts are known, each with its stick at the same place in the two lists.
+fn faces_of_the_lower(layout: &Layout, sticks: &mut [((u8, u32, u8), Stick)], hits: &mut [Hit]) {
+    debug_assert_eq!(sticks.len(), hits.len());
+    for i in 0..sticks.len() {
+        let ((pi, oi, sub), st) = sticks[i];
+        if pi as usize != UPPER || st.top {
+            continue;
+        }
+        let ab = match layout.obstacles[oi as usize].shape {
+            Shape::Segment { a, b, .. } => (a, b),
+            _ => ([0.0; 2], [0.0; 2]),
+        };
+        let lower = sticks.iter().filter(|e| e.0 .0 == 0 && !e.1.top);
+        if let Some((lead, _)) = other_part(layout, oi, sub, ab, lower) {
+            sticks[i].1.face = lead.face;
+            hits[i].face = lead.face as usize;
+        }
+    }
+}
+
 /// Geometric contacts of the car's pieces with one obstacle (index `oi`). Boxes are
 /// their four sides (radius 0), posts and poles zero-length capsules.
 #[allow(clippy::too_many_arguments)]
@@ -1274,16 +1296,10 @@ fn obstacle_hits(
             else {
                 continue;
             };
-            // And with one face: the lower part's, which is judged as one box's is, when it comes
-            // to the wall and on every new segment of it. Only where the upper part was at the
-            // wall first the lower one begins with that one's.
-            let lead = match pi {
-                UPPER => other().map(|(st, _)| st),
-                _ if first.is_some() && !beside() => first,
-                _ => None,
-            };
-            if let Some(lead) = lead.filter(|l| !l.top) {
-                st.face = lead.face;
+            // Where the upper part was at the wall first, the lower one begins with its face.
+            // (From there on the face is the lower's: `faces_of_the_lower`.)
+            if let Some(first) = first.filter(|f| pi == 0 && !f.top && !beside()) {
+                st.face = first.face;
             }
             // The end of a segment where the line goes on nearly straight (a rail or wall
             // polyline) is not an end: the next segment's line takes the contact.
@@ -1443,6 +1459,9 @@ pub fn resolve(
     }
     if hits.is_empty() {
         return;
+    }
+    if kin.shape.cut.is_some() {
+        faces_of_the_lower(layout, &mut st.sticks, &mut hits);
     }
     // One contact per car corner: at the joint of two segments (or a box's two sides) the
     // same corner is beyond both; keep the deeper.
@@ -2060,6 +2079,14 @@ mod tests {
                     let mut out = Vec::new();
                     resolve(&kin, &layout, &mut Changes::default(), &mut st[i], &mut out);
                     force[i].push(body_force(&out).0.norm());
+                    // (Whatever presses the upper part presses the lower on the same face.)
+                    let faces = |piece: usize| {
+                        let on = out.iter().filter(move |c| c.piece as usize == piece);
+                        on.map(|c| c.face).collect::<Vec<_>>()
+                    };
+                    let low = faces(0);
+                    let same = low.is_empty() || faces(UPPER).iter().all(|f| low.contains(f));
+                    assert!(same, "{piece} m, {k}: {out:?}");
                 }
             }
             let mean = |f: &[f64]| f.iter().sum::<f64>() / f.len() as f64;
@@ -2070,7 +2097,7 @@ mod tests {
                 all[0], all[1]
             );
             assert!(
-                (all[0][0] - all[1][0]).abs() < 0.01 * all[0][0] && all[1][1] < 1.1 * all[0][1],
+                (all[0][0] - all[1][0]).abs() < 0.01 * all[0][0] && all[1][1] < 1.001 * all[0][1],
                 "{piece} m: {all:?}"
             );
         }
