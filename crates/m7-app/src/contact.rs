@@ -2222,9 +2222,7 @@ mod tests {
     /// sideways or from above. Nothing should be found deep inside her that was not there a tick
     /// before. With one box that happens in 21 to 39 of 1500 ways, most of them on a side or a
     /// roof (a line that changes from one face to another); cut in two, a body does it in 7 to
-    /// 17 ways more, and no deeper. (The limits are bands round that.) (Lying on her roof, a
-    /// wall under her bonnet that came to the windscreen was taken for one that bore her roof,
-    /// 0.3 m deep: the two parts must not hand that on.)
+    /// 17 ways more, and no deeper. (The limits are bands round that.)
     #[test]
     fn nothing_begins_deep_in_a_body() {
         for kind in crate::cars::CarKind::ALL {
@@ -2242,6 +2240,66 @@ mod tests {
             eprintln!("{}: one box {one:.3?}, cut {cut:.3?}", kind.key());
             assert!(cut.0 <= one.0 + 30, "{kind:?}: {one:?} {cut:?}");
             assert!(cut.1 <= one.1 + 0.05, "{kind:?}: {one:?} {cut:?}");
+        }
+    }
+
+    /// La Scheggia on her roof, nose first towards a low wall that passes under her bonnet: it
+    /// pushes her windscreen back, from nothing on. And her bonnet let down on a rail, just
+    /// behind her nose: it bears her up. (The first was taken for a wall that bore her roof, and
+    /// let her through; the second pushed her nose 0.3 m deep.)
+    #[test]
+    fn a_car_on_her_roof_meets_a_wall_with_windscreen_and_bonnet() {
+        let shape = crate::cars::CarKind::Scheggia.shape();
+        let cut = shape.cut.as_ref().expect("a hoop above her body");
+        let (nose, roof) = (shape.pieces[0].1, shape.piece_y[0].1);
+        let across = |x: f64, y: f64, kind| Layout {
+            obstacles: vec![Obstacle {
+                shape: Shape::Segment {
+                    a: [x, -5.0],
+                    b: [x, 5.0],
+                    r: 0.12,
+                    y: [0.0, y],
+                },
+                kind,
+            }],
+            ..Default::default()
+        };
+        let mut kin = standing(shape, 0.0, 0.0, std::f64::consts::PI);
+        let (mut st, mut out) = (ContactState::default(), Vec::new());
+        // (0.02 m over the ground with her roof, the wall's top 0.06 m under her bonnet.)
+        let gap = roof - cut.y;
+        let wall = across(3.0, gap - 0.04, ObstacleKind::Wall);
+        kin.pose.translation.y = roof + 0.02;
+        kin.v = Vector3::new(4.0, 0.0, 0.0);
+        let mut pushed = 0;
+        for k in 0..200 {
+            kin.pose.translation.x = 3.0 - 0.12 - nose - 0.1 + 0.004 * f64::from(k);
+            resolve(&kin, &wall, &mut Changes::default(), &mut st, &mut out);
+            assert!(out.is_empty(), "under the bonnet, {k}: {out:?}");
+        }
+        for k in 0..60 {
+            kin.pose.translation.x = 3.0 - 0.12 - cut.high.1 + 0.004 * f64::from(k + 1);
+            resolve(&kin, &wall, &mut Changes::default(), &mut st, &mut out);
+            pushed += usize::from(body_force(&out).0.x < -10e3);
+            for c in &out {
+                assert_eq!((c.piece as usize, c.face), (UPPER, 0), "{k}: {out:?}");
+                assert!(c.crush <= 0.004 * f64::from(k + 1) + 1e-9, "{k}: {out:?}");
+            }
+        }
+        assert!(pushed > 50, "{pushed}");
+        let rail = across(0.0, 2.0, ObstacleKind::Rail);
+        let mut st = ContactState::default();
+        kin.pose.translation.x = 0.15 - nose;
+        kin.v = Vector3::new(0.0, -1.0, 0.0);
+        for k in 0..40 {
+            kin.pose.translation.y = 2.0 + cut.y - 0.001 * f64::from(k + 1);
+            resolve(&kin, &rail, &mut Changes::default(), &mut st, &mut out);
+            let f = body_force(&out).0;
+            assert!(f.y > 0.0 && f.x.abs() < 1e-6 * f.y, "{k}: {out:?}");
+            assert!(
+                out.iter().all(|c| (c.piece, c.face) == (0, 4)),
+                "{k}: {out:?}"
+            );
         }
     }
 
