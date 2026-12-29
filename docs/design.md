@@ -4842,6 +4842,13 @@ reach of the side roads).
     its plateau, so the total contact force is at most the sum, over the faces in
     contact, of cap x 1.3 (damping) x sqrt(1 + 0.5^2) (friction) (`face_force_bound`,
     `ContactStats::force_bound`); the crash tests assert it every tick.
+    A known point: the front's depths are estimates of the energy taken, not places of parts
+    measured on the car, and they were set with la Scheggia's nose at 1.72 m ahead of the
+    wheelbase's middle; her file has it at 1.563 m. Counted from there the physics frame's
+    engine front is at 0.59 m of crush, its engine mounts at 0.86 m and the footwell's bulkhead
+    at 1.26 m (`cars/scheggia.rs`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
+    begins 16 cm further back on the car than it did: 24 cm behind the mounts, 16 cm ahead of
+    the bulkhead. No figure was changed for it.
   - *Passivity.* A face's normal force gives back no more work than it took from the
     car: each face keeps an account of the work its normal force absorbed (power at the
     start of the tick), never more than the elastic energy it stores now, and where the
