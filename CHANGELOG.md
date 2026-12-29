@@ -202,6 +202,10 @@
 - In the world scene one folder or zip can hold scenes far apart, such as the coast road and
   the Busa, and G goes through the places of them all. On the way from one to the
   other the screen names the place and says its ground is being loaded.
+- A wheel corner that is crushed away at the end of a wall no longer goes on braking the car:
+  the body or the next wheel meets the wall instead. And a cabin goes in with a side that a
+  rail has pressed in below it, so it no longer catches the end of the next wall and throws the
+  car up.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
   drew it straight. Nothing changes in the driving.
