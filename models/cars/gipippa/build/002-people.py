@@ -20,4 +20,12 @@ for side, s in (("l", 1), ("r", -1)):
     say_rod("leaf_rear_behind_" + side, body=(s * .457, 1.690, .330), end=(s * .457, 0, -.055), radius=.022)
 say_rod("shaft_front", body=(-.085, -.300, .400), end=(-.085, .200, .010), radius=.028, to="axle_front")
 say_rod("shaft_rear", body=(0, .380, .400), end=(-.085, -.200, .010), radius=.028)
+# What gives way, or only lies on the body, is a node of its own and does not count where the car touches things.
+# (Each mirror is its head, its glass and its arm.)
+for side, s in (("l", 1), ("r", -1)):
+    apart("mirror_" + side, "none", (s * .890, -.200, 1.330), (s * .890, -.182, 1.330), (s * .795, -.193, 1.205))
+apart("plate_front", "none", (0, -1.768, .535)); apart("plate_rear", "none", (.600, 1.825, .635))
+# One round sealed unit a side with a low and a high element (service manual); the tungsten beam of the time is a European
+# one (assumed: no beam of such a unit in assets/beams). At the tail she has red glass alone, which signals too.
+say_lamps("tungsten-1985")
 write(sys.argv[sys.argv.index("--") + 1:])

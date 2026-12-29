@@ -261,8 +261,10 @@ def main():
     node("needle_speed", made(needle()), frame(DIAL + V((0, .0105, 0)), (0, 1, 0), (0, 0, 1)))
     node("gear_lever", made(stick(.330, .070, .026)), Matrix.Translation(LEVER)); node("transfer_lever", made(stick(.230, .030, .022)), Matrix.Translation(LEVER2))
     node("axle_front", made(axle(TF - WT + .02, -1)), Matrix.Translation((0, YF, ZW))); node("axle_rear", made(axle(TR - WT + .02, 1)), Matrix.Translation((0, YR, ZW)))
-    for name, s, t, y in (("wheel_fl", 1, TF, YF), ("wheel_fr", -1, TF, YF), ("wheel_rl", 1, TR, YR), ("wheel_rr", -1, TR, YR)):
-        w = Part(); wheel(w, V((0, 0, 0)), V((s, 0, 0)), V((0, 1, 0))); node(name, made(w, angle=40), Matrix.Translation((s * t, y, ZW)))
+    # (The wheels as the physics has them at rest, its springs settled under the driver: up to 0.2 mm off the round figures.)
+    for name, s, at in (("wheel_fl", 1, (.708587, -1.186126, .350170)), ("wheel_fr", -1, (-.708413, -1.186003, .349883)),
+                        ("wheel_rl", 1, (.699958, 1.186026, .350142)), ("wheel_rr", -1, (-.700042, 1.186035, .349890))):
+        w = Part(); wheel(w, V((0, 0, 0)), V((s, 0, 0)), V((0, 1, 0))); node(name, made(w, angle=40), Matrix.Translation(at))
     cd = bpy.data.cameras.new("camera_forward"); cd.sensor_fit = "VERTICAL"; cd.angle_y = math.radians(75); cd.clip_start = .03
     cam = bpy.data.objects.new("camera_forward", cd); sc.collection.objects.link(cam); cam.parent = root; cam.matrix_world = Matrix.Translation((.370, .440, 1.500)) @ Matrix.Rotation(math.pi, 4, "Z") @ Matrix.Rotation(math.radians(86), 4, "X")
     bpy.context.view_layer.update(); lo = [1e9] * 3; hi = [-1e9] * 3; wide = 0; tot = 0

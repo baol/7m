@@ -878,14 +878,24 @@ mod tests {
             near(b.3, most(2, 1.0), "the right side");
             near(y.0, most(1, -1.0), "the underside");
             near(y.1, most(1, 1.0), "the top");
-            // (No corner of a face at the nose is under its edge.)
-            if as_drawn {
-                let [l, r] = &self.front;
-                let ahead = l.hi[0].max(r.hi[0]).max(b.1 - CONE_BASE) + 0.001;
-                let at_nose = |p: &&P| p[0] > ahead && p[2] > l.hi[2] && p[2] < r.lo[2];
-                for p in self.body.iter().filter(at_nose) {
-                    assert!(p[1] > b.4 - 0.000_51, "{on}: under the front edge at {p:?}");
+            // (No corner of a face at the nose is under its edge. The front tyres: as drawn, or
+            // the corners' boxes, which are the tyres' where they are drawn by sets.)
+            let (tyres_end, left, right) = match as_drawn {
+                true => {
+                    let [l, r] = &self.front;
+                    (l.hi[0].max(r.hi[0]), l.hi[2], r.lo[2])
                 }
+                false => {
+                    let (l, r) = (s.pieces[1], s.pieces[2]);
+                    (l.1.max(r.1), l.3, r.2)
+                }
+            };
+            let ahead = tyres_end.max(b.1 - CONE_BASE) + 0.001;
+            let at_nose = |p: &&P| p[0] > ahead && p[2] > left && p[2] < right;
+            for p in self.body.iter().filter(at_nose) {
+                assert!(p[1] > b.4 - 0.000_51, "{on}: under the front edge at {p:?}");
+            }
+            if as_drawn {
                 for (i, c) in self.corners.iter().enumerate() {
                     let (b, y) = (s.pieces[i + 1], s.piece_y[i + 1]);
                     near(b.0, c.lo[0], WHEELS[i]);

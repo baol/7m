@@ -19,4 +19,6 @@ say_unshadowed("cabin", "cabin_trim")
 # (Each mirror is its head and its arm.)
 apart("mirror_l", "none", (.990, -1.612, 1.430), (.911, -1.563, 1.343)); apart("mirror_r", "none", (-.990, -1.612, 1.430), (-.911, -1.563, 1.343))
 apart("plate_front", "none", (0, -2.130, .400)); apart("plate_rear", "none", (0, 2.018, .700))
+# The headlamps are the 1960s', with a tungsten bulb (assumed): a derived beam, as its file says.
+say_lamps("tungsten-1960")
 write(sys.argv[sys.argv.index("--") + 1:])

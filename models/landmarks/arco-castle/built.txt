@@ -1,11 +1,11 @@
 blender 5.3.1
-in   d19c094a1d6e543f6f45719012897c17b48be633596f1d6459cf33a0daa41f72  models/build.sh
+in   0a631636eba7b3538f2da5298e7e75d03334b51921cb71784c51e51b7fdc54f7  models/build.sh
 in   38c7fb5b841ed90548db38aef0c412aa8a44b92cbc055594e07262891a7f51be  models/landmarks/arco-castle/build/001-build.py
 in   eec22d570059f324f66b4ecf92923c1b33252f4b9eab5da4a6fb603844598c90  models/landmarks/arco-castle/rock.json
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
-in   63f2dcdde293fd406487334ad32dbc3ec83441d879b26d2d33c319d1386e7001  models/shared/game.py
+in   a53ca51436bd5cffe8d86d2988fc2fcd9b62e22b00e36a2a8ff536c3bbe539d8  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
 in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  ccb9ae3154cec416c9531ef04d383d6fb9ee05f7d642703b775e170719c77291  assets/models/landmarks/arco-castle.glb
+out  ccb9ae3154cec416c9531ef04d383d6fb9ee05f7d642703b775e170719c77291  assets/overrides/open/models/arco-castle.glb

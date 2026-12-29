@@ -12,5 +12,9 @@ An open tub on two live axles, modelled from nothing: it reads no `start.glb`. I
 models/build.sh gipippa          # into target/models/gipippa/, and the game's file into assets/cars/gipippa/
 ```
 
+Her lamps shine with the tungsten beam of `assets/beams/` (assumed: that beam is a European one). The tail has red glass alone,
+so the red lamps are the rear turn signals. The mirrors and the plates are nodes of their own and do not count where the car
+touches things.
+
 The body is 1,492 triangles, and its spare wheel 94 more, counted as a wheel; the cabin is 310, a wheel 94. She is the
 first car with an `axle_front`, a `transfer_lever` and rods tied to the front axle.

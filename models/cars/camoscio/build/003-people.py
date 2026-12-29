@@ -22,4 +22,7 @@ apart("mirror_l", "none", (.723, -.580, .995)); apart("mirror_r", "none", (-.723
 apart("plate_front", "none", (0, -1.637, .400)); apart("plate_rear", "none", (0, 1.717, .617))
 apart("mudflap_fl", "none", (.540, -.702, .215)); apart("mudflap_fr", "none", (-.540, -.702, .215))
 apart("mudflap_rl", "none", (.610, 1.468, .320)); apart("mudflap_rr", "none", (-.610, 1.468, .320))
+# A tungsten bulb of two filaments, 45/40 W, as an owners' forum's list of bulbs for such cars says (weak): the
+# 1980s' derived beam.
+say_lamps("tungsten-1985")
 write(sys.argv[sys.argv.index("--") + 1:])
