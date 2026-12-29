@@ -368,6 +368,7 @@ fn the_file_says_the_axle_and_the_low_range() {
         ("drop_arm_axis: (0.0, 1.0, 0.0)", "drop_arm_axis: (0.0, 0.0, 0.0)", "drop_arm_axis"),
         ("upper_joint: (1.1744388451101, 0.46,", "upper_joint: (1.1744388451101, 0.14,", "the upper one above"),
         ("drop_arm_axis: (0.0, 1.0, 0.0),", "drop_arm_axis: (0.0, 1.0, 0.0), stop_deg: 0.0,", "stop_deg"),
+        ("interleaf_friction: 0.08,", "interleaf_friction: 0.08, leaf_twist: -5.0,", "leaf_twist"),
         ("efficiency: 0.97", "efficiency: 1.97", "low_range"),
         ("full_at: 6.0", "full_at: 0.0", "assist"),
         ("knuckles: (", "knuckels: (", "knuckels"),

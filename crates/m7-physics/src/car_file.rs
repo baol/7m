@@ -484,6 +484,14 @@ impl CarFile {
             bad.say(None, "steering: assist: full_at is above 0, max is not below".into());
         }
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
+            if let Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(crate::axle::SteeredLeafAxle { axle: la, .. }) = &axle.suspension {
+                if !(la.leaf_twist >= 0.0 && la.leaf_twist.is_finite()) {
+                    bad.say(None, format!("{end} suspension: leaf_twist is not below 0"));
+                }
+                if la.leaf_twist > 0.0 && axle.anti_roll_bar != 0.0 {
+                    bad.say(None, format!("{end} suspension: leaf_twist and an anti_roll_bar are not taken together"));
+                }
+            }
             if let Suspension::SteeredLeafAxle(s) = &axle.suspension {
                 if let Some(why) = s.knuckles.fault() {
                     bad.say(None, format!("{end} suspension: knuckles: {why}"));

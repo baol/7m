@@ -86,7 +86,7 @@ fn mass_and_inertia_are_the_measured_cars() {
     println!("without driver {mass:.1} kg (1391.2), centre {behind:.3} m behind the front axle (1.217), {:.3} m up (0.664)", cg.y);
     println!("roll {:.0} (486), yaw {:.0} (1986), pitch {:.0} (1872) kg m2", i[(0, 0)], i[(1, 1)], i[(2, 2)]);
     assert!((mass - 1391.2).abs() < 2.0 && (behind - 1.217).abs() < 0.005 && (cg.y - 0.664).abs() < 0.005);
-    // (Roll is a miss, 11 % high: the parts stand on the frame's nodes, wider apart than the parts are.)
+    // (Roll is a miss, 7 % high: the parts stand on the frame's nodes, wider apart than the parts are.)
     for (k, measured, within) in [(0, 486.0, 0.12), (1, 1986.0, 0.03), (2, 1872.0, 0.03)] {
         assert!((i[(k, k)] / measured - 1.0).abs() < within, "{k}: {}", i[(k, k)]);
     }
@@ -159,6 +159,13 @@ fn lock_and_turning_circle() {
         let (l, r) = (steer_camber(&poses[0]), steer_camber(&poses[1]));
         println!("full lock {name}: left wheel {:.2} deg, camber {:.1}; right wheel {:.2} deg, camber {:.1}", l.0, l.1, r.0, r.1);
         assert!([l.0, r.0].iter().all(|a| (30.0..31.0).contains(&a.abs()) && a.signum() == rack.signum()));
+        // The knuckle's stop ends it with the axle anywhere on its way too, not the drop arm.
+        for up in [-0.1, 0.08] {
+            let poses = car.wheel_poses_at([up; 4], rack).expect("pose");
+            let most = poses[..2].iter().map(|p| steer_camber(p).0.abs()).fold(0.0, f64::max);
+            println!("full lock {name}, axle {:+.0} mm: {most:.2} deg", 1e3 * up);
+            assert!((most - 30.33).abs() < 0.1, "{name} {up}: {most}");
+        }
     }
     for (way, outer) in [(1.0, 0), (-1.0, 1)] {
         as_built(&mut car);
@@ -556,13 +563,12 @@ fn a_push_at_speed_dies_away() {
     assert!(late < 0.4 * early, "{early} {late}");
 }
 
-/// Lifting off, and lifting off with a light brake, in a steady bend, the steering wheel held for four seconds after.
+/// Lifting off, and lifting off with a light brake, in a steady bend, the steering wheel held for twelve seconds after.
 ///
-/// At 43 km/h in 2nd, 0.5 g, her line hardly changes. At 72 km/h in 3rd her tail comes round: that
-/// is what the model gives, and it is recorded here, not claimed as the real car's (no measured handling found). No one estimate
-/// makes it: half the engine's drag, a quarter less rear spring, a fifth more slip stiffness, two thirds of the tyres' load
-/// sensitivity or a front anti-roll bar of 5 kNm/rad each soften it, and with the brake she spins with any of them. Il Camoscio,
-/// on a like tread, stays under 7 degrees in the same bend. What is held is that she slides and does not roll over.
+/// At 0.5 g her line hardly changes, at 43 km/h in 2nd or at 72 in 3rd; with the brake at 72 km/h her tail steps out by
+/// some 14 degrees and she gathers herself. Il Camoscio, on a like tread, stays under 7 degrees in the same bend. No measured
+/// handling found: these are the model's, and they hang on the tyres' reference load, which is derived (the car's file): with a
+/// load of 3500 N in its place she spins.
 #[test]
 fn lift_off_in_a_bend() {
     let run = |v: f64, gear: i32, brake: f64| {
@@ -579,7 +585,7 @@ fn lift_off_in_a_bend() {
             v.z.atan2(v.x).to_degrees().abs()
         };
         let (mut steer, mut ie, mut g, mut before, mut after, mut lean) = (0.0f64, 0.0f64, 0.0, 0.0, 0.0f64, 0.0f64);
-        for i in 0..14_000 {
+        for i in 0..22_000 {
             let c = if i < 10_000 {
                 g = centripetal_g(&car).abs();
                 let want = 0.5 * (i as f64 / 6000.0).min(1.0);
@@ -600,13 +606,14 @@ fn lift_off_in_a_bend() {
         assert_eq!(car.fault(), None);
         println!("{:.0} km/h, {g:.2} g, lift off with brake {brake}: body slip {before:.1} deg, then up to {after:.1}, roll up to {lean:.1} deg", 3.6 * v);
         assert!((g - 0.5).abs() < 0.02 && before < 5.0, "not steady: {g} {before}");
-        assert!(lean < 13.0, "{lean}");
+        assert!(lean < 16.0, "{lean}"); // (she tips at 41 degrees of slope)
         after
     };
     for brake in [0.0, 0.15] {
         let slip = run(12.0, 2, brake);
         assert!(slip < 5.0, "{slip}");
-        run(20.0, 3, brake);
+        let slip = run(20.0, 3, brake);
+        assert!(slip < if brake > 0.0 { 18.0 } else { 5.0 }, "{slip}");
     }
 }
 

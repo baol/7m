@@ -109,7 +109,7 @@ Seven cars, switched with O (or start with `7m --car camoscio`,
   Two-tone, in six paints.
 - **La Gipippa** (4x4), the open one: an early-1980s 4x4 without doors or roof, a 4.2 litre six, rear drive with a lever for the
   front axle and a low range (X), two live axles on leaf springs. It crawls up what the others slide down; on a fast
-  bend it leans a lot, and lifting off brings the tail round. Sixteen paints.
+  bend it leans a lot, and braking in one swings the tail out. Sixteen paints.
 
 ![Il Camoscio in Finale](docs/img/camoscio.png)
 
@@ -190,7 +190,7 @@ Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.
 On the iPad the car is driven by touch: a thumb on the left of the screen steers, the
 right thumb works the brake, throttle, gears and handbrake, and a menu picks the car,
 the scene and the replay, swaps the engine, turns the sound off, takes neutral and starts
-a timed run. La Piera's sunroof and il Camoscio's lever have a button of their
+a timed run. La Piera's sunroof and the lever of il Camoscio and la Gipippa have a button of their
 own. A controller paired with the iPad works too.
 
 ![Touch controls on the iPad](docs/img/ipad-touch.png)

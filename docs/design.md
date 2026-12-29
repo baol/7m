@@ -675,15 +675,15 @@ the car with a 75 kg driver, every figure with the kind of its source beside it;
 - Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
   rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
   drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
-- What comes out, beside the period's figures: 0-60 mph in 12.4 s with a driver's gear changes (13.7), a quarter mile in 19.2 s at
+- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes (13.7), a quarter mile in 19.1 s at
   71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
 - Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
   steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on
   the rear wheels alone.
-- **Lifting off in a fast bend swings her tail out**: with the wheel held at 72 km/h and 0.5 g the body slips to 18 degrees, and to 63 with
-  light braking; at 43 km/h it stays under 3. Changing the engine's drag, the springs, the twist, the tyres or the brakes within their
-  bounds, one at a time, does not remove it, and no measured handling was found to compare it with. It stands as computed
-  (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+- **In a fast bend she holds on lifting off and slides on the brake**: with the wheel held at 72 km/h and 0.5 g the body slips
+  to 3.4 degrees, and to 14 with light braking (il Camoscio: 3.7 and 6.9); no measured handling was found to compare it with. It hangs on the
+  tyres' reference load, 5687 N, his 2400 N scaled by the tyre's size (derived; the two sizes' load ratings agree). An
+  earlier 3500 N, a corner's mean load, made her spin (`tests/gipippa.rs`, `lift_off_in_a_bend`).
 - Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
   or play; the tyres' grip does not follow their pressure.
 - She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
@@ -1312,29 +1312,29 @@ flat, the car's own figures agreeing (−4 to +1 %).
 Climbing from rest (best of a driver feathering the throttle against wheelspin and
 three fixed throttles, 1st gear, 3 m in 10 s counts):
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa |
-|---|---|---|---|---|---|---|---|
-| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) |
-| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) |
-| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) |
+| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
+|---|---|---|---|---|---|---|---|---|---|
+| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) | 5 % (3 %) | 20 % (16 %) |
+| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) | 20 % (21 %) | 30 % (43 %) |
+| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) | 10 % (17 %) | 30 % (36 %) |
 
 In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
 model's steady state, not a published figure). On the flat, metres in 10 s from rest:
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa |
-|---|---|---|---|---|---|---|---|
-| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 |
-| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 |
-| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 |
-| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 |
-| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 |
-| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 |
+| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
+|---|---|---|---|---|---|---|---|---|---|
+| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 | 9.5 | 58 |
+| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 | 87 | 102 |
+| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 | 68 | 99 |
+| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 | 50 | 94 |
+| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 | 8.4 | 55 |
+| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 | 0.4 | 47 |
 
 In deep mud no car moves: the cars rest on their floors. La Peperina on its slicks
 is the worst of all off the road (no grooves, the heaviest wheel loads of the
-front-drive cars); on the road car's tyres it does about as well as the 4x4 with the
+front-drive cars); on the road car's tyres it does about as well as il Camoscio with the
 lever out. La Paciosa, rear-driven on road tyres, does about as la Scheggia on the
 loams and better on wet sand, and bogs down on the dry sand. An open differential spins the wheel in the mud and leaves the one on firm
 ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless

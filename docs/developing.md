@@ -1421,7 +1421,7 @@ the closed cloth, not the lining), and what is shown when (the roof's cabins, th
 modes). The start prints that in one line, and one line for each file: nodes, triangles, the
 driver's eye, the seats that have a marker (`seats: driver, passenger`), what it is parked as, and
 the time taken, nearly all of it building the car's physics to check the wheels against: 0.1 to 0.2
-s a car, and 0.2 s for all six, which are read side by side (on an Apple laptop).
+s a car, and 0.2 s for the six cars before la Gipippa, which are read side by side (on an Apple laptop).
 
 The common checks of the table above hold (names, faces, scales, turns, textures,
 materials), with the car's own parts in place of the kind's six; a `cabin` and a

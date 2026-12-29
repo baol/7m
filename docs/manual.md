@@ -107,7 +107,7 @@ of folds across the rear edge of the opening, over the rear seats; the same agai
 it forward. Open, there is a hole in the roof from just behind the screen's top to above
 the rear seats, edged in the body's colour: from the driver's seat the sky shows through
 it at the top of the view, and daylight falls on the seats, the floor and the top of the
-dashboard. On il Camoscio the same key moves the 4x4 lever instead, and it does nothing on the
+dashboard. On il Camoscio and la Gipippa the same key moves the 4x4 lever instead, and it does nothing on the
 other cars; the roof works while paused and in the replay.
 
 The roof is as you left it at the next start (`car.json`, `"sunroof": "open"` or
@@ -269,7 +269,7 @@ Peperina, with its short nose, shows the road from about 7 m ahead of its driver
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
-- It leans: about 5.7 degrees per g, more than any car here but the bus. Let it take its set
+- It leans: about 5.7 degrees per g, more than any car here but the bus and la Gipippa. Let it take its set
   before asking for more; quick left-right changes (the slalom) make it sway.
 - At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
   per g of understeer). Lifting off in a corner tightens the line without spinning the
@@ -408,9 +408,8 @@ about 3 km/h, and on dry tarmac grip, not the engine, ends the climb, at about 7
 - The engine pulls from idle and has given its best by 3200 rpm. Change up early: 0 to 100 km/h takes about 12 s. She is
   fastest in fourth, about 147 km/h; fifth is a long gear for a quiet cruise, and 142 is all it reaches.
 - It leans about 15 degrees per g, more than any car here. Turn in gently and wait for it to settle.
-- **Lift off with care in a fast bend.** At town speeds it stays on its line. From about 70 km/h, in a bend of half a
-  g, taking your foot off or touching the brake with the wheel held still brings the tail round, and it can spin. Slow
-  down before the bend, and keep a light foot on the throttle through it.
+- Brake before a fast bend, not in it. At about 70 km/h, in a bend of half a g, taking your foot off hardly moves the
+  tail; a light touch of the brake with the wheel held still swings it out by some 14 degrees.
 - The two rigid axles tilt with the ground, so the wheels stay on it where it is rough. A wheel that hangs in the
   air spins (both differentials are open).
 
@@ -510,12 +509,13 @@ sits in its ruts, which nearly hold it on a gentle slope: it creeps down slowly,
 centimetre a second, so use the brakes.
 
 What a car manages follows from its own tyres, weight and drive: narrow tyres under a
-heavy corner sink deepest, wide light ones float; il Camoscio with the lever in
-gets furthest. On soft dry sand only the 4x4 with the lever in gets along, with a light
-foot, up gentle slopes too; la Piera crawls a few metres, the other cars (la Paciosa too) bog down.
+heavy corner sink deepest, wide light ones float; la Gipippa on her big tyres gets
+furthest, then il Camoscio, both with the lever in. On soft dry sand only those two get along, with a light
+foot, up gentle slopes too; with her lever out la Gipippa makes about ten metres, la Piera crawls a few,
+the other cars (la Paciosa too) bog down.
 Keep to the firm wet sand near the water. La Peperina's slicks have no grooves to
 bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
-**Tyres**) it does about as well as the 4x4 with the lever out. In deep mud every car bogs down and can settle on its floor. With the
+**Tyres**) it does about as well as il Camoscio with the lever out. In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 
@@ -621,14 +621,15 @@ straight along its middle; the stop and restart on the ramp and the crawl over t
 twister (5.4 km/h) from `cars_on_the_20_percent_ramp_and_the_dry_sand`; the figures from
 rest on dry sand from the physics' soil tables (`crates/m7-physics/tests/soil.rs`).
 They are not tuned: a better line, more or less speed, or the lever change the outcome.
+**The 4x4** in them is il Camoscio. La Gipippa was not driven over each of them; what was seen of her is said by name.
 
 **Surface strips** (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`,
 `mud-pit`, `deep-mud`): eight flat strips 75 m long and 15 m wide, to brake, corner and
 pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on a firm
 bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
 clay (la Peperina on slicks stops in the clay after about 35 m). Dry sand is the
-test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
-seconds, la Piera 6 m, the others under 2 m); with the short run-up from the yard la
+test: from rest only a 4x4 with the lever in gets going (the soil tables, in ten seconds: la Gipippa 58 m,
+il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the bus 4 m, the others under 2 m); with the short run-up from the yard la
 Scheggia, la Piera, the bus and the 4x4 with the lever in get across, the 4x4 with the lever
 out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. The mud pit lets only the 4x4
 with the lever in through, its floor dragging (the bus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
@@ -642,10 +643,11 @@ Long enough to stop half way up and start again: on the 20 % ramp every car hold
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
 at 40 % the 4x4 with the lever out and la Piera stop part way up (la Scheggia and
 la Paciosa get up touching their floors, la Peperina and the bus get up); at 50 % only la Scheggia, the bus
-(its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only the 4x4 with the lever in
-climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
+(its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only a 4x4 with the lever in
+climbs 10 % (the soil tables, from rest: il Camoscio 10 %, la Gipippa 20 %); nothing climbs 30 %. On the loam the
 4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
-the other cars only 10 %, la Scheggia not even that.
+the other cars only 10 %, la Scheggia not even that. La Gipippa climbs 30 % of loam from rest with the lever in,
+10 % with it out (the soil tables).
 
 **Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
 twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and la
@@ -656,7 +658,7 @@ lane and 1.4 m across it, so one wheel of each axle is on a hump while the other
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
 the 4x4 with the lever out, la Peperina, la Paciosa and the bus stop with a driven wheel
 spinning in the air (an open differential sends the drive to the wheel that is free): on
-the 4x4, put the lever in. A little faster they roll through.
+the 4x4, put the lever in. A little faster they roll through. La Gipippa gets through with the lever in or out.
 
 **Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 and the bus get
 through, their floors brushing the crown between the ruts; the lower cars beach on the
@@ -733,13 +735,14 @@ wanders (about 15 to 39 cm as the ground has them), and so does the land's loose
 on which a spinning wheel digs in: on one stretch several cars only got back at an angle
 on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
 lever), la Piera and la Scheggia drove off where it was tried (la Scheggia in
-27 s); la Peperina on either tyres, la Paciosa and the bus stayed beached. On a
+27 s), and la Gipippa with the lever in (3 s); la Peperina on either tyres, la Paciosa, the bus and la Gipippa with
+the lever out stayed beached. On a
 slightly lower stretch la Peperina on road tyres got off and la Scheggia did not.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
 running).
 
 Cutting across the land does not pay: from every leg of the lap to every other leg
-within 80 m of it, the 4x4 with the lever in driving straight across either got stuck
+within 80 m of it, il Camoscio with the lever in driving straight across either got stuck
 on the land or a windrow, or missed a station whole (no time).
 
 **What is solid.** The start/finish posts, every tree's trunk and every rock stop a car,
@@ -778,6 +781,8 @@ into the bog and up the climb:
 | la Peperina, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
 | la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
 | bus | 2:30.6 | 30.8 s | 20.2 s |
+| la Gipippa, lever in | 2:26.0 | 28.0 s | 19.9 s |
+| la Gipippa, lever out | 2:27.6 | 28.3 s | 20.0 s |
 
 (The Trial's and the carousel's times run from where the Trial leaves the lap to where it
 is back on it.)
@@ -1401,7 +1406,7 @@ driven street.)
   the gear in its centre. Beside them, the dash's column (not on the iPad), each item with
   its name under it and each doing with a mouse click what its key does: the green
   **AIDS** lamp, lit while the input aids are on (left out with a wheel, which has none);
-  on il Camoscio the amber **4X4** lamp, lit while the lever is in (**4X4 LOW** in the low range of a car that has one; it does not
+  on il Camoscio and la Gipippa the amber **4X4** lamp, lit while the lever is in (**4X4 LOW** in the low range of a car that has one; it does not
   move while the game is paused, as the key); then toggle switches, a round base with a
   short lever: **HELP** (the lever up while the help card shows), **CAMERA** (the next
   camera; its lever flicks up and springs back) and, on la Piera, **ROOF** (up while
@@ -1542,7 +1547,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | pause and replay | P |
 | input aids on / off | T |
 | engine: 2.0 l / 1.6 l (la Scheggia), cup / free intake (la Peperina) | L |
-| car's own control: la Piera's roof, il Camoscio's lever | X / J |
+| car's own control: la Piera's roof, il Camoscio's and la Gipippa's lever | X / J |
 | next car | O |
 | engine sound on / off | V |
 | minimap near / wide / off | U |
@@ -2002,14 +2007,14 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   holds the handbrake while touched.
 - **Corner buttons.** Top left MENU (the touch menu, below) and HELP; top right CAM (next
   camera), RESET (reset the car) and PAUSE (pause and replay, as P). On la Piera a
-  ROOF button left of the brake opens and closes the sunroof, as X; on il Camoscio the
-same button says 4x4 and moves the lever.
+  ROOF button left of the brake opens and closes the sunroof, as X; on il Camoscio and la Gipippa the
+  same button says 4x4 and moves the lever.
 - A touch that lands between two controls takes nothing, and sliding into a control later
   does not take it: lift and touch again. A held steering or pedal key wins over
   touch; touch wins over a controller only while a thumb is on the steering half or a
   pedal.
 - While paused only MENU, HELP, CAM, PAUSE and ROOF show and work (the roof opens and
-  closes while paused; il Camoscio's lever, on the same button, does not); RESET comes back when
+  closes while paused; the 4x4 lever, on the same button, does not); RESET comes back when
   the game runs again (a paused car is not reset). If the system takes a finger (a
   swipe from the edge, a call, the app going to the background) its control lets go at
   once.
@@ -2033,7 +2038,7 @@ It opens on the current car. Its rows:
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
   touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
-- **4x4 lever** (a car with one: il Camoscio), **Traction aid**, **Engine** (the cars with two
+- **4x4 lever** (il Camoscio and la Gipippa), **Traction aid**, **Engine** (the cars with two
   engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
 - **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
