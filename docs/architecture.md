@@ -775,11 +775,8 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
    each car's `game:` part); the game keeps the plugins. Its size is an estimate until it is
    tried.
-4. **`m7-mcp` types the car list by hand.** Its tool descriptions name the cars, engines
-   and tyre sets in prose, and each new car must update them. *Change:* a `describe`
-   request on the control channel that answers from the cars' files, used by `m7-mcp`
-   to fill its descriptions on connect, with today's text as the fallback when the game is
-   not running.
+4. **`m7-mcp` typed the car list by hand** (fixed). Its tool descriptions name no car, engine or
+   tyre set: they point to what `car_status` and `list_tunables` say of the car driven.
 5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
    match a macOS build only. The test also compares her state each second within a
    tolerance, on every system (`crates/m7-physics/tests/common/near.rs`, which the game's

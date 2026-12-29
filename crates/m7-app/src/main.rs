@@ -626,8 +626,8 @@ fn run(args: Vec<String>) {
     }
 
     // The car models, before anything draws one (`models`): the game's files, and a folder's
-    // over them. A wrong file of that folder, of a parked kind or of a figure stops the
-    // run, a car whose own file is wrong is left out, parked too.
+    // over them. A wrong file of that folder or of a figure stops the run; a car or a parked
+    // kind whose own file is wrong is left out.
     if let Err(e) = models::install(models::source(&args).as_deref()) {
         #[cfg(target_arch = "wasm32")]
         return web::failed(&e);

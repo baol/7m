@@ -243,6 +243,9 @@ fn told(file: &str, text: &str, faults: Vec<(String, String)>) -> Result<(), Str
     if lines.is_empty() { Ok(()) } else { Err(lines.join("\n")) }
 }
 
+/// The most numbers a dial has: more would run into each other, and each is drawn.
+pub const MOST_NUMBERS: f32 = 40.0;
+
 /// The speedometer's full scale and the step of its numbers [km/h]. (The rev counter's come from
 /// the engine, `CarKind::dials`.)
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -664,8 +667,15 @@ impl Game {
         for id in self.engine_labels.keys().filter(|id| car.engine(id).is_none()) {
             say(id, format!("engine_labels: \"{id}\" is none of its engines"));
         }
-        if !(self.speedometer.step > 0.0 && self.speedometer.to >= self.speedometer.step) {
-            say("speedometer", "speedometer: step is above 0 and to is no less than it".into());
+        let s = self.speedometer;
+        if !(s.step > 0.0 && s.to >= s.step && s.to <= MOST_NUMBERS * s.step) {
+            say("speedometer", format!("speedometer: step is above 0, and to is 1 to {MOST_NUMBERS} of them"));
+        }
+        if self.steering_wheel_deg.is_some_and(|d| d <= 0.0) {
+            say("steering_wheel_deg", "steering_wheel_deg: it is above 0".into());
+        }
+        if self.autodrive_lock.is_some_and(|l| l.deg <= 0.0 || l.rack_travel <= 0.0) {
+            say("autodrive_lock", "autodrive_lock: deg and rack_travel are above 0".into());
         }
         for part in self.model.needs.iter().filter(|p| !crate::model_contract::PARTS.contains(&p.as_str())) {
             say(part, format!("model: \"{part}\" is no part the game knows: {}", crate::model_contract::PARTS.join(", ")));

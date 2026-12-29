@@ -6,6 +6,9 @@
   figure is based on beside it, and its model. A folder in your own folder of cars is one more car to choose; one
   with a game car's name is driven instead of the game's. A car with a mistake in its file is left out and the others
   drive. The six cars drive as before.
+- What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
+  little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
+  do not count.
 - The vehicles that are only parked (la Berta, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
   how often it is parked, where and in which colours. The look of the suspension's links and the figures of la Piera's
   cloth roof moved into the model files. No car is named in the game's code any more, and a test holds that. The tuning

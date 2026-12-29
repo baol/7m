@@ -506,6 +506,7 @@ mod tests {
             ("roadside: (share: 0.12)", "roadside: (share: 0.0)", "parked: a share is above 0"),
             ("(\"driveline.clutch_capacity\"", "(\"driveline.clutch\"", "\"driveline.clutch\" is no common row"),
             ("sets: TyrePressure(Front)", "sets: BeamBar", "needs a twist beam at the rear"),
+            ("speedometer: (to: 120, step: 20)", "speedometer: (to: 120, step: 0.0001)", "to is 1 to 40 of them"),
             ("\"needle_speed\"", "\"needle_sped\"", "\"needle_sped\" is no part the game knows"),
         ] {
             let bad = text.replacen(from, to, 1);

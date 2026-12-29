@@ -4941,7 +4941,7 @@ reach of the side roads).
     measured on the car, and they were set with la Scheggia's nose at 1.72 m ahead of the
     wheelbase's middle; her file has it at 1.563 m. Counted from there the physics frame's
     engine front is at 0.59 m of crush, its engine mounts at 0.86 m and the footwell's bulkhead
-    at 1.26 m (`cars/scheggia.rs`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
+    at 1.26 m (`assets/cars/scheggia/car.ron`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
     begins 16 cm further back on the car than it did: 24 cm behind the mounts, 16 cm ahead of
     the bulkhead. No figure was changed for it.
   - *Passivity.* A face's normal force gives back no more work than it took from the

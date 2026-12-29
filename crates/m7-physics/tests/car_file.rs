@@ -73,9 +73,27 @@ fn what_would_fail_in_the_building_is_told_before() {
         assert!(e.contains(why), "{to}: {e}");
         assert!(line.is_empty() || e.starts_with(&line_of(line)), "{to}: {e}");
     }
-    for numerics in ["max_step: 0.0", "max_step: 1e-12", "settle_time: 1e9", "gravity: 0.0"] {
+    for numerics in ["max_step: 0.0", "max_step: 1e-12", "max_step: 1e-12, settle_time: 0.0", "max_step: 1.0", "settle_time: 1e9", "gravity: 0.0"] {
         let e = said("wheelbase: 1.84,", &format!("wheelbase: 1.84, numerics: ({numerics}),"));
         assert!(e.contains("numerics: max_step"), "{numerics}: {e}");
+    }
+    // (A figure too large to be one, as RON writes them, after a name with two strokes too; and a wrong sign, which stands still.)
+    for wrong in ["1e999", "inff64", "-NaNf32", "1.5e+400"] {
+        let e = said("wheelbase: 1.84,", &format!("wheelbase: {wrong},"));
+        assert!(e.contains("finite"), "{wrong}: {e}");
+    }
+    let good = text("piera");
+    let e = CarFile::read("piera/car.ron", &good.replacen("label: \"la Piera\",", "label: \"la // Piera\", order: 1e999, //", 1)).unwrap_err();
+    assert!(e.to_string().contains("finite"), "{e}");
+    let mut car = CarFile::of_the_repository("peperina");
+    car.physics.engines[1].inertia = 0.0;
+    car.physics.gearbox.ratios[1] = -2.0;
+    car.physics.brakes.front_max = -1.0;
+    car.physics.aero.cda = -0.6;
+    car.physics.tyres[0].rear.muy = 0.0;
+    let e = CarFile::read("x", &notation().to_string_pretty(&car, ron::ser::PrettyConfig::new()).unwrap()).unwrap_err().to_string();
+    for why in ["inertia is 0", "gearbox: ratios is -2", "brakes: front_max is -1", "aero: cda is -0.6", "rear: muy is 0"] {
+        assert!(e.contains(why), "{why}: {e}");
     }
     let e = said("format: 1,", "format: 2, colour: \"red\",");
     assert!(e.contains("reads format 1"), "{e}");

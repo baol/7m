@@ -247,6 +247,9 @@ fn gauge(
     marker: impl Component,
 ) -> Entity {
     let (white, dim) = (WHITE, DIM);
+    // (A scale's end may come from another file than its step: no more numbers than a dial holds.)
+    let wider = (max / major / crate::cars::game::MOST_NUMBERS).max(1.0);
+    let (minor, major) = (minor * wider, major * wider);
     let angle = |v: f32| -45.0 + 270.0 * (v / max).clamp(0.0, 1.0);
     let mut face = gauge_face(p);
     face.with_children(|d| {

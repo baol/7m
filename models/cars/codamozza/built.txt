@@ -6,7 +6,7 @@ in   9e112940d4ce84772e7784aa0d593d5dd030061c67adfd2a3f01193efdf97cea  models/ca
 in   97c532924a08bbda0a94eb12c7d7906ec57d9b0339036e9942493b8981425b5a  models/cars/camoscio/build/offroad-wheels.py
 in   54716310f66007cf0ade782900f9d969755d8e45bc0e5f8707a2f6629a03bc04  models/cars/camoscio/build/trim.py
 in   6c4c392200b2bc9fef048acb6ffb9770b578dd4e3ded126f351381eb1e2c22d6  models/cars/camoscio/start.glb
-in   e917cc552632d59a02285c73b2a91baced132b6847ef2f9a8353352c0de70b09  models/cars/codamozza/build/001-build.py
+in   3a40f06d3218b29de02523c523842f30082ea6492b23acbf824fb93434bf01e9  models/cars/codamozza/build/001-build.py
 in   4c621c709725e88749d60afbf014b159b845d22a61f757f0d761f968de5c6ede  models/cars/codamozza/build/002-parked-export.py
 in   82a766229c19dce86c4f8eaf2a7be489b626ac9ed58b445b7371a5b0a890227e  models/cars/codamozza/build/unseen.py
 in   48e484b23a14d34da9cb16dc2efca7e64500423667b485345c00ea29ba1a9367  models/cars/codamozza/start.glb
