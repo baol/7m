@@ -903,6 +903,7 @@ a tolerance written beside them with its basis:
 | `controls_parity` | averages, `controls_values.txt` | 1e-14 |
 | `lot_guard_tests`, `lot_brick` | averages, `NEAR` | 1e-12 |
 | `what_each_car_draws` | sums of averages, `car_view/drawn_values.txt` | 1e-5 |
+| `what_each_car_draws`, the body's triangles | sums of cosines, `car_view/drawn_triangles.txt` | 0.01 (`TRIANGLES_NEAR`) |
 | `selftest_lines` | the saved lines themselves | one unit of a decimal's last digit |
 
 An average (`crates/m7-physics/tests/common/near.rs`) does not see a change smaller than its
@@ -944,6 +945,12 @@ wheels, the links and the body on them stand), or the lot's start point, where i
 put zeros in it, run the test, and copy the table it prints, then write the
 values with `M7_RECORD_DRAWN_VALUES=1`. The digests are compared on a macOS build on Apple silicon,
 where they are recorded; the values on every system.
+
+The digests also change when a part of the body becomes a node of its own, though the picture is
+the same. So the test compares each car's body a third way, as one set of triangles with their
+places, normals, colours and materials, whichever node each is in (`drawn_triangles.txt`): when
+only the digests and the values differ, the same triangles are drawn from other pieces. When the
+picture is meant to change, `M7_RECORD_DRAWN_TRIANGLES=1` writes the triangles anew.
 
 ```sh
 cargo test --release -p m7-app -- what_each_car_draws --nocapture
@@ -1048,8 +1055,8 @@ Each is a node of its own, on driven cars and parked kinds alike
 it without them:
 
 - Any of them may be on any model, none is needed, and each may come in pieces
-  (`tailpipe_2`). After `mirror_`, `wiper_`, `rack_`, `trim_`, `plate_` and `mudflap_` comes a word of small
-  letters, digits and `_` that says which one.
+  (`tailpipe_2`). After `mirror_`, `wiper_`, `rack_`, `trim_`, `plate_` and `mudflap_` comes a
+  word of small letters, digits and `_` that says which one.
 - They are drawn with the body, driven and parked, in its paint where the material says so.
   With the body's roughness they are joined to its mesh when the file is read and cost no
   draw of their own; with another they are drawn apart.

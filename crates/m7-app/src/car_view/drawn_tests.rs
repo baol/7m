@@ -78,6 +78,12 @@ const WAVES: usize = 8;
 /// How far a sum of `TRIANGLES` may be: each triangle adds a number between -1 and 1, so one
 /// that is missing, added or of another colour shows in several of the waves, and one moved by
 /// a centimetre in most. (Our own choice; the test prints the largest difference.)
+/// What it does not see: one triangle moved by less than about 0.2 mm; and the wheels, and what
+/// else stands on its own beside the car's root, moved against the body, for
+/// the body is taken in the root's frame and they in the world's (the digests have the world's
+/// place of both). A triangle that names its corners from another one on counts as another.
+/// Not measured on other systems yet: one last digit of an f32 in one coordinate of a wheel's
+/// place moves a sum by about 0.002 (an estimate).
 const TRIANGLES_NEAR: f64 = 0.01;
 
 /// A set of triangles, whatever their order and whichever meshes they are in: each one's
@@ -476,7 +482,9 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
 /// which part is another. The digests are compared where they were recorded, on a macOS build on
 /// Apple silicon: another platform's mathematics may differ in the last bits of the car at rest.
 /// The values (`VALUES`) are compared on every system; `M7_RECORD_DRAWN_VALUES=1` writes them,
-/// when the digests hold.
+/// when the digests hold. The body's triangles (`TRIANGLES`) are compared on every system too:
+/// when they hold and the digests do not, the same triangles are drawn from other pieces. When
+/// the picture itself is meant to change, `M7_RECORD_DRAWN_TRIANGLES=1` writes them.
 #[test]
 fn what_each_car_draws() {
     // (It opens the roof and fits tyres.)
@@ -646,8 +654,11 @@ fn what_each_car_draws() {
     };
     let sets: Vec<String> = got.iter().map(line).collect();
     if std::env::var("M7_RECORD_DRAWN_TRIANGLES").is_ok_and(|v| v == "1") {
+        assert!(
+            EXACT_HERE,
+            "the triangles are written where the digests are of"
+        );
         std::fs::write(TRIANGLES, sets.join("\n") + "\n").unwrap();
-        return;
     }
     let was = std::fs::read_to_string(TRIANGLES).unwrap_or_default();
     assert_eq!(was.lines().count(), sets.len(), "the rows of the triangles");
@@ -665,11 +676,18 @@ fn what_each_car_draws() {
         let off = (a.iter().zip(&b).skip(1)).fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
         most = most.max(off);
         if a[0] != b[0] || off > TRIANGLES_NEAR {
-            other.push(format!("{row}: {now}, recorded {was}"));
+            other.push(format!(
+                "{row}: {} triangles, recorded {}; a sum {off:.3} apart",
+                a[0], b[0]
+            ));
         }
     }
     println!("the triangles: the sums at most {most:.1e} apart, {TRIANGLES_NEAR} allowed");
-    assert!(other.is_empty(), "other triangles are drawn: {other:#?}");
+    // (Asserted last: the parts are printed first, and the values written.)
+    for l in &other {
+        println!("other triangles: {l}");
+    }
+    let same_triangles = || assert!(other.is_empty(), "other triangles are drawn: {other:#?}");
     let (mut missing, mut wrong) = (Vec::new(), Vec::new());
     for (car, state, all) in &got {
         let (now, was) = (digests(all), recorded(car, state));
@@ -703,6 +721,7 @@ fn what_each_car_draws() {
     assert!(beyond.is_empty(), "beyond the tolerance: {beyond:#?}");
     if !EXACT_HERE {
         assert!(!write, "the values are written where the digests are of");
+        same_triangles();
         return;
     }
     assert!(
@@ -716,4 +735,5 @@ fn what_each_car_draws() {
     if write {
         std::fs::write(VALUES, lines.join("\n") + "\n").unwrap();
     }
+    same_triangles();
 }

@@ -1677,8 +1677,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   times the car's speed at 90 km/h and only 0.45-0.58 times at 120, and ends behind the stopped
   car (at 90 km/h la Scheggia's 20 m and la Piera's 4 m ahead of it). One hit is out of line:
   ahead of the bus at 120 km/h the cone tumbles, strikes the ground 0.28 s after the hit and its
-  spin throws it 2.2 m up. Limits: the rear of the box still reaches down to the sills; the fold is plastic only during one contact and has no
-  shape (the cone keeps its own); and the wall's load stays 819 N however far it has folded. A
+  spin throws it 2.2 m up. Limits: the rear of the box still reaches down to the sills; the
+  fold is plastic only during one contact and has no shape (the cone keeps its own); and the wall's load stays 819 N however far it has folded. A
   real cone folded flat is solid against the bumper, but here the overlap a hit needs to bring
   the cone up to the car's speed grows as the square of the speed (v^2 / 2a, a = 819 N / 1.2
   kg = 680 m/s^2: 0.20 m at 60 km/h, 0.46 m at 90, 0.81 m at 120), past the cone's own depth
@@ -1689,8 +1689,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   two walls). Stopping the fold at that depth and taking the rest as a rigid impact was tried
   and measured, with the outlines as they were before they came from the models: it brought the
   120 km/h cone to 0.51-0.84 times the car's speed but left 0.12-0.31 m of overlap (a deep
-  overlap pushes the rim points out through the nearest face of the box, which can be its underside or its rear) and changed la
-  Paciosa's and the bus's hits at 20-40 km/h, so it is not in.
+  overlap pushes the rim points out through the nearest face of the box, which can be its
+  underside or its rear) and changed la Paciosa's and the bus's hits at 20-40 km/h, so it is not in.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
