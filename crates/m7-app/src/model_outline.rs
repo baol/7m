@@ -1,7 +1,7 @@
 //! A car's contact outline, measured from its model file: the five boxes that the contact
 //! model, the cones and the crush memory are built on (`contact::CarShape`: the body, then the
-//! wheel corners), and the body's front lower edge. One rule for every file. It knows node
-//! names and marks, never a car.
+//! wheel corners), where the body's is cut in two, and the body's front lower edge. One rule for
+//! every file. It knows node names and marks, never a car.
 //!
 //! The marks are the custom property `m7_contact` on a node:
 //!
@@ -21,7 +21,7 @@
 //! lies within the last bits of a half millimetre could go either way.
 
 use crate::cones::CONE_BASE;
-use crate::contact::{CarShape, MAX_REACH};
+use crate::contact::{CarShape, Cut, MAX_REACH};
 use crate::model_contract::{without_count, WHEELS};
 use crate::models::{ModelError, ModelFile, Node};
 use serde_json::Value;
@@ -185,9 +185,57 @@ fn front_edge(body: &[Tri], ahead: f64, left: f64, right: f64) -> Option<f64> {
     low.is_finite().then_some(low)
 }
 
+/// The step in which the height of the cut is looked for [m]. (Our own choice.)
+const CUT_STEP: f64 = 0.01;
+
+/// The least part of the body's box that a cut has to save. A body with straight sides from the
+/// sills to the roof has no cabin that stands back from it: a cut saves only its rounded edges,
+/// and nearly as much at any height, so its place would say nothing about the car. (Our own
+/// choice, one for all cars. Of the game's six bodies the one that is a single box saves 5 %,
+/// at a height that could as well be anywhere between a quarter of a metre over its sills and
+/// its roof; the other five save 14 to 20 %.)
+const CUT_SAVES: f64 = 0.1;
+
+/// Where the box `hull` of `body` is cut in two: at the height where the boxes of what is below
+/// and of what is above take up the least room together, the lowest of equal ones. None: no cut
+/// saves `CUT_SAVES` of it.
+fn cut_in_two(body: &[Tri], hull: &Bounds) -> Option<Cut> {
+    let plan = |b: &Bounds| (b.lo[0], b.hi[0], b.lo[2], b.hi[2]);
+    let floor = |b: &Bounds| (b.hi[0] - b.lo[0]) * (b.hi[2] - b.lo[2]);
+    // The bounds of the faces on one side of the height `y` (`up`: 1 above, -1 below).
+    let part = |y: f64, up: f64| {
+        let mut b = Bounds::NONE;
+        // (A face that only touches the height is not of that side.)
+        let there = |t: &&Tri| t.iter().any(|p| up * (p[1] - y) > 0.0);
+        for t in body.iter().filter(there) {
+            for p in cut(t, |p| up * (p[1] - y)) {
+                b = b.and(Bounds { lo: p, hi: p });
+            }
+        }
+        b.rounded()
+    };
+    let (lo, hi) = (hull.lo[1], hull.hi[1]);
+    // (A body of any height a file may have: the reach is judged after this.)
+    let steps = ((hi - lo).min(2.0 * MAX_REACH) / CUT_STEP) as usize;
+    let (room, at) = (1..steps.max(1))
+        .map(|k| {
+            let y = mm(lo + k as f64 * CUT_STEP);
+            let (low, high) = (part(y, -1.0), part(y, 1.0));
+            let at = Cut {
+                y,
+                low: plan(&low),
+                high: plan(&high),
+            };
+            (floor(&low) * (y - lo) + floor(&high) * (hi - y), at)
+        })
+        .reduce(|a, b| if b.0 < a.0 { b } else { a })?;
+    (room <= (1.0 - CUT_SAVES) * floor(hull) * (hi - lo)).then_some(at)
+}
+
 /// The contact outline of the car in `f`, in the chassis frame.
 ///
-/// - The body's box is the bounding box of the contact body.
+/// - The body's box is the bounding box of the contact body. For the world contacts it is cut in
+///   two where a cabin or a roll hoop stands on it (`cut_in_two`).
 /// - A wheel's box is its node's, or the box of the tyre in `tyres` (front, rear), for a car
 ///   that is not always on the tyres its file is drawn with: its radius and width about the
 ///   node's place, half the track from the middle. The wheels as drawn stand on the frame's
@@ -363,7 +411,8 @@ pub fn outline(f: &ModelFile, tyres: Option<[Tyre; 2]>) -> Result<CarShape, Mode
         pieces[i + 1] = (b.lo[0], b.hi[0], b.lo[2], b.hi[2], b.lo[1]);
         piece_y[i + 1] = (b.lo[1], top);
     }
-    let shape = CarShape::new(pieces, piece_y);
+    let mut shape = CarShape::new(pieces, piece_y);
+    shape.cut = cut_in_two(&body, &hull);
     if shape.reach > MAX_REACH {
         bad.push(format!(
             "a corner of its contact outline is {:.3} m from the chassis' origin: the contact \
@@ -444,6 +493,31 @@ mod tests {
 
     fn of(more: Vec<Node>) -> CarShape {
         outline(&file(more), None).unwrap()
+    }
+
+    /// The body is cut where a cabin stands on it, into the two boxes as they are; a body straight
+    /// from the sills to the roof is not, nor one whose upper part is hardly smaller.
+    #[test]
+    fn a_body_is_cut_where_a_cabin_stands_on_it() {
+        let cabin = |x: f32, z: f32| {
+            let low = boxed("body", [-1.5, 0.125, -0.75], [1.5, 0.625, 0.75]);
+            let high = boxed("body_2", [-x, 0.625, -z], [0.5 * x, 1.125, z]);
+            of(vec![low, high])
+        };
+        assert_eq!(of(vec![a_body()]).cut, None);
+        // (Three quarters as long and two thirds as wide: together 3/4 of the whole box.)
+        let s = cabin(1.5, 0.5);
+        assert_eq!((s.pieces[0].1, s.piece_y[0]), (1.5, (0.125, 1.125)));
+        let want = Cut {
+            y: 0.625,
+            low: (-1.5, 1.5, -0.75, 0.75),
+            high: (-1.5, 0.75, -0.5, 0.5),
+        };
+        assert_eq!(s.cut, Some(want));
+        // (7/8 as wide: 6 % of the whole.)
+        let low = boxed("body", [-1.5, 0.125, -0.75], [1.5, 0.625, 0.75]);
+        let high = boxed("body_2", [-1.5, 0.625, -0.6563], [1.5, 1.125, 0.6563]);
+        assert_eq!(of(vec![low, high]).cut, None);
     }
 
     /// What the file is refused for.
@@ -942,6 +1016,7 @@ mod tests {
                     // (The body's edge ahead lies between its underside and its top.)
                     assert!(b.4 >= y.0 && b.4 < y.1, "{on} {i}: {}", b.4);
                 }
+                eprintln!("{on:18} cut  {:?}", s.cut);
                 // Half a millimetre of rounding, and what an f32 leaves.
                 let off = 0.000_51;
                 let within = |i: usize, lo: P, hi: P| {

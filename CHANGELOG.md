@@ -14,6 +14,8 @@
   to `SCENE-LICENCE.md` for the game's own colours.
 - A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
   out through the face, and the top of the wall is not ground under it.
+- A pole, a wall or a parked car pushes at the height of the body it meets: what stands above it, a cabin or a roll
+  hoop, is a box of its own. They pushed at the middle between the sills and the highest point of the car.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes

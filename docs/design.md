@@ -2656,7 +2656,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   through the wings (the file's `m7_springs_hidden`; in no body mode, the frame-only view
   included).
 - The contact outline (`contact::CarShape`), measured from her file, has five pieces, the body
-  and four wheel corners. Against walls, rails and other cars that leaves no gap under the
+  (cut in two at the waist) and four wheel corners. Against walls, rails and other cars that leaves no gap under the
   tail: the body's box spans the whole footprint from the body's lowest point up. The
   gap is against the ground: the rigid axle has no contact point of its own (the same
   as il Camoscio's), and the physics' underbody points are a few on the body, so
@@ -4810,9 +4810,10 @@ reach of the side roads).
     was driven past its linkage limit and the step went NaN.
   - *The contact outline.* The five boxes and the front lower edge are measured from the car's
     model file (`model_outline`; the rule and its marks are in `docs/developing.md`, "The
-    contact outline"). The body is one box round all of the contact body, so what is drawn
-    narrower or lower than its widest and highest parts (a roof narrower than the waist, la
-    Scheggia's roll hoop over an open cockpit) is met as if it filled the box. A mirror or a
+    contact outline"). The body is two boxes, one above the other, where a cabin or a roll hoop
+    stands on it (`Cut`), else one. What is drawn smaller than its box (a cabin narrower at the
+    roof than at the waist, la Scheggia's hoop over an open cockpit) is met as if it filled it.
+    A mirror or a
     number plate that is a node of its own gives way: it touches nothing.
   - *The search.* An obstacle is looked at when it is within the outline's reach of the
     chassis' origin: the distance of the farthest corner of the five boxes, in three
@@ -4820,6 +4821,20 @@ reach of the side roads).
     contact in progress is followed for the whole margin of the obstacles' grid (3.5 m), as a
     rail that has given way is further off than it was. An outline that reaches further than
     the grid allows for (3.3 m) is refused with its file.
+  - *The body's two boxes.* With one box from the sills to the highest point, a pole at the nose
+    pushed at the middle of the two, for la Scheggia 0.594 m up, because of a roll hoop 1.2 m
+    further back. The lower box alone has its middle at 0.414 m. Each box has its own crush and
+    follows the force law below with the strength of the whole body's side, as there are no
+    figures for a cabin alone. Where both are pressed on one side they push with the larger of
+    their two forces, never the sum: so a flat wall gives a cut body the force of one box, and a
+    side is as strong as before. The push is shared between them by force times the height over
+    which each is pressed (`body_share`), as an even pressure would be: it moves from one box to
+    the other without a step when the car leans, and acts where the one box's did when a wall
+    presses both alike. The elastic energy is shared the same way; a rail bends under the shared
+    push. Whether the body leans on a rail or lies on it is judged by the middle of the whole
+    body, and the upper box's underside, inside the car, carries nothing. Limits: two things that
+    press one side at once, one at each box, count as one push; and a crushed nose does not bring
+    the cabin nearer.
   - *Force law.* Each contact is a car piece face (`CarShape`, faces front / rear /
     sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
     crush + permanent rail deflection + elastic part; normal force = stiffness x elastic

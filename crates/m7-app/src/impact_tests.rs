@@ -118,7 +118,7 @@ impl Trail {
             let sum = faces.entry((*p, *f)).or_default();
             *sum = (sum.0 + 1.0, sum.1 + force);
         }
-        let piece = ["body", "fl", "fr", "rl", "rr"];
+        let piece = ["body", "fl", "fr", "rl", "rr", "upper body"];
         let face = ["front", "rear", "right", "left", "top", "bottom"];
         let faces: Vec<String> = (faces.iter())
             .map(|(&(p, f), (ticks, sum))| {
@@ -467,6 +467,64 @@ fn impact_out_of_a_bend_past_a_walls_end() {
         assert!(r.tilt_after_hit < 30.0, "{name}: rolled {:.0} deg in the second after the hit", r.tilt_after_hit);
         // (at the structures' plateaus)
         assert!(r.peak_force < 450e3, "{name}: peak {:.0} kN", r.peak_force / 1e3);
+    }
+}
+
+/// A car let go leaning against a barrier or a rail, or on her roof above it: her body's two boxes
+/// (`contact::Cut`) take her in turn and together, and she comes to rest without shaking. (With one
+/// box la Scheggia left the rail and came back 1129 times at 60 degrees; now 68 changes. Both
+/// limits are bands round what was measured: at most 84 changes and 0.42 m/s or rad/s.)
+#[test]
+fn impact_a_leaning_car_comes_to_rest() {
+    use crate::cars::CarKind;
+    for kind in [CarKind::Scheggia, CarKind::Paciosa] {
+        for (what, ob) in [
+            ("barrier", concrete([-60.0, 0.0], [60.0, 0.0])),
+            ("rail", rail([-60.0, 0.0], [60.0, 0.0])),
+        ] {
+            for deg in [60.0f64, 180.0] {
+                let mut sim = flat_sim(vec![ob]);
+                sim.set_car(0, kind);
+                let shape = sim.cars[0].outline();
+                assert!(shape.cut.is_some(), "{kind:?}");
+                let roll = roll_q(deg.to_radians());
+                let [lo, hi] = extent(shape);
+                let out = |y: f64, z: f64| (roll * Vector3::new(0.0, y, z)).z;
+                let side = [lo.y, hi.y]
+                    .into_iter()
+                    .flat_map(|y| [out(y, shape.pieces[0].2), out(y, shape.pieces[0].3)])
+                    .fold(f64::MIN, f64::max);
+                // (At 2 m/s from 0.45 m off its middle line, or dropped on it.)
+                let (at, v) = match deg == 180.0 {
+                    true => (Vector3::new(0.0, 2.4, 0.0), 0.0),
+                    false => (Vector3::new(0.0, 0.05, -side - 0.45), 2.0),
+                };
+                let still = Vector3::zeros();
+                place(&mut sim, at, roll, Vector3::new(0.0, 0.0, v), still);
+                let e0 = sim.cars[0].car.energy();
+                let (mut gain, mut changes, mut touched, mut late) = (0.0f64, 0, false, 0.0f64);
+                for i in 0..5000 {
+                    sim.tick(&RawInput::default());
+                    let s = &sim.cars[0];
+                    gain = gain.max(s.car.energy() - e0);
+                    let body = |c: &&crate::contact::ContactForce| {
+                        crate::contact::structure(c.piece as usize) == 0 && c.force != still
+                    };
+                    let now = s.contacts.iter().any(|c| body(&c));
+                    changes += u32::from(now != touched);
+                    touched = now;
+                    if i >= 4000 {
+                        let turn = s.car.angular_velocity().norm();
+                        late = late.max(s.car.velocity().norm()).max(turn);
+                    }
+                }
+                let name = format!("{kind:?} on a {what} at {deg} deg");
+                eprintln!("{name}: {changes} changes, {late:.2} at the end, +{gain:.0} J");
+                assert_eq!(sim.cars[0].faults, 0, "{name}");
+                assert!(gain <= E_TOL, "{name}: +{gain:.0} J");
+                assert!(changes < 200 && late < 1.0, "{name}: {changes}, {late:.2}");
+            }
+        }
     }
 }
 
