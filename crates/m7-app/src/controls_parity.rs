@@ -56,10 +56,11 @@ const VALUES_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_val
 const TOLERANCE: f64 = 1e-14;
 /// How many of its last digits a car's full lock may be away on another system: `Car::new` works
 /// it out of the steering's geometry with the system's own sines. On the keys at 10 m/s the
-/// steering turns in at 1.1 and returns at 2.5 a second, so 25 ticks out and 11 back meet in the
-/// centre, and the last digit says on which side: the rate changes one tick sooner or later, and
-/// the average moves by 1e-5. GitHub's Linux machine gave la Gipippa's trace of a lock 2 or 3
-/// digits smaller, to the last bit of the averages (29 December 2026); 4 is a choice above that.
+/// steering turns in at 1.1 and returns at 2.5 a second, so 25 ticks out take 11 back (400 and
+/// 176 in the case) and meet in the centre, and the last digit says on which side: the rate
+/// changes one tick sooner or later, and the average moves by 1e-5. GitHub's Linux machine gave
+/// la Gipippa's trace of a lock 2 or 3 digits smaller, to the last bit of the averages
+/// (29 December 2026); 4 is a choice above that.
 const LOCK_DIGITS: i64 = 4;
 
 /// Ticks [ms] whose values are kept beside the hash; every case is longer.
@@ -1139,8 +1140,8 @@ fn beyond_tolerance(recorded: &str, all: &Traces, cars: &[(String, Figures)]) ->
     all.iter().zip(&was).enumerate().filter_map(of).collect()
 }
 
-/// A lock a last digit away is another system's and passes; one a millionth away, or a trace of
-/// another car, is a change and does not.
+/// A lock a last digit away is another system's and passes; one a millionth away, or a
+/// wheelbase a thousandth longer, is a change and does not.
 #[test]
 fn a_locks_last_digits_are_no_change() {
     let cars: Vec<_> = cars().into_iter().filter(|(k, _)| k == "gipippa").collect();
