@@ -530,6 +530,51 @@ fn impact_a_leaning_car_comes_to_rest() {
     }
 }
 
+// ---- Every car ---------------------------------------------------------------------------
+
+/// Every car of the game into what stands beside a road: a guard rail at 25 degrees, the end of a
+/// wall with one front corner, a pole and a wall square on, at 50 and 90 km/h. What `check` asks
+/// holds for each, and no wall or pole pushes a car that moves on. All that fail are named.
+#[test]
+fn impact_every_car_into_rail_wall_and_pole() {
+    let (s, c) = 25f64.to_radians().sin_cos();
+    let pole = Obstacle { shape: Shape::Circle { c: [8.0, 0.0], r: 0.15 }, kind: ObstacleKind::Pole };
+    let hits = [
+        ("rail at 25 deg", rail([8.0 - 20.0 * c, -20.0 * s], [8.0 + 80.0 * c, 80.0 * s])),
+        ("a wall's end", wall([8.0, 0.65], [40.0, 0.65])),
+        ("pole", pole),
+        ("wall square on", wall([8.0, -6.0], [8.0, 6.0])),
+    ];
+    let mut wrong = Vec::new();
+    for kind in crate::cars::CarKind::all() {
+        for (what, ob) in hits {
+            for kmh in [50.0, 90.0] {
+                let mut sim = flat_sim(vec![ob]);
+                sim.set_car(0, kind);
+                sim.teleport(0, [0.0, 0.0], 0.0);
+                run(&mut sim, 0.5, 0.5, none);
+                let pose = sim.cars[0].car.chassis_pose();
+                let still = Vector3::zeros();
+                place(&mut sim, pose.translation.vector, pose.rotation, Vector3::new(kmh / 3.6, 0.0, 0.0), still);
+                sim.cars[0].stats = Default::default();
+                let name = format!("{kind:?}, {what} at {kmh} km/h");
+                let r = run(&mut sim, 4.0, 1.0, none);
+                let held = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    check(&name, &r);
+                    assert!(r.first_contact_kmh > 0.8 * kmh, "{name}: met at {:.1} km/h", r.first_contact_kmh);
+                    // (Along a rail, with nobody at the wheel, she may be sliding on it still.)
+                    let slides = ob.kind == ObstacleKind::Rail;
+                    assert!(slides || !r.still_pushed(), "{name}: still pushed at {:.1} km/h", r.end_kmh);
+                }));
+                if let Err(e) = held {
+                    wrong.push(e.downcast_ref::<String>().cloned().unwrap_or(name));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 // ---- The same kind of hit on flat ground ---------------------------------------------
 
 /// A guard rail hit at 20-30 deg and 100-160 km/h on flat ground (one once
