@@ -1,5 +1,5 @@
 blender 5.3.1
-in   0a631636eba7b3538f2da5298e7e75d03334b51921cb71784c51e51b7fdc54f7  models/build.sh
+in   609ed5467348e36ca8ee948f90b6f52751c7a7b7c143a9ff8d6c8486dce53f78  models/build.sh
 in   f61b7c7681e2e76d947099c152dcb614f4ff9bee3fbfd24c03031755f577bed0  models/cars/peperina/build/001-build.py
 in   4e30e4f9d3c4b5ed07f42259a93c989b356b15688a4b5de1495dbfdd65e1fa46  models/cars/peperina/build/002-people.py
 in   fa4f7f44e09f0600eb2757e3c3e7eec0c28922fe9596ee37274271ab2be385ec  models/cars/peperina/start.glb

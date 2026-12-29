@@ -1,5 +1,5 @@
 blender 5.3.1
-in   0a631636eba7b3538f2da5298e7e75d03334b51921cb71784c51e51b7fdc54f7  models/build.sh
+in   609ed5467348e36ca8ee948f90b6f52751c7a7b7c143a9ff8d6c8486dce53f78  models/build.sh
 in   7ce58463c737ea0848ce8645add94ee80fd8002a5a6ab55c15f383c2b3600849  models/landmarks/lampare-restaurant/build/001-build.py
 in   a8944a50ac1698986fd89844f06287deeadcc6a9858c4230404d8382dc88cb61  models/landmarks/landmark.py
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
