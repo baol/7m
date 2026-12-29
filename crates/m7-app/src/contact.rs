@@ -264,7 +264,7 @@ fn corner_strength(left: [f64; 3], soft: f64) -> f64 {
 /// The shortest way over which a wheel corner's strength may go to nothing [m] (68 mm): shorter, it
 /// would fall faster than the softest contact pushes back (`corner_strength`), and the crush would
 /// have more than one answer. A tyre that gives less, a low one on a player's car, counts as this.
-/// (The game's own cars' give more.)
+/// (The game's own cars' give more. The 5 % on top is a margin of ours.)
 const LEAST_SOFT: f64 = 1.05 * WHEEL.cap * (1.0 / K_CAR + 1.0 / K_RAIL);
 
 /// Sliding friction against an obstacle (steel rail / pole on the body 0.4, concrete 0.5).

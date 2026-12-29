@@ -472,7 +472,7 @@ fn impact_out_of_a_bend_past_a_walls_end() {
 
 /// Every car into the end of a wall, a barrier and a rail, from its outermost wheel to its middle, and
 /// glancing along a wall and a rail to where they end: a corner that is crushed away lets the car on, but its
-/// body does not go through what stood in front of it. (It did not before a corner had an end either: this
+/// body gets no deeper into what stood in front of it than it is crushed. (It did not before a corner had an end either: this
 /// guards that.)
 #[test]
 fn impact_walls_ends_for_every_car() {
@@ -516,10 +516,10 @@ fn impact_walls_ends_for_every_car() {
     assert!(worst.0 < 0.1, "{:.3} m: {}", worst.0, worst.1);
 }
 
-/// (What the body is crushed by is no part of it, nor is the cabin's height looked at.)
 /// How deep a line obstacle's middle line is in the car's body, less what the body is crushed on each side and the most
 /// that a rail has given anywhere [m]. (A rail met end-on is pushed back along itself, all of it that the car comes
-/// to: its give at one place does not say so. For a rail the figure is so much the kinder.)
+/// to: its give at one place does not say so. For a rail the figure is so much the kinder. How far the body is
+/// crushed is not judged here, and the cabin's height is not looked at.)
 fn in_the_body(sim: &Sim) -> f64 {
     let car = &sim.cars[0];
     let (pose, shape) = (car.car.chassis_pose(), car.outline());

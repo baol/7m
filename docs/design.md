@@ -5136,7 +5136,7 @@ reach of the side roads).
     A wheel corner is used up when it is crushed by its own length, height or width (the box's, from
     the car's model; across, until the body's side has been pressed as well): it no longer pushes, and
     what stands behind it, the body or the next wheel, meets the wall. Its last stretch, as long as
-    the tyre gives before the rim bears (`Rim::bottoming`, 85 mm for la Scheggia), is the far side of
+    the tyre gives before the rim bears (`Rim::bottoming`, 85 mm for la Scheggia; 68 mm at least, for the solver), is the far side of
     the tyre: its strength goes evenly to nothing over it, not all at once
     (`contact::corner_strength`; that it goes evenly, and as far the other ways, is assumed). A
     limit: a thing too low for the body's box, which only the corners meet, no longer stops a car

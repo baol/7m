@@ -218,7 +218,7 @@ pub struct Body {
 pub struct Rim {
     /// Tyre deflection at which the carcass bottoms out and the rim bears [m] (about 85%
     /// of the section height). The game's crash model reads it too: a crushed wheel corner lets
-    /// go over this length.
+    /// go over this length, 68 mm at least.
     pub bottoming: f64,
     /// Contact stiffness [N/m] and damping [N s/m] of the rim on the ground (a steel rim
     /// flange crushing on asphalt), and its sliding friction.
