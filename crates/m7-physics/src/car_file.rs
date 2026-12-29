@@ -233,7 +233,7 @@ impl CarFile {
                 return Err(CarFileError(format!("{file}: format {format}, and this build reads format {FORMAT}")));
             }
         }
-        if let Some(n) = text.lines().position(|l| has_non_finite(l.split("//").next().unwrap_or(l))) {
+        if let Some(n) = text.lines().position(|l| has_non_finite(without_comment(l))) {
             return Err(CarFileError(format!("{file}, line {}: a figure is a finite number", n + 1)));
         }
         let car: CarFile = notation()
@@ -410,9 +410,10 @@ impl CarFile {
             }
         }
         let n = &p.numerics;
-        // (The car is let settle step by step when it is built: a million steps are minutes.)
-        if !(n.max_step > 0.0 && n.gravity > 0.0 && n.settle_time >= 0.0 && n.settle_time / n.max_step <= 1e6) {
-            bad.say(None, "numerics: max_step and gravity are above 0, and settle_time is no more than a million steps".into());
+        // (The car is let settle step by step when it is built, and driven so: a million steps are minutes, and the game's own
+        // step is a millisecond.)
+        if !((1e-5..=1e-2).contains(&n.max_step) && n.gravity > 0.0 && n.settle_time >= 0.0 && n.settle_time / n.max_step <= 1e6) {
+            bad.say(None, "numerics: max_step is 0.00001 to 0.01, gravity is above 0, and settle_time is no more than a million steps".into());
         }
         for (i, e) in p.engines.iter().enumerate() {
             if p.engines[..i].iter().any(|o| o.id == e.id) {
@@ -420,6 +421,31 @@ impl CarFile {
             }
             if e.wot.len() < 2 || e.wot.windows(2).any(|w| w[1].0.partial_cmp(&w[0].0) != Some(std::cmp::Ordering::Greater)) {
                 bad.say(Some(&e.id), format!("engine \"{}\": wot needs two points or more, by rising rpm", e.id));
+            }
+        }
+        // What the building does not tell: the car stands still with such a figure, and drives wrongly.
+        for e in &p.engines {
+            let place = format!("engine \"{}\"", e.id);
+            let above = [("inertia", e.inertia), ("idle_rpm", e.idle_rpm), ("limiter_rpm", e.limiter_rpm), ("limiter_band", e.limiter_band), ("manifold_tau", e.manifold_tau)];
+            bad.signs(Some(&e.id), &place, &above, &[("throttle_flow_k", e.throttle_flow_k)]);
+        }
+        let g = &p.gearbox;
+        let above = [("reverse", g.reverse), ("final_drive", g.final_drive), ("efficiency_indirect", g.efficiency_indirect), ("efficiency_direct", g.efficiency_direct), ("clutch_capacity", g.clutch_capacity), ("constraint_tau", g.constraint_tau)];
+        let ratios = g.ratios.iter().map(|r| ("ratios", *r));
+        bad.signs(None, "gearbox", &above.into_iter().chain(ratios).collect::<Vec<_>>(), &[("spin_loss", g.spin_loss)]);
+        let b = &p.brakes;
+        bad.signs(None, "brakes", &[], &[("front_max", b.front_max), ("rear_max", b.rear_max), ("handbrake_max", b.handbrake_max)]);
+        bad.signs(None, "aero", &[], &[("rho", p.aero.rho), ("cda", p.aero.cda)]);
+        for t in &p.tyres {
+            for (end, y) in [("front", &t.front), ("rear", &t.rear)] {
+                let above = [("fz0", y.fz0), ("mux", y.mux), ("muy", y.muy), ("kx", y.kx), ("ky1", y.ky1), ("carcass_kx", y.carcass_kx), ("carcass_ky", y.carcass_ky), ("width", y.width)];
+                bad.signs(Some(&t.key), &format!("tyres \"{}\": {end}", t.key), &above, &[("rolling_resistance", y.rolling_resistance)]);
+            }
+        }
+        for l in &p.chassis.driver.on {
+            let (Load::Both(n, kg) | Load::At(n, kg)) = l;
+            if *kg < 0.0 {
+                bad.say(None, format!("chassis: driver: {kg} kg at \"{n}\""));
             }
         }
         for (i, t) in p.tyres.iter().enumerate() {
@@ -448,6 +474,9 @@ impl CarFile {
         }
         if c.contact.points.len() + c.contact.skin.len() > MAX_CONTACT_PAIRS {
             bad.say(None, format!("chassis: contact: more than {MAX_CONTACT_PAIRS} points and skin points together"));
+        }
+        if c.nodes.len() > MOST_NODES {
+            bad.say(None, format!("chassis: nodes: {}, and it takes {MOST_NODES} at most", c.nodes.len()));
         }
         for (i, (name, (_, _, z))) in c.nodes.iter().enumerate() {
             if c.nodes[..i].iter().any(|o| o.0 == *name) {
@@ -578,6 +607,9 @@ impl CarFile {
     }
 }
 
+/// The most nodes a chassis has in its file: the time it takes to build goes with their cube. (The game's own have up to 51.)
+const MOST_NODES: usize = 100;
+
 /// The format alone, whatever else is in the file.
 #[derive(Deserialize)]
 struct Head {
@@ -588,7 +620,27 @@ struct Head {
 /// number, outside its quoted words.
 pub(crate) fn has_non_finite(text: &str) -> bool {
     let figures = text.split('"').step_by(2);
-    figures.flat_map(|t| t.split(|c: char| !(c.is_alphanumeric() || c == '_'))).any(|w| w.eq_ignore_ascii_case("nan") || w.eq_ignore_ascii_case("inf"))
+    figures.flat_map(|t| t.split(|c: char| !(c.is_alphanumeric() || "_+-.".contains(c)))).any(|w| {
+        // (As RON has them: `inff64`, `1_000.5`; and what is too large for the game's smaller numbers is none either.)
+        let w = w.strip_suffix("f32").or(w.strip_suffix("f64")).unwrap_or(w).replace('_', "");
+        w.parse::<f64>().is_ok_and(|v| !(v.abs() <= f64::from(f32::MAX)))
+    })
+}
+
+/// A line without the comment that ends it; two strokes inside quoted words are none.
+fn without_comment(line: &str) -> &str {
+    let (mut quoted, mut escaped, mut stroke) = (false, false, false);
+    for (i, c) in line.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '/' if !quoted && stroke => return &line[..i - 1],
+            _ => {}
+        }
+        stroke = c == '/' && !quoted;
+    }
+    line
 }
 
 struct Fault {
@@ -601,6 +653,16 @@ struct Fault {
 struct Faults(Vec<Fault>);
 
 impl Faults {
+    /// The figures of `above` are above 0, those of `not_below` not below.
+    fn signs(&mut self, word: Option<&str>, place: &str, above: &[(&str, f64)], not_below: &[(&str, f64)]) {
+        for (name, v) in above.iter().filter(|(_, v)| *v <= 0.0) {
+            self.say(word, format!("{place}: {name} is {v}, and it is above 0"));
+        }
+        for (name, v) in not_below.iter().filter(|(_, v)| *v < 0.0) {
+            self.say(word, format!("{place}: {name} is {v}, and it is not below 0"));
+        }
+    }
+
     fn say(&mut self, word: Option<&str>, what: String) {
         self.0.push(Fault { word: word.map(String::from), at: At::First, what });
     }

@@ -169,8 +169,8 @@ flowchart TB
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
-| `m7-mcp` | binary | `serde_json` | about 300 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
+| `m7-mcp` | binary | `serde_json` | about 380 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
 writes no files and keeps no state of its own.
@@ -191,9 +191,9 @@ flowchart TB
 
     subgraph svc["Services"]
         direction LR
-        control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
+        control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · last_drive · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -221,7 +221,8 @@ flowchart TB
         ffb["ffb: feel → writer → device<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
         audio["audio:<br/>synthesised voice"]
         web["web<br/>(wasm32 only)"]
-        qual["quality governor<br/>levels (assets/quality.json)"]
+        awake["awake: the screen stays on<br/>while played (keepawake;<br/>macOS, Windows, Linux)"]
+        qual["quality governor<br/>levels (assets/quality.json)<br/>screen (scene size, full screen)"]
     end
 
     phys[["m7-physics"]]
@@ -336,7 +337,7 @@ Points that hold the design together:
 - **What else is a player's.** Their HUD camera, whose viewport is their rectangle
   (`views::rect`, laid out each frame in what the telemetry panel leaves), their painted
   sky and every written part of their HUD carry their `ViewId`; systems go over the views
-  and show each the car it follows. The quality's pixel cap is shared among the road's
+  and show each the car it follows. The pixel cap, the quality's or the player's, is shared among the road's
   views by area. The window's own parts stay single and take the first view where they need
   one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
   the keys. One world is drawn for all: the render origin, the streaming, the sound and the
@@ -452,14 +453,14 @@ Points that hold the design together:
   it (`cloth_roof`) from the figures of `m7_cloth`, for a file that has a cabin under a closed roof
   and one under an open roof.
 - **What a car touches things with is what is drawn.** `model_outline` measures the contact
-  outline from the car's file as it is read (the body's box, a box for each wheel corner, the
-  front lower edge; the marks `m7_contact` say what a node's name does not) and `DrivenCar`
-  keeps it, one for each tyre set where the wheels are drawn as fitted. The contact, the cones,
-  the timing's nose and the yard's stops ask `CarKind::shape_on`, which takes this run's file
-  or, where the run has read none (the self-test, the tests), the game's own. So the data goes
-  file → outline → contact, and no car's dimensions are written in code for it. The rule knows
-  node names and marks, never a car, and rounds to the millimetre, so that a file gives the
-  same outline on every machine.
+  outline from the car's file as it is read (the body's box, the height that it is cut in two at
+  where a cabin stands on it, a box for each wheel corner, the front lower edge; the marks
+  `m7_contact` say what a node's name does not) and `DrivenCar` keeps it, one for each tyre set
+  where the wheels are drawn as fitted. The contact, the cones, the timing's nose and the yard's
+  stops ask `CarKind::shape_on`, which takes this run's file or, where the run has read none
+  (the self-test, the tests), the game's own. So the data goes file → outline → contact, and no
+  car's dimensions are written in code for it. The rule knows node names and marks, never a car,
+  and rounds to the millimetre, so that a file gives the same outline on every machine.
 - **A car's drawing is in its folder.** The model file has all that is drawn and says where the
   model sits on the chassis (`m7_chassis_origin`); `parked` in `car.ron` has the
   figures of its parked self (`VehicleKind`: size, how often, where, in which colours). La
@@ -482,9 +483,9 @@ Points that hold the design together:
   `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. The
   courses of the ground open are built in two parts, `course_run::lot_courses` (the lot
-  scene, the lot's deck in a world) and `course_run::earth_courses` (the coast run on its
-  road scene and in the world's region that holds it: `road_course` places the run file's
-  lines by latitude and longitude, measures along them, and asks `m7_scene::roads::Roads`
+  scene, the lot's deck in a world) and `road_course::here` (the races of the world's region that
+  holds them: `races` reads their files, `race_route` finds each one's way over the streets it names in the bricks, `road_course` places its
+  lines by latitude and longitude, measures along the way, and asks `m7_scene::roads::Roads`
   only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a
   challenge (`course_run::built`): its start box, flag, START board, minimap dot and
   arrow and its Go are there only for a course built on the ground, its ring on the globe
@@ -495,7 +496,7 @@ Points that hold the design together:
   box (`world::PlacedStart`: middle, turn, size, start line, START word, board, flag) on
   that ground's `course_view::Ground`: the box's outline, its line and word as a mesh of
   their own, then the flag, the board and the `StartSpot`. The places come from the
-  challenges' files, not from the ground meshes: the coast run's from `coast.json`'s box
+  challenges' files, not from the ground meshes: a race's from its file's box
   (`course_view::StartBox::placed`, drawn by `course_view::world_starts`), the loop's and the yard's middle and turn
   from their entries' start in `list.json` (`world::lot_start`, on the lot and on its
   deck), their size and board from their files, `circuit.json` and `yard.json`. No chunk, brick or place mesh (`circuit_view`,
@@ -519,7 +520,8 @@ Points that hold the design together:
 - **One rendering pipeline, set by rules.** `low`, `medium` and `high` are three sets of
   settings in `assets/quality.json` (`levels.rs`): picture, sky, shadows and what casts
   them, how far each kind of thing is drawn, how far the near detail reaches. No drawing
-  code asks which level it is. A chunk near a car is cut in 64 m bricks, each built in the
+  code asks which level it is. One of them the player may set over the level's: the size the
+  scene is drawn at (`screen.rs`, which has the full screen too; `camera::fit_view` reads it). A chunk near a car is cut in 64 m bricks, each built in the
   near and the mid detail (`place.rs`); the meshes are shared by all
   views. For each view `choice.rs` then takes, from what Bevy found in its picture and in
   its shadow maps, the bricks in the other detail, those the ground hides from the eye
@@ -672,7 +674,7 @@ Points that hold the design together:
   (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
   on this disk, as squares of one colour. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
-  builder of `world_bake`) and the distant views from the bricks. The one road course is the coast road's; each record notes the scene it was set
+  builder of `world_bake`) and the distant views from the bricks. A race on the roads is a file (`races`), its place in the table of timed places taken as it is read (`challenges::Place::race`); each record notes the scene it was set
   on. A player's scenes are the lot and the world (`SceneId::ALL`). The list of challenges (`challenge_list`) is read by three parts: the course's marks
   (`course_view::course_marks`, each line, sign, flag
   and post once its own ground is in memory; the start boxes by
@@ -776,11 +778,8 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
    each car's `game:` part); the game keeps the plugins. Its size is an estimate until it is
    tried.
-4. **`m7-mcp` types the car list by hand.** Its tool descriptions name the cars, engines
-   and tyre sets in prose, and each new car must update them. *Change:* a `describe`
-   request on the control channel that answers from the cars' files, used by `m7-mcp`
-   to fill its descriptions on connect, with today's text as the fallback when the game is
-   not running.
+4. **`m7-mcp` typed the car list by hand** (fixed). Its tool descriptions name no car, engine or
+   tyre set: they point to what `car_status` and `list_tunables` say of the car driven.
 5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
    match a macOS build only. The test also compares her state each second within a
    tolerance, on every system (`crates/m7-physics/tests/common/near.rs`, which the game's

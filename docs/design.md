@@ -2192,8 +2192,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 - **Where each is described** (`challenges.rs`). Each is one entry of the table of timed
   places, as each car is one folder: its `Place` (the key the best times
-  are saved under: `circuit`, `yard`; the coast road's `coast` is the table's third
-  entry, with no ground of the lot) and its `PlaceDef` in its own module
+  are saved under: `circuit`, `yard`; the races on the roads have no entry here, each is
+  its file, `races.rs`) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
   its `Challenge` on the lot's ground: its area, its course (which carries its cones), its `--at` points and where its START board
   stands, read from its file (`challenges::lot_course`, `challenges::lot_board`). One challenge per ground: the run goes to the first course whose bounds hold
@@ -2549,15 +2549,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   middle. Its START board stands level with the box's far side, 1 m or more beyond its
   side, on the right for the run's way, or on the left where a road, a house or a wall is
   within 1.5 m of it. From the line the run climbs the
-  streets of the file's first leg, each named by its OpenStreetMap way with the points where it is
-  entered and left: the loop, Via Cesare Battisti and Via Stazione, 459 m, at
-  most 11 % steep on the bricks baked on 28 December 2026, to the SS113 at Castel di Tusa. Distances along the course count from
-  the start line along the climb's path and then along the route; where the car is is
-  read from whichever of the two is nearer (`Resolved::locate`), so the readout counts
-  the climb and does not call it off the route. The climb has no splits. The finish is
+  village's streets (the loop, Via Cesare Battisti and Via Stazione, 459 m, at
+  most 11 % steep on the bricks baked on 28 December 2026) to the SS113 at Castel di Tusa. Distances along the course count from
+  the start line along the race's way, which the game finds over the streets the file names (`race_route.rs`: the
+  shortest way over them from line to line, one-way streets as they run, laid smooth). The climb has no splits. The finish is
   off the route too (the file's `finish`): a line across Via Vittorio Emanuele's
   centre line (OpenStreetMap way 1419142552, 45 m from its south end), and the ways in
-  from the route (the file's `ways_in`), each a list of streets as the first leg's: the main road (Via Gibilmanna, Viale
+  from the route (the file's `ways_in`), each a list of streets: the main road (Via Gibilmanna, Viale
   Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 925 m
   from km 23.51) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
   Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2344 m from
@@ -2565,11 +2563,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   from the north the way it runs). The finish line counts crossed either way: its
   `Step::alt` is the same line the other way round, so a one-way course's rule (a line
   counts from the side before it) passes both. The course is measured along the main
-  road: 24.44 km. The game measures along the centre lines the run's file carries,
-  placed by latitude and longitude, so a scene file and scene bricks give the same metres;
-  the ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
-  climb, the route between the climb's join and the main road's way in (past it, the
-  distance to that point), and the ways in; on the main road along it, on another way
+  road: 24.46 km. Until 28 December 2026 the file carried the roads' own centre lines; the way found lies on that line within
+  0.03 m in the middle of the distances, 0.28 m in 95 of 100 places and 4.7 m at most, at a corner, and is 27 m (0.11 %)
+  longer. The clock runs from line to line, and the lines are the same within a fifth of a millimetre, so times stay comparable.
+  The ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
+  route up to the first way in's fork and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
   the way's own. No split lies past the fork, where the first way in leaves the route
   (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 902 cones stand where the notes of a test drive on the course
@@ -2586,8 +2584,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   both lie within it) the car is never off the route and may take any street; no split
   stands in a town; the cones there show the way and close nothing by rule. Along a way other than the course's own, the town
   reads the course's distance in proportion to the way, so it has no jump where the way
-  leaves. The towns' stretches and reaches and the ways' paths are part of the course's
-  version. The start's
+  leaves. What is driven is the course's version (its box, its lines, its cones, the cost of a reset); the towns and the
+  streets' numbers are not. The start's
   and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
   estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the
   asphalt and its verge (a choice: on the pavement just behind the kerb, or
@@ -2733,7 +2731,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   through the wings (the file's `m7_springs_hidden`; in no body mode, the frame-only view
   included).
 - The contact outline (`contact::CarShape`), measured from her file, has five pieces, the body
-  and four wheel corners. Against walls, rails and other cars that leaves no gap under the
+  (cut in two at the waist) and four wheel corners. Against walls, rails and other cars that leaves no gap under the
   tail: the body's box spans the whole footprint from the body's lowest point up. The
   gap is against the ground: the rigid axle has no contact point of its own (the same
   as il Camoscio's), and the physics' underbody points are a few on the body, so
@@ -2837,10 +2835,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   base exposure above. The
   glow is the 3D camera's, drawn before the HUD: text and panels never glow.
 - **The HUD over it.** Cameras drawing into one target share their picture only when
-  they agree on high dynamic range. At full quality the 3D camera draws straight into the
+  they agree on high dynamic range. Within the pixel cap the 3D camera draws straight into the
   window, so the HUD's and egui's cameras are made HDR with it (`camera::match_overlay_hdr`;
   otherwise each kept a picture of its own, never cleared, over a black scene); with the
-  3D view scaled into its own image (a lower quality's pixel cap) or no sky they stay as
+  3D view scaled into its own image (a window over the pixel cap) or no sky they stay as
   they were. Blending is
   unchanged: an sRGB target blends in linear light as the HDR one does, and the panels'
   colours over a given scene measure the same as before (a panel over a sky that the real
@@ -2892,15 +2890,20 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   stop and turn lamps have strengths inside the rules' limits. Signals flash 90 times a minute (the
   rules allow 60 to 120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are
   estimates.
-- **Frame rate, open.** On one night drive on an M5 Pro at `high` (28 December 2026, other
+- **Frame rate at full screen.** On one night drive on an M5 Pro at `high` (28 December 2026, other
   programs loading the computer) the game drew 30 to 40 pictures a second at full screen on a
   6016x3384 screen with the lamps lit, under the floor of 60. In three spells of a second or less
   with the lamps off it drew 36 to 40, against 31 to 35 just before and after: the lamps, with
   their shadows, take some 3 to 7 ms a picture, and full screen is under the floor at night
   without them too. In a window of 3200x1800 it drew 50 to 55 with the main beam. These are read
-  from the drive's log, not from a measurement of its own: what takes how much, and the remedy
-  (drawing fewer pixels and enlarging them under the sharp HUD, as `medium` does, is one), are
-  still to be found.
+  from the drive's log. Measured on its own (29 December 2026, offscreen, il Camoscio standing at
+  one place of the coast road, main beam, the median of five rounds, the load not written down):
+  15.1 ms a picture at 3200x1800, of which the lamps take 2.9, their shadows being 2.2 of it, the
+  moon's shadows 1.4, the air and the sky's light 2.9; and 30.0 ms at 6016x3384, 23.6 with the
+  lamps off. So no part left out brings that size to 60, and `high` draws at most 3200x1800 and
+  enlarges that under the sharp HUD ("Render scale"); what the enlarging costs on such a screen is
+  not measured. At 3200x1800 a night drive holds 60 (the moon's reach, under "The sky of the real
+  day"); why the window of 28 December was slower is not known.
 - **`low` at night, not measured.** By day `low` draws flat colours with no tone mapping, the
   savings an old computer needs (some 3.5 ms, and 1.5 with debanding, there, "What each part costs
   on integrated graphics"). From sunset on the light and the tone mapping come back (debanding
@@ -3004,6 +3007,17 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     other view 0. The longer reach costs about 1.1 ms a frame in both. Tried and not taken, in runs of the same
     kind: four cascades of 2048 texels to 400 m, about 98 fps, the cost of the three of
     4096 to 650 m for a reach of 400 m only (texels 1.7, 5.1, 15.7 and 48 cm).
+  - The moon's reach (29 December 2026). At night `high` shades to 140 m (`moon_reach` in
+    `assets/quality.json`), on the same maps of 4096 texels, from the frame in which the moon
+    takes the sun's place. It loses the shadows of what stands further off, the trees on the
+    hills above all: on the coast road under a wooded hill 0.3 % of the picture's pixels change by
+    more than 4 steps of 255 and 0.02 % by more than 8; in a bay, in a town street and near Cefalù
+    0.1 % or less by more than 4 (3200x1800, lamps on high beam and off). At the moment of the
+    change, the sun 9 degrees down, no pixel differs by more than a step on the coast road, and a few
+    dozen do in the bay and the street. A recorded 33 s drive on the coast road at 3200x1800, il
+    Camoscio on the high beam, offscreen on an M5 Pro at a load average of 5 to 6: 14.1 ms a picture
+    before, the slowest tenth from 16.2 ms, and 12.9 and 14.8 ms after. Maps of 2048 as well: 12.7
+    and 14.5 ms; not taken, for the headlamps' shadow maps have the same size.
   - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
     when it is hidden). Bevy's atmosphere takes the sky's light from the same light's
     colour and strength, so the sky would go dark with it, and one sample for the whole
@@ -3206,11 +3220,16 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   look (full bake of 2026-12-19, over the limit of then); the open road 150-250 k. Scene
   pack 6's figures and today's limit are further down ("Budgets").
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
-  the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
-  (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
-  filtering). The HUD has its own 2D camera (`HudCamera`, the default UI camera, whose
+  the HUD camera's viewport, scaled down to the pixel cap at the same aspect
+  (`camera::view_size`): the preset's, or the size the player chose (`screen::SceneSize`).
+  `high` has a cap too since 28 December 2026, 3200x1800: over a screen of 6016x3384 a night
+  drive ran at 30 to 40 frames a second, in a window of 3200x1800 at 60 (one Mac, that
+  day's drives; 60 over the whole screen with the cap: not measured yet). With the main beam
+  the same window drew 50 to 55; since then the moon's shadows reach less far, and a night
+  drive holds 60 at this size ("Frame rate at full screen").
+  A full-size `ImageNode` under the Bevy UI shows the image (linear filtering). The HUD has its own 2D camera (`HudCamera`, the default UI camera, whose
   viewport ends above the telemetry panel), so it and egui stay at the window's
-  resolution. Without a cap, or with the view within it, `fit_view` points the 3D camera
+  resolution. With the view within the cap, `fit_view` points the 3D camera
   straight at the window (or the screenshot image) in the HUD's viewport, as before,
   saving the extra pass. The cameras on one target share one MSAA setting (a mismatch
   left the 3D view blank in screenshots); target and size changes mark the camera changed
@@ -3352,7 +3371,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   under half the floor (27.5 fps) steps down at once (two windows otherwise); a step down
   within two judged windows of a step up ends the tries from below and makes the preset
   that failed a ceiling (`Governor::ceiling`), saved in `graphics.json` with the
-  adapter's name (`ceiling`, `ceiling_adapter`) and applied on the next start
+  adapter's name and the size chosen for the scene (`ceiling`, `ceiling_adapter`) and applied on the next start
   (`start_under`); a choice in the drawer or another adapter forgets it. A machine like
   this one now spends about 17 s at the higher preset once (5 s hold, about 2 s of
   pipeline building, one 10 s window), and none on later starts.
@@ -4963,36 +4982,37 @@ reach of the side roads).
   the same law (boxes as their four sides, poles as points, all of unbounded height).
   Trees are not obstacles.
   - *Geometry* (world coordinates, any attitude). Each car piece is a box in the chassis frame
-    (`contact::CarShape`: a footprint and a height each). The part of a box inside an
-    obstacle's height range is projected on the ground and tested against the obstacle there:
-    the normal is the obstacle's face (horizontal) and the force acts at the height where the
-    two overlap. A piece whose box centre is above the top of a line obstacle (a guard rail, a
-    concrete barrier, a wall or a building side) and that came down onto it (the top edges
-    less deep in its lower face than the line is in its side, each beyond that face's crush
-    and the rail's deflection there), while the same piece is not against the side of that
-    polyline within 6 m, bears on its top edges instead: the face of the box that looked down
-    when the contact started, its depth the deepest point of the top edges inside the box,
-    along that face's normal. Faces: front, rear, sides, top, bottom (a push within 50 degrees
-    of the car's axis loads front / rear). Before (la Peperina through a rail on tusa-cefalu,
-    s 21300-21960): the centre alone decided. A hatchback's body box (sills to roof) has its
-    centre 0.74-0.79 m up, at the top of the beam (0.80 m), and above it where the road falls
-    towards the rail: a side hit became the floor resting on the beam (up to 238 kN upward,
-    nothing sideways) and the car rode over. The same held for barriers and walls with a top:
-    on ground falling towards them a tall body's side hit now stays a side hit there too.
-    Another piece's side contact does not stop a piece that came down onto the top (a car
-    going over a rail with a wheel still against it rests on the beam). Before (the cause of
-    the tusa-cefalu crash): the contact was solved in the chassis plane, with the obstacle's
-    points projected along the chassis Y axis, and the force applied 0.27-0.32 m up, below the
-    CG (0.37 m), against a rail that reached from 0.5 m below to 1.0 m above the road. A rail
-    hit rolled the car (a tripping moment the real beam, above this car's CG, does not give),
-    and once the car was on its side the projection put the rail deep inside its footprint:
-    the crush ran past the plateaus into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension
-    was driven past its linkage limit and the step went NaN.
+    (`contact::CarShape`: a footprint and a height each). The part of a box inside an obstacle's
+    height range is projected on the ground and tested against the obstacle there: the normal is
+    the obstacle's face (horizontal) and the force acts at the height where the two overlap. A
+    piece whose box centre (for the body, cut or not, the whole body's) is above the top of a
+    line obstacle (a guard rail, a concrete barrier, a wall or a building side) and that came
+    down onto it (the top edges less deep in its lower face than the line is in its side, each
+    beyond that face's crush and the rail's deflection there), while the same piece is not
+    against the side of that polyline within 6 m, bears on its top edges instead: the face of
+    the box that looked down when the contact started, its depth the deepest point of the top
+    edges inside the box, along that face's normal. Faces: front, rear, sides, top, bottom (a
+    push within 50 degrees of the car's axis loads front / rear). Before (la Peperina through a
+    rail on tusa-cefalu, s 21300-21960): the centre alone decided. A hatchback's body box (sills
+    to roof) has its centre 0.74-0.79 m up, at the top of the beam (0.80 m), and above it where
+    the road falls towards the rail: a side hit became the floor resting on the beam (up to 238
+    kN upward, nothing sideways) and the car rode over. The same held for barriers and walls
+    with a top: on ground falling towards them a tall body's side hit now stays a side hit there
+    too. Another piece's side contact does not stop a piece that came down onto the top (a car
+    going over a rail with a wheel still against it rests on the beam). Before (the cause of the
+    tusa-cefalu crash): the contact was solved in the chassis plane, with the obstacle's points
+    projected along the chassis Y axis, and the force applied 0.27-0.32 m up, below the CG (0.37
+    m), against a rail that reached from 0.5 m below to 1.0 m above the road. A rail hit rolled
+    the car (a tripping moment the real beam, above this car's CG, does not give), and once the
+    car was on its side the projection put the rail deep inside its footprint: the crush ran
+    past the plateaus into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension was driven past
+    its linkage limit and the step went NaN.
   - *The contact outline.* The five boxes and the front lower edge are measured from the car's
     model file (`model_outline`; the rule and its marks are in `docs/developing.md`, "The
-    contact outline"). The body is one box round all of the contact body, so what is drawn
-    narrower or lower than its widest and highest parts (a roof narrower than the waist, la
-    Scheggia's roll hoop over an open cockpit) is met as if it filled the box. A mirror or a
+    contact outline"). The body is two boxes, one above the other, where a cabin or a roll hoop
+    stands on it (`Cut`), else one. What is drawn smaller than its box (a cabin narrower at the
+    roof than at the waist, la Scheggia's hoop over an open cockpit) is met as if it filled it.
+    A mirror or a
     number plate that is a node of its own gives way: it touches nothing.
   - *The search.* An obstacle is looked at when it is within the outline's reach of the
     chassis' origin: the distance of the farthest corner of the five boxes, in three
@@ -5000,6 +5020,31 @@ reach of the side roads).
     contact in progress is followed for the whole margin of the obstacles' grid (3.5 m), as a
     rail that has given way is further off than it was. An outline that reaches further than
     the grid allows for (3.3 m) is refused with its file.
+  - *The body's two boxes.* With one box from the sills to the highest point, a pole at the nose
+    pushed at the middle of the two, for la Scheggia 0.594 m up, because of a roll hoop 1.2 m
+    further back. The lower box alone has its middle at 0.414 m. Each box has its own crush and
+    follows the force law below with the strength of the whole body's side, as there are no
+    figures for a cabin alone. Where both are pressed on one side they push with the larger of
+    their two forces, never the sum: so a flat wall gives a cut body the force of one box, and a
+    side is as strong as before. The push is shared between them by force times the height over
+    which each is pressed (`body_share`), as an even pressure would be: it moves from one box to
+    the other without a step when the car leans, and acts where the one box's did when a wall
+    presses both alike. The elastic energy is shared the same way; a rail bends under the shared
+    push, at one node of its beam where the two press it side by side. The body touches a line
+    as one: each box judges by its own faces whether it leans on a rail or lies on it, and the
+    one that comes to it second does as the first (but on her roof, where the bonnet and the
+    roof are two surfaces); the face that a wall presses is the lower box's, judged anew on
+    every piece of a wall as one box's is (the upper box's as long as it touches alone). So a
+    car that swings round to a wall is not held by the nose of one box and the side of the
+    other, and one that lies on her side does not catch on the cut. A floor or a roof is pressed
+    in through the whole height of the body. Limits: a car on a side or on her roof that is
+    pushed on over a low wall may be found deep on another face at once, as one box is, somewhat
+    more often (`nothing_begins_deep_in_a_body`); two things that press one side at once, one at
+    each box, count as one push; at a joint of a wall's pieces, where the force of one box dips
+    as its corners change over, a cut body's dips less; where the harder pressed box leaves the
+    height of an obstacle (the top of a rail stands 8 cm above la Scheggia's cut) the force
+    falls to the other's at once; and a car let go gets back a little less than one box would
+    when one part is free before the other.
   - *Force law.* Each contact is a car piece face (`CarShape`, faces front / rear /
     sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
     crush + permanent rail deflection + elastic part; normal force = stiffness x elastic
@@ -5026,7 +5071,7 @@ reach of the side roads).
     measured on the car, and they were set with la Scheggia's nose at 1.72 m ahead of the
     wheelbase's middle; her file has it at 1.563 m. Counted from there the physics frame's
     engine front is at 0.59 m of crush, its engine mounts at 0.86 m and the footwell's bulkhead
-    at 1.26 m (`cars/scheggia.rs`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
+    at 1.26 m (`assets/cars/scheggia/car.ron`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
     begins 16 cm further back on the car than it did: 24 cm behind the mounts, 16 cm ahead of
     the bulkhead. No figure was changed for it.
   - *Passivity.* A face's normal force gives back no more work than it took from the

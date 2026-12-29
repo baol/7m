@@ -158,7 +158,7 @@ driver's places):
   file is refused. The model and the origin move together or not at all: the wheels must stand
   where the physics has them.
 - What the car touches walls, poles and cones with is measured from the file: the box round
-  `body`, a box round each wheel, and the lowest edge of the nose. The custom property `m7_contact`
+  `body`, cut in two where a cabin or a roll hoop stands on it, a box round each wheel, and the lowest edge of the nose. The custom property `m7_contact`
   on a node says what the name does not: `"body"` (counts as the body), `"corner"` (belongs to the
   wheel beside it: a wing that stands off the body) or `"none"` (does not count: a mirror, a number
   plate, a mudflap). What hangs lowest in `body` is the underside of the whole box, so what gives way

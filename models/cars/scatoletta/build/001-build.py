@@ -14,7 +14,7 @@
 # Its own: plain arches without flares, a thin rubbing strip, road wheels with a pale disc, a grille in a bright
 # frame, a flat roof without ribs, no bonnet vent, no mud flaps.
 # ASSUMED, flagged: the driver's eye (camera_forward), the steering wheel and the speedometer's scale (160 km/h)
-# are the sister's, moved with the body; the car has no physics and no `CarDef` to read them from.
+# are the sister's, moved with the body; the car has no physics to read them from.
 # Helpers: models/shared/helpers.py.
 import sys, os
 HERE = os.path.dirname(os.path.abspath(__file__))
