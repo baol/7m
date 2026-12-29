@@ -1152,6 +1152,8 @@ fn lot_said(files: &Registry) -> Option<String> {
 pub struct Registry {
     parked: Vec<(VehicleKind, Parked)>,
     cars: Vec<DrivenCar>,
+    /// The cars whose file is one of a folder's, on trial.
+    tried: Vec<CarKind>,
 }
 
 impl Registry {
@@ -1167,6 +1169,11 @@ impl Registry {
     pub fn vehicle(&self, kind: VehicleKind, colour: usize, wheels: bool) -> Option<VehicleMesh> {
         let (_, p) = self.parked.iter().find(|(k, _)| *k == kind)?;
         Some(p.vehicle(colour, wheels))
+    }
+
+    /// Whether the car's file is one on trial (`--models`), not the game's own.
+    pub fn tried(&self, kind: CarKind) -> bool {
+        self.tried.contains(&kind)
     }
 
     /// The driven car from its file, if there is one for it (`car_view`).
@@ -1647,7 +1654,7 @@ fn read_all(
             let (p, said) = parked_from(kind, name, bytes, tried_parked.contains(&i))?;
             Ok(((kind, p), said))
         }),
-        cars: Vec::new(),
+        ..Default::default()
     };
     let mut own: Vec<VehicleKind> = out.parked.iter().map(|(k, _)| *k).collect();
     own.extend(no_kind.iter().map(|(k, _)| *k));
@@ -1655,6 +1662,7 @@ fn read_all(
     let tried: Vec<usize> = (cars.iter().filter(|f| f.bytes.tried()))
         .map(|f| f.index)
         .collect();
+    out.tried = tried.iter().map(|i| all[*i]).collect();
     let mut out_of_it = Vec::new();
     let mut refused = |f: &Found, e: String| match f.bytes.tried() {
         true => wrong.push(e),
