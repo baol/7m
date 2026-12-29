@@ -1,5 +1,5 @@
 //! No car is named in the game's code: every car is its folder in `assets/cars`, read when the game
-//! starts. This test reads the code (the game, its physics, the tuning server, the web page) and the
+//! starts. This test reads the code (every crate and the web page) and the
 //! folders' names and labels, and fails on any of them it finds there. Comments may name a car, and
 //! tests may name the cars they are about.
 
@@ -170,9 +170,12 @@ fn sources(folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// What the map's data calls a thing beside the road, in words a car's name is one of.
+const ON_THE_MAP: &str = " bus stop ";
+
 fn found(file: &str, code: &str, names: &BTreeSet<String>) -> Vec<String> {
     let of = |(n, line): (usize, &str)| {
-        let line_words = format!(" {} ", words(line).join(" "));
+        let line_words = format!(" {} ", words(line).join(" ")).replace(ON_THE_MAP, " | ");
         let named = names.iter().find(|n| line_words.contains(&format!(" {n} ")))?;
         Some(format!("{file}:{}: \"{named}\" in: {}", n + 1, line.trim()))
     };
@@ -184,8 +187,15 @@ fn no_car_is_named_in_the_games_code() {
     let names = names();
     assert!(names.len() >= 9, "the cars' folders were read: {names:?}");
     let mut files = Vec::new();
-    for folder in ["m7-app/src", "m7-physics/src", "m7-physics/examples", "m7-mcp/src"] {
-        sources(&root().join("crates").join(folder), &mut files);
+    // (Every crate, a new one too; a crate's `tests` folder is tests.)
+    for a_crate in std::fs::read_dir(root().join("crates")).unwrap() {
+        let a_crate = a_crate.unwrap().path();
+        for folder in ["src", "examples", "benches"].map(|f| a_crate.join(f)) {
+            if folder.is_dir() {
+                sources(&folder, &mut files);
+            }
+        }
+        files.extend(Some(a_crate.join("build.rs")).filter(|f| f.is_file()));
     }
     assert!(files.len() > 100, "the code was read: {} files", files.len());
     let mut read = Vec::new();
@@ -242,4 +252,7 @@ fn i() { "a truck, big" }
     assert_eq!(files, ["zanzara_tests", "lab.rs"]);
     let lines: Vec<String> = found("x", &code, &names).iter().map(|f| f.split(':').nth(1).unwrap().into()).collect();
     assert_eq!(lines, ["7", "11", "12", "13"], "{code}");
+    let bus = BTreeSet::from(["bus".to_string()]);
+    let of = |line: &str| found("x", line, &bus).len();
+    assert_eq!([of("const BUS_STOP: u8 = 8;"), of("BUS_STOP, Bus"), of("CarKind::Bus")], [0, 1, 1]);
 }
