@@ -21,6 +21,8 @@ stop lamps and turn signals.
 
 ![The SS113 past Castel di Tusa](docs/img/tusa.png)
 
+![Slender cypresses in Arco, drawn from the model that goes over the scene bricks](docs/img/arco-cypress.png)
+
 ![Sunset on the coast road, under the sky of the real day](docs/img/tusa-sunset.png)
 
 ![The low sun over the hills by the coast road at half past three in December](docs/img/tusa-sun.png)
@@ -190,6 +192,12 @@ on it, to look at any part of it and pin notes there (see
 
 ![The course map over Cefalù: the coast run's course as a yellow line down the lane to the finish, the finish line with its kilometre, another way in in blue with its street's name, and the keys along the foot](docs/img/course-map.png)
 
+On the map, N makes a race of your own: click the start, the splits, the finish and the cones, and the game finds the way
+between them. T tries it, Cmd-S (Ctrl-S) saves it among your races (see
+[races of your own](docs/manual.md#races-of-your-own)).
+
+![The race editor over the coast road: the way found as a yellow line, a split across the road, three cones on a side road, and at the right the race's lines with their kilometres and the buttons to try and save it](docs/img/race-editor.png)
+
 See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
 Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.
 
@@ -236,7 +244,7 @@ clicked (here with `--control`, this computer only, and a made-up key):
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT licence](LICENSE-MIT), at your option. This covers the models and their sources too
 ([models/LICENCE.md](models/LICENCE.md)). So are the spots where a car starts
-(`assets/metadata/`). The scene bricks' map set is offered under the
+(`assets/metadata/`) and what goes over the scene bricks (`assets/overrides/`). The scene bricks' map set is offered under the
 ODbL 1.0 and their heights under their sources' licences, with credits to OpenStreetMap contributors, the Italian Ministry of the
 Environment's lidar, the Autonomous Province of Trento's lidar
 and Copernicus: see

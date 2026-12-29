@@ -262,13 +262,27 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   stands, to the whole metre of the frame there; its height is the top of the level platform under it (`platforms` in `open-rules.ron`), and it
   always lies the same way, north up in the frame. `--check-bricks` names a ground with no platform under it and a field that is not known. In the
   game such a file, and a name this game does not know, is one line in the log, and that ground is not shown. A set without a `lot` has none: G does not stop there and `--at lot` says so.
+- **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
+  `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
+  `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
+  no bake. So far it takes the models of trees alone, and there is one, the cypress's; the landmarks and their places' files are carried and not drawn yet. After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
+  a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
+  other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
+  To see a change without copying: `7m --scene world --overrides assets/overrides`. In a folder on this disk (that one, or the set's own) a changed file is read again within a
+  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. A zip and an
+  address are read once a run.
+- **A kind of tree gets a model** by a file `models/KIND.glb` in `ours/` or `open/` (KIND: `round`, `umbrella-pine`, `cypress`, `scrub`, `orchard`, `reeds`, `olive`,
+  `citrus`, `palm`, `broom`; `tree_models::KINDS`). Its root has the kind's name and holds two nodes, `near` and `lighter` (the mid detail), and `near` names the other in `m7_lighter`; the
+  tree is 1 m tall with its foot at the origin, in one material, whose colour is shaded from tree to tree as in code. Every tree of that kind in the set is drawn from it. (The olive
+  and scrub clumps that dress a hillside, `road_view::hill_cover`, are no trees of the set and stay in code.)
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR` (or of its `v12/`) as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
   deflated (the bricks are already), under their names in that folder (`osm/...`,
-  `open/...`, `metadata/...`), in the order of their names and with one fixed time, so the same
+  `open/...`, `metadata/...`, `overrides/...`), in the order of their names and with one fixed time, so the same
   folder gives the same bytes. The zip takes everything in the two folders (the indexes, the
-  lists, the bricks, their `LICENCE.txt`) but the objects no brick list names, and `metadata/` where the set has it;
+  lists, the bricks, their `LICENCE.txt`) but the objects no brick list names, and `metadata/` and `overrides/` where the set has them;
   a listed brick that is missing stops it. The game reads the zip's directory, at its end,
   then each object when it is needed; a zip that is cut short, damaged, compressed or
   without bricks is refused and says which. A zip holds less than 4 GB and 65,535 files.
@@ -309,6 +323,10 @@ map" says what a player sees.
   (`text::Taken::late`). One ended in the middle of a save can leave a
   `shot-STAMP….part.png` or a `shot-STAMP.txt.part`: no text names them, the game neither
   reads nor deletes those of earlier visits, and they can be thrown away.
+- `M7_COURSE_MAP_RACE="LAT,LON;...;LAT,LON;LAT,LON,LAT,LON"` with `--course-map` opens the race editor and puts down
+  a start, the splits and a finish at those points, as clicks do, and a row of cones for each four numbers; a
+  `--screenshot` waits for the race's way. It takes the place of the draft kept in that home folder: use a scratch
+  `M7_HOME`. A value of another form stops 7m, exit status 2.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round
@@ -541,6 +559,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--export-car NAME OUT.glb` | write the own file of a car or of a vehicle that is only parked, as the game has it, byte for byte, for Blender (see [Car models as GLB files](#car-models-as-glb-files)), cabin and driver's view included (a car's option flag, such as `--paint`, is refused); no window |
 | `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |
+| `--overrides DIR` | read DIR as the scene bricks' folder `overrides/`, in the place of the set's own; a file that changes is read again within a second; a folder that is not there, or has none of `osm/`, `open/`, `ours/`, stops the run; desktop only |
 | `--export-models DIR` | write them all: `DIR/cars/NAME.glb`, and `DIR/parked/KIND.glb` for what is only parked; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
@@ -561,7 +580,7 @@ driver (`mesa-vulkan-drivers`, and `libxkbcommon-x11-0` for the X11 window), at 
 4 frames a second: two minutes a picture.
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_OVERRIDES=DIR` (as `--overrides DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
 (the quality levels' settings from this file instead of the built-in one, below),
@@ -1159,10 +1178,9 @@ Blender opens with nodes, pivots, materials and cameras; `--export-car` writes o
 game's own file as it is (`model_files.rs`), the driver's markers with it: the cars that are driven
 in `cars/NAME.glb`, the vehicles that are only parked in `parked/KIND.glb`.
 
-Separately, `models/build.sh` builds the tracked tree files, `assets/overrides/ours/models/cypress.glb` the one so far, from
-`models/trees/<key>/` and writes each tree's `built.txt`. Tests read the cypress file with the same
-model reader, but the game does not load it yet (see the
-[overrides design note](https://github.com/baol/7m/pull/174)).
+Separately, `models/build.sh` builds the tracked `assets/overrides/ours/models/<key>.glb` files of the trees from
+`models/trees/<key>/` and writes each tree's `built.txt`. The game reads them from a set of scene bricks, not
+from `--models` ("What is put over the bricks" above).
 
 Car conventions:
 
@@ -2056,7 +2074,19 @@ fingerprint of the file it was written for (`for`), so that a later change of th
 race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
 compared and lie within a fifth of a millimetre of the old ones.
 
-What this does not do yet: laps on the roads, tasks other than lines, and a new challenge on the lot from its file alone (its
+**The race editor** (`course_map/editor.rs`, the hand, the list and the keys; `race_draft.rs`, the race being made and
+its route) writes such files. The draft is a race as its file has it (`race_file::written`), with which of its lines
+are there and which a hand turned, kept in `race-draft-<region>.json` in the data folder at every change. Its route is found on a
+thread beside the game at each change (`race_draft::lay`: the streets named stay while they lead from line to line, else the
+shortest way over all of them). A try takes it in under the id `draft`, which no file may have; the run notes where the car went
+(`course_run::Runs::tried`), and `race_draft::driven` finds the streets of that. A street's number is the whole street's: a way
+round between two crossings with the same street needs a split on it, and the editor says so. Saving (`races::save`) writes
+`challenges/<id>.json`, the id made from the name; it refuses the ids of the game's races, and keeps a file that is not
+the one the draft was opened from or saved as beside it, `<id>.old`. The race `draft` goes when the map is next closed
+without a try, or another race is gone to. A saved race has the points put down, the numbers of its streets and the player's words alone
+(`a_race_made_is_tried` holds it). No street's name is put in either: the start is "Start" until the player names it.
+
+What this does not do yet: laps on the roads (the file has no field for them; one would come beside `steps`), tasks other than lines, and a new challenge on the lot from its file alone (its
 ground, what stands on it and its walls are code: `AGENTS.md`, "Adding a challenge").
 
 Drafts are kept in
