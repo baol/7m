@@ -320,6 +320,32 @@ fn flags_apart(cars: &mut Vec<CarFolder>) -> Vec<String> {
     faults
 }
 
+/// The largest text (`car.ron`, a setup) and the largest model that are read [bytes]: a folder can come from anywhere. The
+/// largest of the game's own are 69 kB and 0.44 MB.
+#[cfg(not(target_arch = "wasm32"))]
+const MOST_TEXT: u64 = 1 << 20;
+#[cfg(not(target_arch = "wasm32"))]
+const MOST_MODEL: u64 = 16 << 20;
+
+/// A file, if it is no larger than `most`.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_up_to(path: &Path, most: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+    let said = |e: std::io::Error| format!("{}: {e}", path.display());
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path).map_err(said)?;
+    file.take(most + 1).read_to_end(&mut bytes).map_err(said)?;
+    if bytes.len() as u64 > most {
+        return Err(format!("{}: larger than the {} MB such a file may have", path.display(), most >> 20));
+    }
+    Ok(bytes)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_text(path: &Path) -> Result<String, String> {
+    String::from_utf8(read_up_to(path, MOST_TEXT)?).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// The folder `key`, each of its files from the first of `folders` that has it.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<Folder, String> {
@@ -333,13 +359,12 @@ fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<Folder, 
             format!("no file {name} in {}", looked.join(", "))
         })
     };
-    let said = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     let path = find(NAME)?;
     let file = path.display().to_string();
-    let text = std::fs::read_to_string(&path).map_err(|e| said(&path, e))?;
+    let text = read_text(&path)?;
     let model = || -> Result<(String, Vec<u8>), String> {
         let model = find(&format!("{key}.glb"))?;
-        let bytes = std::fs::read(&model).map_err(|e| said(&model, e))?;
+        let bytes = read_up_to(&model, MOST_MODEL)?;
         Ok((model.display().to_string(), bytes))
     };
     if is_only_parked(&text) {
@@ -355,7 +380,7 @@ fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<Folder, 
     for name in game.setups.iter().map(|s| &s.name) {
         crate::control::valid_setup_name(name).map_err(|e| format!("{file}: {e}"))?;
         let path = find(&format!("setups/{name}.json"))?;
-        setups.push((name.clone(), std::fs::read_to_string(&path).map_err(|e| said(&path, e))?));
+        setups.push((name.clone(), read_text(&path)?));
     }
     Ok(Folder::Car(CarFolder::new(key, car, game, model, setups)))
 }
@@ -520,6 +545,21 @@ mod tests {
         std::fs::write(own.join("piera").join(NAME), text.replacen(body_mount, "mount: Axle", 1)).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(cars.len() == 5 && faults[0].contains("cannot be built"), "{faults:?}");
+        let _ = std::fs::remove_dir_all(&own);
+    }
+
+    /// A file of any size may lie in a player's folder: one that is too large is not read, and its car is left out.
+    #[test]
+    fn a_file_too_large_is_not_read() {
+        let own = scratch("large");
+        let text = std::fs::read_to_string(game().join("piera").join(NAME)).unwrap();
+        for (name, most) in [("piera.glb", MOST_MODEL), (NAME, MOST_TEXT)] {
+            std::fs::write(own.join("piera").join(NAME), &text).unwrap();
+            let file = std::fs::File::create(own.join("piera").join(name)).unwrap();
+            file.set_len(most + 1).unwrap();
+            let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
+            assert!(cars.len() == 5 && faults.len() == 1 && faults[0].contains(name) && faults[0].contains("larger than"), "{faults:?}");
+        }
         let _ = std::fs::remove_dir_all(&own);
     }
 

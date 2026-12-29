@@ -421,7 +421,8 @@ started from its icon does not show that line.
 
     7m: cars/piera/car.ron, line 300: front suspension: clamp_node "LX" is no node of the chassis
 
-A wrong file in the player's folder leaves that car out: the game's own does not stand in for it.
+A wrong file in the player's folder leaves that car out: the game's own does not stand in for it. So does one that is too
+large: `car.ron` and a setup up to 1 MB, the model up to 16 MB, the chassis up to 100 nodes.
 
 `car.ron` is RON with two parts. A field with a usual value may be left out, and a field the game does not
 know is a fault.

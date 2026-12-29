@@ -86,13 +86,15 @@ fn what_would_fail_in_the_building_is_told_before() {
     let e = CarFile::read("piera/car.ron", &good.replacen("label: \"la Piera\",", "label: \"la // Piera\", order: 1e999, //", 1)).unwrap_err();
     assert!(e.to_string().contains("finite"), "{e}");
     let mut car = CarFile::of_the_repository("peperina");
+    let nodes = (0..100).map(|i| (format!("X{i}x"), (0.0, 0.5, 0.01 * f64::from(i))));
+    car.physics.chassis.nodes.extend(nodes);
     car.physics.engines[1].inertia = 0.0;
     car.physics.gearbox.ratios[1] = -2.0;
     car.physics.brakes.front_max = -1.0;
     car.physics.aero.cda = -0.6;
     car.physics.tyres[0].rear.muy = 0.0;
     let e = CarFile::read("x", &notation().to_string_pretty(&car, ron::ser::PrettyConfig::new()).unwrap()).unwrap_err().to_string();
-    for why in ["inertia is 0", "gearbox: ratios is -2", "brakes: front_max is -1", "aero: cda is -0.6", "rear: muy is 0"] {
+    for why in ["it takes 100 at most", "inertia is 0", "gearbox: ratios is -2", "brakes: front_max is -1", "aero: cda is -0.6", "rear: muy is 0"] {
         assert!(e.contains(why), "{why}: {e}");
     }
     let e = said("format: 1,", "format: 2, colour: \"red\",");
