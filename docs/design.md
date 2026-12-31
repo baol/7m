@@ -4127,7 +4127,8 @@ reach of the side roads).
     greens, canes, gaps, and shoots that hang from the arms' ends. Between the leaves it is seen through (the engine's mask, no shader of ours), in the shadows too. A bay shows some
     stretch of it, some way round, on three panels an arm near and one lighter, and is up to 5 % higher or lower than its neighbours. The panels are twisted, each
     another way: seen along the arms, leaves in one plane shrink to stripes. Each goes over into its hanging shoots at a place of its own and aslant, and the shoots lean out
-    to a point, so that leaves end the shadow on the ground and not one straight fold. Where the camera smooths edges the leaves' are smoothed too, or they flicker as one drives. A leaf is about twice a vine's, or none would
+    to a point, so that leaves end the shadow on the ground and not one straight fold. Where the camera smooths edges the leaves' are smoothed too, or they flicker as one drives.
+    No bay stands on ground steeper than 40 % along its row, or with its middle more than 25 cm off the line between its ends: a row has a gap at a bank's edge. A leaf is about twice a vine's, or none would
     be seen from a car. Somewhat under a quarter of the picture is leaf, and each of its smaller copies has as much (the smallest more), or fields would thin out with the distance. It is painted once at the
     world's start, in 15 ms. All of
     this is by eye, chosen by the contributor among seven drafts; the season is summer, the game's one. The ground is earthier than an orchard's.
