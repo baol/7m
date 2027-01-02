@@ -347,7 +347,7 @@ pub static OPTIONS: &[Opt] = &[
         about: "Start in this scene: the parking lot, or the world, the roads baked in bricks.\n\
                 The world is read from this machine (--baked-url, M7_WORLD, assets/world/v12);\n\
                 without bricks there 7m stops with an error. The online bricks are chosen on\n\
-                the globe (Cmd-G or Ctrl-G, then Space), or by giving their address with --baked-url.",
+                the globe (M, then Space), or by giving their address with --baked-url.",
         values: scene_values,
         default: "lot",
         needs: None,
@@ -1388,8 +1388,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Optional("LAT,LON,KM[,jump]"),
         group: Group::Tools,
-        about: "Start with the world scene's globe open over the game (a beta; in the game Cmd-G\n\
-                or Ctrl-G opens it): the earth, the grid of the world's objects and the bricks that exist\n\
+        about: "Start with the world scene's globe open over the game (a beta; in the game M\n\
+                opens it): the earth, the grid of the world's objects and the bricks that exist\n\
                 (docs/developing.md). LAT,LON,KM puts\n\
                 the camera over a place at a height; with ,jump the car is driven to that place\n\
                 at once, as a click and Enter do. Esc closes it.",

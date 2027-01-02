@@ -15,13 +15,13 @@
 //! same time. The fixed keys and the kept ones are those of the game's own file: a player's is
 //! read with them in place of its own (`Bindings::read_own`).
 //!
-//! A key goes by its name in files (`keymap::bind_name`: `"KeyR"`, `"Mod+KeyR"`).
+//! A key goes by its name in files (`keymap::bind_name`: `"KeyR"`, `"Mod+KeyR"`, `"Alt+Enter"`).
 
 use super::device_file::DeviceFile;
 use super::figures;
 use super::function::{Function, Kind, KEYBOARD_GROUPS, NFUNCTION};
 use m7_files::data_file::{field_name, join, key, path, FileError, Reader, Seg};
-use crate::keymap::{bind_name, cmd_held, parse_bind, parse_key, Bind};
+use crate::keymap::{bind_name, parse_bind, parse_key, Bind, Modifier};
 use bevy_input::keyboard::KeyCode;
 use bevy_input::ButtonInput;
 use serde_json::{json, Map, Value};
@@ -260,10 +260,11 @@ impl Bindings {
         }
         // (The replay goes by the keys alone, and a held one steps on without the modifier.)
         for e in fixed.iter().filter(|e| e.function.is_the_replays()) {
-            if let Some(i) = e.keys.iter().position(|k| k.cmd) {
+            if let Some(i) = e.keys.iter().position(|k| k.with.is_some()) {
                 let (k, name) = (file_name(e.keys[i]), e.function.def().key);
-                let what =
-                    format!("{k} cannot be a key of \"{name}\": the replay's have no \"Mod+\"");
+                let what = format!(
+                    "{k} cannot be a key of \"{name}\": the replay's have no \"Mod+\" or \"Alt+\""
+                );
                 return Err(r.err(&e.key_at(i), what));
             }
         }
@@ -281,7 +282,7 @@ impl Bindings {
                 if self.is_reserved(k.key) {
                     return refused("it is reserved".into());
                 }
-                if let Some(f) = self.always_fixed(k.key).filter(|_| !is_fixed) {
+                if let Some(f) = self.always_fixed(k).filter(|_| !is_fixed) {
                     return refused(format!("it is fixed for \"{}\"", f.def().key));
                 }
                 let clash = taken.iter().find(|(b, o, fixed)| {
@@ -314,24 +315,34 @@ impl Bindings {
         self.reserved.iter().any(|r| r.1.contains(&k))
     }
 
-    /// The function `k` is fixed for, alone or with the command modifier, if that one acts
-    /// always: no layout has the key.
-    pub fn always_fixed(&self, k: KeyCode) -> Option<Function> {
+    /// The function `k` gives as a fixed key, if that one acts always: no layout has it. (One
+    /// fixed alone is so with a modifier too; one fixed with a modifier is free without it.)
+    pub fn always_fixed(&self, k: impl Into<Bind>) -> Option<Function> {
+        let k = k.into();
         let mut always = self.fixed.iter().filter(|(f, _)| f.acts_always());
         always
-            .find(|(_, keys)| keys.iter().any(|b| b.key == k))
+            .find(|(_, keys)| keys.iter().any(|b| answers(*b, k)))
             .map(|(f, _)| *f)
+    }
+
+    /// Whether `k` with a modifier that is `held` is fixed for a function that acts always: the
+    /// two together are that function's alone, and the key gives nothing it gives by itself.
+    pub fn is_a_chord(&self, k: KeyCode, held: impl Fn(Modifier) -> bool) -> bool {
+        let always = self.fixed.iter().filter(|(f, _)| f.acts_always());
+        let mut keys = always.flat_map(|(_, keys)| keys);
+        keys.any(|b| b.key == k && b.with.is_some_and(&held))
     }
 
     /// Whether `k` is kept from the layouts: reserved, or fixed for a function that acts
     /// always.
-    pub fn keeps(&self, k: KeyCode) -> bool {
-        self.is_reserved(k) || self.always_fixed(k).is_some()
+    pub fn keeps(&self, k: impl Into<Bind>) -> bool {
+        let k = k.into();
+        self.is_reserved(k.key) || self.always_fixed(k).is_some()
     }
 
     /// Whether `k` cannot be given to `f`: it is kept, or has a `holder`.
     pub fn refuses(&self, k: Bind, f: Function) -> bool {
-        self.keeps(k.key) || self.holder(k, f).is_some()
+        self.keeps(k) || self.holder(k, f).is_some()
     }
 
     /// The function `k` is fixed for that acts at the same time as `f` (the screenshot is taken
@@ -361,17 +372,32 @@ impl Bindings {
         self.reserved.iter().map(|r| r.0.as_str())
     }
 
-    /// Whether a key fixed for `f` was pressed in this frame. (One without the command modifier
-    /// counts with it too: Cmd-Esc is Esc.)
+    /// Whether a key fixed for `f` is `down`, with the modifiers that are `held`. One without a
+    /// modifier counts with it too (Cmd-Esc is Esc), but for a chord of the game's own
+    /// (Alt-Enter is no Enter, `is_a_chord`).
+    pub fn fixed_down(
+        &self,
+        f: Function,
+        down: impl Fn(KeyCode) -> bool,
+        held: impl Fn(Modifier) -> bool,
+    ) -> bool {
+        self.fixed(f).iter().any(|b| {
+            let fits = |b: &Bind| match b.with {
+                Some(m) => held(m),
+                None => !self.is_a_chord(b.key, &held),
+            };
+            down(b.key) && fits(b)
+        })
+    }
+
+    /// Whether a key fixed for `f` was pressed in this frame (`fixed_down`).
     pub fn fixed_pressed(&self, input: &ButtonInput<KeyCode>, f: Function) -> bool {
-        let pressed = |b: &Bind| input.just_pressed(b.key) && (!b.cmd || cmd_held(input));
-        self.fixed(f).iter().any(pressed)
+        self.fixed_down(f, |k| input.just_pressed(k), |m| m.held(input))
     }
 
     /// Whether a key fixed for `f` is held, as `fixed_pressed`.
     pub fn fixed_held(&self, input: &ButtonInput<KeyCode>, f: Function) -> bool {
-        let held = |b: &Bind| input.pressed(b.key) && (!b.cmd || cmd_held(input));
-        self.fixed(f).iter().any(held)
+        self.fixed_down(f, |k| input.pressed(k), |m| m.held(input))
     }
 
     /// The layout called `name`.
@@ -476,10 +502,10 @@ fn variants(
     Ok(out)
 }
 
-/// Whether pressing `k` gives the function `fixed` is fixed for: one without the command modifier
-/// counts with it too (`Bindings::fixed_pressed`).
+/// Whether pressing `k` gives the function `fixed` is fixed for: one without a modifier counts
+/// with it too (`Bindings::fixed_down`).
 fn answers(fixed: Bind, k: Bind) -> bool {
-    fixed.key == k.key && (!fixed.cmd || k.cmd)
+    fixed.key == k.key && (fixed.with.is_none() || fixed.with == k.with)
 }
 
 fn layout(name: &str, entries: &[&Entry]) -> Layout {
@@ -856,10 +882,10 @@ mod tests {
             }
         };
         assert!(own(&|_| ()).1.is_ok());
-        let (_, moved) = own(&|v| v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]));
+        let (_, moved) = own(&|v| v["layouts"]["arrows"]["camera"] = json!(["Digit5"]));
         let moved = moved.unwrap();
         let camera = moved.layout("arrows").unwrap().key(Function::Camera);
-        assert_eq!(camera, Some(K::KeyZ.into()));
+        assert_eq!(camera, Some(K::Digit5.into()));
         refused(
             &|v| {
                 v["fixed"] = json!({});
@@ -951,6 +977,37 @@ mod tests {
         assert!(!b.fixed_held(&input, Function::Telemetry), "T alone");
     }
 
+    /// Alt-Enter is full screen alone: neither a card's Enter nor the globe's, nor what a layout
+    /// has on Enter (the browser's restart). Enter is theirs, with Cmd or Ctrl the fixed ones' alone,
+    /// and with Alt let go first nothing stays held.
+    #[test]
+    fn alt_enter_is_full_screen_alone() {
+        use crate::keymap::KeyMap;
+        use Function as F;
+        let b = keyboard();
+        let mut keys = KeyMap::default();
+        keys.take_over(F::RestartRun, 1, K::Enter).unwrap();
+        let given = |held: &[K]| {
+            let mut input = ButtonInput::<K>::default();
+            held.iter().for_each(|k| input.press(*k));
+            input.clear();
+            input.press(K::Enter);
+            let fixed =
+                [F::FullScreen, F::Accept, F::GlobeDrive].map(|f| b.fixed_pressed(&input, f));
+            let restart = keys.just_pressed(&input, F::RestartRun, |_| false);
+            held.iter().for_each(|k| input.release(*k));
+            input.release(K::Enter);
+            assert!(!keys.pressed(&input, F::RestartRun) && !b.fixed_held(&input, F::Accept));
+            (fixed, restart)
+        };
+        for alt in Modifier::Alt.keys() {
+            assert_eq!(given(&[alt]), ([true, false, false], false), "{alt:?}");
+        }
+        assert_eq!(given(&[]), ([false, true, true], true));
+        let cmd = crate::keymap::cmd_keys()[0];
+        assert_eq!(given(&[cmd]), ([false, true, true], false));
+    }
+
     /// The game's fixed keys and the frozen file's, by function, and its reserved ones, with the
     /// revision they are of: players' files from before it are read by what has changed since
     /// (`GameFile::bring_up`), so a change here raises it.
@@ -961,9 +1018,9 @@ mod tests {
             (F::Screenshot, &[K::F12]),
             (F::Help, &[K::KeyH, K::F1]),
             (F::Drawer, &[K::Tab]),
-            (F::ControllerTab, &[K::F2]),
-            (F::Telemetry, &[K::F3]),
-            (F::FullScreen, &[K::F11]),
+            (F::ControllerTab, &[K::F2, K::Digit2]),
+            (F::Telemetry, &[K::F3, K::Digit3]),
+            (F::FullScreen, &[K::Enter, K::F11]),
             (F::Quit, &[K::Escape]),
             (F::Accept, &[K::Enter, K::NumpadEnter]),
             (F::Back, &[K::Escape]),
@@ -1027,15 +1084,44 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(5), &["F4-F10", "F13-F35"][..]),
+                (&json!(7), &["F4-F10", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {
                 let want = approved.iter().find(|a| a.0 == f).map_or(&[][..], |a| a.1);
                 let keys: Vec<K> = b.fixed(f).iter().map(|b| b.key).collect();
                 assert_eq!(keys, want, "{f:?}: {RAISE}");
-                assert!(b.fixed(f).iter().all(|b| b.cmd == matches!(f, F::MapUndo | F::MapSave)), "{f:?}");
+                let with = |k: K| match f {
+                    F::MapUndo | F::MapSave => Some(Modifier::Cmd),
+                    F::FullScreen if k == K::Enter => Some(Modifier::Alt),
+                    _ => None,
+                };
+                assert!(b.fixed(f).iter().all(|b| b.with == with(b.key)), "{f:?}");
             }
+        }
+    }
+
+    /// Two can share a keyboard: each layout has the throttle, the brake, both ways of the steering
+    /// and both gears, and no key is in the two.
+    #[test]
+    fn each_layout_drives_a_car_by_itself() {
+        use Function as F;
+        const DRIVES: [F; 6] = [
+            F::Throttle,
+            F::Brake,
+            F::SteerLeft,
+            F::SteerRight,
+            F::ShiftUp,
+            F::ShiftDown,
+        ];
+        for variant in [None, Some("web")] {
+            let b = read(KEYBOARD.text, variant).unwrap();
+            let [arrows, letters] = LAYOUTS.map(|n| b.layout(n).unwrap());
+            for l in [arrows, letters] {
+                assert!(DRIVES.iter().all(|f| l.key(*f).is_some()), "{}", l.name);
+            }
+            let in_arrows = |k: Bind| F::ALL.iter().any(|f| arrows.key(*f) == Some(k));
+            assert!(!F::ALL.iter().filter_map(|f| letters.key(*f)).any(in_arrows));
         }
     }
 
@@ -1052,11 +1138,11 @@ mod tests {
             (F::SteerRight, one(K::ArrowRight), one(K::KeyD)),
             (F::Handbrake, one(K::Space), None),
             (F::ShiftUp, one(K::KeyK), one(K::KeyE)),
-            (F::ShiftDown, one(K::KeyM), one(K::KeyQ)),
+            (F::ShiftDown, one(K::KeyJ), one(K::KeyQ)),
             (F::Neutral, one(K::KeyN), None),
-            (F::Engine, one(K::KeyL), None),
-            (F::CarControl, one(K::KeyX), one(K::KeyJ)),
-            (F::Lights, one(K::KeyF), None),
+            (F::Engine, one(K::KeyZ), None),
+            (F::CarControl, one(K::KeyX), None),
+            (F::Lights, one(K::KeyL), None),
             (F::SignalLeft, one(K::Comma), None),
             (F::SignalRight, one(K::Period), None),
             (F::InputAids, one(K::KeyT), None),
@@ -1066,7 +1152,7 @@ mod tests {
             (F::BackToStart, Some(Bind::cmd(K::KeyR)), None),
             (F::RestartRun, Some(Bind::cmd(K::KeyY)), None),
             (F::NextScene, one(K::KeyG), None),
-            (F::Globe, Some(Bind::cmd(K::KeyG)), None),
+            (F::Globe, one(K::KeyM), None),
             (F::Camera, one(K::KeyC), None),
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
@@ -1088,8 +1174,8 @@ mod tests {
                         (Some(_), F::RestartRun) => one(K::Enter),
                         _ => second,
                     };
-                    // (A browser keeps Cmd-G and Cmd-F: there the drawer opens the course map, the touch menu the globe.)
-                    let first = first.filter(|_| variant.is_none() || !matches!(f, F::Globe | F::CourseMap));
+                    // (A browser keeps Cmd-F: there the drawer opens the course map.)
+                    let first = first.filter(|_| variant.is_none() || f != F::CourseMap);
                     assert_eq!((arrows.key(f), letters.key(f)), (first, second), "{f:?}");
                 }
             }

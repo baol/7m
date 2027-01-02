@@ -2658,8 +2658,8 @@ pub(crate) mod tests {
         let mut keys = ButtonInput::<KeyCode>::default();
         let own = Function::CourseMap.defaults().into_iter().flatten().next().unwrap();
         keys.press(own.key);
-        if own.cmd {
-            keys.press(crate::controls::keymap::cmd_keys()[0]);
+        if let Some(m) = own.with {
+            keys.press(m.keys()[0]);
         }
         w.insert_resource(keys);
         w.resource_mut::<CourseMap>().go = Some(GoTo {

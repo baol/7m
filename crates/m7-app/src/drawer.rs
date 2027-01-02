@@ -333,7 +333,7 @@ impl KeyEdit {
             self.held_cmd = None;
             let b = keymap::Bind {
                 key: k,
-                cmd: keymap::cmd_held(keys),
+                with: keymap::cmd_held(keys).then_some(keymap::Modifier::Cmd),
             };
             return self.key(map, b);
         }
@@ -452,7 +452,11 @@ impl KeyEdit {
     fn bound_note(map: &KeyMap, a: Function, k: keymap::Bind) -> String {
         let mut s = format!("{}: {}", a.def().title, map.label(a));
         // (Held driving keys do nothing while replaying anyway.)
-        if !k.cmd && keymap::is_replay_key(k.key) && !a.driving() && a != Function::Handbrake {
+        if k.with.is_none()
+            && keymap::is_replay_key(k.key)
+            && !a.driving()
+            && a != Function::Handbrake
+        {
             s += &format!(
                 " ({} works the replay while replaying, not this)",
                 keymap::text_label(k.key)
@@ -759,7 +763,7 @@ pub(crate) fn drawer_ui(
         *styled = true;
     }
     let now = time.elapsed_secs_f64();
-    // On the touch layer the drawer stays shut (no Tab, F2 or edge handle): the touch menu
+    // On the touch layer the drawer stays shut (no Tab, no key of the Controller tab, no edge handle): the touch menu
     // has the car and scene choices, and the drawer's rows are not made for fingers.
     if touch.enabled {
         model.open = false;
@@ -2906,8 +2910,103 @@ mod sky_tests {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A world with the drawer and the telemetry panel, both closed, while `sim` is driven.
+    pub(crate) fn panels(sim: Sim) -> World {
+        let mut w = World::new();
+        w.spawn((
+            bevy_egui::EguiContext::default(),
+            bevy_egui::PrimaryEguiContext,
+        ));
+        w.init_resource::<bevy_egui::EguiUserTextures>();
+        w.insert_resource(SimRes(sim));
+        w.init_resource::<DrawerModel>();
+        w.init_resource::<ControlUi>();
+        w.init_resource::<Toasts>();
+        w.init_resource::<UiCapture>();
+        w.init_resource::<ButtonInput<KeyCode>>();
+        w.init_resource::<Time>();
+        w.insert_resource(WheelState::load(
+            std::env::temp_dir().join("m7-panels-test-none.json"),
+        ));
+        w.init_resource::<crate::ffb::FfbRes>();
+        w.insert_resource(crate::quality::from_args(&[], true, true));
+        w.init_resource::<crate::screen::Screen>();
+        w.init_resource::<crate::camera::ReverseSetting>();
+        w.insert_resource(crate::UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+            waiting: false,
+        });
+        w.init_resource::<crate::cars::CarChoice>();
+        w.insert_resource(crate::touch_view::TouchMode {
+            enabled: false,
+            visible: false,
+            insets: Default::default(),
+            layout: crate::touch::layout(Vec2::new(1600.0, 900.0), Default::default(), false),
+            scale: 1.0,
+        });
+        w.init_resource::<crate::records_pane::RecordsPane>();
+        w.init_resource::<crate::esc::QuitCard>();
+        w.init_resource::<crate::telemetry::Panel>();
+        w.init_resource::<crate::replay::Rewind>();
+        w
+    }
+
+    /// A frame of `w` with `k` pressed in it, the course map's too where there is one, `typing`
+    /// in a text field or not: whether the Controller tab and the telemetry panel are open then.
+    pub(crate) fn press(w: &mut World, k: KeyCode, typing: bool) -> (bool, bool) {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut q = w.query::<&mut bevy_egui::EguiContext>();
+        let ctx = q.single_mut(w).unwrap().get_mut().clone();
+        // (The frames before, in which a field gets the keys, or one that is gone loses them.)
+        for now in [false, false, true] {
+            let mut keys = ButtonInput::default();
+            if now {
+                keys.press(k);
+            }
+            w.insert_resource(keys);
+            w.run_system_once(crate::telemetry::replay_keys).unwrap();
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                if typing {
+                    ui.text_edit_singleline(&mut String::new()).request_focus();
+                }
+                let drawn: Result = w.run_system_once(drawer_ui).unwrap();
+                drawn.unwrap();
+                if w.contains_resource::<crate::course_map::CourseMap>() {
+                    let drawn: Result = w.run_system_once(crate::course_map::map_ui).unwrap();
+                    drawn.unwrap();
+                }
+            });
+        }
+        let m = w.resource::<DrawerModel>();
+        let tab = m.open && m.tab == Tab::Controller;
+        (tab, w.resource::<crate::telemetry::Panel>().open)
+    }
+
+    /// 2 and 3 open the Controller tab and the telemetry panel, as F2 and F3 do; typed in a
+    /// field (a note, a name, a number) they are text and open nothing. The number pad's are not
+    /// meant.
+    #[test]
+    fn two_and_three_open_their_panels_but_not_while_typing() {
+        use KeyCode as K;
+        for (k, opens) in [
+            (K::F2, (true, false)),
+            (K::Digit2, (true, false)),
+            (K::F3, (false, true)),
+            (K::Digit3, (false, true)),
+            (K::Numpad2, (false, false)),
+            (K::Numpad3, (false, false)),
+        ] {
+            let mut w = panels(Sim::new());
+            assert_eq!(press(&mut w, k, true), (false, false), "{k:?} typed");
+            assert_eq!(press(&mut w, k, false), opens, "{k:?}");
+        }
+    }
 
     /// The Controller tab's rows line up: every function's title padded to one width, as
     /// long as the longest ("Car's own control"), the title itself unchanged.
@@ -2998,7 +3097,7 @@ mod tests {
         assert_eq!(m, KeyMap::default());
         // A fixed key is refused with a message; the slot still waits.
         kb.start(Function::Camera, 1);
-        for k in [K::KeyH, K::F1, K::F3, K::F12, K::Tab] {
+        for k in [K::KeyH, K::F1, K::F3, K::Digit3, K::F12, K::Tab] {
             assert!(!kb.key(&mut m, k));
             assert!(kb
                 .message
@@ -3007,10 +3106,10 @@ mod tests {
             assert_eq!(kb.capture, Some((Function::Camera, 1)));
         }
         // A free key binds.
-        assert!(kb.key(&mut m, K::KeyZ));
+        assert!(kb.key(&mut m, K::Digit5));
         assert_eq!(
             m.keys(Function::Camera).collect::<Vec<_>>(),
-            [K::KeyC, K::KeyZ]
+            [K::KeyC, K::Digit5]
         );
         assert!(kb.capture.is_none());
         // Another action's key: says whose, waits for the click.
@@ -3076,16 +3175,16 @@ mod tests {
         m.clear(Function::Camera, 0).unwrap();
         assert_eq!(m.last(Function::Camera), None);
         kb.start(Function::Camera, 1);
-        assert!(kb.key(&mut m, K::KeyZ));
-        assert_eq!(m.binds(Function::Camera), [None, Some(K::KeyZ.into())]);
+        assert!(kb.key(&mut m, K::Digit5));
+        assert_eq!(m.binds(Function::Camera), [None, Some(K::Digit5.into())]);
         assert_eq!(m.last(Function::Camera), Some(1));
         // Its own key in the other column: it moves there.
         kb.start(Function::Camera, 0);
-        assert!(kb.key(&mut m, K::KeyZ));
-        assert_eq!(m.binds(Function::Camera), [Some(K::KeyZ.into()), None]);
+        assert!(kb.key(&mut m, K::Digit5));
+        assert_eq!(m.binds(Function::Camera), [Some(K::Digit5.into()), None]);
         assert_eq!(m.last(Function::Camera), Some(0));
         kb.start(Function::Camera, 0);
-        assert!(!kb.key(&mut m, K::KeyZ), "there already: nothing to save");
+        assert!(!kb.key(&mut m, K::Digit5), "there already: nothing to save");
         // A key of the globe's for the screenshot: refused as any fixed key, the slot waits.
         kb.start(Function::Screenshot, 0);
         assert!(!kb.key(&mut m, K::Home));
@@ -3104,7 +3203,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (mut kb, mut m) = (KeyEdit::default(), KeyMap::default());
         kb.start(Function::Camera, 1);
-        assert!(kb.key(&mut m, K::KeyZ));
+        assert!(kb.key(&mut m, K::Digit5));
         kb.save_under(&dir, &m);
         assert_eq!(settings::player_keys(&dir), m);
         assert!(kb.message.as_ref().is_some_and(|x| !x.0.contains("saved")));

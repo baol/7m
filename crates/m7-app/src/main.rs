@@ -708,6 +708,12 @@ fn run(args: Vec<String>) {
     .init_resource::<recorder::Recorder>()
     .init_resource::<control::ControlUi>()
     .init_resource::<toasts::Toasts>()
+    // (A hidden window shows nobody anything.)
+    .insert_resource(toasts::News(if hidden {
+        Default::default()
+    } else {
+        controls::settings::news().into()
+    }))
     .insert_resource(try_card)
     .init_resource::<UiCapture>()
     .insert_resource(touch_menu::TouchHelp::first_start(first_touch_help))
@@ -794,7 +800,11 @@ fn run(args: Vec<String>) {
     )
     .add_systems(
         Update,
-        (toasts::drop_ended, control::control_system)
+        (
+            toasts::drop_ended,
+            toasts::tell_news,
+            control::control_system,
+        )
             .chain()
             .in_set(Stage::Physics)
             .before(step_physics),

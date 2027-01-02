@@ -8,10 +8,13 @@
 
 use super::bindings;
 use super::figures::KEYBOARD;
+use super::moved_keys;
+use super::own_keys::{self, keys_of, GameFile, News, Taken};
 use super::settings;
-use crate::keymap::{bind_text, is_fixed, parse_bind, Bind, KeyMap, OFFERED};
+use super::Function;
+use crate::keymap::{bind_name, bind_text, Bind, KeyMap, OFFERED, SLOTS};
 use m7_files::paths;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 /// The name of the section.
@@ -25,46 +28,19 @@ fn with_section(config: &Path) -> Option<(String, Map<String, Value>)> {
     Some((text, root))
 }
 
-/// The keys of `section`, read as the game that saved them would have (`KeyMap::from_json`), and
-/// a line for each that cannot be played any more: a key of the globe's for the screenshot is
-/// left out, and the screenshot has the game's key if it had no other and that one is free.
-fn read(section: &Value) -> (KeyMap, Vec<String>) {
-    let game = bindings::keyboard();
-    let mut section = section.clone();
-    let mut left_out = Vec::new();
-    for f in OFFERED {
-        let name = f.def().key;
-        // (One of the keys that belong to the game gives its function the game's, as ever.)
-        let refused = |k: &Value| {
-            let k = k.as_str().and_then(parse_bind)?;
-            (!is_fixed(k.key) && game.refuses(k, f)).then_some(k)
-        };
-        let Some(keys) = section.get_mut(name).and_then(Value::as_array_mut) else {
-            continue;
-        };
-        let out: Vec<Bind> = keys.iter().filter_map(refused).collect();
-        if out.is_empty() {
-            continue;
-        }
-        keys.retain(|k| refused(k).is_none());
-        let none = keys.is_empty();
-        left_out.extend(out.into_iter().map(|k| (f, k)));
-        let has = |g: &str, k: Bind| {
-            let keys = section.get(g).and_then(Value::as_array);
-            let mut keys = keys.into_iter().flatten().filter_map(Value::as_str);
-            keys.any(|s| parse_bind(s) == Some(k))
-        };
-        let free = |k: &Bind| !OFFERED.iter().any(|g| has(g.def().key, *k));
-        // (Without its entry a function has the game's keys, with an empty one none.)
-        if none && f.defaults().iter().flatten().all(free) {
-            if let Some(o) = section.as_object_mut() {
-                o.remove(name);
-            }
-        }
-    }
-    let mut keys = KeyMap::from_json(&section);
+/// The keys of `section`, read as the game that saved them would have (`KeyMap::from_json`) and
+/// brought to this game's day as those of a keyboard file are (`GameFile::bring_up`); a line for
+/// each that cannot be played any more, and what the player is told.
+fn read(section: &Value) -> (KeyMap, Vec<String>, News) {
+    let game = KEYBOARD.keys_file().expect("the keyboard has keys");
+    let mut v = as_a_file(section, &game);
+    let news = game.bring_up(&mut v).news;
+    let keys = KEYBOARD.read_whole("controls.json", &v.to_string());
+    let keys = keys.ok().and_then(|(_, keys)| keys);
+    let refused = keys.is_none();
+    let keys = keys.unwrap_or_default();
     let mut said = Vec::new();
-    for (f, k) in left_out {
+    for &Taken { key: k, from: f } in &news.taken {
         said.push(format!(
             "controls.json: {} is another of the game's own keys and is left out for \"{}\", \
              which has: {}",
@@ -73,14 +49,71 @@ fn read(section: &Value) -> (KeyMap, Vec<String>) {
             keys.label(f)
         ));
     }
-    if OFFERED.iter().any(|f| f.driving() && keys.count(*f) == 0) {
-        keys = KeyMap::default();
+    if refused {
         said.push(
             "controls.json: its keys leave a driving control without one: the game's are used"
                 .into(),
         );
     }
-    (keys, said)
+    (keys, said, news)
+}
+
+/// The keys of `section` as a keyboard file of the first revision with a player's own, before its
+/// keys are brought to this game's day. A function the section has no keys for that can be read had
+/// the game's of its day, those that the player does not have on something else. With none of them
+/// free the file does not name it: it is one the file is older than.
+fn as_a_file(section: &Value, game: &GameFile) -> Value {
+    // (A section that is a list or a number has no keys in it.)
+    let mut section = section.as_object().cloned().unwrap_or_default();
+    let can_be_read = |keys: &Value| {
+        let all = keys.as_array().map(Vec::len);
+        all.is_some_and(|n| n <= SLOTS && keys_of(keys).len() == n)
+    };
+    let missing = |f: &Function| match section.get(f.def().key) {
+        Some(keys) => !can_be_read(keys),
+        None => !f.old_keys().iter().any(|k| section.contains_key(*k)),
+    };
+    let missing: Vec<Function> = OFFERED.into_iter().filter(missing).collect();
+    let mut all: Vec<Bind> = section.values().flat_map(keys_of).collect();
+    let since = moved_keys::since(own_keys::OWN_SINCE);
+    let mut unnamed = Vec::new();
+    for f in missing {
+        let had = bindings::LAYOUTS.into_iter().zip(f.defaults());
+        let had = had.filter_map(|(l, now)| {
+            let mut moved = since.iter().filter(|m| m.variant.is_none());
+            let moved = moved.find(|m| m.function == f && m.layout == l);
+            moved.map_or(now, |m| m.was)
+        });
+        let had: Vec<Bind> = had.filter(|k| !all.contains(k)).collect();
+        if had.is_empty() {
+            unnamed.push(f);
+        }
+        let list = had.iter().filter_map(|k| bind_name(*k)).collect();
+        section.insert(f.def().key.into(), list);
+        all.extend(had);
+    }
+    let keys = KeyMap::from_json(&Value::Object(section));
+    unnamed.retain(|f| keys.count(*f) == 0);
+    let mut v = game.file.clone();
+    v["revision"] = json!(own_keys::OWN_SINCE);
+    // (None: the game's are no player's, and would stand in place of the keys saved.)
+    v["variants"] = json!({});
+    for layout in keys.layouts() {
+        let entry =
+            |f: Function| Some((f.def().key.to_string(), json!([bind_name(layout.key(f)?)?])));
+        v["layouts"][&layout.name] = Value::Object(OFFERED.into_iter().filter_map(entry).collect());
+    }
+    // (One the player left without a key is named, or it would be taken for a new one.)
+    let none = |f: &Function| keys.count(*f) == 0 && !unnamed.contains(f);
+    for f in OFFERED.into_iter().filter(none) {
+        v["layouts"][bindings::LAYOUTS[0]][f.def().key] = json!([]);
+    }
+    v
+}
+
+/// What the player is told of the keys saved in `controls.json` under `config`.
+pub(super) fn news(config: &Path) -> News {
+    with_section(config).map_or(News::default(), |(_, root)| read(&root[SECTION]).2)
 }
 
 /// The keys still saved in `controls.json` under `config`, if there are any.
@@ -115,7 +148,7 @@ pub fn move_over(config: &Path) -> Vec<String> {
         Ok(copy) => copy,
         Err(e) => return vec![kept(e)],
     };
-    let (keys, mut said) = read(&root[SECTION]);
+    let (keys, mut said, _) = read(&root[SECTION]);
     let done = if has_keys {
         said.clear();
         format!(
@@ -151,7 +184,6 @@ mod tests {
     use crate::settings::player_keys;
     use crate::Function;
     use bevy_input::keyboard::KeyCode as K;
-    use serde_json::json;
 
     /// A folder of its own for the test `name`, with `keys` saved in its `controls.json`.
     fn folder(name: &str, keys: Value) -> PathBuf {
@@ -170,7 +202,7 @@ mod tests {
     /// The camera on Z beside C, saved as the Keyboard tab did.
     fn camera_on_z() -> (KeyMap, Value) {
         let mut keys = KeyMap::default();
-        keys.take_over(Function::Camera, 1, K::KeyZ).unwrap();
+        keys.take_over(Function::Camera, 1, K::Digit5).unwrap();
         let v = keys.to_json();
         (keys, v)
     }
@@ -260,7 +292,7 @@ mod tests {
         assert_eq!(own.settings.steer.return_speed, 2.0);
         assert_eq!(own.keys, Some(keys));
         let v: Value = serde_json::from_str(&text(&file)).unwrap();
-        assert_eq!((&v["name"], &v["revision"]), (&json!("Mine"), &json!(5)));
+        assert_eq!((&v["name"], &v["revision"]), (&json!("Mine"), &json!(7)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -270,7 +302,7 @@ mod tests {
     fn a_screenshot_on_the_globes_keys_has_the_games() {
         for (saved, minimap, want) in [
             (json!(["Home"]), json!(["KeyU"]), vec![K::KeyI]),
-            (json!(["KeyZ", "Home"]), json!(["KeyU"]), vec![K::KeyZ]),
+            (json!(["Digit5", "Home"]), json!(["KeyU"]), vec![K::Digit5]),
             // (The game's I is the minimap's by then: none.)
             (json!(["PageUp"]), json!(["KeyI"]), vec![]),
         ] {
@@ -295,6 +327,214 @@ mod tests {
         }
     }
 
+    /// Keys saved with the game's of their day are in the game's places now, those of a function the
+    /// saving game did not have too.
+    #[test]
+    fn saved_keys_follow_the_games() {
+        let mut v = KeyMap::default().to_json();
+        for (f, keys) in [
+            ("shift_down", json!(["KeyM", "KeyQ"])),
+            ("engine", json!(["KeyL"])),
+            ("car_control", json!(["KeyX", "KeyJ"])),
+            ("camera", json!(["Digit5"])),
+        ] {
+            v[f] = keys;
+        }
+        for newer in ["lights", "globe"] {
+            v.as_object_mut().unwrap().remove(newer);
+        }
+        let dir = folder("moved", v);
+        let moved: Vec<&str> = news(&dir).moved.iter().map(|m| m.1).collect();
+        assert_eq!(moved, ["globe", "lights", "gear down", "engine"]);
+        move_over(&dir);
+        let mut want = KeyMap::default();
+        want.take_over(Function::Camera, 0, K::Digit5).unwrap();
+        assert_eq!(player_keys(&dir), want);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What the game had before its revision 7, by function: the arrows' key and the letters'.
+    fn old_defaults() -> Vec<(Function, [Option<Bind>; SLOTS])> {
+        let since = moved_keys::since(5.0);
+        let had = |f: Function| {
+            let mut keys = f.defaults();
+            for (l, k) in bindings::LAYOUTS.into_iter().zip(&mut keys) {
+                let mut moved = since.iter().filter(|m| m.variant.is_none());
+                if let Some(m) = moved.find(|m| m.function == f && m.layout == l) {
+                    *k = m.was;
+                }
+            }
+            (f, keys)
+        };
+        OFFERED.into_iter().map(had).collect()
+    }
+
+    /// `keys` as a keyboard file of revision 5, read by this game.
+    fn from_a_file(keys: &[(Function, [Option<Bind>; SLOTS])]) -> (KeyMap, News) {
+        let game = KEYBOARD.keys_file().unwrap();
+        let mut v = game.file.clone();
+        v["revision"] = json!(5);
+        v["variants"]["web"]["layouts"]["arrows"]["globe"] = json!([]);
+        for (i, l) in bindings::LAYOUTS.into_iter().enumerate() {
+            let list =
+                |k: Option<Bind>| json!(k.and_then(bind_name).into_iter().collect::<Vec<_>>());
+            let entries = keys.iter().map(|(f, k)| (f.def().key.into(), list(k[i])));
+            v["layouts"][l] = Value::Object(entries.collect());
+        }
+        let news = game.bring_up(&mut v).news;
+        let own = KEYBOARD.read_whole("mine.json", &v.to_string());
+        let own = own.unwrap_or_else(|e| panic!("{e}\n{keys:?}"));
+        (own.1.expect("the player's"), news)
+    }
+
+    /// `keys` as an older game saved them in `controls.json`, read by this game.
+    fn from_a_section(keys: &[(Function, [Option<Bind>; SLOTS])]) -> (KeyMap, News) {
+        let list = |k: &[Option<Bind>]| k.iter().flatten().filter_map(|k| bind_name(*k)).collect();
+        let entries = keys.iter().map(|(f, k)| (f.def().key.into(), list(k)));
+        let (keys, _, news) = read(&Value::Object(entries.collect()));
+        (keys, news)
+    }
+
+    /// The car's own control on 2 or 3, which are the game's now, and J, and X on something else: it
+    /// keeps J, its last key, and the arrows' gear down the one it had, from either file.
+    #[test]
+    fn a_key_taken_leaves_a_function_its_other() {
+        for taken in [K::Digit2, K::Digit3] {
+            let mut old = old_defaults();
+            for (f, keys) in &mut old {
+                match f {
+                    Function::CarControl => *keys = [Some(taken.into()), Some(K::KeyJ.into())],
+                    Function::Camera => *keys = [Some(K::KeyX.into()), None],
+                    _ => {}
+                }
+            }
+            for (keys, news) in [from_a_file(&old), from_a_section(&old)] {
+                let of = |f: Function| keys.keys(f).collect::<Vec<_>>();
+                assert_eq!(of(Function::CarControl), [K::KeyJ]);
+                assert_eq!(of(Function::ShiftDown), [K::KeyM, K::KeyQ]);
+                assert_eq!(of(Function::Camera), [K::KeyX]);
+                let (key, from) = (taken.into(), Function::CarControl);
+                assert_eq!(news.taken, [Taken { key, from }]);
+            }
+        }
+    }
+
+    /// Many made-up sets of keys, each the game's of the day with some changed, read from either
+    /// file: the same keys come out, none with two owners, none of the player's lost but 2 and 3,
+    /// and no function that had another key is without one.
+    #[test]
+    fn no_key_of_the_players_is_lost() {
+        let mut pool: Vec<Bind> = old_defaults().iter().flat_map(|d| d.1).flatten().collect();
+        // (2 and 3 often, as they are what this is about.)
+        for name in [
+            "Digit2", "Digit3", "Digit2", "Digit3", "Digit5", "KeyJ", "KeyX", "KeyZ", "KeyL",
+            "KeyM", "KeyV",
+        ] {
+            pool.push(crate::keymap::parse_bind(name).unwrap());
+        }
+        let gone = [K::Digit2, K::Digit3].map(Bind::from);
+        let mut seed = 7u64;
+        let mut roll = |n: usize| {
+            // (A linear congruential generator: the same sets at every run.)
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        let (mut took, mut moved) = (0, 0);
+        for _ in 0..1_000 {
+            let was = old_defaults();
+            let mut old = was.clone();
+            // (The control that has lost a key of its own besides, in half of them.)
+            let control = old.iter_mut().find(|(f, _)| *f == Function::CarControl);
+            if let (Some((_, keys)), 0) = (control, roll(2)) {
+                keys[0] = Some(gone[roll(2)]);
+            }
+            for _ in 0..1 + roll(8) {
+                let (at, slot, k) = (roll(old.len()), roll(SLOTS), pool[roll(pool.len())]);
+                // (No game has let the course map's own keys open it, say.)
+                let refused = !gone.contains(&k) && bindings::keyboard().refuses(k, old[at].0);
+                // (Y saved for the restart in `controls.json` is the game's of an earlier day.)
+                let earlier = old[at].0 == Function::RestartRun && k == K::KeyY.into();
+                if refused || earlier {
+                    continue;
+                }
+                let before = old.clone();
+                for (_, keys) in &mut old {
+                    for s in keys.iter_mut().filter(|s| **s == Some(k)) {
+                        *s = None;
+                    }
+                }
+                old[at].1[slot] = (roll(5) > 0).then_some(k);
+                // (`controls.json` has a function's keys without their layouts: the arrows' first.
+                // A driving control keeps one that is not taken.)
+                let bad = |(f, [a, b]): &(Function, [Option<Bind>; SLOTS])| {
+                    let left = [a, b].into_iter().flatten().any(|k| !gone.contains(k));
+                    (a.is_none() && b.is_some()) || (f.driving() && !left)
+                };
+                if old.iter().any(bad) {
+                    old = before;
+                }
+            }
+            let (keys, news) = from_a_file(&old);
+            let (saved, told) = from_a_section(&old);
+            assert_eq!(keys, saved, "{old:?}");
+            assert_eq!(news, told, "{old:?}");
+            (took, moved) = (took + news.taken.len(), moved + news.moved.len());
+
+            let all: Vec<Bind> = OFFERED
+                .into_iter()
+                .flat_map(|f| keys.bound(f).collect::<Vec<_>>())
+                .collect();
+            for (i, k) in all.iter().enumerate() {
+                assert!(!all[..i].contains(k) && !gone.contains(k), "{k:?}: {old:?}");
+            }
+            for ((f, had), (_, games)) in old.iter().zip(&was) {
+                let now: Vec<Bind> = keys.bound(*f).collect();
+                let stays = had.iter().flatten().filter(|k| !gone.contains(k));
+                assert!(
+                    !now.is_empty() || stays.clone().count() == 0,
+                    "{f:?}: {old:?}"
+                );
+                for k in stays {
+                    // (One that is still the game's of that day may have followed it.)
+                    let untouched = games.contains(&Some(*k)) && !f.defaults().contains(&Some(*k));
+                    assert!(now.contains(k) || untouched, "{f:?} {k:?}: {old:?}");
+                }
+            }
+        }
+        assert!(took > 100 && moved > 100, "{took} taken, {moved} moved");
+    }
+
+    /// Keys of a section that does not name every function: the player's go before the game's.
+    #[test]
+    fn a_function_the_section_does_not_name_gives_way() {
+        let keys = read(&json!({ "camera": ["KeyG"], "body": ["KeyM"], "minimap": ["KeyX"], "reset": ["KeyW"] })).0;
+        let of = |f: Function| keys.keys(f).collect::<Vec<_>>();
+        assert_eq!(of(Function::Camera), [K::KeyG]);
+        assert_eq!(of(Function::Body), [K::KeyM]);
+        assert_eq!(of(Function::Minimap), [K::KeyX]);
+        assert_eq!(of(Function::Reset), [K::KeyW]);
+        assert_eq!(of(Function::Throttle), [K::ArrowUp]);
+        assert!(OFFERED
+            .into_iter()
+            .all(|f| !f.driving() || keys.count(f) > 0));
+    }
+
+    /// A section that is no list of functions has no keys: the game's are played.
+    #[test]
+    fn a_section_that_is_no_object_is_empty() {
+        for wrong in [json!([]), json!("x"), json!(5), json!(true), json!(null)] {
+            let dir = folder("wrong", wrong.clone());
+            assert_eq!(player_keys(&dir), KeyMap::default(), "{wrong}");
+            news(&dir);
+            move_over(&dir);
+            assert_eq!(player_keys(&dir), KeyMap::default(), "{wrong}");
+            assert!(!text(&paths::controls_file_in(&dir)).contains("keyboard"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// Keys saved on the defaults of their day get today's before they move: here every one is
     /// the game's then, and no file is made of them.
     #[test]
@@ -309,11 +549,11 @@ mod tests {
         assert!(paths::controls_before_file(&dir).exists());
         let _ = std::fs::remove_dir_all(&dir);
 
-        v["camera"] = json!(["KeyZ"]);
+        v["camera"] = json!(["Digit5"]);
         let dir = folder("old", v);
         move_over(&dir);
         let mut want = KeyMap::default();
-        want.take_over(Function::Camera, 0, K::KeyZ).unwrap();
+        want.take_over(Function::Camera, 0, K::Digit5).unwrap();
         assert_eq!(player_keys(&dir), want);
         assert!(paths::keyboard_file(&dir).exists());
         let _ = std::fs::remove_dir_all(&dir);

@@ -339,6 +339,12 @@ impl CarKind {
         after.or_else(|| CarKind::all().next()).unwrap_or(self)
     }
 
+    /// The one before it, the same round backwards.
+    pub fn previous(self) -> CarKind {
+        let before = CarKind::all().filter(|k| k.index() < self.index()).last();
+        before.or_else(|| CarKind::all().last()).unwrap_or(self)
+    }
+
     /// Whether this is the car of files written before there was a choice (`original`).
     pub fn is_original(self) -> bool {
         original() == Some(self)

@@ -387,7 +387,8 @@ Points that hold the design together:
   function. The player's file is whole, figures and keys, and one function writes it
   (`Kind::save_player` in `m7-controls/src/settings.rs`), for the drawer's Keyboard tab and for the
   saver of figures alike; `m7-controls/src/own_keys.rs` brings an older one to the game's day when it is
-  read, and `m7-controls/src/saved_keys.rs` moves the keys an older game kept in `controls.json` there
+  read, `m7-controls/src/moved_keys.rs` says which of the game's keys have changed place since
+  (`assets/controls/moved_keys.ron`), and `m7-controls/src/saved_keys.rs` moves the keys an older game kept in `controls.json` there
   once. `controls.json` holds the controllers' bindings. Text that names a key asks for it by its
   function, a player's from `KeyMap`, a fixed one from the file.
   `controls_rules.rs` holds these rules by searching the sources.

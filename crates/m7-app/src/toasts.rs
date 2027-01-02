@@ -31,6 +31,30 @@ pub fn drop_ended(mut toasts: ResMut<Toasts>, time: Res<Time>) {
     toasts.shown.retain(|(_, until)| *until > now);
 }
 
+/// What the player is told once after the start (`controls::settings::news`), each until it has
+/// been on the screen for its time.
+#[derive(Resource, Default)]
+pub struct News(pub std::collections::VecDeque<String>);
+
+/// Shows the news one after the other, each for twice a message's time, from when the help card,
+/// which a game starts with, or whatever else holds the game still, is gone from over them.
+pub fn tell_news(
+    mut news: ResMut<News>,
+    flags: Res<crate::UiFlags>,
+    mut toasts: ResMut<Toasts>,
+    time: Res<Time>,
+    mut until: Local<f64>,
+) {
+    let now = time.elapsed_secs_f64();
+    if news.0.is_empty() || flags.help || flags.frozen || now < *until {
+        return;
+    }
+    if let Some(text) = news.0.pop_front() {
+        *until = now + 2.0 * TOAST_SECS;
+        toasts.toast(text, *until);
+    }
+}
+
 /// A road scene entered on the default setup: one hint toast that the built-in `road`
 /// setup exists (the setup is never switched automatically; not again when the scene is
 /// only read again, `--watch-challenges`). Raised again while it still shows (G to another area
@@ -60,6 +84,38 @@ pub fn setup_hint_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two pieces of news wait for the help card to go, then come one after the other, once.
+    #[test]
+    fn news_come_one_after_the_other() {
+        let mut app = App::new();
+        app.insert_resource(News(["a".to_string(), "b".to_string()].into()));
+        app.insert_resource(Toasts::default());
+        app.insert_resource(Time::<()>::default());
+        app.insert_resource(crate::UiFlags {
+            help: true,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+            waiting: false,
+        });
+        app.add_systems(Update, (drop_ended, tell_news).chain());
+        let mut shows = |help: bool| {
+            app.world_mut().resource_mut::<crate::UiFlags>().help = help;
+            let second = std::time::Duration::from_secs(1);
+            app.world_mut().resource_mut::<Time>().advance_by(second);
+            app.update();
+            let shown = &app.world().resource::<Toasts>().shown;
+            shown.iter().map(|t| t.0.as_str()).collect::<String>()
+        };
+        assert!(
+            (0..20).all(|_| shows(true).is_empty()),
+            "under the help card"
+        );
+        let seen: String = (0..20).map(|_| shows(false)).collect();
+        let time = 2 * TOAST_SECS as usize;
+        assert_eq!(seen, "a".repeat(time) + &"b".repeat(time));
+    }
 
     /// The road setup's hint raised for a new scene while it still shows (G from one area
     /// of the world to another, two seconds apart) stays one line, kept for its full time

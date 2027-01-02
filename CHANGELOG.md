@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The controller page, the telemetry and full screen have keys that work on every keyboard**: 2, 3 and Alt-Enter (Option-Enter on a
+  Mac), beside F2, F3 and F11, which a Mac keeps for itself. 2 and 3 can no longer be given to something else in the Keyboard tab.
+- **Keys with new places**: M opens and closes the globe (in a browser too), L is the lights, Z the engine swap, and with the arrows
+  the gears are K up and J down (W A S D keep E and Q). Cmd-G, and J for the car's own control, are gone; X works it. With Cmd or Ctrl held a key no longer
+  does what it does alone. In a keyboard file of your
+  own the keys you never touched follow, those you set stay, and the game says once what moved.
+- **Gamepad**: A shifts up, X down, B is the handbrake, RB and LB take the next and the previous car while the car stands. Both can be bound
+  on a wheel.
+- When an update takes a key you had set, the game says so once on the screen, with what your action has now.
 - **The Busa goes on: south along the lake, north to Sarche, and over Monte Bondone** (online since 1 January 2027). Both shore roads of Lake Garda reach the
   province's border, past Tempesta on the east side. The valley road goes by Dro and Pietramurata to Sarche and Lago di Toblino. East of it
   come the Cavedine valley and the whole of Monte Bondone, with its mountain road from the edge of Trento over the top.

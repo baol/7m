@@ -424,6 +424,25 @@ fn no_game_code_names_a_key() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// No text the game shows has a key with Cmd or Ctrl written by hand, which would stay as it is
+/// when the key changes: its name is asked for. The copy key is the system's (`Platform::copy_key`).
+#[test]
+fn no_text_names_a_key_with_the_modifier() {
+    let named = |l: &str| {
+        ["Cmd-", "Cmd+", "Ctrl-", "Ctrl+"].iter().any(|m| {
+            l.split(m).skip(1).any(|rest| {
+                let key: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
+                !key.is_empty() && key != "C"
+            })
+        })
+    };
+    assert!(named("\"the globe (Cmd-G or Ctrl-G)\"") && !named("\"Cmd/Ctrl-C copies\""));
+    let mut files = sources("");
+    files.iter_mut().for_each(without_tests);
+    let found = places(&files, named);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
 /// The simulation is told what is asked (`RawInput`, handed to each car's `Controller`) and
 /// never looks at a device.
 #[test]

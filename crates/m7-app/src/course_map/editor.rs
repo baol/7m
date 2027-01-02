@@ -1517,6 +1517,42 @@ mod tests {
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
+    /// On the course map 1 to 4 take the editor's tools and nothing else: 2 and 3 open no panel
+    /// there, and F2 and F3 neither.
+    #[test]
+    fn the_digits_are_the_editors_on_the_map() {
+        use crate::drawer::tests::{panels, press};
+        use bevy::prelude::KeyCode as K;
+        let sim = || crate::road_bricks_tests::in_world(crate::made_run::set(), None);
+        let (road, mut w) = (sim(), panels(sim()));
+        // (As the map's opening leaves them.)
+        w.resource_mut::<crate::UiFlags>().frozen = true;
+        let mut map = CourseMap {
+            open: true,
+            applied: true,
+            ..CourseMap::default()
+        };
+        map.race = Editor {
+            on: true,
+            ..Editor::default()
+        };
+        w.insert_resource(map);
+        for (k, tool) in [
+            (K::Digit2, Tool::Split),
+            (K::Digit3, Tool::Finish),
+            (K::F2, Tool::Finish),
+            (K::F3, Tool::Finish),
+            (K::Digit4, Tool::Cones),
+            (K::Digit1, Tool::Start),
+        ] {
+            assert_eq!(press(&mut w, k, false), (false, false), "{k:?}");
+            let keys = w.resource::<ButtonInput<K>>().clone();
+            let mut map = w.resource_mut::<CourseMap>();
+            map.step_race(&road, &keys, true, true);
+            assert_eq!(map.race.tool, tool, "{k:?}");
+        }
+    }
+
     /// Waits for what the editor finds beside the game.
     fn wait<T>(mut what: impl FnMut() -> Option<T>) -> T {
         for _ in 0..2000 {

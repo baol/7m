@@ -1,0 +1,17 @@
+// The keys of the game's that have changed place: what each function had in the keyboard's file
+// (`keyboard.json`) before the revision `before`. A player's file made from an earlier revision that
+// still has such a key, untouched, gets the one the game has now (`m7-controls/src/moved_keys.rs`).
+// An entry stays: a file may be as old as it.
+//
+// `was`: the key, as the keyboard's file names it; left out where there was none. `variant`: where
+// that entry was a variant's. `says`: the function's name in the message the player gets.
+[
+    (before: 7, function: "globe", layout: "arrows", was: "Mod+KeyG", says: "globe"),
+    // (A browser keeps Cmd-G and Ctrl-G for itself.)
+    (before: 7, function: "globe", layout: "arrows", variant: "web", says: "globe"),
+    (before: 7, function: "lights", layout: "arrows", was: "KeyF", says: "lights"),
+    (before: 7, function: "shift_down", layout: "arrows", was: "KeyM", says: "gear down"),
+    (before: 7, function: "engine", layout: "arrows", was: "KeyL", says: "engine"),
+    // (The arrows' gear down has it now; X works the control.)
+    (before: 7, function: "car_control", layout: "letters", was: "KeyJ", says: "car's own control"),
+]

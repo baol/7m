@@ -36,7 +36,7 @@
 //! scene and the car goes onto the nearest road (`globe_jump`). A tile that is not on this
 //! disk is fetched first, when the source is a download.
 //!
-//! Its key (Cmd-G or Ctrl-G) and the touch menu open it, over the car, which has a mark of
+//! Its key (M) and the touch menu open it, over the car, which has a mark of
 //! its own ([`car_place`]); `--globe` opens it at the start, over the place it names. Not
 //! during a timed run, as G ([`Ask::open`]). Nothing of it is made, and nothing read, before
 //! it is first opened. The copy key (Cmd-C or Ctrl-C) copies the latitude and longitude of
@@ -3574,7 +3574,7 @@ mod tests {
         std::fs::remove_dir_all(base).ok();
     }
 
-    /// The globe's own key closes it, not G alone; nor while notes are taken.
+    /// The globe's own key closes it, not G; nor while notes are taken.
     #[test]
     fn its_key_closes_it() {
         use bevy::ecs::system::RunSystemOnce;
@@ -3586,10 +3586,10 @@ mod tests {
         w.insert_resource(crate::SimRes(crate::sim::Sim::new()));
         w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyG);
         w.run_system_once(toggle).unwrap();
-        assert!(w.resource::<Globe>().open, "G alone");
+        assert!(w.resource::<Globe>().open, "G");
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
-        w.resource_mut::<ButtonInput<KeyCode>>().press(crate::controls::keymap::cmd_keys()[0]);
-        w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyG);
+        w.resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyM);
         w.run_system_once(toggle).unwrap();
         assert!(!w.resource::<Globe>().open);
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();

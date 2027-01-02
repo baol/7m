@@ -271,7 +271,8 @@ mod tests {
     }
 
     /// The key works while the game drives and over the globe, not while a field has the keys,
-    /// nor in note mode; F, alone or with the command modifier, is another's.
+    /// nor in note mode; F, alone or with the command modifier, is another's, and so is Enter
+    /// without Alt.
     #[test]
     fn the_key() {
         use bevy::ecs::system::RunSystemOnce;
@@ -290,6 +291,14 @@ mod tests {
             w.resource::<Screen>().full
         };
         assert!(pressed(&[], KeyCode::F11, false));
+        for alt in [KeyCode::AltLeft, KeyCode::AltRight] {
+            assert!(pressed(&[alt], KeyCode::Enter, false));
+            assert!(
+                !pressed(&[alt], KeyCode::Enter, true),
+                "in a field or a card"
+            );
+        }
+        assert!(!pressed(&[], KeyCode::Enter, false) && !pressed(&[cmd], KeyCode::Enter, false));
         assert!(!pressed(&[], KeyCode::F11, true));
         assert!(!pressed(&[], KeyCode::KeyF, false) && !pressed(&[cmd], KeyCode::KeyF, false));
     }

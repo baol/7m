@@ -137,12 +137,12 @@ Three things in the **Car** row of the drawer belong to la Piera only, all remem
 in `car.json`: **Gear changes** (assisted or by hand, below; `--no-shift-assist` for one
 run), **Paint**, six period colours (the dashboard and the cabin's metal follow it;
 `--paint ivory` and so on for one run) and **Sunroof** (below). The row's **Tyres** fit
-the other set of tyres (below). The engine key (L) does nothing on
+the other set of tyres (below). The engine key (Z) does nothing on
 this car, and its X is the roof (below).
 
 ### La Piera's sunroof
 
-La Piera you drive has a fabric roof, in every paint. X or J (the car's own control,
+La Piera you drive has a fabric roof, in every paint. X (the car's own control,
 remappable, **car's own control** in the Keyboard tab), d-pad left on a gamepad or a wheel, the
 touch layer's ROOF button, or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
@@ -273,7 +273,7 @@ speedometer to 240 km/h, rev counter to 8000, five gears.
   for one run; `set_tyres` on the control channel (saved like the drawer's choice).
 - **Engine**: the cup engine (130 bhp, the default, the production throttle and plenum
   as one-make rules keep them) or the free intake (168 bhp, individual throttles on tuned
-  runners, a 7500 rpm limit). L swaps them too, as on la Scheggia; `--engine 1.6f` for
+  runners, a 7500 rpm limit). Z swaps them too, as on la Scheggia; `--engine 1.6f` for
   one run; `set_engine` on the control channel (saved like the drawer's choice).
 - **Livery**: any of the palette's colours for the body, with a white number panel on
   each door.
@@ -451,7 +451,7 @@ and the spare wheel on the tailgate. The cockpit view is from high up, 1.50 m ov
 in front of you only the speedometer works (0 to 160 km/h); the engine's speed is on the HUD. Both floor levers move: the
 long one follows the gearbox, the short one beside it the drive (forwards for the low range, back for four-wheel drive).
 
-**The drive.** She drives her rear wheels. X or J steps the lever through **2WD**, **4WD** and **4WD low** (see
+**The drive.** She drives her rear wheels. X steps the lever through **2WD**, **4WD** and **4WD low** (see
 [The 4x4 lever](#the-4x4-lever)). In 4WD low first gear is 34.7 to 1, against 13.3 in the high range: at idle she walks at
 about 3 km/h, and on dry tarmac grip, not the engine, ends the climb, at about 70 %.
 
@@ -476,7 +476,7 @@ the gears and the final drive (3.31), which moves both axles together. There is 
 
 ### La Lepre, la Scatoletta, la Zeppa and la Codamozza
 
-Each has two or three engines, two sizes of tyre and paints of its own. The **Car** row has **Tyres** and **Paint**, L (the
+Each has two or three engines, two sizes of tyre and paints of its own. The **Car** row has **Tyres** and **Paint**, Z (the
 engine key) goes round the engines, and all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres`
 and `--paint`. The first of each is the car as it comes:
 
@@ -508,7 +508,7 @@ set behind. The setups you save live in a folder of the car's own inside the set
 
 ### Il Soffione
 
-Two engines, two sizes of tyre and four paints. The **Car** row has **Tyres** and **Paint**, L (the engine key) changes the engine, and
+Two engines, two sizes of tyre and four paints. The **Car** row has **Tyres** and **Paint**, Z (the engine key) changes the engine, and
 all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres` and `--paint`.
 
 | Engine | 0 to 100 km/h | Top speed |
@@ -535,7 +535,7 @@ in a `soffione` folder inside the setups folder.
 
 ### The newest cars
 
-As with the four above: L changes the engine, **Tyres** and **Paint** are in the **Car** row, and `--engine`, `--tyres` and `--paint` choose for
+As with the four above: Z changes the engine, **Tyres** and **Paint** are in the **Car** row, and `--engine`, `--tyres` and `--paint` choose for
 one run. The first of each is the car as it comes:
 
 | | Engines | Tyres | Paints |
@@ -565,7 +565,7 @@ in a straight line. She is fastest in fourth; fifth is for quiet roads. Her setu
 
 ### La Tozza
 
-Two engines, two sets of tyres and three paints. The **Car** row has **Tyres** and **Paint**, L (the engine key) changes the engine, and
+Two engines, two sets of tyres and three paints. The **Car** row has **Tyres** and **Paint**, Z (the engine key) changes the engine, and
 all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres` and `--paint`.
 
 | Engine | 0 to 100 km/h | Top speed |
@@ -587,7 +587,7 @@ you save live in a `tozza` folder inside the setups folder.
 
 ### La Grintosa
 
-Three engines, three sizes of tyre and four paints. The **Car** row has **Tyres** and **Paint**, L (the engine key) changes the engine, and
+Three engines, three sizes of tyre and four paints. The **Car** row has **Tyres** and **Paint**, Z (the engine key) changes the engine, and
 all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres` and `--paint`.
 
 | Engine | 0 to 100 km/h | Top speed |
@@ -614,7 +614,7 @@ folder inside the setups folder.
 
 ### The 4x4 lever
 
-Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
+Il Camoscio drives its front wheels. X (the car's own control, remappable,
 **car's own control** in the Keyboard tab; on a gamepad or a wheel, d-pad left; on the touch layer,
 the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
@@ -645,7 +645,7 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 ### The handbrake
 
-The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
+The handbrake (Space, B on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
 them (checked at 30, 60, 100 and 140 km/h; il Camoscio and la Gipippa to 130, la Piera to 80, the minibus,
 la Lepre, la Scatoletta and la Codamozza to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
@@ -1511,8 +1511,8 @@ at once with a message saying what it takes, rather than starting somewhere else
 
 **The world scene (beta).** The game starts in the parking lot. The other scene is the
 world: the real roads, in baked bricks. With bricks on this computer G and the touch menu
-go to it, and `--scene world` starts there; the globe (Cmd-G, or Ctrl-G on Windows and
-Linux: below) opens it at any place. Bricks on this computer are the folder or zip named
+go to it, and `--scene world` starts there; the globe (M, below)
+opens it at any place. Bricks on this computer are the folder or zip named
 with `--baked-url`, or a baked world in `assets/world` (its `v12/`).
 
 **The game contacts no other computer until you choose the online bricks**: with the switch
@@ -1578,7 +1578,7 @@ build reads (`v12`).
 
 ### The globe
 
-The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
+The globe for choosing where to drive: M or **Globe** in
 the touch menu opens it over the game, which waits under it, and the same key closes it.
 It opens above your car, marked with a blue dot, near enough to see the ground round it; on the
 parking lot that is the open sea, where the lot's platform stands
@@ -1640,8 +1640,7 @@ driving too.
 
 On a touch screen one finger drags the earth, two zoom about the middle between them, a tap chooses a place, and the
 buttons at the bottom right are **Drive there** and **Close**. (Dragging, zooming and choosing a place were tried on an iPad; the two buttons are not confirmed
-with a finger yet.) A browser keeps Cmd-G for itself: there the globe opens from the touch menu, or with a key of your
-own (the drawer's Keyboard tab), and says that it finds no bricks: the browser version does not
+with a finger yet.) In a browser the globe opens too, and says that it finds no bricks: the browser version does not
 read them yet.
 
 ## Guard rails
@@ -1851,21 +1850,21 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | throttle / brake | Up / Down arrow, or W / S |
 | steer left / right | Left / Right arrow, or A / D |
 | handbrake | Space |
-| shift up / down | K / M, or E / Q |
+| shift up / down | K / J, or E / Q |
 | neutral | N |
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
 | the course map ("The course map" below; in a browser the drawer's **Course map** entry, or a key of your choice) | Cmd-F (Ctrl-F on Windows and Linux) |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next place (from the parking lot: the world's start; not during a timed run) | G |
-| open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
+| open / close the globe (world scene, beta) | M |
 | camera / body view | C / B |
 | pause and replay | P |
-| lights: off / low / high | F |
+| lights: off / low / high | L |
 | turn signal left / right | , / . |
 | input aids on / off | T |
-| engine: 2.0 l / 1.6 l (la Scheggia), cup / free intake (la Peperina) | L |
-| car's own control: la Piera's roof, il Camoscio's and la Gipippa's lever | X / J |
+| engine: 2.0 l / 1.6 l (la Scheggia), cup / free intake (la Peperina) | Z |
+| car's own control: la Piera's roof, il Camoscio's and la Gipippa's lever | X |
 | next car | O |
 | engine sound on / off | V |
 | minimap near / wide / off | U |
@@ -1876,8 +1875,11 @@ Piera a little over). A press just before that is not lost: the lever is pushed 
 by then. Else you are left in neutral, locked wheels or not, and the top of the HUD says
 **REVERSE REFUSED: still rolling forward** (or that the wheels are still turning, when only they do). Stop, then press again.
 
-Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
+Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), 2 and F2 (Controller tab), 3 and F3
+(telemetry), Alt-Enter (Option-Enter on a Mac) and F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc
+(see below). A Mac keeps some of the F keys for itself (F2, F3 and F11 need fn held there), so each of those three has
+a key that works everywhere. 2 and 3 are those of the top row, not the number pad's, and on the course map they are the race
+editor's. While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -1888,11 +1890,12 @@ in front it keeps that meaning: a text field you are typing in (Esc leaves the f
 "Who's driving?" (keeps the last name), the notes screen,
 the Keyboard tab waiting for a key (cancels), the "Try this" card (closes it). A
 controller's B closes the globe, the records pane and the quit card the same way and never quits
-(in driving B shifts up). In the browser and on iOS nothing quits: Esc only closes.
+(in driving B is the handbrake). In the browser and on iOS nothing quits: Esc only closes.
 
 Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (R with the
-command key held; R alone stays the reset where you are, and does not also fire while Cmd
-or Ctrl is held). A Ctrl or Cmd key that you have bound on its own to an action (a Ctrl
+command key held; R alone stays the reset where you are). With Cmd or Ctrl held a key does not do what it does
+alone: Cmd-G does not go to the next place. The pedals, the steering and the handbrake go on working, and the
+keys that cannot be changed (H, 2, 3, Tab, Esc, Enter) still answer. A Ctrl or Cmd key that you have bound on its own to an action (a Ctrl
 handbrake, say) is that action's key and not the modifier: holding it, R is still R;
 use the other Ctrl or Cmd key for Ctrl-R. In the browser it is Cmd-R on a Mac and Ctrl-R elsewhere, and
 Backspace as well: the game keeps the browser from reloading the page on Cmd-R or Ctrl-R
@@ -1909,7 +1912,7 @@ or hold Cmd (Ctrl on Windows and Linux) and press the key for a Cmd- (Ctrl-) key
 pressed and let go alone is bound as a key of its own (Esc cancels); x removes the row's last
 key. A key that another action has is named and moves only after a click on **take it**.
 Throttle, brake and steering always keep at least one key, in one column or the other; the
-other actions may have none. H, F1, Tab, Esc and the F keys cannot be given to an action; the
+other actions may have none. H, 2, 3, Tab, Esc and the F keys cannot be given to an action; the
 screenshot, which works on the globe too, cannot have the globe's keys either (Home, Page Up,
 Page Down, Enter, Space and the arrows). An action other than Pause whose key is also a replay key
 does nothing while replaying; Pause always works, and its key then does not work the replay.
@@ -1930,10 +1933,10 @@ There is none until you change something. You can edit it by hand while the game
 
 Each layout has its actions, each with a list of one key, or an empty one for none. Write the empty
 list for an action that is to have no key: one whose line is missing in both layouts is taken for
-newer than the file and gets the game's key. A key goes
+newer than the file and gets the game's key. An action that has a key in the other layout needs no line in this one. A key goes
 by its place on the keyboard, under names such as `"KeyW"`, `"ArrowUp"`, `"Space"`,
 `"ShiftRight"` and `"Digit1"`; `"Mod+"` before a name is the key with Cmd on Apple systems and
-with Ctrl elsewhere, so the file means the same everywhere. `fixed` and `reserved` list the
+with Ctrl elsewhere, `"Alt+"` the key with Alt (Option on a Mac), so the file means the same everywhere. `fixed` and `reserved` list the
 game's own keys and are the game's whatever the file says. `variants` has what differs in the
 browser, under `web`: an entry there stands in place of the layout's.
 
@@ -1947,6 +1950,16 @@ kept beside it, and the game says under which name. A file saved by an earlier
 version is brought up to date, and the terminal says what was done: a new action gets its key
 if you have not given that key to something else, a key the game has since taken for
 itself is left out, that one alone, and so is an action the game no longer has.
+
+**When the game gives an action another key**, the action follows in your file too, if its key is still the game's
+old one and the new one is free. What you set yourself stays, and an action whose new key you have on something
+else keeps the old one. The game tells you on the screen, once ("Some keys have new places: M globe, L lights, J gear
+down, Z engine. H shows them all."), and keeps your file as it was beside it, as
+`keyboard.json.before-new-keys-` and the date.
+
+**When an update takes a key you had set**, the game tells you on the screen, once, after the help card is
+closed: which key, what it does now, and which key your action has ("2 is now the game's key for
+"controller tab". "camera" has C."). An action left without a key says so: give it one in the Keyboard tab.
 
 Keys saved by an earlier version, in `controls.json`, are moved to this file the first time
 this version starts. `controls.json` as it was is kept as `controls-v1.json` (`controls-v1-2.json`
@@ -2071,7 +2084,7 @@ Keyboard keys keep working while a gamepad is connected.
 
 #### The gamepad's page
 
-The drawer's Controller tab (F2) shows it while a gamepad is chosen under **Devices**, and also while nothing is
+The drawer's Controller tab (2 or F2) shows it while a gamepad is chosen under **Devices**, and also while nothing is
 connected. With a wheel alone, or with both, click **gamepad** or the device there to change between the page and the wheel's settings. The switch **driving aids** is **T**. Below it are four plots with a slider for each value. The yellow
 dot on a plot is where your thumb, your finger or the car's speed is now, so you can watch what a value does while
 you drive. Under each curve stands what half and three quarters of the travel give. A change acts at once, for every car. A value you have changed has a yellow name; **reset to defaults**
@@ -2115,6 +2128,13 @@ so holding it does not keep shifting. Clicking the stick selects neutral at once
 gear or in the middle of a change; from neutral the next shift up is first, the next shift
 down reverse. Like the other shifts, none of this acts while paused.
 
+**The buttons.** A shifts up, X down; B is the handbrake, Y the camera. RB takes the next car and LB the one before it, while
+the car stands or nearly so (under about 0.7 km/h, as for the start of a run): a change of car stops the car, so while
+it moves they change nothing and the game says to stop first. The O key changes the car at any speed. The d-pad, the sticks' clicks and Start are on
+the help card, and the Controller tab lists every one.
+
+A button that closes a card does nothing for the car until you let it go.
+
 **On the iPad** a controller paired in the system's Bluetooth settings is read through
 Apple's GameController framework (any controller with two sticks and two triggers). The
 stick, the triggers and the buttons drive as on the computer, with the same feel;
@@ -2124,7 +2144,7 @@ closes the menu. While the help shows, A or B closes it.
 
 ### Steering wheel and pedals
 
-Press F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
+Press 2 or F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
 **Bindings** the tab lists what each of its sticks, triggers and buttons does, marked
 "built in", with ON beside the one you press. Those cannot be changed yet, and there is no
 **bind** button for a gamepad. The game tells a wheel from a gamepad by the device's name
@@ -2143,7 +2163,7 @@ axis the one that moves most is taken with its rest and full positions (release,
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.
 Each binding has an invert toggle and a deadzone. A G29 on a Mac starts with its rim, pedals and paddles bound, the
-handbrake on square, the camera on triangle and reset on share; the other buttons are yours to bind. On Linux, a device whose name contains
+handbrake on square, the camera on triangle and reset on share; the other buttons are yours to bind, **Next car** and **Previous car** among them (these two work while the car stands, as a gamepad's). On Linux, a device whose name contains
 "G29" or "Driving Force" starts with a built-in guess, handbrake, reset and camera with it. Either can be rebound. On Windows
 nothing is bound at first: how a wheel's controls are named there is not known yet. A control you bind on another device,
 pedals of another maker say, takes the place of the built-in one while it is plugged in. A wheel that is bound, also from the start, steers instead of a
@@ -2264,7 +2284,7 @@ of the motor; soft limit from 8 Nm, limit 50 %".
 **Clipping.** When the car asks for more than 60 % of the force limit while driving, the
 soft limit compresses the force and some detail is lost. The **clipping** meter under the strength
 shows the share of the last 5 s spent there (its hover text also says what the car asks
-for now); it turns yellow above 5 %. With force feedback on, the telemetry panel (F3)
+for now); it turns yellow above 5 %. With force feedback on, the telemetry panel (3 or F3)
 shows the same share in its header as **FFB clip NN %**. A little clipping in hard
 corners is normal; if it stays high, lower the strength or raise the force limit.
 
@@ -2373,7 +2393,7 @@ It opens on the current car. Its rows:
   touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (il Camoscio and la Gipippa), **Traction aid**, **Engine** (the cars with more than
-  one, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
+  one, as Z), **Sound** on / off (as V): each changes at once and the menu stays open.
 - **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
 
@@ -2459,7 +2479,7 @@ Of a wheel the d-pad works here, as a gamepad's.
 | faster / slower | mouse wheel; Shift held is five times | how far the stick is pushed |
 | previous / next line of the course | [ / ] | d-pad left / right |
 | the start / the finish | Home / End | d-pad up / down |
-| go to a kilometre or a name (Cmd-G or Ctrl-G too: the globe's keys open this box while the map is open) | G | |
+| go to a kilometre or a name | G | |
 | a note | left click | A, under the cross-hair |
 | make or change a race ([Races of your own](#races-of-your-own)) | N | |
 | leave | Cmd-F (Ctrl-F) or Esc | B |
@@ -2624,7 +2644,7 @@ on the iPad the sky stays the painted midday and the row is not there.
 
 Every car has its lamps: low and high beam, tail and stop lamps, turn signals.
 
-- **Low and high beam.** F goes round off, low, high; on the dash LIGHTS turns them on and
+- **Low and high beam.** L goes round off, low, high; on the dash LIGHTS turns them on and
   off and the switch under it picks the beam. The low beam has the European shape: a flat
   cut-off that rises to the right, over the verge, and leaves the oncoming side dark. It
   meets a level road some 60 m ahead. The high beam reaches several hundred metres.
@@ -2819,7 +2839,7 @@ ask whether 7m may accept connections: allow it for the phone to reach the page.
 
 ## Telemetry and replay
 
-F3 opens the telemetry panel at the bottom of the window (drag its top edge to resize).
+3 or F3 opens the telemetry panel at the bottom of the window (drag its top edge to resize).
 It plots the last 10, 30 or 60 s: speed; throttle, brake and steering; body slip angle and
 yaw rate; front and rear slip angles; rear slip ratios; lateral and longitudinal g; the
 four wheel loads; rpm and gear. Rear slides are shaded orange.
@@ -2886,7 +2906,7 @@ older recording does not say which part it was driven in.
   moment to unwind the steering and ease the throttle, not to lift abruptly.
 - With force feedback on, the wheel rumbles when the rear lets go, and the steering torque
   tells you what the front tyres are doing.
-- Be gentle with the throttle in first gear. The 1.6 l engine (L) is more forgiving.
+- Be gentle with the throttle in first gear. The 1.6 l engine (Z) is more forgiving.
 - The input aids (T, on by default) help on keyboard and gamepad. A wheel never has aids.
 
 ## Graphics quality and frame rate
@@ -2922,10 +2942,10 @@ preset, also when `auto` quality steps down. On a large screen it is the setting
 most: a screen of 6016x3384 has three and a half times the pixels of 3200x1800. It is saved;
 `--resolution 1440` sets it for one run.
 
-**Full screen**: F11, or the drawer's "Window" row, or the window's own button. (A Mac usually
-keeps F11 for showing its desktop: there use the row or the button.) The game
+**Full screen**: Alt-Enter (Option-Enter on a Mac, either of the two keys), F11, the drawer's "Window" row, or the
+window's own button. (A Mac usually keeps F11 for showing its desktop.) The game
 opens as you left it, the first time in a window; `--full-screen on` or `off` is for one run,
-and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
+and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen: Alt-Enter does nothing there. Not
 while notes are being taken (their pins are places on the picture), nor by key over the course map.
 
 **The screen stays on** while the game is in front and you drive, with a wheel or a gamepad

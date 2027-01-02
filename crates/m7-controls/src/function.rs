@@ -7,7 +7,7 @@
 use crate::wheel_functions::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 104;
+pub const NFUNCTION: usize = 105;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -45,6 +45,8 @@ pub enum Function {
     RestartRun,
     /// The next car.
     Car,
+    /// The one before it.
+    PreviousCar,
     /// A car from the list.
     ChooseCar,
     Camera,
@@ -365,6 +367,10 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         row(F::Car, "car", Press, Player, DRIVING,
             "next car",
             "next car"),
+        // (A gamepad's and a wheel's: no key is offered for it, and no keyboard file names it.)
+        row(F::PreviousCar, "previous_car", Press, Player, DRIVING,
+            "previous car",
+            "previous car"),
         row(F::ChooseCar, "choose_car", Choice, Player, CARD,
             "choose a car", "drive the chosen car"),
         row(F::Camera, "camera", Press, Player, ALWAYS,
@@ -613,6 +619,8 @@ impl From<Func> for Function {
             Func::RestartRun => Function::RestartRun,
             Func::StartRun => Function::StartRun,
             Func::CarControl => Function::CarControl,
+            Func::Car => Function::Car,
+            Func::PreviousCar => Function::PreviousCar,
             Func::GlobePanWest => Function::GlobePanWest,
             Func::GlobePanEast => Function::GlobePanEast,
             Func::GlobePanNorth => Function::GlobePanNorth,
@@ -745,8 +753,8 @@ mod tests {
     }
 
     #[test]
-    fn a_hundred_and_four_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 104);
+    fn a_hundred_and_five_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 105);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -802,7 +810,7 @@ mod tests {
         let replay = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("replay_");
         let globe = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("globe_");
         let map = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("map_");
-        assert_eq!(count(|d| d.scope == Scope::Player), 32);
+        assert_eq!(count(|d| d.scope == Scope::Player), 33);
         assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 9);

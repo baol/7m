@@ -16,6 +16,7 @@ pub mod driver;
 pub mod figures;
 pub mod function;
 pub mod keymap;
+pub mod moved_keys;
 pub mod own_keys;
 pub mod players;
 pub mod saved_keys;

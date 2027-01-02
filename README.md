@@ -18,7 +18,7 @@ stop lamps and turn signals.
 
 ![The SS113 coast road at Finale](docs/img/road.png)
 
-![Mid-drift on opposite lock, with the telemetry panel open (F3)](docs/img/drift.png)
+![Mid-drift on opposite lock, with the telemetry panel open (3 or F3)](docs/img/drift.png)
 
 ![The SS113 past Castel di Tusa](docs/img/tusa.png)
 
@@ -99,7 +99,7 @@ log opens next to the game window.
 
 ## Playing
 
-Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) to shift
+Drive with the arrow keys or W A S D, Space for the handbrake, K / J (or E / Q) to shift
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
@@ -110,7 +110,7 @@ Seventeen cars, switched with O (or start with `7m --car camoscio`,
 `7m --car briciola`, `7m --car cassapanca` or `7m --car grintosa`):
 
 - **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
-  to choose from (L).
+  to choose from (Z).
 - **Il Camoscio** (4x4), the hatchback 4x4: 48 CV, front drive with a lever that brings in the rear axle (X),
   on mud-and-snow tyres. Slow, tall and soft, and it climbs where the others spin.
 - **La Piera** (utilitaria), the city car: an 18 CV air-cooled twin behind the rear axle and four gears without
@@ -119,7 +119,7 @@ Seventeen cars, switched with O (or start with `7m --car camoscio`,
   sunroof opens and closes (X), and it comes in six paints.
 - **La Peperina** (coppa), the cup hatchback: a stripped and caged front-drive supermini for one-make club
   racing, on slicks or road tyres, with a 130 bhp cup engine or a 168 bhp free-intake one
-  (L). Lift off mid-corner and the tail comes round; push hard and the inside rear wheel
+  (Z). Lift off mid-corner and the tail comes round; push hard and the inside rear wheel
   goes light.
 - **La Paciosa** (berlina), the saloon: a mid-1970s four-door family saloon, a 2.3 litre V6 in front, four
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
@@ -134,7 +134,7 @@ Seventeen cars, switched with O (or start with `7m --car camoscio`,
   front axle and a low range (X), two live axles on leaf springs. It crawls up what the others slide down; on a fast
   bend it leans a lot, and braking in one swings the tail out. Sixteen paints.
 - **La Lepre** (berlina sport), the sports saloon: a small boxy two-door of 1972, front drive, 67 PS from a 1.3 and four
-  gears. Three engines (L), two sizes of tyre, six paints.
+  gears. Three engines (Z), two sizes of tyre, six paints.
 - **La Scatoletta** (utilitaria), the box-shaped small hatchback of 1980: 45 PS, 740 kg with its driver, leaf springs behind and nothing to
   stop it leaning. Two engines, two sizes of tyre, eight paints.
 - **La Zeppa** (berlina sport), the wedge saloon of 1987: a 3.0 litre V6 in front, the gearbox and a limited-slip differential at the rear
