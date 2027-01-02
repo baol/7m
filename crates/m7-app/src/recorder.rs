@@ -98,7 +98,7 @@ pub fn csv_row(sim: &Sim, raw: &RawInput) -> String {
         row,
         "{:.3},{:.3},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{},{:.0},{:.2},{:.3},{:.3},{:.4},{:.3},{:.3},{:.3},{:.1},{:.0},{:.1},{:.4}",
         time, raw.steer, raw.throttle, raw.brake, raw.handbrake,
-        if raw.direct_steer || raw.direct_pedals { 2 } else { raw.analog_pedals as u8 }, c.steer, c.throttle, c.brake, c.handbrake, t.gear, t.rpm,
+        crate::redrive::input_kind(raw), c.steer, c.throttle, c.brake, c.handbrake, t.gear, t.rpm,
         t.speed * 3.6, v.x, v.z, t.yaw_rate, t.long_g, t.lat_g, t.throttle_actual,
         t.engine_torque, t.clutch_slip, t.clutch_torque, t.rack
     );
@@ -223,6 +223,25 @@ mod tests {
             }
         }
         assert!((595..=605).contains(&rows), "{rows} rows");
+    }
+
+    /// The column `analog` says what steered: a finger is 3, by which a replay drives it again.
+    #[test]
+    fn a_fingers_row_says_so() {
+        let header = csv_header();
+        let at = header.split(',').position(|c| c == "analog").unwrap();
+        for finger in [true, false] {
+            let raw = RawInput {
+                steer: 0.5,
+                analog_steer: true,
+                analog_pedals: true,
+                finger,
+                ..Default::default()
+            };
+            let row = csv_row(&Sim::new(), &raw);
+            let says = row.split(',').nth(at);
+            assert_eq!(says, Some(if finger { "3" } else { "1" }), "{row}");
+        }
     }
 
     #[test]

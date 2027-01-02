@@ -4,11 +4,11 @@
 //! centred stick is a straight wheel, and countersteering is the player's. The brake's end is the
 //! whole pedal, or with the aids on just under a second locked wheel. The figures on the gamepad's
 //! page are data (`ControllerSettings`), the `settings` of the controller's device file
-//! (`assets/controls/controller.json`). (The touch layer has no file: its finger and its pedals go
-//! through the same laws on the same figures.)
+//! (`assets/controls/controller.json`). (The touch layer's finger and its pedals go through
+//! the same laws on the same figures; what the finger has of its own is in `touch`.)
 
 use super::rate::{hand_rate_for, towards, RiseFall};
-use super::{Aids, RawInput};
+use super::Aids;
 use crate::{figures, CarSide, Grip};
 use m7_files::data_file::FileError;
 use std::sync::OnceLock;
@@ -93,10 +93,24 @@ fn full_lock(car: &CarSide) -> f64 {
 
 /// The road-wheel angle [deg] of the car's best cornering at its speed: the angle of the bend
 /// itself and what the front tyres slip more than the rear ones. At most full lock.
-fn reach(car: &CarSide) -> f64 {
+pub(super) fn reach(car: &CarSide) -> f64 {
     let v2 = (car.speed * car.speed).max(0.01);
     let bend = (car.wheelbase_m * car.grip.best_g * 9.81 / v2).to_degrees();
     (bend + car.grip.slip_deg.max(LEAST_SLIP)).min(full_lock(car))
+}
+
+/// The road-wheel angle [deg] of the whole stick with the aids off, at the car's speed.
+pub(super) fn without_aids(car: &CarSide, k: &StickLaw) -> f64 {
+    full_lock(car) * k.share_at(100.0 * car.speed / car.top_speed) / 100.0
+}
+
+/// `end` [deg] for travel on the side of `x`: against a slide further by the angle the tail is out.
+/// At most full lock.
+pub(super) fn opened(x: f64, end: f64, car: &CarSide) -> f64 {
+    // (Backwards the slip angle has the other sign for the same side of the path.)
+    let tail = car.rear_alpha.to_degrees() * car.speed.signum();
+    let open = if x * tail < 0.0 { tail.abs() } else { 0.0 };
+    (end + open).min(full_lock(car))
 }
 
 /// The road-wheel angle [deg] the stick asks for at travel `x`, -1..1. Against a slide its end is
@@ -105,26 +119,16 @@ pub fn stick_angle(x: f64, aids: Aids, car: &CarSide, k: &StickLaw) -> f64 {
     let end = if aids.traction {
         reach(car)
     } else {
-        full_lock(car) * k.share_at(100.0 * car.speed / car.top_speed) / 100.0
+        without_aids(car, k)
     };
-    // (Backwards the slip angle has the other sign for the same side of the path.)
-    let tail = car.rear_alpha.to_degrees() * car.speed.signum();
-    let open = if x * tail < 0.0 { tail.abs() } else { 0.0 };
-    let end = (end + open).min(full_lock(car));
+    let end = opened(x, end, car);
     (end * x.abs().min(1.0).powf(k.power(aids))).copysign(x)
 }
 
-/// The steering after one tick on the stick, from `steer`: the hands turn towards the asked angle
-/// as fast as they can.
-pub fn stick_steer(
-    steer: f64,
-    raw: &RawInput,
-    aids: Aids,
-    car: &CarSide,
-    c: &ControllerSettings,
-    dt: f64,
-) -> f64 {
-    let to = stick_angle(raw.steer, aids, car, &c.stick) / full_lock(car);
+/// The steering after one tick on the stick or under a finger, from `steer`: the hands turn towards
+/// `angle`, the road wheels' it asks for [deg], as fast as they can.
+pub fn hands_turn(steer: f64, angle: f64, car: &CarSide, dt: f64) -> f64 {
+    let to = angle / full_lock(car);
     let rate = hand_rate_for(180.0 / HALF_TURN_S, car.wheel_turn_deg);
     towards(steer, to, rate, rate, dt)
 }
@@ -213,6 +217,7 @@ mod tests {
     use super::*;
     use crate::device_file;
     use crate::settings::{Settings, CONTROLLER_FIXTURE};
+    use crate::shaping::RawInput;
     use serde_json::{json, Value};
 
     const ON: Aids = Aids { traction: true };

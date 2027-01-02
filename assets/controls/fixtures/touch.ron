@@ -1,0 +1,7 @@
+// A frozen copy of `assets/controls/touch.ron`, for the self-test and the tests' drives
+// (`Settings::fixture`). Its figure never changes.
+(
+    steering: (
+        limit_at: 75,
+    ),
+)

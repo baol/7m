@@ -342,7 +342,8 @@ pub fn page(ui: &mut egui::Ui, w: &WheelState, sim: &mut Sim) -> Done {
     );
     ui.label(
         small(
-            "Saved in controls/controller.json. A finger on the touch screen drives on these values too, but for the starts and the throttle's curve; the \
+            "Saved in controls/controller.json. A finger on the touch screen drives on these values too, but for the starts and the throttle's curve; \
+             with the aids on the last quarter of its steering goes past the best cornering. The \
          keyboard and the wheel have their own.",
         )
         .color(DIM),

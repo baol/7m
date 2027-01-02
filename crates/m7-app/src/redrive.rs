@@ -127,6 +127,16 @@ fn replayed(text: &str, mut sim: Sim, aids: bool) -> Result<Replayed, String> {
     })
 }
 
+/// What the column `analog` says of a row's raw inputs, and `replay_row` reads: 0 keys, 1 a gamepad,
+/// 2 a wheel, 3 a finger on the screen that steers.
+pub fn input_kind(raw: &RawInput) -> u8 {
+    match raw {
+        r if r.direct_steer || r.direct_pedals => 2,
+        r if r.finger => 3,
+        r => r.analog_pedals as u8,
+    }
+}
+
 /// One recorded row's time, raw inputs and gear (the first 11 columns; later columns,
 /// text included, are ignored).
 fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
@@ -138,15 +148,17 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
     if c.len() < 11 {
         return None;
     }
+    let (finger, direct) = (c[5] > 2.5, (1.5..2.5).contains(&c[5]));
     let raw = RawInput {
         steer: c[1],
         analog_steer: c[5] > 0.5,
+        finger,
         throttle: c[2],
         brake: c[3],
         handbrake: c[4],
         analog_pedals: c[5] > 0.5,
-        direct_steer: c[5] > 1.5,
-        direct_pedals: c[5] > 1.5,
+        direct_steer: direct,
+        direct_pedals: direct,
         ..Default::default()
     };
     Some((c[0], raw, c[10] as i32))
@@ -177,6 +189,25 @@ mod tests {
             assert!(raw.analog_pedals && !raw.direct_pedals);
         }
         assert!(replay_row("t,raw_steer").is_none());
+        // A finger's row comes back as a finger's, a wheel's as a wheel's.
+        let finger = RawInput {
+            steer: 0.9,
+            analog_steer: true,
+            finger: true,
+            ..Default::default()
+        };
+        let wheel = RawInput {
+            direct_steer: true,
+            direct_pedals: true,
+            ..Default::default()
+        };
+        for (raw, kind) in [(finger, 3), (wheel, 2), (RawInput::default(), 0)] {
+            assert_eq!(input_kind(&raw), kind);
+            let row = format!("1.5,0.9,0,0,0,{kind},0,0,0,0,3,4000,60");
+            let back = replay_row(&row).unwrap().1;
+            assert_eq!((back.finger, back.direct_steer), (kind == 3, kind == 2));
+            assert_eq!(back.analog_steer, kind > 0);
+        }
     }
 
     /// The last seconds of a drive that began long before, driven again from their first row:
