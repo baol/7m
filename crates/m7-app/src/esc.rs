@@ -174,7 +174,7 @@ impl Plugin for EscPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<QuitCard>()
             .init_resource::<Typing>()
-            // (After the input: a B that closes the pane is not also a shift, the controls
+            // (After the input: a B that closes the pane is not also the handbrake, the controls
             // seeing the pane still open in that frame, `input::gather_input`.)
             .add_systems(Update, esc_rule.after(crate::Stage::Input))
             .add_systems(

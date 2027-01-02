@@ -882,10 +882,10 @@ mod tests {
             }
         };
         assert!(own(&|_| ()).1.is_ok());
-        let (_, moved) = own(&|v| v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]));
+        let (_, moved) = own(&|v| v["layouts"]["arrows"]["camera"] = json!(["Digit5"]));
         let moved = moved.unwrap();
         let camera = moved.layout("arrows").unwrap().key(Function::Camera);
-        assert_eq!(camera, Some(K::KeyZ.into()));
+        assert_eq!(camera, Some(K::Digit5.into()));
         refused(
             &|v| {
                 v["fixed"] = json!({});
@@ -978,8 +978,8 @@ mod tests {
     }
 
     /// Alt-Enter is full screen alone: neither a card's Enter nor the globe's, nor what a layout
-    /// has on Enter (the browser's restart). Enter is theirs, with Cmd or Ctrl too, and with Alt
-    /// let go first nothing stays held.
+    /// has on Enter (the browser's restart). Enter is theirs, with Cmd or Ctrl the fixed ones' alone,
+    /// and with Alt let go first nothing stays held.
     #[test]
     fn alt_enter_is_full_screen_alone() {
         use crate::keymap::KeyMap;
@@ -1003,9 +1003,9 @@ mod tests {
         for alt in Modifier::Alt.keys() {
             assert_eq!(given(&[alt]), ([true, false, false], false), "{alt:?}");
         }
-        for held in [&[][..], &[crate::keymap::cmd_keys()[0]]] {
-            assert_eq!(given(held), ([false, true, true], true), "{held:?}");
-        }
+        assert_eq!(given(&[]), ([false, true, true], true));
+        let cmd = crate::keymap::cmd_keys()[0];
+        assert_eq!(given(&[cmd]), ([false, true, true], false));
     }
 
     /// The game's fixed keys and the frozen file's, by function, and its reserved ones, with the
@@ -1084,7 +1084,7 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(6), &["F4-F10", "F13-F35"][..]),
+                (&json!(7), &["F4-F10", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {
@@ -1101,6 +1101,30 @@ mod tests {
         }
     }
 
+    /// Two can share a keyboard: each layout has the throttle, the brake, both ways of the steering
+    /// and both gears, and no key is in the two.
+    #[test]
+    fn each_layout_drives_a_car_by_itself() {
+        use Function as F;
+        const DRIVES: [F; 6] = [
+            F::Throttle,
+            F::Brake,
+            F::SteerLeft,
+            F::SteerRight,
+            F::ShiftUp,
+            F::ShiftDown,
+        ];
+        for variant in [None, Some("web")] {
+            let b = read(KEYBOARD.text, variant).unwrap();
+            let [arrows, letters] = LAYOUTS.map(|n| b.layout(n).unwrap());
+            for l in [arrows, letters] {
+                assert!(DRIVES.iter().all(|f| l.key(*f).is_some()), "{}", l.name);
+            }
+            let in_arrows = |k: Bind| F::ALL.iter().any(|f| arrows.key(*f) == Some(k));
+            assert!(!F::ALL.iter().filter_map(|f| letters.key(*f)).any(in_arrows));
+        }
+    }
+
     /// The game's keyboard and the frozen one: every function the keyboard offers, its key in
     /// `arrows` and in `letters`, on a system of its own and in a browser.
     #[test]
@@ -1114,11 +1138,11 @@ mod tests {
             (F::SteerRight, one(K::ArrowRight), one(K::KeyD)),
             (F::Handbrake, one(K::Space), None),
             (F::ShiftUp, one(K::KeyK), one(K::KeyE)),
-            (F::ShiftDown, one(K::KeyM), one(K::KeyQ)),
+            (F::ShiftDown, one(K::KeyJ), one(K::KeyQ)),
             (F::Neutral, one(K::KeyN), None),
-            (F::Engine, one(K::KeyL), None),
-            (F::CarControl, one(K::KeyX), one(K::KeyJ)),
-            (F::Lights, one(K::KeyF), None),
+            (F::Engine, one(K::KeyZ), None),
+            (F::CarControl, one(K::KeyX), None),
+            (F::Lights, one(K::KeyL), None),
             (F::SignalLeft, one(K::Comma), None),
             (F::SignalRight, one(K::Period), None),
             (F::InputAids, one(K::KeyT), None),
@@ -1128,7 +1152,7 @@ mod tests {
             (F::BackToStart, Some(Bind::cmd(K::KeyR)), None),
             (F::RestartRun, Some(Bind::cmd(K::KeyY)), None),
             (F::NextScene, one(K::KeyG), None),
-            (F::Globe, Some(Bind::cmd(K::KeyG)), None),
+            (F::Globe, one(K::KeyM), None),
             (F::Camera, one(K::KeyC), None),
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
@@ -1150,8 +1174,8 @@ mod tests {
                         (Some(_), F::RestartRun) => one(K::Enter),
                         _ => second,
                     };
-                    // (A browser keeps Cmd-G and Cmd-F: there the drawer opens the course map, the touch menu the globe.)
-                    let first = first.filter(|_| variant.is_none() || !matches!(f, F::Globe | F::CourseMap));
+                    // (A browser keeps Cmd-F: there the drawer opens the course map.)
+                    let first = first.filter(|_| variant.is_none() || f != F::CourseMap);
                     assert_eq!((arrows.key(f), letters.key(f)), (first, second), "{f:?}");
                 }
             }

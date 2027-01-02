@@ -9,11 +9,12 @@
 
 use super::bindings::{Bindings, Layout, RETIRED};
 use super::function::{Function, KEYBOARD_GROUPS};
-use crate::keymap::{bind_name, bind_text, parse_bind, text_label, Bind, KeyMap};
+use super::moved_keys::{self, Moved};
+use crate::keymap::{bind_name, bind_text, fixed_first, parse_bind, text_label, Bind, KeyMap};
 use serde_json::{json, Value};
 
 /// The first `revision` whose player's files have the player's own layouts.
-const OWN_SINCE: f64 = 2.0;
+pub(super) const OWN_SINCE: f64 = 2.0;
 
 /// Whether the layouts of `v`, a player's file, are the player's own.
 pub fn are_own(v: &Value) -> bool {
@@ -34,11 +35,45 @@ pub struct GameFile {
 pub struct Changes {
     /// The fields taken from the game's file.
     pub added: Vec<String>,
-    /// A sentence for each key that is the game's own now, and for each function there no
-    /// longer is.
+    /// A sentence for each key that is the game's own now or has another place, and for each
+    /// function there no longer is.
     pub left_out: Vec<String>,
-    /// The keys of the player's layouts among those.
+    /// What the player is told of those in the game.
+    pub news: News,
+}
+
+/// What an update did to the keys a player has.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct News {
+    /// The keys untouched that followed the game's: the new one, and its function in a word.
+    pub moved: Vec<(Bind, &'static str)>,
+    /// The player's own that were taken.
     pub taken: Vec<Taken>,
+}
+
+impl News {
+    pub fn is_empty(&self) -> bool {
+        self.moved.is_empty() && self.taken.is_empty()
+    }
+
+    /// What the player is told, each a message of its own; `game` and `keys` as in
+    /// `Taken::message`.
+    pub fn messages(&self, game: &Bindings, keys: &KeyMap) -> Vec<String> {
+        let places: Vec<String> = self
+            .moved
+            .iter()
+            .map(|(k, says)| format!("{} {says}", bind_text(*k)))
+            .collect();
+        let moved = (!places.is_empty()).then(|| {
+            let help = fixed_first(Function::Help);
+            format!(
+                "Some keys have new places: {}. {help} shows them all.",
+                places.join(", ")
+            )
+        });
+        let taken = self.taken.iter().map(|t| t.message(game, keys));
+        moved.into_iter().chain(taken).collect()
+    }
 }
 
 /// A key the player had given to a function that is the game's own now.
@@ -80,8 +115,11 @@ impl GameFile {
     /// Brings `v`, a player's file, to this game's day, if its layouts are the player's own:
     ///
     /// - a function the game no longer has (`RETIRED`) is left out, its key free;
+    /// - made from an earlier revision, a key that is still the game's of that day gets the place
+    ///   the game gives it now, if that is free (`moved_keys`);
     /// - made from an earlier revision, a key that is the game's own now (fixed or reserved) is
-    ///   left out, and its function gets the game's key if that one is free;
+    ///   left out, and its function gets the game's key if it has no other (a driving control: none
+    ///   in that layout) and that one is free;
     /// - a function no layout names is one the file is older than: it gets the game's key if
     ///   that one is free, else none;
     /// - `fixed`, `reserved` and `variants` that are missing are the game's.
@@ -96,29 +134,36 @@ impl GameFile {
             return changes;
         }
         changes.left_out = retire(v);
-        if v["revision"].as_f64() < self.file["revision"].as_f64() {
-            for lost in self.leave_out(v) {
-                let (f, mut given) = (lost.function, Vec::new());
-                if let Some(name) = &lost.layout {
-                    changes.taken.push(Taken {
-                        key: lost.key,
-                        from: f,
-                    });
+        // The order matters: first the keys that are the game's own now are out, so that what follows
+        // the game's counts only the keys a function keeps, and then a function left without one
+        // gets the game's, where that is free after the others have moved.
+        let older = v["revision"].as_f64() < self.file["revision"].as_f64();
+        let lost = if older { self.leave_out(v) } else { Vec::new() };
+        self.follow(v, &mut changes);
+        for lost in lost {
+            let (f, mut given) = (lost.function, Vec::new());
+            if let Some(name) = &lost.layout {
+                changes.news.taken.push(Taken {
+                    key: lost.key,
+                    from: f,
+                });
+                // (A layout is to drive a car by itself: a driving control gets its key there.)
+                if f.driving() {
                     given = self.give(v, f, |l| l == name);
-                    if !bound(&v["layouts"]).iter().any(|b| b.1 == f) {
-                        given = self.give(v, f, |_| true);
-                    }
                 }
-                let now = match given.first() {
-                    Some((_, k)) => format!("; \"{}\" has {}", f.def().key, named(*k)),
-                    None => String::new(),
-                };
-                changes.left_out.push(format!(
-                    "{}: {} is a key of the game's own now and is left out{now}",
-                    lost.at,
-                    named(lost.key)
-                ));
+                if !bound(&v["layouts"]).iter().any(|b| b.1 == f) {
+                    given = self.give(v, f, |_| true);
+                }
             }
+            let now = match given.first() {
+                Some((_, k)) => format!("; \"{}\" has {}", f.def().key, named(*k)),
+                None => String::new(),
+            };
+            changes.left_out.push(format!(
+                "{}: {} is a key of the game's own now and is left out{now}",
+                lost.at,
+                named(lost.key)
+            ));
         }
         for &f in KEYBOARD_GROUPS.iter().flat_map(|g| g.1.iter()) {
             let key = f.def().key;
@@ -181,6 +226,63 @@ impl GameFile {
             }
         }
         thin_out(v);
+    }
+
+    /// Gives the keys of `v` that are still the game's of its day the places the game has for
+    /// them now.
+    fn follow(&self, v: &mut Value, changes: &mut Changes) {
+        let since = moved_keys::since(v["revision"].as_f64().unwrap_or(0.0));
+        // (A file written in a build with a variant has the variant's keys in its layouts.)
+        let here = |m: &&Moved| m.variant.is_none() || m.variant.as_deref() == self.variant;
+        let asked = since.iter().copied().filter(here);
+        let asked = asked
+            .filter(|m| is_as_it_was(&v["layouts"][&m.layout], m))
+            .collect();
+        let mut all = bound(&v["layouts"]);
+        for (_, of) in v["variants"].as_object().into_iter().flatten() {
+            all.extend(bound(&of["layouts"]));
+        }
+        let all: Vec<_> = all.into_iter().map(|(_, f, k)| (f, k)).collect();
+        for (m, to) in moved_keys::free(asked, &all, &self.bindings) {
+            let name = m.function.def().key;
+            let Some(layout) = v["layouts"][&m.layout].as_object_mut() else {
+                continue;
+            };
+            let now = match to {
+                Some(k) => {
+                    layout.insert(name.into(), json!([named(k)]));
+                    changes.news.moved.push((k, &m.says));
+                    named(k)
+                }
+                None => {
+                    layout.remove(name);
+                    "no key".into()
+                }
+            };
+            let was = m.was.map_or("none".into(), named);
+            let at = format!("layouts.{}.{name}", m.layout);
+            changes
+                .left_out
+                .push(format!("{at}: {now}, as in the game, in place of {was}"));
+        }
+        // (A variant's entry the game no longer has, where the layout has the game's key.)
+        for m in since {
+            let Some(variant) = &m.variant else {
+                continue;
+            };
+            let name = m.function.def().key;
+            if v["layouts"][&m.layout][name] != self.file["layouts"][&m.layout][name] {
+                continue;
+            }
+            let at = format!("/variants/{variant}/layouts/{}", m.layout);
+            if let Some(entries) = v.pointer_mut(&at).filter(|e| is_as_it_was(e, m)) {
+                entries.as_object_mut().and_then(|e| e.remove(name));
+                let at = format!("variants.{variant}.layouts.{}.{name}", m.layout);
+                changes
+                    .left_out
+                    .push(format!("{at}: the key of its layout now"));
+            }
+        }
     }
 
     /// Takes the keys that are the game's own out of `v`'s layouts and variants. A variant's entry
@@ -300,6 +402,18 @@ fn clash(f: Function, k: Bind, g: Function, b: Bind) -> bool {
     k == b && (f == g || !f.shares_a_control_with(g))
 }
 
+/// Whether `layout`, of a player's file, has for `m`'s function what the game had.
+fn is_as_it_was(layout: &Value, m: &Moved) -> bool {
+    let keys = layout.get(m.function.def().key).and_then(Value::as_array);
+    keys.is_some_and(|k| {
+        *k == m
+            .was
+            .map(|b| json!(named(b)))
+            .into_iter()
+            .collect::<Vec<_>>()
+    })
+}
+
 /// A key as files name it.
 fn named(k: Bind) -> String {
     bind_name(k).unwrap_or_else(|| text_label(k.key))
@@ -324,7 +438,7 @@ fn bound(layouts: &Value) -> Vec<(String, Function, Bind)> {
 }
 
 /// The keys of the list `v`.
-fn keys_of(v: &Value) -> Vec<Bind> {
+pub(super) fn keys_of(v: &Value) -> Vec<Bind> {
     let keys = v.as_array().into_iter().flatten();
     keys.filter_map(|k| parse_bind(k.as_str()?)).collect()
 }
@@ -390,7 +504,7 @@ mod tests {
             let mut keys = KeyMap::of(&game.bindings);
             // (Back to the start and the restart are the ones the variant has: another key, and
             // none; Backspace goes to the camera; a function's only key is in the letters.)
-            let z = keys.take_over(Function::BackToStart, 1, K::KeyZ);
+            let z = keys.take_over(Function::BackToStart, 1, K::Digit5);
             assert_eq!(z, Ok(()));
             keys.clear(Function::RestartRun, 1).unwrap();
             let back = keys.assign(Function::Camera, 1, K::Backspace);
@@ -469,12 +583,12 @@ mod tests {
     }
 
     /// A file of the second revision, from before the course map and the lights: its keys stay the
-    /// player's, the map has Cmd-F and the lights F, each unless the player gave it to something
+    /// player's, the map has Cmd-F and the lights L, each unless the player gave it to something
     /// else, and the file is of today's revision.
     #[test]
     fn a_file_from_before_the_course_map_gets_its_key() {
         let game = game(KEYBOARD.text, None);
-        for (minimap, map, lights) in [("KeyU", 1, 1), ("KeyF", 1, 0), ("Mod+KeyF", 0, 1)] {
+        for (minimap, map, lights) in [("KeyU", 1, 1), ("KeyL", 1, 0), ("Mod+KeyF", 0, 1)] {
             let mut v = game.file.clone();
             v["revision"] = json!(2);
             let new = ["lights", "signal_left", "signal_right", "course_map"];
@@ -482,7 +596,7 @@ mod tests {
             for f in new {
                 arrows.remove(f).unwrap();
             }
-            v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]);
+            v["layouts"]["arrows"]["camera"] = json!(["Digit5"]);
             v["layouts"]["arrows"]["minimap"] = json!([minimap]);
             let maps = |k: &String| k.starts_with("map_");
             v["fixed"].as_object_mut().unwrap().retain(|k, _| !maps(k));
@@ -495,10 +609,10 @@ mod tests {
             let keys = read(&v, &game);
             assert_eq!(keys.count(Function::CourseMap), map);
             assert_eq!(keys.count(Function::Lights), lights);
-            assert_eq!(keys.binds(Function::Camera)[0], Some(K::KeyZ.into()));
+            assert_eq!(keys.binds(Function::Camera)[0], Some(K::Digit5.into()));
             assert_eq!(
                 (&v["revision"], &v["fixed"]),
-                (&json!(6), &game.file["fixed"])
+                (&json!(7), &game.file["fixed"])
             );
         }
     }
@@ -509,7 +623,7 @@ mod tests {
     fn a_function_the_game_no_longer_has_is_left_out() {
         let game = game(KEYBOARD.text, None);
         let mut keys = KeyMap::of(&game.bindings);
-        keys.take_over(Function::Camera, 0, K::KeyZ).unwrap();
+        keys.take_over(Function::Camera, 0, K::Digit5).unwrap();
         for flex in [json!(["KeyF"]), json!([])] {
             let mut v = game.file.clone();
             game.write(&mut v, &keys);
@@ -547,15 +661,15 @@ mod tests {
         let today = game(KEYBOARD.text, None);
         let mut keys = KeyMap::of(&today.bindings);
         // The camera on Z in place of C, and the letters' minimap on 1.
-        keys.take_over(Function::Camera, 0, K::KeyZ).unwrap();
+        keys.take_over(Function::Camera, 0, K::Digit5).unwrap();
         keys.take_over(Function::Minimap, 1, K::Digit1).unwrap();
         let mut mine = today.file.clone();
         mine["settings"]["steer"]["return_speed"] = json!(2);
         today.write(&mut mine, &keys);
 
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(7);
-            v["fixed"]["help"] = json!(["KeyH", "F1", "KeyZ"]);
+            v["revision"] = json!(8);
+            v["fixed"]["help"] = json!(["KeyH", "F1", "Digit5"]);
         });
         let later = game(&later, None);
         let mut v = mine.clone();
@@ -563,13 +677,13 @@ mod tests {
         assert_eq!(changes.added, Vec::<String>::new());
         let said = &changes.left_out;
         assert_eq!(said.len(), 1, "{said:?}");
-        for word in ["layouts.arrows.camera: KeyZ", "\"camera\" has KeyC"] {
+        for word in ["layouts.arrows.camera: Digit5", "\"camera\" has KeyC"] {
             assert!(said[0].contains(word), "{word}: {said:?}");
         }
         let mut want = keys.clone();
         want.take_over(Function::Camera, 0, K::KeyC).unwrap();
         assert_eq!(read(&v, &later), want);
-        assert_eq!(v["revision"], json!(7));
+        assert_eq!(v["revision"], json!(8));
         let figures = |v: &Value| KeySettings::from_text("mine.json", &v.to_string()).unwrap();
         assert_eq!(figures(&v), figures(&mine));
         assert_eq!(figures(&v).steer.return_speed, 2.0);
@@ -578,12 +692,13 @@ mod tests {
         let told = |changes: &Changes, v: &Value| {
             let keys = read(v, &later);
             let told = changes
+                .news
                 .taken
                 .iter()
                 .map(|t| t.message(&later.bindings, &keys));
             told.collect::<Vec<_>>()
         };
-        let now = "Z is now the game's key for \"help\".\n\"camera\" has";
+        let now = "5 is now the game's key for \"help\".\n\"camera\" has";
         assert_eq!(told(&changes, &v), [format!("{now} C.")]);
 
         // The game's C is the horn's, say: the camera has none.
@@ -598,7 +713,7 @@ mod tests {
 
         // Written by that later game's day, it is the player's mistake.
         let mut v = mine.clone();
-        v["revision"] = json!(7);
+        v["revision"] = json!(8);
         assert_eq!(later.bring_up(&mut v), Changes::default());
         let text = v.to_string();
         let file = DeviceFile::open("mine.json", &text, "keyboard").unwrap();
@@ -610,7 +725,7 @@ mod tests {
     #[test]
     fn a_key_left_out_is_out_of_the_variants_too() {
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(7);
+            v["revision"] = json!(8);
             v["reserved"] = json!(["F4-F10", "F13-F35", "Semicolon"]);
         });
         for variant in [None, Some("web")] {

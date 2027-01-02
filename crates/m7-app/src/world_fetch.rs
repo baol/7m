@@ -333,10 +333,24 @@ fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
         if let Some(e) = given().as_deref().and_then(wrong_version) {
             return Err(e);
         }
-        let source = source().ok_or_else(|| no_bricks(beside_the_game("world"), "no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (Cmd-G or Ctrl-G, then Space)"))?;
+        let none = || {
+            let on_the_globe = the_online_ones(&crate::controls::settings::keys());
+            format!("no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or {on_the_globe}")
+        };
+        let source = source().ok_or_else(|| no_bricks(beside_the_game("world"), &none()))?;
         Ok(std::sync::Arc::new(Fetcher::new(source, cache_folder(), CACHE_LIMIT)))
     })
     .clone()
+}
+
+/// How a player with `keys` comes to the online bricks.
+fn the_online_ones(keys: &crate::controls::keymap::KeyMap) -> String {
+    use crate::controls::{keymap::fixed_first, Function};
+    let online = fixed_first(Function::GlobeSource);
+    match keys.first(Function::Globe) {
+        Some(globe) => format!("choose the online ones on the globe ({globe}, then {online})"),
+        None => format!("give the globe a key in the Keyboard tab and choose the online ones there ({online})"),
+    }
 }
 
 /// Where the objects come from.
@@ -1865,6 +1879,17 @@ mod tests {
         let most = s.log.lock().unwrap().most_open;
         assert!((2..=4).contains(&most), "{most} at once");
         assert_eq!(files(&cache).len(), 12);
+    }
+
+    /// A player without a key for the globe is told where to set one.
+    #[test]
+    fn the_way_to_the_online_bricks_is_told_with_and_without_a_globe_key() {
+        use crate::controls::{keymap::KeyMap, Function};
+        let mut keys = KeyMap::default();
+        assert!(the_online_ones(&keys).contains("globe (M, then Space)"));
+        keys.clear(Function::Globe, 0).unwrap();
+        let said = the_online_ones(&keys);
+        assert!(said.contains("Keyboard tab") && !said.contains("unbound"), "{said}");
     }
 
     #[test]

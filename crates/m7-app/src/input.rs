@@ -203,6 +203,9 @@ impl StillHeld {
     }
 }
 
+/// What a button for another car says while the car moves.
+const STOP_FIRST: &str = "Stop first to change the car";
+
 /// Reads the player's devices into their seat: the positions asked for, what gave them, and
 /// the functions pressed and held. What a function does is `act`'s, right after.
 #[allow(clippy::too_many_arguments)]
@@ -227,6 +230,11 @@ pub(crate) fn gather_input(
     // (The frames gathered so far, for `--keys`.)
     mut frame_no: Local<u64>,
     (mut globe, driver): (Option<ResMut<crate::globe::Hands>>, Option<ResMut<AtTheWheel>>),
+    (menu, mut toasts, time): (
+        Option<Res<crate::touch_menu::TouchMenu>>,
+        Option<ResMut<crate::toasts::Toasts>>,
+        Option<Res<Time>>,
+    ),
 ) {
     let asked = seat.begin_frame();
     // Paused (replaying): `act` holds still what would move the live car.
@@ -254,7 +262,14 @@ pub(crate) fn gather_input(
     // (Read once a frame whatever has the controls, so no button press is left over for
     // afterwards.)
     let wi = wheel.poll();
-    still.look(flags.frozen, &keys, pad, &wi);
+    // (A card that is closed with a button has it: B is the handbrake too.)
+    let touch_help = touch.0.enabled && flags.help;
+    let card = prompt.is_open()
+        || pane.is_open()
+        || quit.open
+        || touch_help
+        || menu.is_some_and(|m| m.open);
+    still.look(flags.frozen || card, &keys, pad, &wi);
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes). (On the globe, which holds the game too, the controllers work the globe.)
     if flags.frozen {
@@ -348,6 +363,23 @@ pub(crate) fn gather_input(
         .pressed
         .insert_if(Function::Quit, fixed(Function::Quit));
 
+    // A change of car stops the car where it is: a button touched in a bend does not do it. (The
+    // limit is the one for the start of a run.)
+    let v = sim.0.cars[0].car.velocity();
+    let stands = v.x.hypot(v.z) < crate::courses::STOPPED;
+    let mut stop_first = false;
+    let mut standing = |given: FunctionSet| {
+        let mut cars = FunctionSet::default();
+        cars.insert(Function::Car);
+        cars.insert(Function::PreviousCar);
+        let others = given.minus(cars);
+        if stands || others == given {
+            return given;
+        }
+        stop_first = true;
+        others
+    };
+
     let mut active = if pad.is_some() {
         "pad".to_string()
     } else {
@@ -385,7 +417,7 @@ pub(crate) fn gather_input(
             asked.from.pedals = Some(DeviceKind::Controller);
         }
         asked.held = asked.held.union(given.held);
-        asked.pressed = asked.pressed.union(given.pressed);
+        asked.pressed = asked.pressed.union(standing(given.pressed));
     }
 
     // Touch (iOS, `--touch`): steering and pedals while a finger holds them, over the pad;
@@ -437,6 +469,7 @@ pub(crate) fn gather_input(
         asked.from.pedals = Some(DeviceKind::Wheel);
     }
     r.clutch = wi.clutch.unwrap_or(0.0);
+    let mut buttons = FunctionSet::default();
     for w in Func::ALL {
         let f = Function::from(w);
         // (The globe's: read above, while it is open.)
@@ -444,9 +477,11 @@ pub(crate) fn gather_input(
             continue;
         }
         asked.held.insert_if(f, wi.held[w.idx()] && !still.wait_wheel.contains(&w));
-        asked
-            .pressed
-            .insert_if(f, one_shot(f) && wi.pressed[w.idx()]);
+        buttons.insert_if(f, one_shot(f) && wi.pressed[w.idx()]);
+    }
+    asked.pressed = asked.pressed.union(standing(buttons));
+    if let (true, Some(toasts), Some(time)) = (stop_first && asked.live, &mut toasts, time) {
+        toasts.toast(STOP_FIRST.into(), scene_msg_now(&time) + 3.0);
     }
     // Its D-pad does what a gamepad's does, a direction bound to something else apart.
     for (f, now) in wi.dpad.given(&PAD_MAP, |f| f.def().when.driving) {
@@ -559,11 +594,16 @@ pub(crate) fn act(
     if pressed(Function::Engine) {
         next_engine(&mut sim.0);
     }
-    if pressed(Function::Car) && live {
-        // Next car, where this one stands; the choice is saved for the next run.
-        let next = sim.0.cars[0].kind.next();
-        if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
-            warn!("{e}");
+    // The next car or the one before, where this one stands; the choice is saved for the next run.
+    for (f, other) in [
+        (Function::Car, crate::cars::CarKind::next as fn(_) -> _),
+        (Function::PreviousCar, crate::cars::CarKind::previous),
+    ] {
+        if pressed(f) && live {
+            let kind = other(sim.0.cars[0].kind);
+            if let Err(e) = choose_car(&mut sim.0, kind, choice.persist) {
+                warn!("{e}");
+            }
         }
     }
     if pressed(Function::NextScene) && live {
@@ -1181,21 +1221,65 @@ mod tests {
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
     }
 
-    /// Cmd-G asks for the globe and leaves the scene; during a timed run it says why not, as
-    /// G does.
+    /// M asks for the globe; during a timed run it says why not, as G does. Typed in a field it is
+    /// text. Cmd-G, its key once, opens nothing and is not G: the car stays where it is; nor do
+    /// Cmd-M, Cmd-L and Cmd-Z do what the key does alone.
     #[test]
     fn the_globe_s_key_asks_for_it() {
         use bevy::prelude::*;
         let mut w = world(crate::sim::Sim::new());
         let scene = w.resource::<crate::SimRes>().0.scene;
-        press_cmd(&mut w, KeyCode::KeyG);
+        w.resource_mut::<crate::UiCapture>().keyboard = true;
+        press(&mut w, KeyCode::KeyM);
+        w.resource_mut::<crate::UiCapture>().keyboard = false;
+        for k in [KeyCode::KeyG, KeyCode::KeyM, KeyCode::KeyL, KeyCode::KeyZ] {
+            press_cmd(&mut w, k);
+            assert!(w.resource::<crate::controls::Seat>().frame().pressed.is_empty(), "{k:?}");
+        }
+        assert!(w.resource::<crate::toasts::Toasts>().shown.is_empty());
+        assert_eq!(w.resource::<crate::SimRes>().0.scene, scene);
+        assert_eq!(*w.resource::<crate::globe::Ask>(), Default::default());
+        press(&mut w, KeyCode::KeyM);
         assert_ne!(*w.resource::<crate::globe::Ask>(), Default::default());
         assert_eq!(w.resource::<crate::SimRes>().0.scene, scene);
         w.insert_resource(crate::globe::Ask::default());
         w.resource_mut::<crate::course_run::Runs>().card_up = true;
-        press_cmd(&mut w, KeyCode::KeyG);
+        press(&mut w, KeyCode::KeyM);
         assert_eq!(*w.resource::<crate::globe::Ask>(), Default::default());
         assert_eq!(w.resource::<crate::toasts::Toasts>().shown.len(), 1);
+    }
+
+    /// RB and LB go round the cars, one way and back, while the car stands; while it moves they
+    /// say to stop and change nothing. O changes it all the same.
+    #[test]
+    fn a_gamepad_changes_the_car_standing_only() {
+        use crate::cars::CarKind;
+        use bevy::prelude::{GamepadButton as B, KeyCode};
+        let first = CarKind::Scheggia;
+        let mut w = world(crate::sim::Sim::new());
+        let kind = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.cars[0].kind;
+        press_pad(&mut w, B::RightTrigger);
+        assert_eq!(kind(&w), first.next());
+        press_pad(&mut w, B::LeftTrigger);
+        press_pad(&mut w, B::LeftTrigger);
+        assert_eq!(kind(&w), first.previous());
+        assert!(CarKind::all().all(|k| k.next().previous() == k));
+        assert!(w.resource::<crate::toasts::Toasts>().shown.is_empty());
+
+        let sim = &mut w.resource_mut::<crate::SimRes>().0;
+        let full = crate::controls::shaping::RawInput {
+            throttle: 1.0,
+            ..Default::default()
+        };
+        (0..120).for_each(|_| _ = sim.advance(1.0 / 60.0, &full));
+        let v = sim.cars[0].car.velocity();
+        assert!(v.x.hypot(v.z) > crate::courses::STOPPED, "{v:?}");
+        press_pad(&mut w, B::RightTrigger);
+        assert_eq!(kind(&w), first.previous());
+        let said = w.resource::<crate::toasts::Toasts>().shown[0].0.clone();
+        assert_eq!(said, super::STOP_FIRST);
+        press(&mut w, KeyCode::KeyO);
+        assert_eq!(kind(&w), first);
     }
 
     /// The car away from the start, and a cone knocked over (moved 3 m up).
@@ -1509,12 +1593,11 @@ mod tests {
             .transfer_engaged()
     }
 
-    /// X and J are the car's own control: the hatchback 4x4's lever in and out, the city
+    /// X is the car's own control: the hatchback 4x4's lever in and out, the city
     /// car's roof open and closed; the roadster has neither and nothing happens. While
-    /// paused each keeps what it did before the merge: the roof works (J was not a replay
-    /// key), the lever does not (the live car stays as it stopped).
+    /// paused the roof works, the lever does not (the live car stays as it stopped).
     #[test]
-    fn x_and_j_work_the_cars_own_control() {
+    fn x_works_the_cars_own_control() {
         use crate::cars::{self, CarKind};
         use bevy::prelude::KeyCode;
         let _lock = cars::SUNROOF_TEST_LOCK
@@ -1525,8 +1608,8 @@ mod tests {
         assert!(!lever(&w));
         press(&mut w, KeyCode::KeyX);
         assert!(lever(&w), "X: the lever in");
-        press(&mut w, KeyCode::KeyJ);
-        assert!(!lever(&w), "J: out again");
+        press(&mut w, KeyCode::KeyX);
+        assert!(!lever(&w), "X: out again");
         assert_eq!(cars::piera_sunroof_open(), was, "no roof on il Camoscio");
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyX);
@@ -1534,10 +1617,10 @@ mod tests {
         let mut w = world(sim_with(CarKind::Piera));
         press(&mut w, KeyCode::KeyX);
         assert_eq!(cars::piera_sunroof_open(), !was, "X: the roof");
-        press(&mut w, KeyCode::KeyJ);
-        assert_eq!(cars::piera_sunroof_open(), was, "J: back");
+        press(&mut w, KeyCode::KeyX);
+        assert_eq!(cars::piera_sunroof_open(), was, "X: back");
         w.resource_mut::<crate::UiFlags>().paused = true;
-        press(&mut w, KeyCode::KeyJ);
+        press(&mut w, KeyCode::KeyX);
         assert_eq!(
             cars::piera_sunroof_open(),
             !was,
@@ -1547,7 +1630,7 @@ mod tests {
         assert_eq!(cars::piera_sunroof_open(), was);
         let mut w = world(sim_with(CarKind::Scheggia));
         press(&mut w, KeyCode::KeyX);
-        press(&mut w, KeyCode::KeyJ);
+        press(&mut w, KeyCode::KeyX);
         assert_eq!(cars::piera_sunroof_open(), was, "la Scheggia has no roof");
         assert!(!lever(&w), "nor a lever");
         assert!(w.resource::<crate::SimRes>().0.cars[0]
@@ -1633,18 +1716,18 @@ mod tests {
         };
         let mut w = world(sim_with(CarKind::Scheggia));
         assert_eq!(id(&w), "2.0");
-        press(&mut w, KeyCode::KeyL);
+        press(&mut w, KeyCode::KeyZ);
         assert_eq!(id(&w), "1.6");
-        press(&mut w, KeyCode::KeyL);
+        press(&mut w, KeyCode::KeyZ);
         assert_eq!(id(&w), "2.0");
         let mut w = world(sim_with(CarKind::Peperina));
-        press(&mut w, KeyCode::KeyL);
+        press(&mut w, KeyCode::KeyZ);
         assert_eq!(id(&w), "1.6f");
-        press(&mut w, KeyCode::KeyL);
+        press(&mut w, KeyCode::KeyZ);
         assert_eq!(id(&w), "1.6c");
         let mut w = world(sim_with(CarKind::Piera));
         let before = id(&w);
-        press(&mut w, KeyCode::KeyL);
+        press(&mut w, KeyCode::KeyZ);
         assert_eq!(id(&w), before, "one engine: nothing to swap");
     }
 
@@ -1676,11 +1759,11 @@ mod tests {
         assert_eq!(lamps(&w), Switches::default());
         assert!(!lamps(&w).on);
         for want in ["low", "high", "off"] {
-            press(&mut w, KeyCode::KeyF);
+            press(&mut w, KeyCode::KeyL);
             assert_eq!(lamps(&w), Switches::parse(want).unwrap(), "{want}");
         }
         w.resource_mut::<crate::UiFlags>().paused = true;
-        press(&mut w, KeyCode::KeyF);
+        press(&mut w, KeyCode::KeyL);
         w.resource_mut::<crate::UiFlags>().paused = false;
         assert!(lamps(&w).on && !lamps(&w).high);
         press(&mut w, KeyCode::Comma);
@@ -1976,6 +2059,33 @@ mod tests {
         }
         frame(false, false);
         assert!(frame(false, true).0.raw.throttle > 0.0);
+        // B closes the records pane, and the help on the touch layer: no handbrake until it is
+        // pressed again. (The help of the computer's screen it does not close: a handbrake.)
+        frame(false, false);
+        // Whether B pulls the handbrake; what shows is closed after the frame.
+        let mut frame = |w: &mut World, down: bool| {
+            let mut p = w.get_mut::<Gamepad>(pad).unwrap();
+            if down {
+                p.digital_mut().press(GamepadButton::East);
+            } else {
+                p.digital_mut().release(GamepadButton::East);
+            }
+            sys.run((), w).unwrap();
+            w.insert_resource(crate::records_pane::RecordsPane::default());
+            w.resource_mut::<crate::UiFlags>().help = false;
+            w.resource::<Seat>().frame().raw.handbrake > 0.0
+        };
+        w.resource_scope(|w, mut p: Mut<crate::records_pane::RecordsPane>| {
+            p.open(&mut w.resource_mut::<crate::UiFlags>());
+        });
+        let pulls = [true, true, false, true, false].map(|b| frame(&mut w, b));
+        assert_eq!(pulls, [false, false, false, true, false], "the pane");
+        for touch in [true, false] {
+            w.resource_mut::<crate::touch_view::TouchFrameRes>().0.enabled = touch;
+            w.resource_mut::<crate::UiFlags>().help = true;
+            let pulls = [true, true, false, true, false].map(|b| frame(&mut w, b));
+            assert_eq!(pulls, [!touch, !touch, false, true, false], "touch: {touch}");
+        }
     }
 
     /// A bound wheel's two buttons: "Start run" asks for the start, "Car's own control"

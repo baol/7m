@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 6,
+  "revision": 7,
   "kind": "keyboard",
   "name": "Keyboard",
   "layouts": {
@@ -11,11 +11,11 @@
       "steer_right": ["ArrowRight"],
       "handbrake": ["Space"],
       "shift_up": ["KeyK"],
-      "shift_down": ["KeyM"],
+      "shift_down": ["KeyJ"],
       "neutral": ["KeyN"],
-      "engine": ["KeyL"],
+      "engine": ["KeyZ"],
       "car_control": ["KeyX"],
-      "lights": ["KeyF"],
+      "lights": ["KeyL"],
       "signal_left": ["Comma"],
       "signal_right": ["Period"],
       "input_aids": ["KeyT"],
@@ -25,7 +25,7 @@
       "back_to_start": ["Mod+KeyR"],
       "restart_run": ["Mod+KeyY"],
       "next_scene": ["KeyG"],
-      "globe": ["Mod+KeyG"],
+      "globe": ["KeyM"],
       "camera": ["KeyC"],
       "body": ["KeyB"],
       "engine_sound": ["KeyV"],
@@ -40,8 +40,7 @@
       "steer_left": ["KeyA"],
       "steer_right": ["KeyD"],
       "shift_up": ["KeyE"],
-      "shift_down": ["KeyQ"],
-      "car_control": ["KeyJ"]
+      "shift_down": ["KeyQ"]
     }
   },
   "fixed": {
@@ -138,7 +137,6 @@
     "web": {
       "layouts": {
         "arrows": {
-          "globe": [],
           "course_map": []
         },
         "letters": {

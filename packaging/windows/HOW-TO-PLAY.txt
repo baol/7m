@@ -14,7 +14,7 @@ START
 DRIVE
   Up / Down       throttle / brake (or W / S)
   Left / Right    steer (or A / D)
-  K / M           shift up / down (or E / Q)
+  K / J           shift up / down (or E / Q)
   Space           handbrake
   R               put the car back on the road
   C               change camera

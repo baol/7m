@@ -268,13 +268,12 @@ pub const PANELS: Section = Section {
     ],
 };
 
-/// The world scene's globe (a beta): its key, and those while it is open (`globe.rs`). (A
-/// browser keeps Cmd-G for itself: no key there until one is chosen in the Keyboard tab.)
+/// The world scene's globe (a beta): its key, and those while it is open (`globe.rs`).
 pub const GLOBE: Section = Section {
     title: "GLOBE (BETA)",
     note: Some("Cmd/Ctrl-C copies the coordinates; Esc closes it too"),
     rows: &[
-        desktop(&[Act(Function::Globe)], "open / close the globe"),
+        row(&[Act(Function::Globe)], "open / close the globe"),
         row(&[Word("drag")], "turn the earth; arrow keys too"),
         row(
             &[Fixed(Function::GlobeIn), Fixed(Function::GlobeOut)],
@@ -329,9 +328,9 @@ pub const GAMEPAD: Section = Section {
     rows: &[
         row(&[Word("left stick")], "steer; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
-        row(&[Cap("B"), Or, Cap("RB")], "shift up"),
-        row(&[Cap("A"), Or, Cap("LB")], "shift down"),
-        row(&[Cap("X")], "handbrake"),
+        row(&[Cap("A"), Cap("X")], "shift up / down"),
+        row(&[Cap("B")], "handbrake"),
+        row(&[Cap("RB"), Cap("LB")], "next / previous car, standing"),
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "start a timed run"),
@@ -353,9 +352,9 @@ pub const IOS_PAD: Section = Section {
     rows: &[
         row(&[Word("left stick")], "steer; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
-        row(&[Cap("B"), Or, Cap("RB")], "shift up"),
-        row(&[Cap("A"), Or, Cap("LB")], "shift down"),
-        row(&[Cap("X")], "handbrake"),
+        row(&[Cap("A"), Cap("X")], "shift up / down"),
+        row(&[Cap("B")], "handbrake"),
+        row(&[Cap("RB"), Cap("LB")], "next / previous car, standing"),
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "start a timed run"),
@@ -1537,9 +1536,9 @@ mod tests {
         );
         assert_eq!(
             expand(find("shift up / down"), &m),
-            [cap("K"), cap("M"), Item::Or, cap("E"), cap("Q")]
+            [cap("K"), cap("J"), Item::Or, cap("E"), cap("Q")]
         );
-        assert_eq!(expand(find("switch engine"), &m), [cap("L")]);
+        assert_eq!(expand(find("switch engine"), &m), [cap("Z")]);
         assert_eq!(expand(find("engine sound: on / off"), &m), [cap("V")]);
         assert_eq!(
             expand(find("screenshot, then pin notes on it"), &m),
@@ -1573,7 +1572,7 @@ mod tests {
         );
         assert_eq!(
             expand(find("shift up / down"), &m),
-            [cap("X"), cap("M"), Item::Or, cap("E"), cap("Q")]
+            [cap("X"), cap("J"), Item::Or, cap("E"), cap("Q")]
         );
         // Fixed keys stay as they are.
         assert_eq!(
@@ -1596,10 +1595,7 @@ mod tests {
         );
         // The car's own control, the start and the run's restart, by default.
         let m = KeyMap::default();
-        assert_eq!(
-            expand(find("car's own control"), &m),
-            [cap("X"), Item::Or, cap("J")]
-        );
+        assert_eq!(expand(find("car's own control"), &m), [cap("X")]);
         let c = crate::controls::keymap::cmd_name();
         assert_eq!(
             expand(find("timed run: start / restart"), &m),

@@ -3106,10 +3106,10 @@ pub(crate) mod tests {
             assert_eq!(kb.capture, Some((Function::Camera, 1)));
         }
         // A free key binds.
-        assert!(kb.key(&mut m, K::KeyZ));
+        assert!(kb.key(&mut m, K::Digit5));
         assert_eq!(
             m.keys(Function::Camera).collect::<Vec<_>>(),
-            [K::KeyC, K::KeyZ]
+            [K::KeyC, K::Digit5]
         );
         assert!(kb.capture.is_none());
         // Another action's key: says whose, waits for the click.
@@ -3175,16 +3175,16 @@ pub(crate) mod tests {
         m.clear(Function::Camera, 0).unwrap();
         assert_eq!(m.last(Function::Camera), None);
         kb.start(Function::Camera, 1);
-        assert!(kb.key(&mut m, K::KeyZ));
-        assert_eq!(m.binds(Function::Camera), [None, Some(K::KeyZ.into())]);
+        assert!(kb.key(&mut m, K::Digit5));
+        assert_eq!(m.binds(Function::Camera), [None, Some(K::Digit5.into())]);
         assert_eq!(m.last(Function::Camera), Some(1));
         // Its own key in the other column: it moves there.
         kb.start(Function::Camera, 0);
-        assert!(kb.key(&mut m, K::KeyZ));
-        assert_eq!(m.binds(Function::Camera), [Some(K::KeyZ.into()), None]);
+        assert!(kb.key(&mut m, K::Digit5));
+        assert_eq!(m.binds(Function::Camera), [Some(K::Digit5.into()), None]);
         assert_eq!(m.last(Function::Camera), Some(0));
         kb.start(Function::Camera, 0);
-        assert!(!kb.key(&mut m, K::KeyZ), "there already: nothing to save");
+        assert!(!kb.key(&mut m, K::Digit5), "there already: nothing to save");
         // A key of the globe's for the screenshot: refused as any fixed key, the slot waits.
         kb.start(Function::Screenshot, 0);
         assert!(!kb.key(&mut m, K::Home));
@@ -3203,7 +3203,7 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (mut kb, mut m) = (KeyEdit::default(), KeyMap::default());
         kb.start(Function::Camera, 1);
-        assert!(kb.key(&mut m, K::KeyZ));
+        assert!(kb.key(&mut m, K::Digit5));
         kb.save_under(&dir, &m);
         assert_eq!(settings::player_keys(&dir), m);
         assert!(kb.message.as_ref().is_some_and(|x| !x.0.contains("saved")));

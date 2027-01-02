@@ -21,6 +21,10 @@ pub enum Func {
     /// The car's own control (`input::car_control`: the roof, the 4x4 lever); unbound
     /// until the driver binds it.
     CarControl,
+    /// The next car and the one before it, standing (`input`); unbound until the driver binds
+    /// them.
+    Car,
+    PreviousCar,
     // On the globe (`globe::Hands`).
     GlobePanWest,
     GlobePanEast,
@@ -33,7 +37,7 @@ pub enum Func {
     Back,
 }
 
-pub const NFUNC: usize = 20;
+pub const NFUNC: usize = 22;
 
 impl Func {
     pub const ALL: [Func; NFUNC] = [
@@ -49,6 +53,8 @@ impl Func {
         Func::RestartRun,
         Func::StartRun,
         Func::CarControl,
+        Func::Car,
+        Func::PreviousCar,
         Func::GlobePanWest,
         Func::GlobePanEast,
         Func::GlobePanNorth,
@@ -77,6 +83,8 @@ impl Func {
             Func::RestartRun => "restart_run",
             Func::StartRun => "start_run",
             Func::CarControl => "car_control",
+            Func::Car => "car",
+            Func::PreviousCar => "previous_car",
             Func::GlobePanWest => "globe_pan_west",
             Func::GlobePanEast => "globe_pan_east",
             Func::GlobePanNorth => "globe_pan_north",
@@ -102,6 +110,8 @@ impl Func {
             Func::RestartRun => "Restart run",
             Func::StartRun => "Start run",
             Func::CarControl => "Car's own control",
+            Func::Car => "Next car",
+            Func::PreviousCar => "Previous car",
             Func::GlobePanWest => "Globe: west",
             Func::GlobePanEast => "Globe: east",
             Func::GlobePanNorth => "Globe: north",

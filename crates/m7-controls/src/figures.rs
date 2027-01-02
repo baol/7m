@@ -7,7 +7,7 @@
 
 use super::bindings::{self, Bindings};
 use super::device_file::DeviceFile;
-use super::own_keys::{self, GameFile, Taken};
+use super::own_keys::{self, GameFile, News};
 use super::settings::Settings;
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
@@ -409,7 +409,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
 
     /// The game's own file, by which a player's keys are read and written; none for a kind whose
     /// files have no bindings.
-    fn keys_file(&self) -> Option<GameFile> {
+    pub(super) fn keys_file(&self) -> Option<GameFile> {
         let game = self.bindings?;
         Some(GameFile {
             bindings: game().clone(),
@@ -469,8 +469,8 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
     /// A player's `text` brought to this game's day: with the figures and the functions it lacks
     /// (an older game wrote it) taken from the game's file, and without the keys that are the
     /// game's own now (`GameFile::bring_up`); and what was done, in a line. None with nothing to
-    /// do. With them the keys of the player's that were taken.
-    pub(super) fn completed(&self, text: &str) -> Option<(String, String, Vec<Taken>)> {
+    /// do. With them what the player is told of it.
+    pub(super) fn completed(&self, text: &str) -> Option<(String, String, News)> {
         let game: Value = serde_json::from_str(self.text).ok()?;
         let mut mine: Value = serde_json::from_str(text).ok()?;
         let settings = mine.get_mut("settings")?.as_object_mut()?;
@@ -491,7 +491,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
         if !added.is_empty() {
             said.push(format!("added from the game's file: {}", added.join(", ")));
         }
-        (!said.is_empty()).then(|| (written(&mine), said.join("; "), keys.taken))
+        (!said.is_empty()).then(|| (written(&mine), said.join("; "), keys.news))
     }
 
     /// `s` as a player's whole file: over `own`, the text of the one they have (else the
@@ -669,7 +669,7 @@ mod tests {
         });
         assert_eq!(&of(&old), bindings::keyboard());
         let own = edited(KEYBOARD.text, |v| {
-            v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]);
+            v["layouts"]["arrows"]["camera"] = json!(["Digit5"]);
         });
         assert_ne!(&of(&own), bindings::keyboard());
         let first = edited(&own, |v| v["revision"] = json!(1));

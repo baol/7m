@@ -119,17 +119,15 @@ pub(crate) const PAD_MAP: [(PadIn, Function); 19] = [
         Function::Throttle,
     ),
     (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::Brake),
-    (PadIn::Button(GamepadButton::East), Function::ShiftUp),
-    (
-        PadIn::Button(GamepadButton::RightTrigger),
-        Function::ShiftUp,
-    ),
-    (PadIn::Button(GamepadButton::South), Function::ShiftDown),
+    (PadIn::Button(GamepadButton::South), Function::ShiftUp),
+    (PadIn::Button(GamepadButton::West), Function::ShiftDown),
+    (PadIn::Button(GamepadButton::East), Function::Handbrake),
+    // The next car and the one before it, standing (`input::gather_input`).
+    (PadIn::Button(GamepadButton::RightTrigger), Function::Car),
     (
         PadIn::Button(GamepadButton::LeftTrigger),
-        Function::ShiftDown,
+        Function::PreviousCar,
     ),
-    (PadIn::Button(GamepadButton::West), Function::Handbrake),
     (PadIn::Button(GamepadButton::North), Function::Camera),
     (PadIn::Button(GamepadButton::Select), Function::Reset),
     (PadIn::Button(GamepadButton::Start), Function::Help),

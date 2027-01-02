@@ -18,7 +18,7 @@
 //! refused is used for neither.
 
 use super::figures::{Kind, GROUPS, KEYBOARD};
-use super::own_keys::Taken;
+use super::own_keys::News;
 use super::players::Players;
 use super::saved_keys;
 use super::shaping::traction::AidSettings;
@@ -81,7 +81,7 @@ pub fn settings() -> Settings {
 /// `controls.json` are moved to the keyboard's file (`saved_keys`).
 pub fn load_player() {
     let config = &paths::dirs().config;
-    let taken = keys_taken(config);
+    let news = keys_news(config);
     let (settings, mut said) = Settings::with_player(config);
     said.extend(saved_keys::move_over(config));
     said.extend(Players::take(config));
@@ -90,26 +90,25 @@ pub fn load_player() {
     }
     let _ = PLAYER.set(settings);
     let keys = player_keys(config);
-    let told = |t: &Taken| t.message(super::bindings::keyboard(), &keys);
-    let _ = NEWS.set(taken.iter().map(told).collect());
+    let _ = NEWS.set(news.messages(super::bindings::keyboard(), &keys));
     let _ = KEYS.set(keys);
 }
 
-/// What to tell the player in the game, each a message of its own: the keys of theirs that an
-/// update of the game took for itself. `load_player` finds them at the start that brings the
+/// What to tell the player in the game, each a message of its own: the keys that an
+/// update of the game moved, and those of theirs it took for itself. `load_player` finds them at the start that brings the
 /// player's file up to date, so they are told once.
 pub fn news() -> Vec<String> {
     NEWS.get().cloned().unwrap_or_default()
 }
 
-/// The keys of the player's under `config` that are the game's own now, before their file is
-/// brought up to date: of their keyboard file, else of those still saved in `controls.json`.
-fn keys_taken(config: &Path) -> Vec<Taken> {
+/// What this game does to the keys of the player's under `config`, before their file is brought
+/// up to date: to their keyboard file's, else to those still saved in `controls.json`.
+fn keys_news(config: &Path) -> News {
     match KEYBOARD.read_own(config) {
         // (Refused: nothing is brought up to date.)
-        Some(Err(_)) => Vec::new(),
-        Some(Ok(own)) if own.keys.is_some() => own.taken,
-        _ => saved_keys::taken(config),
+        Some(Err(_)) => News::default(),
+        Some(Ok(own)) if own.keys.is_some() => own.news,
+        _ => saved_keys::news(config),
     }
 }
 
@@ -180,8 +179,10 @@ pub(super) struct Own<S> {
     text: String,
     /// What was done to it, if anything was (`Kind::completed`).
     changed: Option<String>,
-    /// The keys of the player's that were taken out of it then.
-    pub(super) taken: Vec<Taken>,
+    /// What the player is told of that, when it was to their keys.
+    pub(super) news: News,
+    /// The file as it was, when it was to their keys.
+    before: Option<String>,
 }
 
 /// The player's own file of a kind.
@@ -201,14 +202,15 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
     /// The player's file `name`, which holds `text`: brought to this game's day where it is
     /// older than it and nothing else is wrong with it.
     fn understood(&self, name: &str, text: String) -> Result<Own<S>, String> {
-        if let Some((whole, done, taken)) = self.completed(&text) {
+        if let Some((whole, done, news)) = self.completed(&text) {
             if let Ok((settings, keys)) = self.read_whole(name, &whole) {
                 return Ok(Own {
                     settings,
                     keys,
                     text: whole,
                     changed: Some(done),
-                    taken,
+                    before: (!news.is_empty()).then_some(text),
+                    news,
                 });
             }
         }
@@ -219,13 +221,15 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             keys,
             text,
             changed: None,
-            taken: Vec::new(),
+            news: News::default(),
+            before: None,
         })
     }
 
     /// What the player's file under `config` holds; None without one, or when it is refused.
     /// And what there is to say of it: refused and why, or what was done to bring it to this
-    /// game's day. It is then written back, and holds for the run even where it cannot be.
+    /// game's day. It is then written back, with a copy of it as it was when keys of the player's
+    /// are others now, and holds for the run even where it cannot be.
     pub(super) fn read_player(&self, config: &Path) -> (Option<S>, Option<String>) {
         let own = match self.read_own(config) {
             None => return (None, None),
@@ -245,8 +249,17 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
         let file = (self.file)(config);
         let said = own.changed.map(|done| {
             let said = format!("{}: {done}", file.display());
-            match m7_files::store::write_whole(&file, &own.text) {
-                Ok(()) => said,
+            let kept = own
+                .before
+                .map(|text| copy_aside(&file, &text, "new-keys"))
+                .transpose();
+            let written = kept.and_then(|kept| {
+                let done = m7_files::store::write_whole(&file, &own.text);
+                done.map_err(|e| e.to_string()).map(|()| kept)
+            });
+            match written {
+                Ok(None) => said,
+                Ok(Some(kept)) => format!("{said} (as it was: {})", kept.display()),
                 Err(e) => format!("{said} (for this run: the file cannot be written: {e})"),
             }
         });
@@ -294,7 +307,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             return Err(format!("it would not be read again: {e}"));
         }
         let kept = match refused {
-            Some(text) => Some(copy_aside(&file, &text)?),
+            Some(text) => Some(copy_aside(&file, &text, "reset")?),
             None => None,
         };
         let dir = file.parent().unwrap_or(config);
@@ -321,7 +334,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
         if keyed.as_ref().is_some_and(|o| o.settings == *self.game()) {
             return Ok(None);
         }
-        let to = copy_aside(&file, &text)?;
+        let to = copy_aside(&file, &text, "reset")?;
         if keyed.is_some() {
             self.save_player(config, Some(self.game()), None)?;
         } else {
@@ -332,10 +345,10 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
 }
 
 /// A copy of the player's `file`, which holds `text`, beside it under a name that is free:
-/// `keyboard.json.before-reset-DATE`. Where it is.
-fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
+/// `keyboard.json.before-reset-DATE`, `reset` being `what` comes. Where it is.
+fn copy_aside(file: &Path, text: &str, what: &str) -> Result<PathBuf, String> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let name = format!("{name}.before-reset-{}", m7_files::clock::now_stamp().0);
+    let name = format!("{name}.before-{what}-{}", m7_files::clock::now_stamp().0);
     let mut to = file.with_file_name(&name);
     let mut n = 1;
     while m7_files::store::exists(&to) {
@@ -409,7 +422,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("controls")).unwrap();
         let mut keys = KeyMap::default();
-        keys.take_over(Function::Camera, 1, KeyCode::KeyZ).unwrap();
+        keys.take_over(Function::Camera, 1, KeyCode::Digit5)
+            .unwrap();
         save_keys(&dir, &keys).unwrap();
         let file = paths::keyboard_file(&dir);
         let saved = std::fs::read_to_string(&file).unwrap();
@@ -579,7 +593,7 @@ mod tests {
         // (A function's only key in the letters, one without a key.)
         keys.clear(Function::ShiftUp, 0).unwrap();
         keys.clear(Function::Minimap, 0).unwrap();
-        keys.take_over(Function::Camera, 1, K::KeyZ).unwrap();
+        keys.take_over(Function::Camera, 1, K::Digit5).unwrap();
         save_keys(&dir, &keys).unwrap();
         assert_eq!(player_keys(&dir), keys);
         assert_eq!(Settings::with_player(&dir), (game, Vec::new()));
@@ -637,7 +651,7 @@ mod tests {
             v["settings"]["steer"]["return_speed"] = json!(2);
             let arrows = v["layouts"]["arrows"].as_object_mut().unwrap();
             arrows.remove("minimap").unwrap();
-            arrows.insert("camera".into(), json!(["KeyZ"]));
+            arrows.insert("camera".into(), json!(["Digit5"]));
         });
         std::fs::write(paths::keyboard_file(&dir), old).unwrap();
         let mut mine = Settings::built_in();
@@ -647,7 +661,7 @@ mod tests {
         assert!(said[0].ends_with(": layouts.arrows.minimap"), "{said:?}");
         assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
         let mut keys = KeyMap::default();
-        keys.take_over(Function::Camera, 0, K::KeyZ).unwrap();
+        keys.take_over(Function::Camera, 0, K::Digit5).unwrap();
         assert_eq!(player_keys(&dir), keys);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -665,26 +679,25 @@ mod tests {
             std::fs::create_dir_all(dir.join("controls")).unwrap();
             let camera = if mine { "Digit2" } else { "KeyC" };
             if older {
-                let v = json!({ "keyboard": { "camera": [camera], "minimap": ["KeyZ"] } });
+                let mut v = json!({ "keyboard": KeyMap::default().to_json() });
+                v["keyboard"]["camera"] = json!([camera]);
+                v["keyboard"]["minimap"] = json!(["KeyF"]);
                 std::fs::write(paths::controls_file_in(&dir), v.to_string()).unwrap();
             } else {
                 let old = edited(KEYBOARD.text, |v| {
-                    v["revision"] = json!(5);
+                    v["revision"] = json!(6);
                     v["layouts"]["arrows"]["camera"] = json!([camera]);
-                    v["layouts"]["arrows"]["minimap"] = json!(["KeyZ"]);
+                    v["layouts"]["arrows"]["minimap"] = json!(["KeyF"]);
                 });
                 std::fs::write(paths::keyboard_file(&dir), old).unwrap();
             }
             [(); 2].map(|()| {
-                let taken = keys_taken(&dir);
+                let news = keys_news(&dir);
                 Settings::with_player(&dir);
                 saved_keys::move_over(&dir);
                 let keys = player_keys(&dir);
-                assert_eq!(keys.keys(Function::Minimap).next(), Some(K::KeyZ));
-                let told = taken
-                    .iter()
-                    .map(|t| t.message(super::super::bindings::keyboard(), &keys));
-                told.collect::<Vec<_>>()
+                assert_eq!(keys.keys(Function::Minimap).next(), Some(K::KeyF));
+                news.messages(super::super::bindings::keyboard(), &keys)
             })
         };
         for older in [false, true] {
@@ -697,6 +710,125 @@ mod tests {
             );
             assert_eq!(told(false, older), [none.clone(), none], "{older}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file as the game of revision 5 saved it. Untouched, each key of the game's that has another
+    /// place now is in that place, the others as they were, and the player is told once, with a copy
+    /// of the file kept. One they changed stays, and so does one whose new place they have taken,
+    /// with whatever waits for the place it keeps; nothing moved, nothing said.
+    #[test]
+    fn untouched_keys_follow_the_games() {
+        use crate::keymap::Bind;
+        use crate::Function as F;
+        use bevy_input::keyboard::KeyCode as K;
+        let dir = std::env::temp_dir().join(format!("m7-keys-move-{}", std::process::id()));
+        let moved = |edit: &dyn Fn(&mut Value)| {
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("controls")).unwrap();
+            let old = edited(KEYBOARD.text, |v| {
+                v["revision"] = json!(5);
+                v["made_from"] = json!({ "file": "keyboard", "revision": 5 });
+                for (f, k) in [
+                    ("controller_tab", "F2"),
+                    ("telemetry", "F3"),
+                    ("full_screen", "F11"),
+                ] {
+                    v["fixed"][f] = json!([k]);
+                }
+                for (f, k) in [
+                    ("globe", "Mod+KeyG"),
+                    ("lights", "KeyF"),
+                    ("shift_down", "KeyM"),
+                    ("engine", "KeyL"),
+                ] {
+                    v["layouts"]["arrows"][f] = json!([k]);
+                }
+                v["layouts"]["letters"]["car_control"] = json!(["KeyJ"]);
+                v["variants"]["web"]["layouts"]["arrows"]["globe"] = json!([]);
+                edit(v);
+            });
+            std::fs::write(paths::keyboard_file(&dir), &old).unwrap();
+            let [first, second] = [(); 2].map(|()| {
+                let news = keys_news(&dir);
+                Settings::with_player(&dir);
+                let keys = player_keys(&dir);
+                (
+                    news.messages(super::super::bindings::keyboard(), &keys),
+                    keys,
+                )
+            });
+            assert_eq!(second, (vec![], first.1.clone()), "told once");
+            let mut copies = std::fs::read_dir(dir.join("controls"))
+                .unwrap()
+                .map(|f| f.unwrap().path());
+            let copy = copies.find(|f| f.to_string_lossy().contains("before-new-keys"));
+            assert_eq!(
+                copy.map(|f| std::fs::read_to_string(f).unwrap()),
+                (!first.0.is_empty()).then_some(old)
+            );
+            first
+        };
+        let of = |keys: &KeyMap| {
+            [F::Globe, F::Lights, F::ShiftDown, F::Engine, F::CarControl].map(|f| keys.binds(f))
+        };
+        let one = |k: K| Some(Bind::key(k));
+        let told = |keys: &str| {
+            vec![format!(
+                "Some keys have new places: {keys}. H shows them all."
+            )]
+        };
+
+        let (said, keys) = moved(&|_| ());
+        assert!(keys.is_default());
+        assert_eq!(said, told("M globe, L lights, J gear down, Z engine"));
+        assert!(said[0].len() <= 120, "a message's length");
+
+        // Two changed by the player: the lights, and the lever's X.
+        let (said, keys) = moved(&|v| {
+            v["layouts"]["arrows"]["lights"] = json!(["Digit5"]);
+            v["layouts"]["arrows"]["car_control"] = json!([]);
+        });
+        let globe = Some(Bind::cmd(K::KeyG));
+        let stay = [
+            [globe, None],
+            [one(K::Digit5), None],
+            [one(K::KeyM), one(K::KeyQ)],
+            [one(K::KeyZ), None],
+        ];
+        assert_eq!(
+            of(&keys)[..4],
+            stay,
+            "J is the lever's only key: M is not free"
+        );
+        assert_eq!(of(&keys)[4], [None, one(K::KeyJ)]);
+        assert_eq!(said, told("Z engine"));
+
+        // Z is the camera's: the engine keeps L, and the lights F.
+        let (said, keys) = moved(&|v| v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]));
+        let want = [
+            [one(K::KeyM), None],
+            [one(K::KeyF), None],
+            [one(K::KeyJ), one(K::KeyQ)],
+            [one(K::KeyL), None],
+        ];
+        assert_eq!(of(&keys)[..4], want);
+        assert_eq!(of(&keys)[4], [one(K::KeyX), None]);
+        assert_eq!(said, told("M globe, J gear down"));
+
+        // Every one of them the player's own.
+        let (said, keys) = moved(&|v| {
+            for (f, k) in [
+                ("globe", "Digit6"),
+                ("lights", "Digit7"),
+                ("shift_down", "Digit8"),
+                ("engine", "Digit9"),
+            ] {
+                v["layouts"]["arrows"][f] = json!([k]);
+            }
+        });
+        assert_eq!(of(&keys)[4], [one(K::KeyX), one(K::KeyJ)]);
+        assert_eq!(said, Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

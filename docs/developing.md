@@ -427,7 +427,7 @@ The globe over the game
 grid of the cells (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
 colour where they are in the cloud and in another where they are on this machine's disk; close in, a map.
 
-- Its key (`globe`, `Mod+KeyG`) and the touch menu open it over the car, not during a timed run
+- Its key (`globe`, `KeyM`) and the touch menu open it over the car, not during a timed run
   (`globe::Ask`); `7m --globe` opens it at the start. The game holds still under it. `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
   kilometres (1.5 to 25,000); with `,jump` after the height the car is driven to that
@@ -913,9 +913,9 @@ Bevy's clipboard is the system one on all three (`arboard`); on Linux it uses Wa
 data-control protocol when the compositor offers it, else X11, and with no display it is
 refused and the toast says so. Desktop builds only. While the globe is open the key is the
 globe's (`globe::copy_place`, in the web build too), not the panels'. With the
-command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
-action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
-sound or Cmd-X work the car's own control. No new dependency.
+command modifier held, no key starts a one-shot action bound to the key alone (`KeyMap::fires`), so Cmd-C
+does not also switch the camera, nor Cmd-G take the car to the next place. Held actions (the pedals, the
+steering, the handbrake) go on, and the keys `fixed` in the file answer with the modifier too. No new dependency.
 
 The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
 dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
@@ -1266,7 +1266,7 @@ start the game again. What drives on what:
 | `--replay`, `--screenshot`, `--shots`, `--bench` | the game's files |
 | `--selftest`, the tests and their scripted drivers, the parity record below; `--where` and the model exports, which build a car and drive nothing | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
 
-The files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them; the controller's are of 30 December 2026, with its laws),
+The files in `assets/controls/fixtures/` are copies of the game's whose figures never change (a new figure is added to them; the keyboard's keys follow the game's, as no scripted driver presses one, and `a_fixture_has_its_games_fields` holds the two files to the same entries; the controller's are of 30 December 2026, with its laws),
 so the self-test's lines, the tests' drives and the parity record stay the same when a figure
 is tuned. Whoever builds a `Sim` says which set its car is driven on
 (`Sim::with_settings`); `Sim::new`, for the tests alone, takes the frozen one, and the brake
@@ -1292,7 +1292,7 @@ and checked by `m7-controls/src/bindings.rs`:
 | `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `m7-controls/src/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
 | `fixed` | the keys not offered for change: a function to its keys (help, the drawer, the replay, the globe, the cards) |
 | `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F10"`) |
-| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function, and so for `arrows`, where `globe` and `course_map` have no key: a browser keeps Cmd-G and Cmd-F |
+| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function, and so for `arrows`, where `course_map` has no key: a browser keeps Cmd-F |
 
 A key goes by its `KeyCode` name, `Mod+` before it for the command modifier (`Mod+KeyR`: Cmd-R
 or Ctrl-R), `Alt+` for either Alt key on every platform (`Alt+Enter`; Option on a Mac), and is another key than the one without.
@@ -1320,12 +1320,20 @@ the cards that read the panels' own key events, `notes.rs`, `name_prompt.rs` and
 help card name it by its function too (`keymap::fixed_label`, `fixed_first`, `fixed_caps`; a
 player's by `KeyMap::label`, `first`, `hint`, `caps`), and `no_game_code_names_a_key` in
 `controls_rules.rs` holds the code to it. Left in code are the keys that edit text: a text
-field's Enter, and the command modifier's own keys with A, C, X and V (`keymap::EDIT_KEYS`,
-`Platform::copy_pressed`). A change to the game's keys goes into the frozen file too (a test
+field's Enter, and the copy key (`Platform::copy_pressed`). `no_text_names_a_key_with_the_modifier`,
+beside it, keeps such a key out of the texts. A change to the game's keys goes into the frozen file too (a test
 holds the approved keys of both, `the_games_keys_are_the_approved_ones` in
 `m7-controls/src/bindings.rs`). A key that becomes the game's, fixed or reserved, counts the file's
 `revision` up: `the_games_fixed_keys_are_the_approved_ones`, beside it, holds the fixed and the
 reserved keys together with the revision and says so when one of them changes.
+
+A default of a layout that changes place counts the revision up too, and gets an entry in
+`assets/controls/moved_keys.ron`: the function, its layout, the key it had and the revision that changed it. No
+code is written for it. A player's file made from an earlier revision that still has that key gets the new one
+(`GameFile::follow`, `moved_keys::free`), all the moves of an update together, as one may need the place another leaves: one whose new
+key the player has on something else stays, with whatever waits for its own. The file as it was is kept beside it. An older
+game reads the file written: it has the functions and the keys of the older one, and its `fixed` is passed over.
+The previous car (`previous_car`) is on no keyboard for that reason too: an older game refuses a file that names it.
 
 A player's `controls/keyboard.json` is whole: the figures, both layouts, `fixed`, `reserved` and
 `variants`. The layouts in it are played (`controls::settings::keys`) from revision 2 on; a file
@@ -1340,7 +1348,9 @@ When it is read, a player's file is first brought to the game's day (`GameFile::
 function no layout names gets the game's key if that key is free, else none; missing sections
 are the game's; a function the game no longer has is left out (`RETIRED` in
 `m7-controls/src/bindings.rs`: the name of one taken out of the table goes there); and in a file of an
-earlier revision a key the game has since fixed or reserved is left out, that one alone, its function getting the game's key if it is free. What was
+earlier revision a key the game has since fixed or reserved is left out, that one alone, before the game's
+moves are followed; a function that has no other key then gets the game's if it is free (a driving control: one
+in each layout). What was
 done is one line on the terminal, and the file is written back. A key of the player's layouts that was taken
 is told in the game too, once, a message for each (`own_keys::Taken`, `controls::settings::news`, shown by `toasts::tell_news`
 when the help card is closed; not with a hidden window): that goes for every key a later revision takes, and nothing is to be added for it. Any other mistake refuses the
@@ -1349,7 +1359,8 @@ file, figures and keys. That is what the revision is counted up for.
 Keys that an older game saved in `controls.json` under `"keyboard"` are moved once, at the start
 of a normal run (`m7-controls/src/saved_keys.rs`): `controls.json` is copied to `controls-v1.json`
 (`controls-v1-2.json` and so on where that name has another text), the keys go into the player's
-keyboard file, and the section is taken out, once the copy has been read back the same.
+keyboard file, and the section is taken out, once the copy has been read back the same. The section is read as a
+keyboard file of revision 2 and brought up by the same `bring_up`, so the two cannot differ.
 
 `controls.json` and the device files are written whole or not at all (`store::write_whole`: beside
 the file first, then put in its place).
