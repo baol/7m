@@ -30,6 +30,13 @@
   wheel. Replays show it too.
 - **Houses whose colour the map knows look plastered.** A "red" or "blue" house was drawn in the pure colour of a screen; now it has the
   shade such plaster, tiles or sheet have. A colour the map gives in figures stays as it is.
+- **The touch controls fit a phone.** On a screen too low for them one above the other, UP and DOWN stay over the pedals and the
+  handbrake stands alone beside the brake; before, it was off the top of the screen. One button at the top left opens the menu,
+  which begins with reset, camera, replay, help and the sunroof or the 4x4 lever. The controls are drawn faintly and turn white
+  under a finger. No dial and no message lies over the car or the road while you drive: a strip at the top has the gear, the speed, the revs, the
+  4x4 lever's place, a timed run's clock and the messages. In a start box a button starts the run. The replay bar, the cards, the
+  arrows to the starts, "Who's driving?" and the help fit too. The globe's legend and buttons keep clear of a phone's notch, and the
+  buttons are high enough for a finger. On the iPad the controls are as they were.
 - No cars are parked on the motorway any more.
 - Lake Garda is whole: its water goes on to the southern end, where it used to stop in a straight line with dry ground beyond.
 - **Houses, trees and grass are drawn high up too.** They vanished with the height above the sea, on `high` the trees from some 900 m and

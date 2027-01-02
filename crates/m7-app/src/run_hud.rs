@@ -11,11 +11,15 @@
 //! clock (`RunHud::tick`): real seconds while the game runs, held through any pause, so
 //! a card paused over is still there on resume.
 
-use crate::course_run::{HudEvent, Readout, Runs};
+use crate::course_run::{HudEvent, NoteKind, Readout, Runs};
+use crate::courses::Phase;
 use crate::results::{self, CardLine, Style};
+use crate::sim_car::SimCar;
+use crate::touch::TouchLayout;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use egui::{pos2, vec2, Color32, Pos2, Rect, Vec2};
+use m7_physics::TransferPlace;
 use std::sync::Arc;
 
 pub struct RunHudPlugin;
@@ -116,6 +120,16 @@ pub struct RunHud {
     clock: f64,
     /// The game is held this frame (`tick`): nothing expires (`expire`).
     held: bool,
+    /// Where the readout is on a phone, for the arrows to the starts, whose words would meet it
+    /// (`start_arrow`).
+    pub low_readout: Option<Rect>,
+    /// The summary or a finish card is drawn on a phone (`low_card`): a replay's dials, which
+    /// would be under it, are left out (`touch_view::fit_hud`).
+    pub low_card: bool,
+    /// The button that starts a run, on a phone.
+    pub start_button: StartButton,
+    /// What a phone's strip says of the 4x4 lever.
+    lever: LeverWatch,
     /// For pictures (`results_demo`): every pop-up this old and every card that old
     /// [s], whatever the clock says, and nothing expires.
     pub pinned: Option<(f64, f64)>,
@@ -389,6 +403,24 @@ pub(crate) fn lay(ctx: &egui::Context, text: &str, size: f32, colour: Color32) -
     ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), colour))
 }
 
+/// `text` on one line at most `w` wide, its end given up for an ellipsis where it is longer. None where not
+/// even five characters would be left (by eye: less says nothing).
+fn shortened(
+    ctx: &egui::Context,
+    text: &str,
+    size: f32,
+    c: Color32,
+    w: f32,
+) -> Option<Arc<egui::Galley>> {
+    if lay(ctx, "00000…", size, c).size().x > w {
+        return None;
+    }
+    let font = egui::FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, c);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(w);
+    Some(ctx.fonts_mut(|f| f.layout_job(job)))
+}
+
 /// Where a row sits across its block.
 #[derive(Clone, Copy)]
 enum Across {
@@ -484,18 +516,9 @@ fn readout_block(ctx: &egui::Context, r: &Readout, gold: bool) -> Block {
         Across::Centre,
     );
     // A race's lines under it: a warning in orange, a record in gold.
-    for n in &r.notes {
-        let colour = if n.starts_with("OFF THE ROUTE")
-            || n.starts_with(crate::course_run::ENDED)
-            || n.contains("NOT A RECORD")
-        {
-            ORANGE
-        } else if n.contains("RECORD") || n.contains("PERSONAL BEST") {
-            GOLD
-        } else {
-            TEXT
-        };
-        rows.row(vec![(lay(ctx, n, BODY, colour), BODY)], 0.0, Across::Centre);
+    for (kind, n) in &r.notes {
+        let g = lay(ctx, n, BODY, note_colour(*kind, n));
+        rows.row(vec![(g, BODY)], 0.0, Across::Centre);
     }
     // The two bests as one column, their words one under the other.
     let bests: Vec<_> = (r.car_best.iter().chain(r.record.iter()))
@@ -511,12 +534,108 @@ fn readout_block(ctx: &egui::Context, r: &Readout, gold: bool) -> Block {
     rows.finish().framed(vec2(14.0, 7.0), PANEL)
 }
 
+/// The colour of a race's line: a warning in orange, a record in gold.
+fn note_colour(kind: NoteKind, text: &str) -> Color32 {
+    match kind {
+        NoteKind::OffRoute | NoteKind::Ended => ORANGE,
+        NoteKind::Result if text.contains("NOT A RECORD") => ORANGE,
+        NoteKind::Result if text.contains("RECORD") || text.contains("PERSONAL BEST") => GOLD,
+        _ => TEXT,
+    }
+}
+
+/// `text` broken between its words into lines no wider than `fit` (a longer word stays whole, and
+/// a figure keeps its unit); as it is where it fits.
+fn broken(ctx: &egui::Context, text: &str, size: f32, fit: f32) -> Vec<String> {
+    let wide = |t: &str| lay(ctx, t, size, DIM).size().x > fit;
+    if fit.is_infinite() || !wide(text) {
+        return vec![text.to_string()];
+    }
+    let unit = |w: &str| {
+        matches!(
+            w.trim_end_matches([')', ':', ',']),
+            "s" | "m" | "km" | "km/h"
+        )
+    };
+    let mut words: Vec<String> = Vec::new();
+    for w in text.split_whitespace() {
+        match words.last_mut() {
+            Some(figure) if unit(w) => *figure += &format!(" {w}"),
+            _ => words.push(w.to_string()),
+        }
+    }
+    let mut lines = vec![String::new()];
+    for word in words {
+        let last = lines.last_mut().expect("one line at least");
+        let longer = if last.is_empty() {
+            word.clone()
+        } else {
+            format!("{last} {word}")
+        };
+        if !last.is_empty() && wide(&longer) {
+            lines.push(word);
+        } else {
+            *last = longer;
+        }
+    }
+    lines
+}
+
+/// A card's `lines` with its centred texts and the bests broken to `fit`: the words over several
+/// lines, and a centred text's figure on one of its own where it does not fit beside them.
+fn broken_card(ctx: &egui::Context, lines: &[CardLine], fit: f32) -> Vec<CardLine> {
+    let mut out = Vec::new();
+    let labels = (lines.iter().filter(|l| shape(l) == Shape::Columns))
+        .map(|l| lay(ctx, &l.left, SMALL, DIM).size().x + LABEL_GAP)
+        .fold(0.0, f32::max);
+    for l in lines {
+        let size = sizes(l).0;
+        if shape(l) == Shape::Columns {
+            let words = broken(ctx, &l.right, sizes(l).1, fit - labels);
+            out.extend(words.into_iter().enumerate().map(|(k, right)| CardLine {
+                // (A blank label keeps the words in their column.)
+                left: if k == 0 { l.left.clone() } else { " ".into() },
+                right,
+                ..l.clone()
+            }));
+            continue;
+        }
+        if shape(l) != Shape::Centred || lay(ctx, &joined(l, 1.0), size, DIM).size().x <= fit {
+            out.push(l.clone());
+            continue;
+        }
+        out.extend(
+            broken(ctx, &l.left, size, fit)
+                .into_iter()
+                .map(|t| CardLine {
+                    left: t,
+                    value: None,
+                    right: String::new(),
+                    ..l.clone()
+                }),
+        );
+        if !l.right_at(1.0).is_empty() {
+            out.push(CardLine {
+                left: String::new(),
+                ..l.clone()
+            });
+        }
+    }
+    out
+}
+
 /// The yard's finish card and the visit's summary (read standing still): their least
 /// width [pt]. Design choice, assumed: the spec's card, about 26 characters of its text.
 const FULL_CARD_W: f32 = 340.0;
 /// The lap card (read in a glance while the next lap runs): its least width [pt].
 /// Design choice, assumed: "LAP 12" and its time with air between them.
 const LAP_CARD_W: f32 = 230.0;
+
+/// From the bests' labels to their words [pt].
+const LABEL_GAP: f32 = 14.0;
+
+/// A card's padding [pt].
+const CARD_PAD: Vec2 = vec2(16.0, 10.0);
 
 /// The text of a centred line: its words, then its figure.
 fn joined(l: &CardLine, frac: f64) -> String {
@@ -574,7 +693,7 @@ fn card_block(ctx: &egui::Context, lines: &[CardLine], age: f64, min_w: f32, alp
     let label_w = lines
         .iter()
         .filter(|l| shape(l) == Shape::Columns)
-        .map(|l| width(&l.left, SMALL) + 14.0)
+        .map(|l| width(&l.left, SMALL) + LABEL_GAP)
         .fold(0.0, f32::max);
     let natural = |l: &CardLine| {
         let (ls, rs) = sizes(l);
@@ -666,7 +785,7 @@ fn card_block(ctx: &egui::Context, lines: &[CardLine], age: f64, min_w: f32, alp
         size: vec2(w, y),
         items,
     }
-    .framed(vec2(16.0, 10.0), CARD.gamma_multiply(alpha));
+    .framed(CARD_PAD, CARD.gamma_multiply(alpha));
     if prize {
         // A best or a record: the card is ringed in gold from the line that says so.
         let ring = Rect::from_min_size(Pos2::ZERO, b.size);
@@ -790,6 +909,347 @@ fn top_places(screen: Rect, slot_top: f32, sizes: [Option<Vec2>; 4], avoid: &[Re
     }
 }
 
+/// The readout's padding on a low screen [pt]: tighter than elsewhere, for the width (estimate,
+/// by eye on the pictures).
+const LOW_PAD: Vec2 = vec2(8.0, 4.0);
+
+/// The summary's or the finish card's `lines` on a low screen, clear of every control: in `room`
+/// (`touch::card_room`), from `below` down, or where that is too low for it at the foot of `room`,
+/// over the readout. Where the room is too low for all of it, without its notes, then also
+/// without the bests (the menu's Records have them). With its rect once all its lines are there.
+fn low_card(
+    ctx: &egui::Context,
+    room: bevy::math::Rect,
+    below: f32,
+    lines: &[CardLine],
+    age: f64,
+    alpha: f32,
+) -> (Pos2, Block, Rect) {
+    let fit = room.width() - 2.0 * CARD_PAD.x;
+    let lines = broken_card(ctx, lines, fit);
+    let min_w = FULL_CARD_W.min(fit);
+    // (Measured whole: it grows downwards as its lines appear.)
+    let whole = |l: &[CardLine]| card_block(ctx, l, f64::INFINITY, min_w, 1.0).size;
+    let without = |gone: fn(&CardLine) -> bool| -> Vec<CardLine> {
+        lines.iter().filter(|l| !gone(l)).cloned().collect()
+    };
+    let short = without(|l| l.style == Style::Note && shape(l) == Shape::Centred);
+    let least = without(|l| l.style == Style::Note);
+    let lines = [&lines, &short]
+        .into_iter()
+        .find(|l| whole(l).y <= room.height())
+        .unwrap_or(&least);
+    let size = whole(lines);
+    let y = below.min(room.max.y - size.y).max(room.min.y);
+    let at = pos2(room.center().x - size.x / 2.0, y);
+    let b = card_block(ctx, lines, age, min_w, alpha);
+    (at, b, Rect::from_min_size(at, size))
+}
+
+/// Width of the car's figures at the strip's right end, and what the 4x4 lever's place adds on a
+/// car that has one [pt].
+const GAUGE_W: f32 = 92.0;
+const LEVER_W: f32 = 36.0;
+
+fn gauge_w(car: &SimCar) -> f32 {
+    GAUGE_W
+        + if car.kind.has_transfer() {
+            LEVER_W
+        } else {
+            0.0
+        }
+}
+
+/// A phone's strip for words (`touch::top_strip` without the car's figures): the run's, the
+/// toasts', the arrows' to the starts.
+pub fn words_strip(l: &TouchLayout, car: &SimCar) -> Rect {
+    let s = crate::touch::top_strip(l);
+    Rect::from_min_max(
+        pos2(s.min.x, s.min.y),
+        pos2(s.max.x - gauge_w(car) - GAP, s.max.y),
+    )
+}
+
+/// The gear, the 4x4 lever's place on a car that has one, the speed and the revs of the car, at
+/// the right end of a phone's strip.
+fn gauge(ctx: &egui::Context, l: &TouchLayout, car: &SimCar) {
+    let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("run_hud"));
+    let p = ctx.layer_painter(layer);
+    let t = car.car.telemetry();
+    let d = car.kind.dials();
+    let s = crate::touch::top_strip(l);
+    let r = Rect::from_min_max(
+        pos2(s.max.x - gauge_w(car), s.min.y),
+        pos2(s.max.x, s.max.y),
+    );
+    p.rect_filled(r, 8.0, LOW_PANEL);
+    let gear = lay(ctx, &crate::hud::gear_name(t.gear), 24.0, GOLD);
+    p.galley(pos2(r.left() + 9.0, r.top() + 3.0), gear, GOLD);
+    if let Some(word) = crate::transfer_lever::status_word(car) {
+        // (Its two words one over the other: "4WD" and "low", "4x4" and "in".)
+        let lines: Vec<_> = word.split(' ').map(|w| lay(ctx, w, 12.0, TEXT)).collect();
+        let high: f32 = lines.iter().map(|g| g.size().y).sum();
+        let mut y = r.top() + 17.0 - high / 2.0;
+        for g in lines {
+            let h = g.size().y;
+            p.galley(pos2(r.left() + 31.0, y), g, TEXT);
+            y += h;
+        }
+    }
+    let speed = lay(ctx, &format!("{:.0}", t.speed.abs() * 3.6), 20.0, TEXT);
+    let unit = lay(ctx, "km/h", 9.0, DIM);
+    let x = r.right() - 8.0;
+    p.galley(pos2(x - speed.size().x, r.top() + 2.0), speed, TEXT);
+    p.galley(pos2(x - unit.size().x, r.top() + 23.0), unit, DIM);
+    // The revs: a bar along the foot, its last part red from the red line on.
+    let bar = Rect::from_min_max(
+        pos2(r.left() + 8.0, r.bottom() - 8.0),
+        pos2(x, r.bottom() - 4.0),
+    );
+    let at = |rpm: f32| bar.left() + bar.width() * (rpm / d.tacho_max).clamp(0.0, 1.0);
+    let red = Color32::from_rgb(0xE8, 0x3C, 0x30);
+    p.rect_filled(bar, 1.0, Color32::from_white_alpha(40));
+    let over = Rect::from_min_max(pos2(at(d.redline), bar.top()), bar.max);
+    p.rect_filled(over, 1.0, red.gamma_multiply(0.6));
+    let rpm = t.rpm as f32;
+    let c = if rpm >= d.redline { red } else { TEXT };
+    let now = Rect::from_min_max(bar.min, pos2(at(rpm), bar.bottom()));
+    p.rect_filled(now, 1.0, c);
+}
+
+/// How long the strip says the 4x4 lever's new place [s] (estimate: read at a glance; a refusal,
+/// which is a toast, shows for longer).
+const LEVER_SAID_S: f64 = 2.5;
+
+/// The 4x4 lever as the strip last saw it, whoever moved it.
+#[derive(Default)]
+struct LeverWatch {
+    was: Option<(crate::cars::CarKind, TransferPlace)>,
+    said: Option<(String, f64)>,
+}
+
+impl LeverWatch {
+    /// What to say of `car`'s lever at the HUD's time `now`: its new place, for a while after it
+    /// moved. (Another car's lever did not move.)
+    fn words(&mut self, car: &SimCar, now: f64) -> Option<&str> {
+        let place = car.car.transfer_place();
+        let was = self.was.replace((car.kind, place));
+        match was {
+            Some((k, p)) if k == car.kind && p != place => {
+                let word = crate::transfer_lever::status_word(car).unwrap_or("");
+                let word = word.trim_start_matches("4x4 ");
+                self.said = Some((format!("4x4 lever: {word}"), now));
+            }
+            Some((k, _)) if k != car.kind => self.said = None,
+            _ => {}
+        }
+        let said = self.said.as_ref().filter(|s| now - s.1 <= LEVER_SAID_S)?;
+        Some(&said.0)
+    }
+}
+
+/// On a phone, the button that starts a run from its start box. It is there while the car stands
+/// in the box with no run on; a touch anywhere puts it away until the car has moved and stands
+/// in the box again (`touch_view::track_touches` asks).
+#[derive(Default)]
+pub struct StartButton {
+    /// Where it is, while it shows [pt].
+    at: Option<bevy::math::Rect>,
+    away: bool,
+}
+
+impl StartButton {
+    /// This frame: `standing` in the box with no run on, `free` of what would lie over it.
+    pub fn frame(&mut self, standing: bool, free: bool, at: bevy::math::Rect) {
+        self.away &= standing;
+        self.at = (standing && free && !self.away).then_some(at);
+    }
+
+    pub fn shows(&self) -> bool {
+        self.at.is_some()
+    }
+
+    /// A touch went down at `p`: whether it was on the button. It goes away either way.
+    pub fn touched(&mut self, p: bevy::math::Vec2) -> bool {
+        let Some(at) = self.at.take() else {
+            return false;
+        };
+        let on = at.contains(p);
+        self.away = !on;
+        on
+    }
+
+    /// Drawn in the start's gold, with the controls' corners; `scale` is the HUD's.
+    fn paint(&self, ctx: &egui::Context, painter: &egui::Painter, scale: f32) {
+        let Some(r) = self.at else {
+            return;
+        };
+        let r = Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y));
+        // (A control at rest is seen without its outline's 1 pt.)
+        let seen = r.shrink(1.0);
+        painter.rect_filled(seen, crate::touch_view::CONTROL_RADIUS * scale - 1.0, GOLD);
+        let lines = ["Start", "the", "run"].map(|t| lay(ctx, t, START_WORD_PT, CARD));
+        let high: f32 = lines.iter().map(|g| g.size().y).sum();
+        let mut y = r.center().y - high / 2.0;
+        for g in lines {
+            let size = g.size();
+            painter.galley(pos2(r.center().x - size.x / 2.0, y), g, CARD);
+            y += size.y;
+        }
+    }
+}
+
+/// What keeps the start button off the screen while the car stands in the box.
+#[derive(Clone, Copy, Default)]
+struct StartButtonAway {
+    /// The controls do not show: not a phone, or a key or a controller drives.
+    controls_hidden: bool,
+    /// A pause, a replay or "Who's driving?".
+    held: bool,
+    help: bool,
+    /// The summary or a finish card, which has the button's place.
+    card: bool,
+}
+
+fn start_button_free(a: StartButtonAway) -> bool {
+    !(a.controls_hidden || a.held || a.help || a.card)
+}
+
+/// The size of the start button's words [pt]: the longest fills its width with a margin (by eye).
+const START_WORD_PT: f32 = 20.0;
+
+/// The panels of a phone's strip: lighter than the others, the road shows through (estimate, by
+/// eye).
+const LOW_PANEL: Color32 = Color32::from_rgba_premultiplied(7, 9, 15, 154);
+
+/// What a phone's strip may have to say while driving.
+#[derive(Default)]
+struct StripParts<'a> {
+    /// The readout, and whether it waits for a start (gold).
+    readout: Option<(&'a Readout, bool)>,
+    /// A toast, else the 4x4 lever's new place.
+    said: Option<&'a str>,
+    /// The newest pop-up and how strong it is.
+    popup: Option<(&'a str, f32)>,
+    lap: Option<(&'a [CardLine], f32)>,
+}
+
+/// A phone's strip: the run's clock on the first line; on the second one thing at a time, the
+/// most pressing: a toast, a penalty, the last lap, a race's warning, its split or finish, what to do next. What is
+/// longer than a line stands in small lines beside the clock, or in its place where the strip is
+/// too narrow for both.
+fn strip_block(ctx: &egui::Context, s: StripParts, room: f32) -> Option<Block> {
+    let fit = room - 2.0 * LOW_PAD.x;
+    let second: Option<(String, Color32)> = if let Some(t) = s.said {
+        Some((t.replace('\n', " · "), GOLD))
+    } else if let Some((t, a)) = s.popup {
+        Some((t.to_string(), ORANGE.gamma_multiply(a)))
+    } else if let Some((l, a)) = s.lap {
+        let of = |st: Style| l.iter().find(|l| l.style == st).map(|l| joined(l, 1.0));
+        let t: Vec<String> = [of(Style::Head), of(Style::Verdict)]
+            .into_iter()
+            .flatten()
+            .collect();
+        Some((t.join("  "), GOLD.gamma_multiply(a)))
+    } else {
+        s.readout.map(|(r, gold)| {
+            // (The course's line and the way back are left out: there is one line.)
+            let pressing = [NoteKind::OffRoute, NoteKind::Ended, NoteKind::Result];
+            // (The last run's end gives way once the next one waits for its start.)
+            let note = (pressing.iter())
+                .filter(|k| !(gold && **k == NoteKind::Ended))
+                .find_map(|k| r.notes.iter().find(|n| n.0 == *k));
+            match note {
+                Some((k, n)) => (n.clone(), note_colour(*k, n)),
+                None => (r.state.clone(), if gold { GOLD } else { TEXT }),
+            }
+        })
+    };
+    let wide = |t: &str| lay(ctx, t, SMALL, TEXT).size().x > fit;
+    let framed = |b: Block| Some(b.framed(vec2(LOW_PAD.x, STRIP_PAD), LOW_PANEL));
+    if let Some((text, c)) = second.as_ref().filter(|t| wide(&t.0)) {
+        let clock = s.readout.map(|(r, _)| lay(ctx, &r.clock, 18.0, TEXT));
+        let beside = clock.as_ref().map_or(0.0, |g| g.size().x + 12.0);
+        let high = |l: &[Arc<egui::Galley>]| l.iter().map(|g| g.size().y).sum::<f32>();
+        // (Smaller, then in the clock's place too, where the words would else be higher than the
+        // strip.)
+        let room = crate::touch::MIN_TARGET - 2.0 * STRIP_PAD;
+        let ways = [(beside, 11.0), (beside, 9.0), (0.0, 11.0), (0.0, 9.0)].map(|(x, pt)| {
+            let b = broken(ctx, text, pt, fit - x);
+            (x, b.iter().map(|t| lay(ctx, t, pt, *c)).collect::<Vec<_>>())
+        });
+        let last = ways.len() - 1;
+        let fits = ways.iter().position(|w| high(&w.1) <= room).unwrap_or(last);
+        let (x, small) = ways.into_iter().nth(fits).expect("one of the four");
+        let clock = clock.filter(|_| x > 0.0);
+        let tall = high(&small).max(room);
+        let (mut w, mut y) = (x, (tall - high(&small)) / 2.0);
+        let mut items = Vec::new();
+        for g in small {
+            let size = g.size();
+            w = w.max(x + size.x);
+            items.push(Item::Text(vec2(x, y), g));
+            y += size.y;
+        }
+        if let Some(g) = clock {
+            items.push(Item::Text(vec2(0.0, (tall - g.size().y) / 2.0), g));
+        }
+        return framed(Block {
+            size: vec2(w, tall),
+            items,
+        });
+    }
+    let mut rows = Rows::default();
+    if let Some((r, _)) = s.readout {
+        let sep = 10.0;
+        let mut line = vec![(lay(ctx, &r.clock, 20.0, TEXT), 20.0)];
+        if let Some(n) = r.lap {
+            line.push((lay(ctx, &format!("lap {n}"), SMALL, DIM), SMALL));
+        }
+        if let Some(g) = r.gap {
+            let t = results::signed_s(g);
+            let c = if t.starts_with('−') { GREEN } else { ORANGE };
+            line.push((lay(ctx, &t, SMALL, c), SMALL));
+        }
+        // (The course's name smaller where it would else not fit, and then cut short: a player's own race
+        // may have a long one.)
+        for (t, c, sizes) in [
+            (r.counts.as_str(), ORANGE, &[SMALL][..]),
+            (r.place, DIM, &[SMALL, 11.0, 9.0][..]),
+        ] {
+            let w: f32 = line.iter().map(|p| p.0.size().x + sep).sum();
+            let laid = sizes.iter().map(|pt| (lay(ctx, t, *pt, c), *pt));
+            let fits = laid.into_iter().find(|g| w + g.0.size().x <= fit);
+            let cut = || shortened(ctx, t, 9.0, c, fit - w).filter(|_| sizes.len() > 1);
+            let fits = fits.or_else(|| cut().map(|g| (g, 9.0)));
+            line.extend(fits.filter(|_| !t.is_empty()));
+        }
+        rows.row(line, sep, Across::Column(0.0));
+    }
+    if let Some((t, c)) = &second {
+        rows.row(
+            vec![(lay(ctx, t, SMALL, *c), SMALL)],
+            0.0,
+            Across::Column(0.0),
+        );
+    }
+    let mut b = rows.finish();
+    if b.items.is_empty() {
+        return None;
+    }
+    // (`Across::Column(0)` starts every row at the block's middle: back to its left.)
+    let dx = b.size.x / 2.0;
+    for i in &mut b.items {
+        if let Item::Text(o, _) = i {
+            o.x -= dx;
+        }
+    }
+    framed(b)
+}
+
+/// What the strip's panel keeps above and under its words [pt] (by eye).
+const STRIP_PAD: f32 = 3.0;
+
 fn over_replay(replaying: bool, prompt_open: bool) -> bool {
     replaying && !prompt_open
 }
@@ -818,34 +1278,82 @@ pub(crate) fn run_hud_ui(
         With<crate::hud::RunSlot>,
     >,
     touch: Option<Res<crate::touch_view::TouchMode>>,
+    (mut toast, texts): (
+        Query<
+            (&crate::views::ViewId, &Node, &Children, &mut Visibility),
+            With<crate::hud::ToastText>,
+        >,
+        Query<&Text>,
+    ),
     prompt: Res<crate::name_prompt::NamePrompt>,
     wheel: Res<crate::wheel::WheelState>,
     course_map: Option<Res<crate::course_map::CourseMap>>,
 ) -> Result {
+    (hud.low_readout, hud.low_card) = (None, false);
+    hud.start_button.at = None;
     let held = flags.paused || flags.frozen || rewind.active || prompt.is_open();
     hud.tick(time.delta_secs_f64(), held);
     let now = hud.now();
     let v = sim.0.cars[0].car.velocity();
     hud.frame(&mut runs, v.x.hypot(v.z), prompt.is_open());
-    // (The map has the view to itself.)
-    if course_map.is_some_and(|m| m.open) {
-        return Ok(());
-    }
-    if over_replay(rewind.shown().is_some(), prompt.is_open()) {
-        return Ok(());
-    }
     let touch = touch.filter(|t| t.enabled);
+    // (The map has the view to itself.)
+    let off = course_map.is_some_and(|m| m.open)
+        || over_replay(rewind.shown().is_some(), prompt.is_open());
+    // On a phone a toast has the run's strip (`strip_block`) while that shows, not a panel of its
+    // own.
+    let on_strip = !off && touch.as_ref().is_some_and(|t| t.layout.low);
+    let mut said = None;
+    for (_, node, children, mut v) in toast
+        .iter_mut()
+        .filter(|t| *t.0 == crate::views::ViewId::FIRST)
+    {
+        v.set_if_neq(if on_strip {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+        if node.display != Display::None {
+            said = children
+                .iter()
+                .find_map(|c| texts.get(c).ok())
+                .map(|t| t.0.clone());
+        }
+    }
+    if off {
+        return Ok(());
+    }
     let on_touch = touch.is_some();
+    // On a phone: the button in a start box. (Not over a card, which has its place.)
+    let low = (touch.as_ref()).filter(|t| t.layout.low);
+    let free = start_button_free(StartButtonAway {
+        controls_hidden: !low.is_some_and(|t| t.visible),
+        held,
+        help: flags.help,
+        card: hud.finish.is_some() || hud.summary.is_some(),
+    });
+    let standing = crate::course_run::before_the_start(&runs);
+    let at = low.map_or(default(), |t| crate::touch::start_button(&t.layout));
+    hud.start_button.frame(standing, free, at);
+    let button = low.map(|_| hud.start_button.shows() || prompt.is_open());
+    if runs.start_button != button {
+        runs.start_button = button;
+    }
     let key = start_key(&wheel.keys);
     let readout =
         crate::course_run::readout(&runs, sim.0.cars[0].kind.key(), key.as_deref(), on_touch)
             .map(|r| hud.readout_shown(r))
             .filter(|_| !hud.try_card());
     let laps = runs.session.as_ref().filter(|s| !s.laps.is_empty());
-    if readout.is_none() && laps.is_none() && !hud.showing() {
+    let ctx = contexts.ctx_mut()?.clone();
+    if let Some(t) = low.filter(|_| !flags.help) {
+        gauge(&ctx, &t.layout, &sim.0.cars[0]);
+    }
+    let lever = hud.lever.words(&sim.0.cars[0], now).map(str::to_string);
+    let said = said.or(lever).filter(|_| low.is_some() && !flags.help);
+    if readout.is_none() && laps.is_none() && !hud.showing() && said.is_none() {
         return Ok(());
     }
-    let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
     let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("run_hud"));
     let painter = ctx.layer_painter(layer);
@@ -857,49 +1365,99 @@ pub(crate) fn run_hud_ui(
         .map_or(56.0, |(_, node, at)| {
             (at.translation.y - node.size.y / 2.0) / ppp
         });
-    let readout = readout.map(|r| {
-        use crate::courses::Phase;
-        let waiting =
-            |r: &(usize, crate::courses::Run)| matches!(r.1.phase, Phase::Ready | Phase::Armed);
-        readout_block(&ctx, &r, runs.run.as_ref().is_some_and(waiting))
-    });
-    let popups = hud.popup_rows(now);
-    let popups = (!popups.is_empty()).then(|| popups_block(&ctx, &popups));
-    let lap = hud.lap.as_ref().map(|c| {
-        let age = hud.card_age(c, now);
-        let alpha = hud.card_alpha(age, LAP_CARD_S);
-        card_block(&ctx, &c.lines, age, LAP_CARD_W, alpha)
-    });
-    let summary = hud.summary.as_ref().map(|c| {
-        let age = hud.card_age(c, now);
-        let alpha = hud.card_alpha(age, SUMMARY_S);
-        card_block(&ctx, &c.lines, age, FULL_CARD_W, alpha)
-    });
-    // (On the touch layer the corner buttons, top left and right, are kept clear.)
-    let avoid: Vec<Rect> = touch.as_ref().map_or(Vec::new(), |t| {
+    let controls = touch.as_ref().map(|t| {
         let size = bevy::math::Vec2::new(screen.width(), screen.height());
         crate::touch::layout(size, t.insets, false)
-            .buttons
-            .iter()
-            .map(|(_, r)| Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y)))
-            .collect()
     });
+    let phase = runs.run.as_ref().map(|r| r.1.phase);
+    let waiting = matches!(phase, Some(Phase::Ready | Phase::Armed));
+    let on_the_clock = matches!(phase, Some(Phase::Armed | Phase::Running));
+    let popups = hud.popup_rows(now);
+    let lap = hud.lap.as_ref().map(|c| {
+        let age = hud.card_age(c, now);
+        (c.lines.as_slice(), age, hud.card_alpha(age, LAP_CARD_S))
+    });
+    let summary_alpha =
+        (hud.summary.as_ref()).map_or(0.0, |c| hud.card_alpha(hud.card_age(c, now), SUMMARY_S));
+    let summary = hud.summary.as_ref().map(|c| {
+        let age = hud.card_age(c, now);
+        card_block(&ctx, &c.lines, age, FULL_CARD_W, summary_alpha)
+    });
+    let mut laps = laps.map(|s| s.list());
     let size = |b: &Option<Block>| b.as_ref().map(|b| b.size);
-    let at = top_places(
-        screen,
-        slot_top,
-        [size(&readout), size(&popups), size(&lap), size(&summary)],
-        &avoid,
-    );
-    let y = at.below;
-    for (b, p) in [readout, popups, lap, summary].into_iter().zip(at.places) {
-        if let (Some(b), Some(p)) = (b, p) {
-            b.paint(&painter, p);
+    let mut low_readout = None;
+    let mut card_drawn = false;
+    let (placed, y) = if let Some(t) = low {
+        let room = crate::touch::card_room(&t.layout, t.insets);
+        laps = None;
+        let card = summary.is_some() || hud.finish.is_some();
+        let parts = StripParts {
+            readout: readout.as_ref().map(|r| (r, waiting)),
+            said: said.as_deref(),
+            popup: popups.last().map(|p| (p.0, p.2)),
+            lap: lap.filter(|_| !card).map(|l| (l.0, l.2)),
+        };
+        // (Before a run the arrows to the other starts have the strip's two ends.)
+        let strip = words_strip(&t.layout, &sim.0.cars[0]);
+        let ends = if on_the_clock {
+            0.0
+        } else {
+            crate::touch::ARROW_ROOM
+        };
+        let strip = strip.shrink2(vec2(ends, 0.0));
+        let rect = |p: &(Pos2, Block)| Rect::from_min_size(p.0, p.1.size);
+        let mut placed: Vec<_> = strip_block(&ctx, parts, strip.width())
+            .map(|b| (strip.min, b))
+            .into_iter()
+            .collect();
+        low_readout = placed.first().map(rect);
+        // (A run's finish card before the visit's summary.)
+        let card = hud.finish.as_ref().map(|c| {
+            let fade = || hud.card_alpha(hud.card_age(c, now), CARD_MAX_S);
+            (c, if c.a_try { 1.0 } else { fade() })
+        });
+        let card = card.or(hud.summary.as_ref().map(|c| (c, summary_alpha)));
+        if let Some((c, alpha)) = card {
+            let age = hud.card_age(c, now);
+            let (p, b, whole) = low_card(&ctx, room, room.min.y, &c.lines, age, alpha);
+            placed.retain(|o| !rect(o).intersects(whole));
+            low_readout = Some(low_readout.map_or(whole, |r| r.union(whole)));
+            placed.push((p, b));
+            card_drawn = true;
         }
+        (placed, 0.0)
+    } else {
+        let readout = readout.map(|r| readout_block(&ctx, &r, waiting));
+        let popups = (!popups.is_empty()).then(|| popups_block(&ctx, &popups));
+        let lap = lap.map(|(l, age, alpha)| card_block(&ctx, l, age, LAP_CARD_W, alpha));
+        // (On the touch layer the corner buttons, top left and right, are kept clear.)
+        let avoid: Vec<Rect> = controls.as_ref().map_or(Vec::new(), |l| {
+            l.buttons
+                .iter()
+                .map(|(_, r)| Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y)))
+                .collect()
+        });
+        let at = top_places(
+            screen,
+            slot_top,
+            [size(&readout), size(&popups), size(&lap), size(&summary)],
+            &avoid,
+        );
+        let blocks = [readout, popups, lap, summary].into_iter().zip(at.places);
+        (
+            blocks.filter_map(|(b, p)| Some((p?, b?))).collect(),
+            at.below,
+        )
+    };
+    for (p, b) in &placed {
+        b.paint(&painter, *p);
+    }
+    if let Some(t) = low {
+        hud.start_button.paint(&ctx, &painter, t.scale);
     }
     let mid = screen.center().x;
     // The yard's finish card: higher in the middle, under whatever the column holds.
-    if let Some(c) = &hud.finish {
+    if let Some(c) = hud.finish.as_ref().filter(|_| low.is_none()) {
         let age = hud.card_age(c, now);
         let alpha = if c.a_try { 1.0 } else { hud.card_alpha(age, CARD_MAX_S) };
         let b = card_block(&ctx, &c.lines, age, FULL_CARD_W, alpha);
@@ -908,12 +1466,11 @@ pub(crate) fn run_hud_ui(
     }
     // The visit's laps, at the right edge; on the touch layer over its right-hand
     // controls, its bottom a gap above the handbrake bar.
-    if let Some(s) = laps {
-        let b = list_block(&ctx, &s.list());
-        let at = match &touch {
-            Some(t) => {
-                let size = bevy::math::Vec2::new(screen.width(), screen.height());
-                let bar = crate::touch::layout(size, t.insets, false).handbrake;
+    if let Some(list) = laps {
+        let b = list_block(&ctx, &list);
+        let at = match &controls {
+            Some(l) => {
+                let bar = l.handbrake;
                 pos2(
                     bar.max.x - b.size.x,
                     bar.min.y - crate::touch::PEDAL_GAP - b.size.y,
@@ -926,6 +1483,7 @@ pub(crate) fn run_hud_ui(
         };
         b.paint(&painter, at);
     }
+    (hud.low_readout, hud.low_card) = (low_readout, card_drawn);
     Ok(())
 }
 
@@ -1558,6 +2116,425 @@ mod tests {
             let button = Rect::from_min_size(pos2(LIST_INSET, 40.0), vec2(80.0, 80.0));
             let at = top_places(screen, 56.0, sizes, &[button]);
             assert!(!rect(at.places[2], lap).intersects(button));
+        }
+    }
+
+    /// A player's own race may have a long name: a phone's strip cuts it short with an ellipsis, inside
+    /// its room, and says what it says of a short one.
+    #[test]
+    fn a_long_course_name_is_cut_short_on_a_phone() {
+        use crate::touch::{layout, tests::PHONES, ARROW_ROOM};
+        let ctx = ctx();
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(0, crate::cars::CarKind::Gipippa);
+        let strip = |place: &'static str, room: f32| {
+            let r = Readout {
+                place,
+                lap: None,
+                clock: "0:00.0".into(),
+                gap: None,
+                counts: String::new(),
+                state: "ready to start".into(),
+                car_best: None,
+                record: None,
+                notes: Vec::new(),
+            };
+            let parts = StripParts {
+                readout: Some((&r, false)),
+                ..default()
+            };
+            let b = strip_block(&ctx, parts, room).expect("a readout");
+            assert!(b.size.x <= room + 0.5, "{place}: {} in {room}", b.size.x);
+            (b.items.into_iter())
+                .filter_map(|i| match i {
+                    Item::Text(_, g) => Some(g),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let long = "LAMPARE - CEFALÙ COPY, BY THE OLD ROAD OVER THE HILLS AND BACK AGAIN";
+        for (s, i) in PHONES {
+            let l = layout(s, i, true);
+            let room = words_strip(&l, &sim.cars[0]).width() - 2.0 * ARROW_ROOM;
+            let said = strip(long, room);
+            let name = said.iter().find(|g| g.text() == long).expect("the name");
+            let shown: String = name.rows[0].glyphs.iter().map(|g| g.chr).collect();
+            assert!(name.elided && name.rows.len() == 1, "{s}: {shown}");
+            assert!(
+                shown.starts_with("LAMPA") && shown.ends_with('…'),
+                "{s}: {shown}"
+            );
+            assert!(said.iter().any(|g| g.text() == "ready to start"), "{s}");
+            assert_eq!(strip("SCRUB LOOP", room).len(), said.len());
+        }
+        // Where there is no room for a word of it, it is left out.
+        assert!(strip(long, 125.0).iter().all(|g| g.text() != long));
+    }
+
+    /// On a phone all that is said while driving, at its longest, and the car's figures are in the
+    /// strip at the top: on no control, not on each other, and above the part of the picture that
+    /// stays clear, on every size and for a car with a 4x4 lever too.
+    #[test]
+    fn on_a_phone_the_road_stays_clear() {
+        use crate::courses::Counts;
+        use crate::touch::{layout, tests::PHONES, top_strip, ARROW_ROOM, CLEAR_FROM};
+        let ctx = ctx();
+        let counts = Counts {
+            cones: 12,
+            missed: 2,
+            over: 1,
+            resets: 3,
+            road_resets: 0,
+        };
+        let lap = Readout {
+            place: "SCRUB LOOP",
+            lap: Some(14),
+            clock: "11:25.4".into(),
+            gap: Some(-10.6),
+            counts: results::counts_text(counts),
+            state: "next: FORD".into(),
+            car_best: None,
+            record: None,
+            notes: Vec::new(),
+        };
+        let race = Readout {
+            place: "LAMPARE - CEFALÙ",
+            lap: None,
+            state: "next: Castel di Tusa  1.2 km   FINISH 1.4 km".into(),
+            ..lap.clone()
+        };
+        let off = Readout {
+            notes: vec![(
+                NoteKind::OffRoute,
+                "OFF THE ROUTE (120 m): back to the course, or reset (+10 s)".into(),
+            )],
+            ..race.clone()
+        };
+        // A split's time (the longest name of the races' files) and the finish, its longest.
+        let with = |text: &str| Readout {
+            notes: vec![
+                (NoteKind::Course, "24.50 km, 10 splits".into()),
+                (NoteKind::Result, text.into()),
+            ],
+            ..race.clone()
+        };
+        let split = with("PASSAGGIO A LIVELLO SANT'AMBROGIO  11:25.4  −10.6 s");
+        let finish = with(
+            "FINISH 11:25.4  resets 12 +120 s  NOT A RECORD: CLOCK SLOWED (80 % of real time: \
+             frame rate too low)",
+        );
+        let card = results::lap_card(
+            Place::Circuit,
+            &crate::laps::Lap {
+                n: 14,
+                driving: 56.2,
+                counts,
+                skipped: 0,
+                splits: vec![],
+            },
+            results::LapTag::Record { gain: Some(12.3) },
+        );
+        // Before the clock runs, with the arrows at the strip's ends.
+        let idle = Readout {
+            clock: "0:00.0".into(),
+            gap: None,
+            counts: String::new(),
+            state: "drive back to the start box".into(),
+            ..race.clone()
+        };
+        let refused = "4WD low goes in only with the clutch open (stop off the throttle, or \
+                       neutral): back to 2WD";
+        fn part(r: &Readout) -> StripParts<'_> {
+            StripParts {
+                readout: Some((r, false)),
+                ..default()
+            }
+        }
+        let all = || {
+            let said = |r, t| StripParts {
+                said: Some(t),
+                ..part(r)
+            };
+            [
+                part(&lap),
+                part(&race),
+                part(&off),
+                part(&split),
+                part(&finish),
+                said(&race, refused),
+                StripParts {
+                    said: Some(refused),
+                    ..default()
+                },
+                said(&lap, "4x4 lever: 4WD low"),
+                StripParts {
+                    popup: Some(("2 GATES MISSED +20 s", 1.0)),
+                    ..part(&lap)
+                },
+                StripParts {
+                    lap: Some((&card, 1.0)),
+                    ..part(&lap)
+                },
+            ]
+        };
+        // The lot's courses and the races in the game's own files. (Not `Place::all`: that has every race
+        // another test of the process has met, one that is being made and has no name yet among them.)
+        let games = crate::races::races();
+        let games = games.iter().filter(|l| crate::races::is_games(&l.race.id));
+        let names: Vec<&'static str> = (Place::LOT.iter().map(|p| p.label()))
+            .chain(games.map(|l| &*l.race.name.clone().leak()))
+            .collect();
+        assert!(names.len() > Place::LOT.len());
+        let (mut gipippa, mut piera) = (crate::sim::Sim::new(), crate::sim::Sim::new());
+        gipippa.set_car(0, crate::cars::CarKind::Gipippa);
+        piera.set_car(0, crate::cars::CarKind::Piera);
+        for ((s, i), car) in PHONES
+            .into_iter()
+            .flat_map(|p| [(p, &gipippa.cars[0]), (p, &piera.cars[0])])
+        {
+            let l = layout(s, i, true);
+            let words = words_strip(&l, car);
+            let whole = top_strip(&l);
+            assert!(words.max.x + GAP + gauge_w(car) <= whole.max.x + 0.01);
+            assert!(words.width() > 150.0, "{s}: {words:?}");
+            // In a start box the strip names the course, whichever it is: the button does not.
+            for &name in &names {
+                let ready = Readout {
+                    place: name,
+                    lap: None,
+                    clock: "0:00.0".into(),
+                    gap: None,
+                    counts: String::new(),
+                    state: "ready to start".into(),
+                    ..lap.clone()
+                };
+                let room = words.width() - 2.0 * ARROW_ROOM;
+                let b = strip_block(&ctx, part(&ready), room).expect("a readout");
+                let whole: Vec<&str> = (b.items.iter())
+                    .filter_map(|i| match i {
+                        Item::Text(_, g) => (!g.elided).then(|| g.text()),
+                        _ => None,
+                    })
+                    .collect();
+                assert!(whole.contains(&name), "{s}, {name:?}: {whole:?}");
+            }
+            for (r, word) in [(&split, "AMBROGIO"), (&finish, "NOT A RECORD")] {
+                let b = strip_block(&ctx, part(r), words.width()).expect("a readout");
+                let said: Vec<&str> = (b.items.iter())
+                    .filter_map(|i| match i {
+                        Item::Text(_, g) => Some(g.text()),
+                        _ => None,
+                    })
+                    .collect();
+                let said = said.join(" ");
+                assert!(said.contains(word), "{s}: {said}");
+                assert!(
+                    !said.contains("next:") && !said.contains("splits"),
+                    "{s}: {said}"
+                );
+            }
+            let before = [
+                part(&idle),
+                StripParts {
+                    said: Some(refused),
+                    ..part(&idle)
+                },
+            ];
+            let running = all().map(|p| (0.0, p)).into_iter();
+            for (k, (ends, p)) in running.chain(before.map(|p| (ARROW_ROOM, p))).enumerate() {
+                let strip = words.shrink2(vec2(ends, 0.0));
+                let b = strip_block(&ctx, p, strip.width()).expect("something to say");
+                let at = Rect::from_min_size(strip.min, b.size);
+                assert!(
+                    at.max.x <= strip.max.x + 0.5,
+                    "{s} {k}: {at:?} past {strip:?}"
+                );
+                assert!(at.max.y <= CLEAR_FROM * s.y, "{s} {k}: {at:?} too low");
+            }
+        }
+        assert!(strip_block(&ctx, StripParts::default(), 300.0).is_none());
+    }
+
+    /// A line never begins with a figure's unit.
+    #[test]
+    fn a_figure_keeps_its_unit() {
+        let ctx = ctx();
+        for text in [
+            "FINISH 21:04.3 resets 2 +20 s PERSONAL BEST −3.2 s",
+            "4WD low goes in only below 5 km/h: back to 2WD",
+            "OFF THE ROUTE (120 m): back to the course, or reset (+10 s)",
+        ] {
+            for fit in 30..300 {
+                let lines = broken(&ctx, text, 11.0, fit as f32);
+                assert_eq!(lines.join(" "), text);
+                for l in &lines {
+                    let first = l.split([' ', ')', ':']).next();
+                    assert!(
+                        !matches!(first, Some("s" | "m" | "km/h")),
+                        "{fit}: {lines:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// "RUN ENDED" gives way to what the next run waits for, and shows until then.
+    #[test]
+    fn a_run_that_ended_does_not_hide_the_next_start() {
+        let ctx = ctx();
+        for state in ["ready to start", "get set"] {
+            let r = Readout {
+                place: "LAMPARE - CEFALÙ",
+                lap: None,
+                clock: "0:00.0".into(),
+                gap: None,
+                counts: String::new(),
+                state: state.into(),
+                car_best: None,
+                record: None,
+                notes: vec![(NoteKind::Ended, "RUN ENDED: car moved".into())],
+            };
+            for waits in [true, false] {
+                let parts = StripParts {
+                    readout: Some((&r, waits)),
+                    ..default()
+                };
+                let b = strip_block(&ctx, parts, 400.0).expect("a readout");
+                let says = |t: &str| {
+                    (b.items.iter()).any(|i| matches!(i, Item::Text(_, g) if g.text() == t))
+                };
+                assert_eq!(says(state), waits);
+                assert_eq!(says("RUN ENDED: car moved"), !waits);
+            }
+        }
+    }
+
+    /// The start button gives way to whatever holds the game or has its place, and to a key or a
+    /// controller, which hide the controls.
+    #[test]
+    fn what_keeps_the_start_button_away() {
+        let none = StartButtonAway::default();
+        assert!(start_button_free(none));
+        for a in [
+            StartButtonAway {
+                controls_hidden: true,
+                ..none
+            },
+            StartButtonAway { held: true, ..none },
+            StartButtonAway { help: true, ..none },
+            StartButtonAway { card: true, ..none },
+        ] {
+            assert!(!start_button_free(a));
+        }
+    }
+
+    /// The strip says the 4x4 lever's new place for a moment, whoever moved it; nothing of a
+    /// lever that stayed, or of another car's.
+    #[test]
+    fn the_strip_says_where_the_lever_went() {
+        let mut sim = crate::transfer_lever::tests::low_range_sim();
+        let mut w = LeverWatch::default();
+        assert_eq!(w.words(&sim.cars[0], 0.0), None);
+        crate::transfer_lever::step(&mut sim.cars[0]);
+        assert_eq!(w.words(&sim.cars[0], 1.0), Some("4x4 lever: 4WD"));
+        assert_eq!(
+            w.words(&sim.cars[0], 1.0 + LEVER_SAID_S),
+            Some("4x4 lever: 4WD")
+        );
+        assert_eq!(w.words(&sim.cars[0], 1.1 + LEVER_SAID_S), None);
+        crate::transfer_lever::step(&mut sim.cars[0]);
+        assert!(w.words(&sim.cars[0], 10.0).is_some());
+        sim.set_car(0, crate::cars::CarKind::Camoscio);
+        assert_eq!(w.words(&sim.cars[0], 10.1), None);
+        crate::transfer_lever::step(&mut sim.cars[0]);
+        assert_eq!(w.words(&sim.cars[0], 11.0), Some("4x4 lever: in"));
+    }
+
+    /// On a phone the summary and a finish card, at their fullest, lie on no control and on the
+    /// screen. Where there is room under the readout
+    /// they are there.
+    #[test]
+    fn on_a_phone_a_card_at_rest_covers_no_control() {
+        use crate::courses::{Best, Counts, Finish};
+        use crate::touch::{card_room, layout, Insets};
+        let ctx = ctx();
+        let counts = Counts {
+            cones: 12,
+            missed: 2,
+            over: 1,
+            resets: 3,
+            road_resets: 0,
+        };
+        let best = |t| Best {
+            total: Some(t),
+            driving: Some(t),
+            counts: Some(Counts::default()),
+            name: Some("Massimiliano".into()),
+            date: Some("2026-12-17".into()),
+            furthest: 9,
+        };
+        let record = ("camoscio".to_string(), best(61.0));
+        let finish = |counts, v: &results::Verdict| {
+            let f = Finish {
+                driving: 73.2,
+                counts,
+                skipped: 0,
+                name: None,
+                date: None,
+            };
+            results::finish_card(Place::Yard, "piera", &f, v, &best(62.0), Some(&record))
+        };
+        let beaten = results::Verdict::NewRecord {
+            gain: Some(1.2),
+            old: Some(record.clone()),
+        };
+        let summary = crate::laps::Summary {
+            laps: 12,
+            best: Some((4, 59.0)),
+            average: Some(61.5),
+            counts,
+        };
+        let cards = [
+            finish(counts, &beaten),
+            finish(Counts::default(), &results::Verdict::Off { by: 2.0 }),
+            results::summary_card(
+                Place::Circuit,
+                &summary,
+                "piera",
+                &best(59.0),
+                Some(&record),
+            ),
+        ];
+        for (w, h, top, bottom, left, right) in [
+            (852.0, 393.0, 0.0, 21.0, 59.0, 59.0),
+            (852.0, 393.0, 0.0, 21.0, 0.0, 59.0),
+            (852.0, 393.0, 0.0, 21.0, 59.0, 0.0),
+            (932.0, 430.0, 0.0, 21.0, 59.0, 59.0),
+            (852.0, 393.0, 20.0, 20.0, 59.0, 59.0),
+            (667.0, 375.0, 0.0, 0.0, 0.0, 0.0),
+            (812.0, 375.0, 0.0, 21.0, 50.0, 50.0),
+            (812.0, 375.0, 20.0, 20.0, 50.0, 50.0),
+        ] {
+            let insets = Insets {
+                top,
+                bottom,
+                left,
+                right,
+            };
+            let l = layout(bevy::math::Vec2::new(w, h), insets, true);
+            let room = card_room(&l, insets);
+            let safe = Rect::from_min_max(pos2(left, top), pos2(w - right, h - bottom));
+            for (k, lines) in cards.iter().enumerate() {
+                let (p, b, at) = low_card(&ctx, room, room.min.y, lines, 100.0, 1.0);
+                assert_eq!(at, Rect::from_min_size(p, b.size));
+                assert!(safe.contains_rect(at), "{w}x{h} card {k}: {at:?}");
+                for c in crate::start_arrow::touch_controls(&l, Pos2::ZERO) {
+                    assert!(!at.intersects(c), "{w}x{h} card {k}: {at:?} on {c:?}");
+                }
+            }
+            // Short enough to go under a readout: there.
+            let (p, ..) = low_card(&ctx, room, room.min.y + 20.0, &cards[1], 100.0, 1.0);
+            assert_eq!(p.y, room.min.y + 20.0);
         }
     }
 }

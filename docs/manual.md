@@ -619,7 +619,7 @@ Il Camoscio drives its front wheels. X (the car's own control, remappable,
 the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
 HUD's amber **4X4** lamp is lit while it is in (a click on the lamp works it too; on the
-touch layer the top line says **4x4 in** or **4x4 out**), and the drawer's car row has the lever
+touch layer the top line says **4x4 in** or **4x4 out**, on a phone the figures at the top beside the gear), and the drawer's car row has the lever
 too. Every car change starts with the lever out. On la Scheggia the key does nothing, and
 the lever does not move while the game is paused (la Piera's roof does); the drawer's row and the touch menu's move it then too.
 
@@ -628,7 +628,7 @@ and round again. The low range gears the engine down before both axles, for pull
 steep climb and for crawling. It goes in and out only below 5 km/h with the clutch open: stop on the
 brake (the automatic clutch opens by itself), select neutral, or press the clutch pedal of a wheel. Otherwise the step from
 4WD goes back to 2WD, or the lever stays in 4WD low, and a message says why. The lamp's name reads
-**4X4** in 4WD and **4X4 LOW** in 4WD low; the drawer, the touch menu and the touch layer's top line name the place. A saved setup
+**4X4** in 4WD and **4X4 LOW** in 4WD low; the drawer, the touch menu and the touch layer's top line (on a phone the figures beside the gear) name the place. A saved setup
 of such a car keeps the lever's place (one that names none is 2WD); a replay's lamp shows the place the
 lever had then, on every car with a lever.
 
@@ -1051,7 +1051,9 @@ the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The r
 then says how to start, with the keys as bound: **Y** on the keyboard, **d-pad down** on a
 gamepad or a wheel, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
 do), or **Start the run** in the touch menu, which lists it only while a start is
-possible. Pressed anywhere else, while rolling, or while paused, it does nothing; pressed
+possible. On a phone a gold **Start the run** button comes up over HANDBRAKE as
+you stop in the box (see [On a phone](#on-a-phone)). Pressed anywhere else, while rolling, or while
+paused, it does nothing; pressed
 again once the run is armed in the box, it only asks for the name again.
 
 The press opens **Who's driving?**, filled in with the last name you used, so a single
@@ -1152,9 +1154,9 @@ clock and a live gap to the best lap of this visit at the same point of the lap,
 each station (`−0.6 s`, green when ahead, orange when behind). Nothing sits in
 the middle of the screen. After each lap a small **lap card** stays at the top, left of
 the readout, for about 4 s while the next lap runs (on a screen too narrow for it, under
-the readout): the lap's total, its driving time and penalties, and **BEST
+the readout; on a phone as one line in the strip at the top): the lap's total, its driving time and penalties, and **BEST
 LAP** (of this visit), **NEW BEST** (this car's) or **NEW LOOP RECORD**, with the gain. A
-list on the right shows the last 8 laps of this visit, their totals, the best starred (when
+list on the right (not on a phone) shows the last 8 laps of this visit, their totals, the best starred (when
 this visit's best lap is older than the last 8, it heads the list in place of the oldest of
 them, so the best is always in it). When you stand still for 3 s with laps
 done, or leave the loop or restart, a **summary** shows once: the laps, the best lap, the
@@ -1174,7 +1176,8 @@ how far it is (**SCRUB LOOP 70 m**). It shows only near a start: it points to th
 nearest two starts within 100 m (on the coast road only in the last stretch before the
 box), fading in from 100 to 80 m. A start in view has no arrow (its flag is there to
 see), and nothing points to a start once you are at it. The arrows are drawn on the
-touch layer and in the browser too.
+touch layer and in the browser too; on a phone they stand at the two ends of the strip at
+the top, one a side.
 
 **Start and finish lines** are painted chequered: in the Test Yard the start box's far
 edge, and the mouth of the parking gap between the two parked cars; on the Scrub Loop the
@@ -1767,7 +1770,7 @@ driven street.)
   and the lean, not the pull of a corner or of braking (a ball or pendulum instrument
   would lean with those too). In a
   replay it shows the recorded car.
-- Top line, in this order: the car's name; the engine (with its key where the car has
+- Top line (on a phone the gear, the speed and the revs instead), in this order: the car's name; the engine (with its key where the car has
   more than one); what the car carries that matters while driving it, from the car's own
   list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
   key); on the touch layer the 4x4 lever (**4x4 in** / **4x4 out**, or its place on a car with a low range); the input device;
@@ -2337,7 +2340,8 @@ On the iPad the car is driven by touch, with nothing attached: the left thumb st
 right thumb works the pedals, gears and handbrake. A touch shows the controls; a key, a
 controller button or a pushed stick hides them, and the next touch shows them again and
 already drives. A hardware keyboard and a controller (see [Gamepad](#gamepad)) work at the
-same time. `7m --touch` shows the same layout on a computer, for pictures.
+same time. `7m --touch` shows the same layout on a computer, for pictures. An iPhone, held
+sideways, has the same controls, some of them in other places ([On a phone](#on-a-phone)).
 
 - **Steering.** Put the left thumb down anywhere on the left half of the screen (below
   MENU and HELP) and slide it sideways. What counts is how far it has moved from where it
@@ -2410,6 +2414,48 @@ anywhere closes it. It shows by itself on the first start only (remembered in
 `touch.json`, see [Where your files live](#where-your-files-live)); HELP or the menu's
 Help shows it again. With a controller in use (the touch controls hidden) it is the
 controller's card instead.
+
+### On a phone
+
+An iPhone held sideways, or any screen less than 518 pt high (with an iPad's strip at the foot), has no
+room for all of that one above the other. The controls work as on the iPad; this is what is elsewhere.
+
+- **The controls.** DOWN and UP are over BRAKE and GAS, up at the top edge: to change gear the thumb leaves
+  the pedal. HANDBRAKE stands alone beside BRAKE, level with its foot. They are drawn faintly, without
+  outlines, and turn white under a finger. The pedals are as tall as on the iPad, or a little less on the
+  lowest phones.
+- **Steering** takes the same 220 pt, for which a phone is narrow. Put the thumb down at least 220 pt from
+  the left edge for full lock to the left; 150 pt from the edge it runs out of screen at two thirds of the
+  way. To the right the thumb may slide over HANDBRAKE: it goes on steering and does not pull it. On a
+  screen of 852 x 393 pt a thumb put down between 220 and 269 pt reaches full lock both ways without
+  crossing it; on a small phone (667 x 375 pt) it always crosses it one way.
+- **The menu's button**, three bars at the top left, is the only other button on the screen. The menu opens
+  on a row with what the iPad has in its corners: **×** (back to driving, where the three bars were),
+  **Reset**, **Camera**, **Replay** (and pause), **Help**, and the sunroof or the 4x4 lever on the cars that
+  have them. Reset takes two taps: the menu's button and **Reset**; the game then runs on by itself. The
+  lever's button says where the lever is, moves it at once and leaves the menu open; where the low range
+  does not go in, a line at the foot of the screen says why. The rest of
+  [the touch menu](#touch-ipad) is under the row.
+- **The strip at the top**, between that button and DOWN, has all the game says while you drive, so that
+  no dial and no message lies over the car and the road. At its right end are the gear, the speed and a bar for the revs, red
+  from the red line on, in place of the dials; on il Camoscio and la Gipippa also where the 4x4 lever is
+  (**4x4 in** / **4x4 out**, or **2WD**, **4WD**, **4WD low**). At its left end are the clock of a timed run,
+  the lap, the gap and the penalties, and under them one line at a time, the most pressing: a message, the
+  lever's new place for 2.5 s, a penalty, the last lap for 4 s, a race's warning, its split or finish, what
+  comes next. Not shown are the list of laps, the bests under the readout and a race's course line (its
+  length, splits and start line). The summary and a finish card, for the car at rest, lie over the picture and cover no
+  control; what they have no room for is left out, first the line on what was beaten, then the bests (the
+  menu's **Records** has them).
+- **Starting a run.** Stop in a start box and a gold button comes up over HANDBRAKE: **Start the run**. The
+  strip at the top names the course, a long name cut short. A tap on the button opens "Who's driving?", as the menu's row does. A
+  tap anywhere else puts it away, and still works what it lands on; driving off puts it away too. It is there
+  again when the car has moved and stands in the box; until then the menu's row starts the run. It does not
+  come up while a summary or a finish card shows.
+- **The replay bar** runs over the place of the pedals, which are hidden while paused, and the dials are back,
+  small, over it.
+- **The help** shows the scene's credits on a page of their own: the first tap shows them, the next closes
+  the help. The controller's card is in two halves, a tap (or A, or B) from one to the next and on to the
+  credits.
 
 ### Screenshots and notes
 
@@ -3116,7 +3162,8 @@ This is 0.2: the first release with a real road and a Windows build.
   one once with `xattr -dr com.apple.quarantine /Applications/7m.app`. Releases from 0.3.0
   are signed with a developer ID and notarised.
 - The sound has no setting but the V key.
-- The iPad build is not released and has been driven on one iPad Air 11-inch only; it
-  has not been tried on an iPhone. On the iPad there is no setup tuning (no setup
+- The iPad and iPhone build is not released. It has been driven on one iPad Air 11-inch and
+  one iPhone 15 Pro only, there with an earlier layout of the controls; other phones were looked at in
+  pictures. On the iPad there is no setup tuning (no setup
   drawer), no steering wheel or force feedback, and, as on the computer, no controller
   rumble.

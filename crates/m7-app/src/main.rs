@@ -767,6 +767,9 @@ fn run(args: Vec<String>) {
     ))
     .add_plugins(touch_view::TouchPlugin {
         forced: args.iter().any(|a| a == "--touch"),
+        insets: arg_value(&args, "--touch-insets")
+            .and_then(|v| cli::insets_from(&v).ok())
+            .unwrap_or(touch::IPAD_LANDSCAPE_INSETS),
     })
     .add_plugins(touch_menu::TouchMenuPlugin)
     .add_plugins(telemetry::TelemetryPlugin {

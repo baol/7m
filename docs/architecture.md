@@ -596,7 +596,8 @@ Points that hold the design together:
   car after each physics step and queues what the run HUD shows, `run_hud` draws it in egui
   and notes back whether a finish or lap card is up (the player's scene changes wait for a
   run and its card, `course_run::scene_held`, asked in `input::choose_scene`), and
-  `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
+  `name_prompt` asks who is driving. On a phone the start's button (`run_hud::StartButton`) asks
+  for the start from `touch_view::track_touches`, by the same `StartAsk` as the menu's row. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. The
   courses of the ground open are built in two parts, `course_run::lot_courses` (the lot
   scene, the lot's deck in a world) and `road_course::here` (the races of the world's region that

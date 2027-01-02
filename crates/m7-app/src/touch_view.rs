@@ -3,7 +3,7 @@
 //! draws the controls over the HUD (bevy_ui). Everywhere else it only inserts its
 //! resources, switched off, and runs no system.
 
-use crate::hud::HudRoot;
+use crate::hud::{HudRoot, TopLine};
 use crate::touch::{
     gate, hud_place, hud_place_replay, hud_scale, layout, next_visible, Control, Gate, Insets,
     Phase, TouchControls, TouchFrame, TouchLayout,
@@ -41,6 +41,9 @@ pub struct TouchState(pub TouchControls);
 pub struct TouchPlugin {
     /// `--touch`: the touch layer off the device.
     pub forced: bool,
+    /// The safe-area insets off the device [pt] (`--touch-insets`, else the iPad's
+    /// estimate); the device reads its own.
+    pub insets: Insets,
 }
 
 /// The screen the layout starts from until the window reports its own [pt]: the iPad Air
@@ -50,11 +53,10 @@ const START_SCREEN: Vec2 = Vec2::new(1180.0, 820.0);
 impl Plugin for TouchPlugin {
     fn build(&self, app: &mut App) {
         let enabled = cfg!(target_os = "ios") || self.forced;
-        // Off the device the estimated iPad insets stand in; the device reads its own.
         let insets = if cfg!(target_os = "ios") {
             Insets::default()
         } else {
-            crate::touch::IPAD_LANDSCAPE_INSETS
+            self.insets
         };
         app.insert_resource(TouchMode {
             enabled,
@@ -74,7 +76,7 @@ impl Plugin for TouchPlugin {
                         .chain()
                         .in_set(crate::Stage::Input)
                         .before(crate::input::gather_input),
-                    (fit_hud, draw_overlay, label_own_control)
+                    (fit_hud, draw_overlay, label_own_control, low_words)
                         .chain()
                         .in_set(crate::Stage::Hud),
                 ),
@@ -200,15 +202,25 @@ pub fn read_insets(
 /// bar (`touch::hud_place_replay`), also while the menu or the help covers the bar, so they
 /// do not jump as those open and close; not when the pause is only the menu's own
 /// (`TouchMenu::pause_is_ours`), which ends without a replay bar. (Under the help
-/// picture's own pause they stay lifted: that keeps them clear of its credits block.)
+/// picture's own pause they stay lifted: that keeps them clear of its credits block.) On a low
+/// screen the dials show over a replay alone, small (`HudPlace::dials_scale`), and not under the
+/// help, whose labels have their place, nor under a run's card for the car at rest
+/// (`RunHud::low_card`) or "Who's driving?": while driving the strip at the top has the figures (`run_hud`). The centre
+/// panel and the top bar's lines of text are left out there.
 pub fn fit_hud(
     mut mode: ResMut<TouchMode>,
     mut ui_scale: ResMut<UiScale>,
-    mut roots: Query<(&ViewId, &HudRoot, &mut Node)>,
+    mut roots: Query<(&ViewId, &HudRoot, &mut Node, &mut UiTransform)>,
+    mut lines: Query<(&ViewId, &mut Node), (With<TopLine>, Without<HudRoot>)>,
     // (Inserted by `TelemetryPlugin`; absent where only the touch layer is built.)
     rewind: Option<Res<crate::replay::Rewind>>,
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
+    run_hud: Option<Res<crate::run_hud::RunHud>>,
+    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    flags: Res<UiFlags>,
 ) {
+    let covered =
+        flags.help || run_hud.is_some_and(|r| r.low_card) || prompt.is_some_and(|p| p.is_open());
     let k = hud_scale(true, mode.layout.screen.y);
     if mode.scale != k {
         mode.scale = k;
@@ -217,25 +229,40 @@ pub fn fit_hud(
         ui_scale.0 = k;
     }
     let menu_pause = touch_menu.is_some_and(|m| m.pause_is_ours());
-    let p = if rewind.is_some_and(|r| r.active) && !menu_pause {
+    let replaying = rewind.is_some_and(|r| r.active) && !menu_pause;
+    let p = if replaying {
         hud_place_replay(mode.layout.screen, mode.insets, &mode.layout, k).0
     } else {
         hud_place(mode.layout.screen, mode.insets, &mode.layout, k)
     };
+    let display = |on: bool| if on { Display::Flex } else { Display::None };
+    for (_, mut n) in lines.iter_mut().filter(|n| *n.0 == ViewId::FIRST) {
+        set(&mut n.display, display(p.lines));
+    }
     let auto = Val::Auto;
-    for (_, r, mut n) in roots.iter_mut().filter(|n| *n.0 == ViewId::FIRST) {
-        if *r == HudRoot::Instruments {
-            if n.display != Display::None {
-                n.display = Display::None;
-            }
+    for (_, r, mut n, mut t) in roots.iter_mut().filter(|n| *n.0 == ViewId::FIRST) {
+        let show = match r {
+            HudRoot::Dials => !mode.layout.low || (replaying && !covered),
+            HudRoot::Centre => p.centre_left.is_some(),
+            HudRoot::Instruments => false,
+            HudRoot::TopBar => true,
+        };
+        set(&mut n.display, display(show));
+        if !show {
             continue;
+        }
+        if *r == HudRoot::Dials {
+            set(&mut t.scale, Vec2::splat(p.dials_scale));
         }
         // left, right, top, bottom, left margin
         let want = match r {
             HudRoot::Dials => (px(p.dials.0), auto, auto, px(p.dials.1), n.margin.left),
             // (The PC centres it with `left: 50%` and a negative margin; here the left edge
             // is placed, so no margin.)
-            HudRoot::Centre => (px(p.centre_left), auto, auto, px(p.dials.1), px(0)),
+            HudRoot::Centre => match p.centre_left {
+                Some(left) => (px(left), auto, auto, px(p.dials.1), px(0)),
+                None => continue,
+            },
             HudRoot::Instruments => continue,
             HudRoot::TopBar => (
                 px(p.top_bar.0),
@@ -303,6 +330,8 @@ pub fn track_touches(
     menu: Res<TouchMenu>,
     // (Absent where only the touch layer is built.)
     control: Option<Res<crate::control::ControlUi>>,
+    mut run_hud: Option<ResMut<crate::run_hud::RunHud>>,
+    mut start: Option<ResMut<crate::course_run::StartAsk>>,
 ) {
     let g = current_gate(&menu, &flags);
     state.0.set_gate(g);
@@ -312,6 +341,17 @@ pub fn track_touches(
     for e in events.read() {
         if e.phase == TouchPhase::Started && card.is_some_and(|r| r.contains(e.position)) {
             continue;
+        }
+        // The start's button in a start box: a touch on it asks for the start, as the menu's row
+        // does; one anywhere else puts it away and goes on to what it landed on.
+        if e.phase == TouchPhase::Started && g == Gate::Drive {
+            let on = run_hud
+                .as_mut()
+                .is_some_and(|h| h.start_button.touched(e.position));
+            if let (true, Some(ask)) = (on, start.as_mut()) {
+                ask.0 = true;
+                continue;
+            }
         }
         let phase = match e.phase {
             TouchPhase::Started => Phase::Start,
@@ -394,6 +434,8 @@ fn steer_mark_rect(m: SteerMark, down: Vec2, at: Vec2) -> (Vec2, Vec2) {
         }
     }
 }
+/// The controls' corner radius [UI px] (`spawn_overlay`).
+pub const CONTROL_RADIUS: f32 = 10.0;
 /// Above the HUD's own nodes (which keep the default 0) and the 3D view; egui (menu,
 /// drawer, help) has its own camera, drawn after this one.
 const OVERLAY_Z: i32 = 10;
@@ -408,6 +450,66 @@ fn fill(pressed: bool) -> Color {
 fn edge(pressed: bool) -> Color {
     Color::srgba(1.0, 1.0, 1.0, if pressed { 0.9 } else { 0.45 })
 }
+
+/// A control on a phone's low screen: fill and outline. At rest a light fill alone, so that the
+/// road stays the picture; under a finger white, with an outline (estimates, chosen by eye).
+fn low_look(held: bool) -> (Color, Color) {
+    let white = |a| Color::srgba(1.0, 1.0, 1.0, a);
+    if held {
+        (white(0.34), white(0.9))
+    } else {
+        (Color::srgba(0.05, 0.06, 0.10, 0.16), Color::NONE)
+    }
+}
+
+/// A control's word on a low screen: its size [pt] and its strength at rest (estimates, chosen by
+/// eye: small, and still read on bright sand and on dark asphalt, with its shadow).
+const LOW_WORD_PT: f32 = 9.0;
+const LOW_WORD_ALPHA: f32 = 0.55;
+const WORD_SHADOW: Color = Color::srgba(0.0, 0.0, 0.0, 0.5);
+
+/// A control's word: whose it is and its size off a low screen [UI px].
+#[derive(Component)]
+pub struct ControlWord(Control, f32);
+
+/// The controls' words on the current layout: on a low screen small and faint, in full under a
+/// finger, and three bars in the place of the menu's.
+#[allow(clippy::type_complexity)]
+pub fn low_words(
+    mode: Res<TouchMode>,
+    state: Res<TouchState>,
+    mut words: Query<(
+        &ControlWord,
+        &mut TextColor,
+        &mut TextFont,
+        &mut TextShadow,
+        &mut Visibility,
+    )>,
+    mut bars: Query<&mut Visibility, (With<MenuBars>, Without<ControlWord>)>,
+) {
+    let low = mode.layout.low;
+    for mut v in &mut bars {
+        set(&mut *v, shown(low));
+    }
+    for (w, mut colour, mut font, mut shadow, mut v) in &mut words {
+        let (alpha, size, shade) = match low {
+            true if state.0.held(w.0) => (1.0, LOW_WORD_PT / mode.scale, WORD_SHADOW),
+            true => (LOW_WORD_ALPHA, LOW_WORD_PT / mode.scale, WORD_SHADOW),
+            false => (1.0, w.1, Color::NONE),
+        };
+        set(&mut colour.0, Color::WHITE.with_alpha(alpha));
+        set(&mut font.font_size, size.into());
+        set(&mut shadow.color, shade);
+        set(
+            &mut *v,
+            shown(!(low && w.0 == Control::Button(crate::touch::Button::Menu))),
+        );
+    }
+}
+
+/// The three bars of the menu's button on a low screen.
+#[derive(Component)]
+pub struct MenuBars;
 
 /// The overlay's nodes, placed each frame by `draw_overlay` (the ROOF button's node is
 /// always spawned, and shown only while the layout has it).
@@ -458,7 +560,7 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
                     // corners (round without eating into a 56 pt button).
                     padding: UiRect::top(px(if pedal { 10 } else { 0 })),
                     border: UiRect::all(px(2)),
-                    border_radius: BorderRadius::all(px(10)),
+                    border_radius: BorderRadius::all(px(CONTROL_RADIUS)),
                     overflow: Overflow::clip(),
                     ..default()
                 },
@@ -496,9 +598,38 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
                         ..default()
                     },
                     TextColor(Color::WHITE),
+                    TextShadow {
+                        offset: Vec2::splat(1.5),
+                        color: Color::NONE,
+                    },
+                    ControlWord(c, size),
                 ));
                 if c == Control::Button(Button::Roof) {
                     text.insert(OwnControlLabel);
+                }
+                if c == Control::Button(Button::Menu) {
+                    p.spawn((
+                        MenuBars,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(7),
+                            ..default()
+                        },
+                        Visibility::Hidden,
+                    ))
+                    .with_children(|b| {
+                        for _ in 0..3 {
+                            b.spawn((
+                                Node {
+                                    width: px(34),
+                                    height: px(3.5),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
+                            ));
+                        }
+                    });
                 }
             });
     }
@@ -614,8 +745,7 @@ pub fn draw_overlay(
     let help_picture = flags.help && !menu.open;
     let k = mode.scale;
     for (t, mut n, mut bg, mut border, mut v) in &mut nodes {
-        let in_layout =
-            t.0 != Control::Button(crate::touch::Button::Roof) || mode.layout.roof.is_some();
+        let in_layout = !mode.layout.rect(t.0).is_empty();
         let on = mode.visible && in_layout && (help_picture || crate::touch::allowed(t.0, g));
         set(&mut *v, shown(on));
         let r = mode.layout.rect(t.0);
@@ -624,8 +754,14 @@ pub fn draw_overlay(
         set(&mut n.width, px(r.width() / k));
         set(&mut n.height, px(r.height() / k));
         let held = state.0.held(t.0);
-        set(&mut bg.0, fill(held));
-        set(&mut *border, BorderColor::all(edge(held)));
+        let ((back, line), width) = if mode.layout.low {
+            (low_look(held), 1.0 / k)
+        } else {
+            ((fill(held), edge(held)), 2.0)
+        };
+        set(&mut bg.0, back);
+        set(&mut *border, BorderColor::all(line));
+        set(&mut n.border, UiRect::all(px(width)));
     }
     for (p, mut n) in &mut fills {
         let travel = match p.0 {
@@ -892,6 +1028,94 @@ mod tests {
         assert!(app.world().resource::<TouchFrameRes>().0.throttle.is_some());
     }
 
+    /// The start's button: a touch on it asks for the start, once, and reaches no control; one
+    /// elsewhere puts it away and works what it is on.
+    #[test]
+    fn the_starts_button_takes_a_touch_or_goes_away() {
+        use crate::{course_run::StartAsk, run_hud::RunHud};
+        let mut app = app();
+        let (s, i) = crate::touch::tests::PHONES[0];
+        let l = layout(s, i, false);
+        app.world_mut().resource_mut::<TouchMode>().layout = l;
+        app.init_resource::<RunHud>().init_resource::<StartAsk>();
+        let at = crate::touch::start_button(&l);
+        let stand = |app: &mut App, standing| {
+            let mut h = app.world_mut().resource_mut::<RunHud>();
+            h.start_button.frame(standing, true, at);
+            h.start_button.shows()
+        };
+        let press = |app: &mut App, id, p| {
+            touch(app, id, TouchPhase::Started, p);
+            app.update();
+            let asked = std::mem::take(&mut app.world_mut().resource_mut::<StartAsk>().0);
+            (
+                asked,
+                app.world().resource::<TouchFrameRes>().0.throttle.is_some(),
+            )
+        };
+        assert!(stand(&mut app, true));
+        assert_eq!(press(&mut app, 1, l.throttle.center()), (false, true));
+        // Away for as long as the car stands there; back when it has moved and stands again.
+        assert!(!stand(&mut app, true) && !stand(&mut app, true));
+        assert_eq!(
+            press(&mut app, 2, at.center()),
+            (false, true),
+            "nothing there"
+        );
+        assert!(!stand(&mut app, false) && stand(&mut app, true));
+        touch(&mut app, 1, TouchPhase::Ended, l.throttle.center());
+        assert_eq!(press(&mut app, 3, at.center()), (true, false));
+        // (The prompt pauses the game now; closed without a start, the button is there again.)
+        assert!(stand(&mut app, true));
+        app.world_mut().resource_mut::<UiFlags>().paused = true;
+        assert!(!press(&mut app, 4, at.center()).0, "paused");
+    }
+
+    /// On a phone a control is a light fill without an outline, clearly brighter under a finger;
+    /// on the iPad it is what it was, and its word too, also after the window was a phone's.
+    #[test]
+    fn a_held_control_is_brighter() {
+        let mut app = app();
+        app.add_systems(Update, low_words.after(draw_overlay));
+        let look = |app: &mut App, l: TouchLayout, held: bool| {
+            app.world_mut().resource_mut::<TouchMode>().layout = l;
+            let at = l.brake.center();
+            touch(
+                app,
+                1,
+                if held {
+                    TouchPhase::Started
+                } else {
+                    TouchPhase::Ended
+                },
+                at,
+            );
+            app.update();
+            let w = app.world_mut();
+            let (_, bg, line) = (w
+                .query::<(&TouchUi, &BackgroundColor, &BorderColor)>()
+                .iter(w))
+            .find(|t| t.0 .0 == Control::Brake)
+            .unwrap();
+            let (bg, line) = (bg.0, line.top);
+            let (_, c, f, s) = (w.query::<(&ControlWord, &TextColor, &TextFont, &TextShadow)>())
+                .iter(w)
+                .find(|t| t.0 .0 == Control::Brake)
+                .unwrap();
+            (bg, line, c.0.alpha(), f.font_size, s.color.alpha())
+        };
+        let (s, i) = crate::touch::tests::PHONES[0];
+        let phone = layout(s, i, false);
+        let (rest, held) = (look(&mut app, phone, false), look(&mut app, phone, true));
+        assert_eq!((rest.1.alpha(), rest.2), (0.0, LOW_WORD_ALPHA));
+        let light = |c: Color| c.to_linear().red * c.alpha();
+        assert!(light(held.0) > light(rest.0) + 0.3 && held.1.alpha() > 0.8 && held.2 == 1.0);
+        let ipad = layout(START_SCREEN, crate::touch::IPAD_LANDSCAPE_INSETS, false);
+        let big = look(&mut app, ipad, false);
+        assert_eq!((big.0, big.1, big.2), (fill(false), edge(false), 1.0));
+        assert_eq!((big.3, big.4), (17.0.into(), 0.0));
+    }
+
     #[test]
     fn focus_loss_lets_every_finger_go() {
         let mut app = app();
@@ -1010,7 +1234,7 @@ mod tests {
         let n = root(&mut app, HudRoot::Centre);
         assert_eq!(
             (n.left, n.bottom, n.margin.left),
-            (px(p.centre_left), px(p.dials.1), px(0))
+            (px(p.centre_left.unwrap()), px(p.dials.1), px(0))
         );
         // The clock and inclinometer panel is hidden on the touch layer, left where the PC has it.
         let n = root(&mut app, HudRoot::Instruments);
@@ -1072,6 +1296,69 @@ mod tests {
         assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));
     }
 
+    /// On a phone the dials, the centre panel and the top bar's lines of text are left out while
+    /// driving: the strip at the top has the figures. Over a replay the dials are there, small, but
+    /// not under the help, a card for the car at rest or "Who's driving?". On a screen as high as the iPad's all are
+    /// as they were.
+    #[test]
+    fn a_phone_has_dials_over_a_replay_alone() {
+        let mut app = app();
+        app.init_resource::<UiScale>()
+            .init_resource::<crate::run_hud::RunHud>()
+            .insert_resource(crate::replay::Rewind::default())
+            .add_systems(Update, fit_hud.before(draw_overlay));
+        spawn_hud_roots(&mut app);
+        let line = app
+            .world_mut()
+            .spawn((TopLine, ViewId::FIRST, Node::default()))
+            .id();
+        let mut look = |screen: Vec2, replay: bool, help: bool, card: bool| {
+            app.world_mut()
+                .resource_mut::<crate::replay::Rewind>()
+                .active = replay;
+            app.world_mut()
+                .resource_mut::<crate::run_hud::RunHud>()
+                .low_card = card;
+            let i = Insets::default();
+            let mut m = app.world_mut().resource_mut::<TouchMode>();
+            (m.insets, m.layout) = (i, layout(screen, i, false));
+            app.world_mut().resource_mut::<UiFlags>().help = help;
+            app.update();
+            let w = app.world_mut();
+            let scale = (w.query::<(&HudRoot, &UiTransform)>().iter(w))
+                .find(|r| *r.0 == HudRoot::Dials)
+                .map(|r| r.1.scale.x);
+            let shown = |n: &Node| n.display != Display::None;
+            let line = shown(w.get::<Node>(line).unwrap());
+            let [dials, centre] =
+                [HudRoot::Dials, HudRoot::Centre].map(|r| shown(&root(&mut app, r)));
+            (scale.unwrap(), dials, centre, line)
+        };
+        let phone = Vec2::new(852.0, 393.0);
+        assert_eq!(look(phone, false, false, false), (1.0, false, false, false));
+        let (scale, dials, centre, line) = look(phone, true, false, false);
+        assert!((scale * 390.0 * 0.6 - crate::touch::LOW_DIALS_W).abs() < 1e-3);
+        assert_eq!((dials, centre, line), (true, false, false));
+        assert!(!look(phone, true, true, false).1);
+        assert!(!look(phone, true, false, true).1);
+        for replay in [false, true] {
+            let all = look(START_SCREEN, replay, true, true);
+            assert_eq!(all, (1.0, true, true, true));
+        }
+        // "Who's driving?" pauses as a replay does: no dials under it.
+        let mut prompt = crate::name_prompt::NamePrompt::default();
+        let lot = crate::challenges::Place::LOT[0];
+        prompt.open(lot, None, &mut app.world_mut().resource_mut::<UiFlags>());
+        app.insert_resource(prompt);
+        let mut m = app.world_mut().resource_mut::<TouchMode>();
+        m.layout = layout(phone, Insets::default(), false);
+        app.world_mut()
+            .resource_mut::<crate::replay::Rewind>()
+            .active = true;
+        app.update();
+        assert_eq!(root(&mut app, HudRoot::Dials).display, Display::None);
+    }
+
     #[test]
     fn gg_panel_hidden_on_the_touch_layer() {
         let mut app = app();
@@ -1092,7 +1379,10 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<UiScale>()
-            .add_plugins(TouchPlugin { forced: false });
+            .add_plugins(TouchPlugin {
+                forced: false,
+                insets: crate::touch::IPAD_LANDSCAPE_INSETS,
+            });
         spawn_hud_roots(&mut app);
         let before: Vec<Node> = [
             HudRoot::Dials,

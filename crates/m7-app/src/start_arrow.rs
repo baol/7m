@@ -251,6 +251,29 @@ fn fit(v: f32, lo: f32, hi: f32) -> f32 {
 pub struct Frames {
     pub frame: Rect,
     pub sight: Rect,
+    /// `frame` is a phone's strip (`strip_frames`): the arrows stand at its two ends.
+    pub strip: bool,
+    /// On the strip: where the run's readout is (`RunHud::low_readout`).
+    pub readout: Option<Rect>,
+}
+
+/// The same on a phone, where the touch controls leave no band down the sides: the arrows
+/// stand at the ends of `strip`, the run's and the toasts' at the top of the screen
+/// (`run_hud::words_strip`). `None` where it is too low for an arrow.
+pub fn strip_frames(view: Rect, strip: Rect, readout: Option<Rect>) -> Option<Frames> {
+    let sight = Rect::from_min_max(
+        pos2(view.left() + 4.0, view.top() + 4.0),
+        pos2(
+            view.right() - 4.0,
+            view.top() + FRAME_BOTTOM * view.height(),
+        ),
+    );
+    (strip.width() >= 4.0 * ARROW_LEN && strip.height() >= ARROW_LEN).then_some(Frames {
+        frame: strip,
+        sight,
+        strip: true,
+        readout,
+    })
 }
 
 pub fn frames(view: Rect, avoid: &[Rect]) -> Option<Frames> {
@@ -276,7 +299,12 @@ pub fn frames(view: Rect, avoid: &[Rect]) -> Option<Frames> {
     // (Room for the widest words seen beside an arrow, about 26 characters at 13 pt, and
     // an arrow's length above and below.)
     let ok = frame.width() >= MIN_FRAME_W && frame.height() >= 2.0 * ARROW_LEN;
-    ok.then_some(Frames { frame, sight })
+    ok.then_some(Frames {
+        frame,
+        sight,
+        strip: false,
+        readout: None,
+    })
 }
 
 /// A start seen by the camera: `local` its place in the camera's frame (x right, y up,
@@ -336,8 +364,11 @@ pub struct Laid {
 /// nearest first, in the band `f.frame` (already clear of the touch controls): each
 /// where `arrow_at` puts it, its words beside it on its inner side, moved up past one
 /// already laid out that it would cover. `None` for one in view, or that does not fit
-/// (its words wider or taller than the band).
+/// (its words wider or taller than the band). On a phone's strip: `lay_out_strip`.
 pub fn lay_out(f: Frames, items: &[(Seen, EVec2)]) -> Vec<Option<Laid>> {
+    if f.strip {
+        return lay_out_strip(f.frame, f.readout, items);
+    }
     let mut taken: Vec<Rect> = Vec::new();
     items
         .iter()
@@ -381,6 +412,51 @@ pub fn lay_out(f: Frames, items: &[(Seen, EVec2)]) -> Vec<Option<Laid>> {
         .collect()
 }
 
+/// The arrows on a phone's `strip`: each at the end on its start's side, pointing the way it
+/// lies, its words beside it, no higher than the strip. One a side, the nearest: there is no
+/// height for a second over it. The words that would meet the run's `readout`, or the nearer
+/// arrow's, or run out of the strip, are left out (an empty rect): the arrow alone shows.
+fn lay_out_strip(strip: Rect, readout: Option<Rect>, items: &[(Seen, EVec2)]) -> Vec<Option<Laid>> {
+    let mut taken = [false; 2];
+    let mut met = readout;
+    let y = strip.center().y;
+    items
+        .iter()
+        .map(|&(on, size)| {
+            let (_, dir) = arrow_at(strip, on)?;
+            let right = dir.x >= 0.0;
+            if std::mem::replace(&mut taken[usize::from(right)], true) {
+                return None;
+            }
+            let (out, edge) = if right {
+                (1.0, strip.right())
+            } else {
+                (-1.0, strip.left())
+            };
+            // (The arrow drawn with its tip at the origin, then moved to the end of the strip.)
+            let wing = vec2(-dir.y, dir.x) * (ARROW_W / 2.0);
+            let base = Pos2::ZERO - dir * ARROW_LEN;
+            let drawn = Rect::from_points(&[Pos2::ZERO, base + wing, base - wing]);
+            let middle = pos2(edge - out * drawn.width() / 2.0, y);
+            let inner = middle.x - out * (drawn.width() / 2.0 + GAP);
+            let size = vec2(size.x, size.y.min(strip.height()));
+            let words = Rect::from_center_size(pos2(inner - out * size.x / 2.0, y), size);
+            let out = !strip.expand(0.5).contains_rect(words);
+            let words = if out || met.is_some_and(|r| r.expand(GAP).intersects(words)) {
+                Rect::from_min_size(words.min, EVec2::ZERO)
+            } else {
+                met = Some(met.map_or(words, |r| r.union(words)));
+                words
+            };
+            Some(Laid {
+                tip: middle - drawn.center().to_vec2(),
+                dir,
+                words,
+            })
+        })
+        .collect()
+}
+
 /// The touch layer's controls in `l` (laid out on the 3D view, its top left at `origin`)
 /// as screen rectangles: pedals, shift buttons, handbrake, corner buttons and ROOF.
 pub fn touch_controls(l: &crate::touch::TouchLayout, origin: Pos2) -> Vec<Rect> {
@@ -412,6 +488,7 @@ type Shown = Vec<(f32, Option<(Seen, f64)>)>;
 pub fn start_arrow_ui(
     mut contexts: EguiContexts,
     runs: Res<crate::course_run::Runs>,
+    run_hud: Res<crate::run_hud::RunHud>,
     sim: Res<crate::SimRes>,
     rewind: Res<crate::replay::Rewind>,
     time: Res<Time<Real>>,
@@ -449,7 +526,19 @@ pub fn start_arrow_ui(
             .as_ref()
             .filter(|t| t.enabled && t.visible && *id == ViewId::FIRST)
             .map_or(Vec::new(), |t| touch_controls(&t.layout, view.min));
-        let Some(f) = frames(view, &avoid) else {
+        // (A phone has its own place for them, its controls shown or not: a band down the sides
+        // would have its notch.)
+        let low = touch
+            .as_ref()
+            .filter(|t| t.enabled && t.layout.low && *id == ViewId::FIRST);
+        let f = match low {
+            Some(t) => {
+                let s = crate::run_hud::words_strip(&t.layout, &sim.0.cars[0]);
+                strip_frames(view, s.translate(view.min.to_vec2()), run_hud.low_readout)
+            }
+            None => frames(view, &avoid),
+        };
+        let Some(f) = f else {
             continue;
         };
         let pose = sim.0.cars[follows.car].car.chassis_pose();
@@ -561,8 +650,12 @@ fn draw(
             GOLD.gamma_multiply(a),
             egui::Stroke::new(2.0, PANEL.gamma_multiply(a)),
         ));
+        if !l.words.is_positive() {
+            continue;
+        }
         painter.rect_filled(l.words, 6.0, PANEL.gamma_multiply(a));
-        painter.galley(l.words.min + pad, g, TEXT);
+        let at = l.words.center() - g.size() / 2.0;
+        painter.galley(if f.strip { at } else { l.words.min + pad }, g, TEXT);
     }
 }
 
@@ -687,6 +780,8 @@ mod tests {
                 let f = Frames {
                     frame: Rect::from_min_size(pos2(10.0, 10.0), vec2(w / 8.0, h / 8.0)),
                     sight: Rect::from_min_size(pos2(4.0, 4.0), vec2(w / 8.0, h / 8.0)),
+                    strip: false,
+                    readout: None,
                 };
                 let laid = lay_out(f, &all_kinds());
                 if w <= 250.0 {
@@ -748,6 +843,78 @@ mod tests {
         let f = frames(v, &[pedals, corner]).unwrap();
         assert!(f.frame.right() <= pedals.left() - GAP);
         assert_eq!(f.frame.left(), EDGE, "the corner button is above the band");
+    }
+
+    /// On a phone an arrow stands within its own length of the safe area's left edge or of the
+    /// pedals, on the side of its start, clear of every control with its words; of two on one side the nearest shows.
+    #[test]
+    fn on_a_phone_the_arrow_is_at_the_edge_clear_of_the_controls() {
+        use crate::touch::{layout, Insets};
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(0, crate::cars::CarKind::Gipippa);
+        for (w, h, top, bottom, side) in [
+            (852.0, 393.0, 0.0, 21.0, 59.0),
+            (932.0, 430.0, 0.0, 21.0, 59.0),
+            (852.0, 393.0, 20.0, 20.0, 59.0),
+            (667.0, 375.0, 0.0, 0.0, 0.0),
+            (812.0, 375.0, 0.0, 21.0, 50.0),
+            (812.0, 375.0, 20.0, 20.0, 50.0),
+        ] {
+            let insets = Insets {
+                top,
+                bottom,
+                left: side,
+                right: side,
+            };
+            let l = layout(Vec2::new(w, h), insets, true);
+            let s = crate::run_hud::words_strip(&l, &sim.cars[0]);
+            let f = strip_frames(screen(w, h), s, None).unwrap();
+            // ("LAMPARE - CEFALÙ 100 m" at 7.8 pt a letter and the padding.)
+            let size = vec2(186.0, 24.0);
+            for (seen, right) in [
+                (Seen::Behind(1.0), true),
+                (Seen::Behind(-1.0), false),
+                (Seen::Out(vec2(400.0, -20.0)), true),
+                (Seen::Out(vec2(-400.0, 150.0)), false),
+                (Seen::Out(vec2(10.0, 300.0)), true),
+            ] {
+                let v = lay_out(f, &[(seen, size), (seen, size)]);
+                let a = v[0].unwrap();
+                assert!(v[1].is_none());
+                assert!(
+                    a.words.is_positive() && s.contains_rect(a.words.shrink(0.1)),
+                    "{w}"
+                );
+                assert!(s.bottom() <= crate::touch::CLEAR_FROM * h);
+                // With a readout where the words go, the arrow alone.
+                let on = Rect::from_center_size(a.tip, vec2(200.0, 60.0));
+                let b = lay_out(
+                    strip_frames(screen(w, h), s, Some(on)).unwrap(),
+                    &[(seen, size)],
+                );
+                let b = b[0].unwrap();
+                assert!(b.tip == a.tip && !b.words.is_positive());
+                let edge = if right {
+                    s.right() - a.tip.x
+                } else {
+                    a.tip.x - s.left()
+                };
+                assert!((-0.01..=ARROW_LEN).contains(&edge), "{w}: {seen:?} {edge}");
+                let wing = vec2(-a.dir.y, a.dir.x) * (ARROW_W / 2.0);
+                let base = a.tip - a.dir * ARROW_LEN;
+                let arrow = Rect::from_points(&[a.tip, base + wing, base - wing]);
+                assert!(!arrow.intersects(a.words));
+                for c in touch_controls(&l, pos2(0.0, 0.0)) {
+                    // (1 pt: the arrow's own outline.)
+                    assert!(!arrow.shrink(1.0).intersects(c), "{w}: {arrow:?} on {c:?}");
+                    assert!(
+                        !a.words.shrink(0.01).intersects(c),
+                        "{w}: {:?} on {c:?}",
+                        a.words
+                    );
+                }
+            }
+        }
     }
 
     /// The fade goes a share of the way a frame, and no further than it is asked.

@@ -29,6 +29,10 @@ pub const EDGE: f32 = 16.0;
 pub const SHIFT_H: f32 = 72.0;
 /// Height of the handbrake bar [pt]. Estimate.
 pub const HANDBRAKE_H: f32 = 56.0;
+/// Width and height of the handbrake beside the brake (`TouchLayout::low`) [pt]. Estimates: as
+/// wide as a shift button is high, about 12 mm on a phone of some 153 points an inch, and taller
+/// than one, to be found without looking.
+pub const LOW_HANDBRAKE: Vec2 = Vec2::new(72.0, 100.0);
 /// Side of a corner button (menu, help, camera, reset, pause) [pt]. Estimate, above the
 /// 44 pt minimum.
 pub const CORNER_BTN: f32 = 56.0;
@@ -59,7 +63,7 @@ pub const IPAD_LANDSCAPE_INSETS: Insets = Insets {
     right: 0.0,
 };
 
-/// The corner buttons, and the ROOF button beside the pedals (`TouchLayout::roof`).
+/// The corner buttons, and the ROOF button (`TouchLayout::roof`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Button {
     Menu,
@@ -88,6 +92,10 @@ pub enum Control {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TouchLayout {
     pub screen: Vec2,
+    /// The screen is too low (a phone's) for the handbrake over the shift buttons and the
+    /// pedals: it stands beside the brake, and of the corner buttons the menu's alone is left,
+    /// which has the others (`touch_menu::quick_items`).
+    pub low: bool,
     pub steer: Rect,
     pub throttle: Rect,
     pub brake: Rect,
@@ -97,71 +105,99 @@ pub struct TouchLayout {
     /// The corner buttons.
     pub buttons: [(Button, Rect); 5],
     /// The ROOF button, on a car with its own control (`cars::has_own_control`; labelled
-    /// by `cars::own_control_label`): left of the brake,
-    /// level with its top. Not one of the corner clusters (the HUD's top bar is fitted
-    /// between those).
+    /// by `cars::own_control_label`): left of the brake, level with its top; none on a low
+    /// screen, where the menu has it. Not one of the corner clusters (the HUD's top bar is
+    /// fitted between those).
     pub roof: Option<Rect>,
 }
 
 /// The controls on a screen of `screen` points with these safe-area insets: pedals at the
-/// bottom right (throttle outboard), shift buttons above them, the handbrake above those;
-/// menu and help top left, camera, reset and pause top right; steering on the open left
-/// half below the corner buttons. With `roof` (a car with its own control) the ROOF button too,
-/// a corner button's size, `PEDAL_GAP` left of the brake and level with its top: in reach
-/// of the right thumb, and clear of the column's help labels (beside the handbrake and the
-/// shift buttons) and of the HUD's centre panel (tested, `hud_clear_of_touch_controls`).
+/// bottom right (throttle outboard), the shift buttons over them (up over the throttle),
+/// steering on the open left half below the corner buttons. Where the rest goes depends on the
+/// room below the corner buttons alone:
+///
+/// - Room for the handbrake over the shift buttons (from 518 pt of height with an iPad's
+///   insets): menu and help top left, camera, reset and pause top right. With `roof` (a car with
+///   its own control) the ROOF button, a corner button's size, `PEDAL_GAP` left of the brake and
+///   level with its top: in reach of the right thumb, and clear of the column's help labels
+///   (beside the handbrake and the shift buttons) and of the HUD's centre panel (tested,
+///   `hud_clear_of_touch_controls`).
+/// - Less (`low`): the menu's button alone at the top left (the menu has the others and ROOF),
+///   so the shift buttons reach up to the top edge; the handbrake beside the brake, level with its
+///   foot; the pedals as tall as the room, at most `PEDAL_H`.
 pub fn layout(screen: Vec2, insets: Insets, roof: bool) -> TouchLayout {
     let (w, h) = (screen.x, screen.y);
     let right = w - insets.right - EDGE;
     let bottom = h - insets.bottom - EDGE;
-    let throttle = Rect::new(right - PEDAL_W, bottom - PEDAL_H, right, bottom);
-    let brake_right = throttle.min.x - PEDAL_GAP;
-    let brake = Rect::new(brake_right - PEDAL_W, bottom - PEDAL_H, brake_right, bottom);
-    let shift_bottom = throttle.min.y - PEDAL_GAP;
-    let shift_up = Rect::new(
-        throttle.min.x,
-        shift_bottom - SHIFT_H,
-        throttle.max.x,
-        shift_bottom,
-    );
-    let shift_down = Rect::new(
-        brake.min.x,
-        shift_bottom - SHIFT_H,
-        brake.max.x,
-        shift_bottom,
-    );
-    let hb_bottom = shift_up.min.y - PEDAL_GAP;
-    let handbrake = Rect::new(
-        brake.min.x,
-        hb_bottom - HANDBRAKE_H,
-        throttle.max.x,
-        hb_bottom,
-    );
-
     let top = insets.top + CORNER_MARGIN;
-    let btn = |x: f32| Rect::new(x, top, x + CORNER_BTN, top + CORNER_BTN);
-    let step = CORNER_BTN + CORNER_GAP;
+    let room = bottom - (top + CORNER_BTN + PEDAL_GAP);
+    let low = room < PEDAL_H + SHIFT_H + HANDBRAKE_H + 2.0 * PEDAL_GAP;
+    let pedal_h = if low {
+        (bottom - top - SHIFT_H - PEDAL_GAP).min(PEDAL_H)
+    } else {
+        PEDAL_H
+    };
+    let throttle = Rect::new(right - PEDAL_W, bottom - pedal_h, right, bottom);
+    let brake_right = throttle.min.x - PEDAL_GAP;
+    let brake = Rect::new(brake_right - PEDAL_W, bottom - pedal_h, brake_right, bottom);
+    let shift_bottom = throttle.min.y - PEDAL_GAP;
+    let shift =
+        |over: Rect| Rect::new(over.min.x, shift_bottom - SHIFT_H, over.max.x, shift_bottom);
+    let (shift_up, shift_down) = (shift(throttle), shift(brake));
+
     let left = insets.left + CORNER_MARGIN;
+    // (On a low screen there is the menu's button alone, and the rest are in the menu.)
+    let side = if low { MIN_TARGET } else { CORNER_BTN };
+    let btn = |x: f32| Rect::new(x, top, x + side, top + side);
+    let step = side + CORNER_GAP;
     let right_end = w - insets.right - CORNER_MARGIN;
+    let other = |x: f32| if low { Rect::default() } else { btn(x) };
+    let from_right = |n: f32| other(right_end - side - n * step);
     let buttons = [
         (Button::Menu, btn(left)),
-        (Button::Help, btn(left + step)),
-        (Button::Camera, btn(right_end - CORNER_BTN - 2.0 * step)),
-        (Button::Reset, btn(right_end - CORNER_BTN - step)),
-        (Button::Pause, btn(right_end - CORNER_BTN)),
+        (Button::Help, other(left + step)),
+        (Button::Camera, from_right(2.0)),
+        (Button::Reset, from_right(1.0)),
+        (Button::Pause, from_right(0.0)),
     ];
-    let roof = roof.then(|| {
-        let x = brake.min.x - PEDAL_GAP;
-        Rect::new(x - CORNER_BTN, brake.min.y, x, brake.min.y + CORNER_BTN)
-    });
+    let beside = brake.min.x - PEDAL_GAP;
+    let (handbrake, roof_rect) = if low {
+        let size = LOW_HANDBRAKE.min(Vec2::new(LOW_HANDBRAKE.x, pedal_h));
+        (
+            Rect::new(beside - size.x, bottom - size.y, beside, bottom),
+            Rect::default(),
+        )
+    } else {
+        let hb_bottom = shift_up.min.y - PEDAL_GAP;
+        (
+            Rect::new(
+                brake.min.x,
+                hb_bottom - HANDBRAKE_H,
+                throttle.max.x,
+                hb_bottom,
+            ),
+            Rect::new(
+                beside - CORNER_BTN,
+                brake.min.y,
+                beside,
+                brake.min.y + CORNER_BTN,
+            ),
+        )
+    };
     let steer = Rect::new(
         insets.left,
-        top + CORNER_BTN + CORNER_GAP,
-        w / 2.0,
+        top + side + CORNER_GAP,
+        // (On a narrow low screen the handbrake reaches into the left half.)
+        if low {
+            (w / 2.0).min(handbrake.min.x - PEDAL_GAP)
+        } else {
+            w / 2.0
+        },
         h - insets.bottom,
     );
     TouchLayout {
         screen,
+        low,
         steer,
         throttle,
         brake,
@@ -169,11 +205,16 @@ pub fn layout(screen: Vec2, insets: Insets, roof: bool) -> TouchLayout {
         shift_down,
         handbrake,
         buttons,
-        roof,
+        roof: (roof && !low).then_some(roof_rect),
     }
 }
 
 impl TouchLayout {
+    /// The left edge of the right hand's controls, ROOF left out [pt].
+    pub fn controls_left(&self) -> f32 {
+        self.handbrake.min.x
+    }
+
     /// Where control `c` is (for a corner button not in the layout, an empty rect).
     pub fn rect(&self, c: Control) -> Rect {
         match c {
@@ -195,6 +236,7 @@ impl TouchLayout {
         self.buttons
             .iter()
             .copied()
+            .filter(|(_, r)| !r.is_empty())
             .chain(self.roof.map(|r| (Button::Roof, r)))
     }
 
@@ -274,6 +316,18 @@ pub struct TouchControls {
 }
 
 impl TouchControls {
+    /// Button `b` tapped: on the screen, or in the menu, which has most of them on a phone.
+    pub fn tap(&mut self, b: Button) {
+        match b {
+            Button::Menu => self.taps.menu = true,
+            Button::Help => self.taps.help = true,
+            Button::Camera => self.taps.camera = true,
+            Button::Reset => self.taps.reset = true,
+            Button::Pause => self.taps.pause = true,
+            Button::Roof => self.taps.own_control = true,
+        }
+    }
+
     /// One touch event. A finger takes the control under its touch-down point (if `gate`
     /// allows it) and keeps it wherever it slides until it lifts.
     pub fn event(&mut self, id: u64, phase: Phase, pos: Vec2, layout: &TouchLayout, gate: Gate) {
@@ -285,14 +339,7 @@ impl TouchControls {
                 match control {
                     Some(Control::ShiftUp) => self.taps.shift_up = true,
                     Some(Control::ShiftDown) => self.taps.shift_down = true,
-                    Some(Control::Button(b)) => match b {
-                        Button::Menu => self.taps.menu = true,
-                        Button::Help => self.taps.help = true,
-                        Button::Camera => self.taps.camera = true,
-                        Button::Reset => self.taps.reset = true,
-                        Button::Pause => self.taps.pause = true,
-                        Button::Roof => self.taps.own_control = true,
-                    },
+                    Some(Control::Button(b)) => self.tap(b),
                     _ => {}
                 }
                 self.fingers.push(Finger {
@@ -500,39 +547,78 @@ const HUD_TOP: f32 = 8.0;
 /// hides it (the owner's choice; the pedal column has the bottom right).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HudPlace {
-    /// Dial panel: left, bottom. (The centre panel shares its bottom.)
+    /// Dial panel: left, bottom of the panel at its full size.
     pub dials: (f32, f32),
-    /// Centre panel: left.
-    pub centre_left: f32,
+    /// The dial panel's size as a share of the full one, about its middle.
+    pub dials_scale: f32,
+    /// Centre panel: left, its bottom the dials' (`None`: no room for it, it is left out).
+    pub centre_left: Option<f32>,
+    /// Whether the top bar has its lines of text (status, frame rate).
+    pub lines: bool,
     /// Top bar: left, right, top.
     pub top_bar: (f32, f32, f32),
 }
 
+/// Width of the dial panel on a low screen [pt]: dials of 62 pt, as the layout was drawn and
+/// chosen.
+pub const LOW_DIALS_W: f32 = 134.0;
+/// How far the small dial panel reaches under the pedals' foot [pt] (as drawn).
+const LOW_DIALS_UNDER: f32 = 6.0;
+
+/// A root's size [UI px] (`HUD_NOMINAL`).
+fn nominal(r: HudRoot) -> Vec2 {
+    HUD_NOMINAL
+        .iter()
+        .find(|n| n.0 == r)
+        .map_or(Vec2::ZERO, |n| n.1)
+}
+
 /// The HUD on the touch layer: the dials bottom left at the PC's 16 px inside the safe
-/// area; the centre panel centred in the free span between the dials and the brake; the
-/// top bar narrowed to the gap between the two corner clusters. (The clock and inclinometer panel is
-/// hidden on the touch layer, `touch_view::fit_hud`.)
+/// area; the centre panel centred in the free span between the dials and the right hand's
+/// controls, left out where the span is narrower than the panel; the top bar narrowed to the
+/// gap between the two corner clusters. (The clock and
+/// inclinometer panel is hidden on the touch layer, `touch_view::fit_hud`.)
 ///
-/// It fits (tested, `hud_fits_other_touch_screens`) on a landscape screen at least 467 pt
-/// high (447 pt without the home-indicator inset; lower, the handbrake rises into the top
-/// bar) and at least 344 + 745 x height / 900 pt wide, the height taken as at least 540
-/// (the 0.6 scale floor): 792 up to 540 pt high, 868 x 632, 960 x 744, 1023 x 820
-/// (narrower, the status line wraps and the top bar grows downwards). Every
-/// iPad's full screen in landscape is above both; a split-view or Stage Manager window
-/// may not be.
+/// On a low screen the dials show over a replay alone (`touch_view::fit_hud`), small and in the
+/// middle; there is no centre panel (the thumbs are on what it shows) and no line of text. What
+/// is said while driving is in `top_strip`; the top bar, under the menu's button and left of the
+/// pedals, has the tags of a replay or a pause and the toasts over them.
+///
+/// It fits (tested, `hud_fits_other_touch_screens`) on a landscape screen from 320 pt
+/// of height, the lowest phone's, up, and with the status line on one line, where there is one, at least 344 + 745 x
+/// height / 900 pt wide: 868 x 632, 960 x 744, 1023 x 820. Narrower, the status line wraps and
+/// the top bar grows downwards. Every iPad's full screen in landscape is above both; a
+/// split-view or Stage Manager window may not be.
 pub fn hud_place(screen: Vec2, insets: Insets, l: &TouchLayout, scale: f32) -> HudPlace {
     let k = scale;
-    let size = |r: HudRoot| {
-        HUD_NOMINAL
-            .iter()
-            .find(|n| n.0 == r)
-            .map_or(Vec2::ZERO, |n| n.1)
-    };
+    let d = nominal(HudRoot::Dials);
+    if l.low {
+        let half = LOW_DIALS_W / 2.0;
+        let mid = (screen.x / 2.0).min(l.handbrake.min.x - PEDAL_GAP - half);
+        let dials_scale = LOW_DIALS_W / (d.x * k);
+        let bottom = screen.y - l.brake.max.y - LOW_DIALS_UNDER;
+        return HudPlace {
+            dials: (
+                mid / k - d.x / 2.0,
+                bottom / k - d.y * (1.0 - dials_scale) / 2.0,
+            ),
+            dials_scale,
+            centre_left: None,
+            lines: false,
+            top_bar: (
+                (insets.left + EDGE) / k,
+                (screen.x - l.brake.min.x + PEDAL_GAP) / k,
+                (l.buttons[0].1.max.y + RUN_GAP) / k,
+            ),
+        };
+    }
     let dials = (HUD_EDGE + insets.left / k, HUD_EDGE + insets.bottom / k);
-    // The free span between the dials' right edge and the brake [pt].
-    let dials_right = (dials.0 + size(HudRoot::Dials).x) * k;
-    let mid = (dials_right + l.brake.min.x) / 2.0;
-    let centre_left = mid / k - size(HudRoot::Centre).x / 2.0;
+    // The free span between the dials' right edge and the right hand's controls [pt].
+    let dials_right = (dials.0 + d.x) * k;
+    let centre = nominal(HudRoot::Centre);
+    let mid = (dials_right + l.controls_left()) / 2.0;
+    let centre_left =
+        (l.controls_left() - dials_right >= centre.x * k).then(|| mid / k - centre.x / 2.0);
     // The corner clusters: the buttons left and right of the middle [pt].
     let half = screen.x / 2.0;
     let left_end = l
@@ -549,7 +635,9 @@ pub fn hud_place(screen: Vec2, insets: Insets, l: &TouchLayout, scale: f32) -> H
         .fold(screen.x - insets.right, f32::min);
     HudPlace {
         dials,
+        dials_scale: 1.0,
         centre_left,
+        lines: true,
         top_bar: (
             (left_end + CORNER_GAP) / k,
             (screen.x - right_start + CORNER_GAP) / k,
@@ -564,13 +652,19 @@ pub const REPLAY_BAR_H: f32 = 64.0;
 
 /// The replay bar on the touch layer: along the bottom of the safe area, `EDGE` in from its
 /// left and bottom edges as the pedals are from theirs, up to the pedal column (the brake's
-/// left edge, which the shift-down button and the handbrake share) less `PEDAL_GAP`.
+/// left edge, which the shift-down button and the handbrake share) less `PEDAL_GAP`. On a low
+/// screen, up to the gas pedal's right edge: what is left of a phone's width
+/// is too narrow for the bar, and the driving controls are hidden while it shows (`allowed`).
 pub fn replay_bar(l: &TouchLayout, insets: Insets) -> Rect {
     let bottom = l.screen.y - insets.bottom - EDGE;
     Rect::new(
         insets.left + EDGE,
         bottom - REPLAY_BAR_H,
-        l.brake.min.x - PEDAL_GAP,
+        if l.low {
+            l.throttle.max.x
+        } else {
+            l.brake.min.x - PEDAL_GAP
+        },
         bottom,
     )
 }
@@ -579,13 +673,14 @@ pub fn replay_bar(l: &TouchLayout, insets: Insets) -> Rect {
 /// 1180 x 820 `--touch --rewind` picture (a 64 pt wheel and four text rows in 8 pt
 /// margins), rounded up for the fifth ("handbrake") row it adds while the handbrake is
 /// pulled and for a wider wheel figure (estimate).
-#[cfg_attr(not(test), allow(dead_code))] // (the HUD clearance test holds it clear)
 pub const REPLAY_INPUTS: Vec2 = Vec2::new(240.0, 100.0);
 
 /// The HUD while replaying on the touch layer: as `hud_place`, with the dial and centre
 /// panels lifted to `PEDAL_GAP` above the replay bar. Also the replayed-input panel's place:
 /// its left edge and its distance from the bottom of the screen [pt], `PEDAL_GAP` above the
-/// dials, flush with their left edge.
+/// dials, flush with their left edge. On a low screen there is no height for that, and the
+/// driving controls are hidden: the panel stands on the dials' bottom line at the bar's right
+/// end.
 pub fn hud_place_replay(
     screen: Vec2,
     insets: Insets,
@@ -595,17 +690,85 @@ pub fn hud_place_replay(
     let k = scale;
     let mut p = hud_place(screen, insets, l, k);
     let bar = replay_bar(l, insets);
-    p.dials.1 = (screen.y - bar.min.y + PEDAL_GAP) / k;
-    let dials_h = HUD_NOMINAL
-        .iter()
-        .find(|n| n.0 == HudRoot::Dials)
-        .map_or(0.0, |n| n.1.y);
-    let inputs = (p.dials.0 * k, (p.dials.1 + dials_h) * k + PEDAL_GAP);
+    let lifted = screen.y - bar.min.y + PEDAL_GAP;
+    let d = nominal(HudRoot::Dials);
+    p.dials.1 = lifted / k - d.y * (1.0 - p.dials_scale) / 2.0;
+    let inputs = if l.low {
+        (bar.max.x - REPLAY_INPUTS.x, lifted)
+    } else {
+        (p.dials.0 * k, lifted + d.y * k + PEDAL_GAP)
+    };
     (p, inputs)
 }
 
+/// The dials' and the centre panel's rects at `p`, on a screen `height` points high [pt].
 #[cfg(test)]
-mod tests {
+fn panels_at(p: &HudPlace, height: f32, scale: f32) -> (Rect, Option<Rect>) {
+    let rect = |r: HudRoot, left: f32| {
+        let size = nominal(r) * scale;
+        let bottom = height - p.dials.1 * scale;
+        Rect::new(left * scale, bottom - size.y, left * scale + size.x, bottom)
+    };
+    let full = rect(HudRoot::Dials, p.dials.0);
+    (
+        Rect::from_center_size(full.center(), full.size() * p.dials_scale),
+        p.centre_left.map(|x| rect(HudRoot::Centre, x)),
+    )
+}
+
+/// The dials' and the centre panel's rects on the touch layer while driving [pt] (`hud_place`).
+#[cfg(test)]
+pub fn hud_panels(l: &TouchLayout, insets: Insets, scale: f32) -> (Rect, Option<Rect>) {
+    panels_at(&hud_place(l.screen, insets, l, scale), l.screen.y, scale)
+}
+
+/// On a low screen the strip along the top, between the menu's button and the shift buttons
+/// [pt]: what a run, a toast and the car's figures say while driving, over the road ahead.
+pub fn top_strip(l: &TouchLayout) -> Rect {
+    let menu = l.buttons[0].1;
+    Rect::new(
+        menu.max.x + CORNER_GAP,
+        menu.min.y,
+        l.shift_down.min.x - PEDAL_GAP,
+        menu.max.y,
+    )
+}
+
+/// On a low screen the button that starts a run, shown while the car stands in a start box
+/// (`run_hud::StartButton`) [pt]: in the handbrake's column, over it by the controls' gap, up to
+/// the top of the pedals. No control is under it, and the right thumb reaches it from the brake.
+pub fn start_button(l: &TouchLayout) -> Rect {
+    let bar = l.handbrake;
+    Rect::new(bar.min.x, l.brake.min.y, bar.max.x, bar.min.y - PEDAL_GAP)
+}
+
+/// The part of a low screen that stays clear while driving, as a share of its height from the top:
+/// under it, left of the handbrake, are the car and the road ahead. Basis: pictures of every
+/// camera on the lot and the real roads; the road reached highest, to 30 % from the top, on the
+/// loop's climb.
+#[cfg(test)]
+pub const CLEAR_FROM: f32 = 0.22;
+
+/// The room a run's summary or finish card has on a low screen, read at rest [pt]: from the
+/// menu's button down to the pedals' foot, left of the handbrake.
+pub fn card_room(l: &TouchLayout, insets: Insets) -> Rect {
+    Rect::new(
+        insets.left + EDGE + ARROW_ROOM,
+        l.buttons[0].1.max.y + RUN_GAP,
+        l.controls_left() - CORNER_GAP,
+        l.brake.max.y,
+    )
+}
+
+/// What an arrow to a start takes at an end of the strip [pt]: its 18 and a little air.
+pub const ARROW_ROOM: f32 = 22.0;
+
+/// The gap between the parts of a timed run's HUD and what is above and under them [pt]: the
+/// run HUD's own between its parts.
+const RUN_GAP: f32 = 6.0;
+
+#[cfg(test)]
+pub(crate) mod tests {
     use super::*;
     use crate::controls::shaping::RawInput;
     use bevy::math::Vec2;
@@ -614,6 +777,51 @@ mod tests {
     const WIDE: Vec2 = Vec2::new(1280.0, 720.0); // 16:9
     /// Half lock to the right of a finger put down at x = 300.
     const HALF_RIGHT: f32 = 300.0 + STEER_FULL_PT / 2.0;
+
+    /// Insets in the order top, bottom, left, right.
+    const fn insets(top: f32, bottom: f32, left: f32, right: f32) -> Insets {
+        Insets {
+            top,
+            bottom,
+            left,
+            right,
+        }
+    }
+
+    /// Phones in landscape [pt]. Sizes: Apple's published screens. Insets of the first two
+    /// and the fourth: published measurements of the safe areas (0, 21, 59, 59, and with a later
+    /// system 20 at the top too). The third, the first screen with that 20: put together from the
+    /// two (estimate). The fifth, a phone without a notch: no insets while the status bar is
+    /// hidden (estimate). Then the first two screens with the notch's strip on one side only,
+    /// either way round. The last two, the lowest phone with a notch: published measurements, and
+    /// with the later system's 20 (estimate).
+    pub(crate) const PHONES: [(Vec2, Insets); 9] = [
+        (Vec2::new(852.0, 393.0), insets(0.0, 21.0, 59.0, 59.0)),
+        (Vec2::new(932.0, 430.0), insets(0.0, 21.0, 59.0, 59.0)),
+        (Vec2::new(852.0, 393.0), insets(20.0, 20.0, 59.0, 59.0)),
+        (Vec2::new(874.0, 402.0), insets(20.0, 20.0, 62.0, 62.0)),
+        (Vec2::new(667.0, 375.0), insets(0.0, 0.0, 0.0, 0.0)),
+        (Vec2::new(852.0, 393.0), insets(0.0, 21.0, 59.0, 0.0)),
+        (Vec2::new(932.0, 430.0), insets(0.0, 21.0, 0.0, 59.0)),
+        (Vec2::new(812.0, 375.0), insets(0.0, 21.0, 50.0, 50.0)),
+        (Vec2::new(812.0, 375.0), insets(20.0, 20.0, 50.0, 50.0)),
+    ];
+
+    /// Screens the stacked column fits on: the full screens of iPads in landscape (Apple's
+    /// published sizes), 16:9 and the narrowest window `hud_place` names, with and without the
+    /// home indicator's strip.
+    fn stacked_screens() -> Vec<(Vec2, Insets)> {
+        [
+            IPAD,
+            WIDE,
+            Vec2::new(1133.0, 744.0),
+            Vec2::new(1024.0, 768.0),
+            Vec2::new(868.0, 632.0),
+        ]
+        .into_iter()
+        .flat_map(|s| [(s, IPAD_LANDSCAPE_INSETS), (s, Insets::default())])
+        .collect()
+    }
 
     /// The iPad's layout with the ROOF button (the city car), so every control is in it.
     fn ipad() -> TouchLayout {
@@ -629,49 +837,174 @@ mod tests {
         a.is_some_and(|a| (a - b).abs() < 1e-6)
     }
 
+    /// The controls a finger can hold, steering left out (it is the open left half).
+    fn targets(l: &TouchLayout) -> Vec<Rect> {
+        [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
+            .into_iter()
+            .chain(l.all_buttons().map(|b| b.1))
+            .collect()
+    }
+
+    /// On every screen, phones too: each control inside the safe area, big enough for a
+    /// thumb, on no other control, and steering clear of the right hand's.
     #[test]
     fn layout_fits_and_targets_are_big_enough() {
-        for ((s, i), roof) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())]
+        for ((s, i), roof) in stacked_screens()
             .into_iter()
+            .chain(PHONES)
             .flat_map(|si| [(si, false), (si, true)])
         {
             let l = layout(s, i, roof);
-            assert_eq!(l.roof.is_some(), roof);
-            let all: Vec<bevy::math::Rect> =
-                [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
-                    .into_iter()
-                    .chain(l.all_buttons().map(|b| b.1))
-                    .collect();
+            assert_eq!(l.roof.is_some(), roof && !l.low);
+            let all = targets(&l);
             for r in &all {
-                assert!(r.width() >= MIN_TARGET && r.height() >= MIN_TARGET, "{r:?}");
-                assert!(r.min.x >= i.left && r.max.x <= s.x - i.right, "{r:?}");
-                assert!(r.min.y >= i.top && r.max.y <= s.y - i.bottom, "{r:?}");
+                assert!(
+                    r.width() >= MIN_TARGET && r.height() >= MIN_TARGET,
+                    "{s}: {r:?}"
+                );
+                assert!(r.min.x >= i.left && r.max.x <= s.x - i.right, "{s}: {r:?}");
+                assert!(r.min.y >= i.top && r.max.y <= s.y - i.bottom, "{s}: {r:?}");
             }
-            // Nothing overlaps (steering excluded: it is the open left half, checked below).
             for (a, ra) in all.iter().enumerate() {
                 for rb in &all[a + 1..] {
-                    assert!(ra.intersect(*rb).is_empty(), "{ra:?} overlaps {rb:?}");
+                    assert!(ra.intersect(*rb).is_empty(), "{s}: {ra:?} overlaps {rb:?}");
                 }
             }
-            // Brake inboard of throttle, both PEDAL_H tall, shift buttons above the pedals,
-            // the handbrake above those.
-            assert!(l.brake.max.x <= l.throttle.min.x);
-            assert_eq!(l.throttle.height(), PEDAL_H);
-            assert_eq!(l.brake.height(), PEDAL_H);
-            assert!(l.shift_up.max.y <= l.throttle.min.y && l.handbrake.max.y <= l.shift_up.min.y);
-            assert!(l.shift_down.max.y <= l.brake.min.y && l.handbrake.max.y <= l.shift_down.min.y);
-            assert!(l.steer.max.x <= s.x / 2.0 + 0.01 && l.steer.max.x < l.brake.min.x);
-            // Steering starts below the corner buttons.
-            for (_, r) in l.buttons {
-                assert!(r.max.y <= l.steer.min.y);
+            // The driving controls start PEDAL_GAP below the corner buttons, or right of them.
+            let corner = l.all_buttons().fold(0.0, |x: f32, b| x.max(b.1.max.x));
+            for r in [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake] {
+                assert!(
+                    r.min.y >= l.buttons[0].1.max.y + PEDAL_GAP
+                        || (l.low && r.min.x >= corner + PEDAL_GAP),
+                    "{s}: {r:?}"
+                );
             }
-            // The ROOF button: a corner button's size, left of the brake and level with its
-            // top, on the right of the steering half.
-            if let Some(r) = l.roof {
-                assert_eq!(r.size(), Vec2::splat(CORNER_BTN));
-                assert_eq!(r.min.y, l.brake.min.y);
-                assert_eq!(r.max.x, l.brake.min.x - PEDAL_GAP);
-                assert!(r.min.x > l.steer.max.x);
+            // Up over the throttle, down over the brake.
+            for (shift, pedal) in [(l.shift_up, l.throttle), (l.shift_down, l.brake)] {
+                assert_eq!((shift.min.x, shift.max.x), (pedal.min.x, pedal.max.x));
+                assert_eq!(pedal.min.y - shift.max.y, PEDAL_GAP);
+                assert_eq!(shift.height(), SHIFT_H);
+            }
+            // Brake inboard of throttle, as tall.
+            assert_eq!(l.throttle.min.x - l.brake.max.x, PEDAL_GAP);
+            assert_eq!(l.brake.height(), l.throttle.height());
+            assert!(l.throttle.height() <= PEDAL_H);
+            // Steering: in the left half, below the corner buttons, off every other control.
+            assert!(l.steer.max.x <= s.x / 2.0 + 0.01);
+            for r in all {
+                assert!(
+                    r.intersect(l.steer).is_empty(),
+                    "{s}: {r:?} on {:?}",
+                    l.steer
+                );
+            }
+        }
+    }
+
+    /// Where the column fits under the corner buttons it is stacked over the pedals: to the
+    /// point what it is on the iPad Air 11-inch, held by the bottom right corner.
+    #[test]
+    fn the_stacked_column_stays_as_it_is() {
+        let l = ipad();
+        let at = |x0, y0, x1, y1| Rect::new(x0, y0, x1, y1);
+        assert_eq!(l.throttle, at(1068.0, 534.0, 1164.0, 784.0));
+        assert_eq!(l.brake, at(960.0, 534.0, 1056.0, 784.0));
+        assert_eq!(l.shift_up, at(1068.0, 450.0, 1164.0, 522.0));
+        assert_eq!(l.shift_down, at(960.0, 450.0, 1056.0, 522.0));
+        assert_eq!(l.handbrake, at(960.0, 382.0, 1164.0, 438.0));
+        assert_eq!(l.roof, Some(at(892.0, 534.0, 948.0, 590.0)));
+        assert_eq!(l.steer, at(0.0, 76.0, 590.0, 800.0));
+        let corner: Vec<(f32, f32)> = l.buttons.iter().map(|b| (b.1.min.x, b.1.min.y)).collect();
+        assert_eq!(
+            corner,
+            [
+                (12.0, 12.0),
+                (76.0, 12.0),
+                (984.0, 12.0),
+                (1048.0, 12.0),
+                (1112.0, 12.0)
+            ]
+        );
+        for (s, i) in stacked_screens() {
+            let m = layout(s, i, true);
+            assert!(!m.low, "{s}");
+            let by = s - Vec2::new(0.0, i.bottom) - (IPAD - Vec2::new(0.0, 20.0));
+            for (r, was) in [
+                (m.throttle, l.throttle),
+                (m.brake, l.brake),
+                (m.shift_up, l.shift_up),
+                (m.shift_down, l.shift_down),
+                (m.handbrake, l.handbrake),
+                (m.roof.unwrap(), l.roof.unwrap()),
+            ] {
+                assert_eq!((r.min, r.max), (was.min + by, was.max + by), "{s}");
+            }
+            assert_eq!(m.steer, Rect::new(0.0, 76.0, s.x / 2.0, s.y - i.bottom));
+        }
+        // The lowest screen it fits on, with the home indicator's strip, and 1 pt less.
+        let h = |h: f32| layout(Vec2::new(1180.0, h), IPAD_LANDSCAPE_INSETS, true);
+        assert!(!h(518.0).low);
+        assert_eq!(
+            h(518.0).handbrake.min.y,
+            h(518.0).buttons[0].1.max.y + PEDAL_GAP
+        );
+        assert!(h(517.0).low);
+    }
+
+    /// On a phone: the places the layout was drawn with and chosen for, at 852 x 393 pt; on
+    /// every one the handbrake alone beside the brake, and the menu's button alone at the top
+    /// left, on a car with a ROOF too.
+    #[test]
+    fn a_low_screen_has_the_handbrake_beside_the_brake() {
+        let at = |x, y, w, h| Rect::new(x, y, x + w, y + h);
+        let l = layout(PHONES[0].0, PHONES[0].1, true);
+        assert_eq!(l.shift_down, at(573.0, 22.0, 96.0, 72.0));
+        assert_eq!(l.shift_up, at(681.0, 22.0, 96.0, 72.0));
+        assert_eq!(l.brake, at(573.0, 106.0, 96.0, 250.0));
+        assert_eq!(l.throttle, at(681.0, 106.0, 96.0, 250.0));
+        assert_eq!(l.handbrake, at(489.0, 256.0, 72.0, 100.0));
+        assert!(l
+            .all_buttons()
+            .eq([(Button::Menu, at(71.0, 12.0, 44.0, 44.0))]));
+        assert_eq!(top_strip(&l), at(123.0, 12.0, 438.0, 44.0));
+        assert_eq!(start_button(&l), at(489.0, 106.0, 72.0, 138.0));
+        let (dials, centre) = hud_panels(&l, PHONES[0].1, 0.6);
+        // (Drawn 70 high; the panel's own shape gives 68.7.)
+        assert!(
+            (dials.min - Vec2::new(343.0, 293.3)).abs().max_element() < 0.1,
+            "{dials:?}"
+        );
+        assert!(
+            (dials.max - Vec2::new(477.0, 362.0)).abs().max_element() < 0.1,
+            "{dials:?}"
+        );
+        assert_eq!(centre, None);
+        for (s, i) in PHONES {
+            let l = layout(s, i, true);
+            assert!(l.low, "{s}");
+            assert_eq!(l.throttle.max, s - Vec2::new(i.right, i.bottom) - EDGE);
+            // As tall as on the iPad, or a little less: 27 pt on the screen with the least room.
+            assert!(l.throttle.height() >= PEDAL_H - 27.0, "{s}");
+            assert_eq!(
+                l.handbrake.max,
+                Vec2::new(l.brake.min.x - PEDAL_GAP, l.brake.max.y)
+            );
+            assert_eq!(l.handbrake.size(), LOW_HANDBRAKE);
+            for (_, r) in l.all_buttons() {
+                assert_eq!(
+                    (r.size(), r.min.y),
+                    (Vec2::splat(MIN_TARGET), i.top + CORNER_MARGIN)
+                );
+            }
+            assert_eq!(l, layout(s, i, false));
+        }
+        // A screen too low even for that: the pedals give, every target stays big enough.
+        let l = layout(Vec2::new(568.0, 320.0), Insets::default(), true);
+        assert!(l.throttle.height() < PEDAL_H);
+        for (a, r) in targets(&l).iter().enumerate() {
+            assert!(r.width() >= MIN_TARGET && r.height() >= MIN_TARGET, "{r:?}");
+            for o in &targets(&l)[a + 1..] {
+                assert!(r.intersect(*o).is_empty(), "{r:?} on {o:?}");
             }
         }
     }
@@ -785,13 +1118,47 @@ mod tests {
     /// The steering track (`STEER_FULL_PT` either way, the full-lock travel) fits inside the
     /// steering area on the full screens of the iPads in landscape (Apple's published
     /// sizes): a thumb put down in the middle of it reaches full lock both ways on it. (On
-    /// the smallest windows `hud_place` names, 868 x 632 and 792 x 467, it does not: the
+    /// the smallest window `hud_place` names, 868 x 632, it does not: the
     /// finger may slide past the area, it keeps steering.)
     #[test]
     fn full_lock_fits_in_the_steering_area() {
         for s in [IPAD, Vec2::new(1133.0, 744.0), Vec2::new(1024.0, 768.0)] {
             let st = layout(s, IPAD_LANDSCAPE_INSETS, false).steer;
             assert!(st.width() >= 2.0 * STEER_FULL_PT, "{s}: {st:?}");
+        }
+    }
+
+    /// On a phone the steering area is narrower than the track, so a thumb leaves the area (and
+    /// keeps steering) before full lock. Full lock to the left needs the thumb down 220 pt or more
+    /// from the left edge of the glass. To the right it may slide over the handbrake: it goes on
+    /// steering and does not pull it. Full lock both ways without crossing it needs the thumb down
+    /// 220 pt or more short of it too: the phone's width has a strip for that, the small phone's
+    /// none, where the thumb always crosses it one way.
+    #[test]
+    fn where_a_thumb_reaches_full_lock_on_a_phone() {
+        let strip = |(s, i): (Vec2, Insets)| {
+            let l = layout(s, i, false);
+            assert!(l.steer.width() < 2.0 * STEER_FULL_PT, "{s}");
+            (l.steer.width(), l.controls_left() - 2.0 * STEER_FULL_PT)
+        };
+        assert_eq!(strip(PHONES[0]), (367.0, 49.0));
+        assert_eq!(strip(PHONES[1]), (407.0, 129.0));
+        assert_eq!(strip(PHONES[4]), (333.5, -77.0));
+        // The small phone: down 220 pt from the edge, to full lock left, then right over the
+        // handbrake.
+        let l = layout(PHONES[4].0, PHONES[4].1, false);
+        let y = l.handbrake.center().y;
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, Vec2::new(220.0, y), &l, Gate::Drive);
+        for (x, steer) in [
+            (0.0, -1.0),
+            (l.handbrake.center().x, 179.0 / 220.0),
+            (440.0, 1.0),
+        ] {
+            t.event(1, Phase::Move, Vec2::new(x, y), &l, Gate::Drive);
+            let f = t.frame(&l);
+            assert!(close(f.steer, steer), "{x}: {f:?}");
+            assert!(!f.handbrake, "{x}");
         }
     }
 
@@ -1206,6 +1573,18 @@ mod tests {
         assert_eq!(r, want);
     }
 
+    /// The lines the status line takes in the top bar.
+    fn status_lines(screen: Vec2, p: &HudPlace, k: f32) -> u32 {
+        let need = HUD_NOMINAL
+            .iter()
+            .find(|n| n.0 == HudRoot::TopBar)
+            .unwrap()
+            .1
+            .x;
+        let room = screen.x / k - p.top_bar.0 - p.top_bar.1;
+        (need / room).ceil() as u32
+    }
+
     /// What is drawn over the road besides the controls: a HUD panel, or while replaying
     /// the replay bar and the replayed-input panel.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1216,9 +1595,9 @@ mod tests {
     }
 
     /// The HUD panels' rects in points, as `fit_hud` places them from `hud_place` (or
-    /// `hud_place_replay` while replaying) and `HUD_NOMINAL` (the centre panel sits on the
-    /// dials' bottom line; the clock and inclinometer panel is hidden on the touch layer); while
-    /// replaying, the replay bar and the replayed-input panel too.
+    /// `hud_place_replay` while replaying) and `HUD_NOMINAL` (the clock and inclinometer panel
+    /// is hidden on the touch layer); while replaying, the replay bar and the replayed-input
+    /// panel too. The top bar is a 14 px line taller for each line the status line wraps to.
     fn hud_rects(screen: Vec2, insets: Insets, l: &TouchLayout, replay: bool) -> Vec<(Part, Rect)> {
         let k = hud_scale(true, screen.y);
         let (p, inputs) = if replay {
@@ -1226,31 +1605,18 @@ mod tests {
         } else {
             (hud_place(screen, insets, l, k), (0.0, 0.0))
         };
-        let size = |r: HudRoot| HUD_NOMINAL.iter().find(|n| n.0 == r).unwrap().1 * k;
         let (w, h) = (screen.x, screen.y);
-        let d = size(HudRoot::Dials);
-        let c = size(HudRoot::Centre);
-        let t = size(HudRoot::TopBar);
-        let base = h - p.dials.1 * k;
-        let mut v = vec![
-            (
-                Part::Hud(HudRoot::Dials),
-                Rect::new(p.dials.0 * k, base - d.y, p.dials.0 * k + d.x, base),
-            ),
-            (
-                Part::Hud(HudRoot::Centre),
-                Rect::new(p.centre_left * k, base - c.y, p.centre_left * k + c.x, base),
-            ),
-            (
-                Part::Hud(HudRoot::TopBar),
-                Rect::new(
-                    p.top_bar.0 * k,
-                    p.top_bar.2 * k,
-                    w - p.top_bar.1 * k,
-                    p.top_bar.2 * k + t.y,
-                ),
-            ),
-        ];
+        let (dials, centre) = panels_at(&p, h, k);
+        let lines = status_lines(screen, &p, k) as f32;
+        // (Without lines of text the bar has nothing of its own.)
+        let t = (p.lines).then(|| nominal(HudRoot::TopBar).y * k + 14.0 * k * (lines - 1.0));
+        let mut v = vec![(Part::Hud(HudRoot::Dials), dials)];
+        v.extend(t.map(|t| {
+            let (left, right, top) = p.top_bar;
+            let r = Rect::new(left * k, top * k, w - right * k, top * k + t);
+            (Part::Hud(HudRoot::TopBar), r)
+        }));
+        v.extend(centre.map(|c| (Part::Hud(HudRoot::Centre), c)));
         if replay {
             v.push((Part::ReplayBar, replay_bar(l, insets)));
             let (x, from_bottom) = inputs;
@@ -1279,16 +1645,17 @@ mod tests {
 
     /// The first way the HUD fails to fit on a screen of `s` with insets `i`: a panel out of
     /// the safe area, on another panel or under a control other than steering, or a top bar
-    /// too narrow for the status line on one line. While replaying, the replay bar and the
-    /// replayed-input panel are held to the same. With `roof`, the ROOF button is one of the
-    /// controls. `None`: it fits.
+    /// too narrow for the status line on one line, where it has one. While replaying, the replay bar and the replayed-input panel are held to the
+    /// same; on a phone against the buttons that show then. With `roof`, the ROOF button is one
+    /// of the controls. `None`: it fits.
     fn hud_fault(s: Vec2, i: Insets, replay: bool, roof: bool) -> Option<String> {
         let l = layout(s, i, roof);
         let hud = hud_rects(s, i, &l, replay);
-        let controls: Vec<Rect> = [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
-            .into_iter()
-            .chain(l.all_buttons().map(|b| b.1))
-            .collect();
+        let controls: Vec<Rect> = if replay && l.low {
+            l.all_buttons().map(|b| b.1).collect()
+        } else {
+            targets(&l)
+        };
         for (a, (ra_k, ra)) in hud.iter().enumerate() {
             if ra.min.x < i.left
                 || ra.max.x > s.x - i.right
@@ -1309,22 +1676,8 @@ mod tests {
             }
         }
         let k = hud_scale(true, s.y);
-        let bar = hud
-            .iter()
-            .find(|h| h.0 == Part::Hud(HudRoot::TopBar))
-            .unwrap()
-            .1;
-        let need = HUD_NOMINAL
-            .iter()
-            .find(|n| n.0 == HudRoot::TopBar)
-            .unwrap()
-            .1
-            .x
-            * k;
-        if bar.width() < need {
-            return Some(format!("top bar {} < {need} ({s})", bar.width()));
-        }
-        None
+        let lines = status_lines(s, &hud_place(s, i, &l, k), k);
+        (!l.low && lines > 1).then(|| format!("top bar: {lines} status lines ({s})"))
     }
 
     #[test]
@@ -1334,20 +1687,84 @@ mod tests {
         for r in [HudRoot::Dials, HudRoot::Centre, HudRoot::TopBar] {
             assert_eq!(HUD_NOMINAL.iter().filter(|n| n.0 == r).count(), 1, "{r:?}");
         }
-        for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
+        for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())]
+            .into_iter()
+            .chain(PHONES)
+        {
             // Driving and replaying (the replay bar, the replayed-input panel, the lifted
             // dials and centre panel held to the same), with and without the ROOF button.
             for roof in [false, true] {
                 assert_eq!(hud_fault(s, i, false, roof), None);
                 assert_eq!(hud_fault(s, i, true, roof), None);
             }
-            // Dials at the PC's 16 px from the bottom-left corner of the safe area; the
-            // ROOF button moves no HUD panel.
+            // Dials at the PC's 16 px from the bottom-left corner of the safe area, but for a
+            // phone's; the ROOF button moves no HUD panel.
             let k = hud_scale(true, s.y);
-            let p = hud_place(s, i, &layout(s, i, false), k);
+            let l = layout(s, i, false);
+            let p = hud_place(s, i, &l, k);
             assert_eq!(p, hud_place(s, i, &layout(s, i, true), k));
-            assert!((p.dials.0 - (16.0 + i.left / k)).abs() < 1e-4);
-            assert!((p.dials.1 - (16.0 + i.bottom / k)).abs() < 1e-4);
+            assert_eq!((p.lines, p.dials_scale == 1.0), (!l.low, !l.low));
+            if !l.low {
+                assert!((p.dials.0 - (16.0 + i.left / k)).abs() < 1e-4);
+                assert!((p.dials.1 - (16.0 + i.bottom / k)).abs() < 1e-4);
+            }
+        }
+    }
+
+    /// A phone's dials are small, the steering thumb's side of the screen left free: in the
+    /// middle, or against the handbrake where that is nearer. Driving or replaying, there is no
+    /// centre panel.
+    #[test]
+    fn a_phones_dials_are_small_and_in_the_middle() {
+        for (s, i) in PHONES {
+            let l = layout(s, i, false);
+            let k = hud_scale(true, s.y);
+            let (dials, centre) = hud_panels(&l, i, k);
+            assert!((dials.width() - LOW_DIALS_W).abs() < 1e-3);
+            let gap = l.handbrake.min.x - dials.max.x;
+            let middle = (dials.center().x - s.x / 2.0).abs() < 0.01;
+            assert!(
+                (gap - PEDAL_GAP).abs() < 0.01 || middle && gap > PEDAL_GAP,
+                "{s}: {gap}"
+            );
+            assert_eq!(centre, None);
+            assert_eq!(hud_place_replay(s, i, &l, k).0.centre_left, None);
+        }
+        for (s, i) in stacked_screens() {
+            let (_, centre) = hud_panels(&layout(s, i, false), i, hud_scale(true, s.y));
+            assert!(centre.is_some(), "{s}");
+        }
+    }
+
+    /// On a phone the strip for words, the button that starts a run and the room of a card at rest
+    /// are on the screen and on no control; the strip ends above what stays clear. The button is
+    /// off the steering area too, in reach of the brake's thumb, and no smaller than a thumb wants.
+    #[test]
+    fn the_rooms_on_a_phone_are_clear() {
+        for (s, i) in PHONES {
+            let l = layout(s, i, true);
+            let (strip, start, card) = (top_strip(&l), start_button(&l), card_room(&l, i));
+            for r in [strip, start, card] {
+                assert!(r.min.x >= i.left && r.max.x <= s.x - i.right, "{s}: {r:?}");
+                assert!(r.min.y >= i.top && r.max.y <= s.y - i.bottom, "{s}: {r:?}");
+                for o in targets(&l) {
+                    assert!(r.intersect(o).is_empty(), "{s}: {r:?} on {o:?}");
+                }
+            }
+            assert!(strip.max.y <= CLEAR_FROM * s.y, "{s}: {strip:?}");
+            assert!(start.intersect(l.steer).is_empty(), "{s}: {start:?}");
+            assert!(start.min.y > strip.max.y, "{s}: {start:?}");
+            // In line with the controls: the handbrake's two edges, the pedals' top, one gap.
+            assert_eq!(
+                (start.min.x, start.max.x),
+                (l.handbrake.min.x, l.handbrake.max.x)
+            );
+            assert_eq!(start.min.y, l.brake.min.y);
+            assert_eq!(
+                l.handbrake.min.y - start.max.y,
+                l.brake.min.y - l.shift_down.max.y
+            );
+            assert!(start.height() >= 2.0 * MIN_TARGET, "{s}: {start:?}");
         }
     }
 
@@ -1355,7 +1772,7 @@ mod tests {
     fn hud_fits_other_touch_screens() {
         // Other iPads in landscape (iPad mini 1133 x 744 pt, a 9.7-inch iPad 1024 x 768 pt;
         // Apple's published screen sizes), with and without the home-indicator inset, and
-        // the smallest screen `hud_place` names.
+        // the smallest window `hud_place` names, and a lower one, which has the phone's layout.
         for s in [
             Vec2::new(1133.0, 744.0),
             Vec2::new(1024.0, 768.0),
@@ -1374,16 +1791,15 @@ mod tests {
                 }
             }
         }
-        // The limits are where `hud_place` says: 1 pt lower, the handbrake rises into the
-        // top bar; 1 pt narrower, the status line no longer fits on one line.
-        // (Replaying and the ROOF button do not move these limits.)
+        // The limits are where `hud_place` says: 1 pt narrower, the status line no longer fits
+        // on one line. From the lowest phone's height up every panel fits.
         let i = IPAD_LANDSCAPE_INSETS;
         for (r, roof) in [(false, false), (true, false), (false, true), (true, true)] {
             let fault = |w: f32, h: f32, i: Insets| hud_fault(Vec2::new(w, h), i, r, roof);
-            assert!(fault(1180.0, 466.0, i).is_some_and(|f| f.contains("TopBar")));
-            assert_eq!(fault(1180.0, 447.0, Insets::default()), None);
             assert!(fault(867.0, 632.0, i).is_some_and(|f| f.contains("top bar")));
-            assert!(fault(791.0, 467.0, i).is_some_and(|f| f.contains("top bar")));
+            for h in 320..=520 {
+                assert_eq!(fault(1180.0, h as f32, i), None, "{h} {r} {roof}");
+            }
         }
     }
 
@@ -1406,6 +1822,21 @@ mod tests {
             assert!((s.y - p.dials.1 * k - (bar.min.y - PEDAL_GAP)).abs() < 1e-3);
             // Driving, they are where `hud_place` puts them.
             assert_eq!(hud_place(s, i, &l, k).dials.1, 16.0 + i.bottom / k);
+        }
+    }
+
+    /// On a phone the replay bar runs to the right edge, over the place
+    /// of the driving controls, which are hidden while paused; the corner buttons stay clear.
+    #[test]
+    fn replay_bar_over_the_whole_width_on_a_phone() {
+        for (s, i) in PHONES {
+            let l = layout(s, i, true);
+            let bar = replay_bar(&l, i);
+            assert_eq!((bar.min.x, bar.max.x), (i.left + EDGE, l.throttle.max.x));
+            assert_eq!((bar.height(), bar.max.y), (REPLAY_BAR_H, l.brake.max.y));
+            for (_, r) in l.all_buttons() {
+                assert!(r.max.y + PEDAL_GAP <= bar.min.y, "{s}: {r:?}");
+            }
         }
     }
 
