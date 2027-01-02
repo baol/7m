@@ -32,7 +32,7 @@ impl Plugin for CarViewPlugin {
             .add_systems(Startup, (spawn_car, spawn_blob))
             .add_systems(
                 Update,
-                (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode)
+                (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, hide_held, apply_body_mode)
                     .chain()
                     .in_set(crate::Stage::View),
             )
@@ -124,6 +124,7 @@ fn place_blob(
     // is last frame's until propagation)
     wheels: Query<(&WheelVis, &CarVisual, &Transform), Without<ContactBlob>>,
     cars: Query<&SimCarOf>,
+    rewind: Res<crate::replay::Rewind>,
     mut blob: Query<(&mut Transform, &mut Visibility), With<ContactBlob>>,
 ) {
     let Ok((mut t, mut vis)) = blob.single_mut() else {
@@ -137,7 +138,8 @@ fn place_blob(
             p[w.0] = Some(g.translation - Vec3::Y * r);
         }
     }
-    let (false, [Some(fl), Some(fr), Some(rl), Some(rr)]) = (shadows, p) else {
+    let none = shadows || rewind.away(&sim.0, 0);
+    let (false, [Some(fl), Some(fr), Some(rl), Some(rr)]) = (none, p) else {
         if *vis != Visibility::Hidden {
             *vis = Visibility::Hidden;
         }
@@ -449,6 +451,8 @@ pub(crate) struct CarAssets {
     nodes: Vec<Point3<f64>>,
     strain: Vec<f64>,
     applied_mode: Option<BodyMode>,
+    /// Not drawn: off the road (`hide_held`).
+    away: bool,
     /// The car drawn (`SimCar::car_gen`).
     pub(crate) car_gen: u32,
     /// How the glass material is tinted in each body mode (the model's own,
@@ -545,7 +549,7 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
         .add_systems(Startup, spawn_car)
         .add_systems(
             Update,
-            (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode, hide_heads).chain(),
+            (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, hide_held, apply_body_mode, hide_heads).chain(),
         );
     let values = crate::cars::options::all_from_args(&[], true, kind);
     for (k, v) in crate::cars::CarKind::all().zip(&values) {
@@ -625,7 +629,7 @@ pub(crate) fn lock_deg(car: &SimCar) -> f32 {
 }
 
 /// A car of the simulation as it is now.
-fn live_view(car: &SimCar) -> View {
+pub(crate) fn live_view(car: &SimCar) -> View {
     let pose = |iso: &Isometry3<f64>| {
         let t = iso_to_transform(iso);
         Pose { p: t.translation, q: t.rotation }
@@ -793,6 +797,7 @@ pub(crate) fn spawn_links(
         nodes: Vec::new(),
         strain: Vec::new(),
         applied_mode: None,
+        away: false,
         car_gen: sim_car.car_gen,
         glass: glass_tint,
         frame_built: None,
@@ -1115,6 +1120,29 @@ fn hide_heads(
     }
 }
 
+/// A car held off the road (`hold`) is not drawn, nor its shadow.
+fn hide_held(
+    sim: Res<SimRes>,
+    rewind: Res<crate::replay::Rewind>,
+    mut cars: Query<(Entity, &SimCarOf, &mut CarAssets)>,
+    mut parts: Query<(Entity, Option<&CarVisual>, &mut Visibility)>,
+) {
+    for (root, of, mut assets) in &mut cars {
+        let away = rewind.away(&sim.0, of.0);
+        if assets.away == away {
+            continue;
+        }
+        assets.away = away;
+        // (Back: the body's parts as the body mode has them.)
+        assets.applied_mode = None;
+        for (e, on, mut v) in &mut parts {
+            if e == root || on.is_some_and(|c| c.0 == root) {
+                *v = if away { Visibility::Hidden } else { Visibility::Inherited };
+            }
+        }
+    }
+}
+
 fn apply_body_mode(
     settings: Res<ViewSettings>,
     mut cars: Query<(Entity, &mut CarAssets), With<SimCarOf>>,
@@ -1122,7 +1150,7 @@ fn apply_body_mode(
     mut q_body: Query<(Option<&ChildOf>, Option<&CarVisual>, &mut Visibility), With<BodyPart>>,
 ) {
     for (root, mut assets) in &mut cars {
-        if assets.applied_mode == Some(settings.body_mode) {
+        if assets.away || assets.applied_mode == Some(settings.body_mode) {
             continue;
         }
         assets.applied_mode = Some(settings.body_mode);
@@ -1163,6 +1191,7 @@ mod drawn_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
 
     /// A needle given a value that is no number stands at its scale's start, and so does one
     /// given less than that; the speedometer shows the speed without its sign, so reversing is
@@ -1354,12 +1383,58 @@ mod tests {
             .init_resource::<DrawnAs>()
             .init_resource::<crate::replay::Rewind>()
             .add_systems(Startup, spawn_car)
-            .add_systems(Update, (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
+            .add_systems(Update, (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, hide_held, apply_body_mode).chain());
         let mut sim = Sim::new();
         sim.set_car(0, kind);
         app.insert_resource(SimRes(sim));
         app.update();
         app
+    }
+
+    /// A car held off the road is not drawn, no part of it, in any body mode chosen meanwhile; back on the road it is
+    /// drawn as the mode has it.
+    #[test]
+    fn a_held_car_is_not_drawn() {
+        let mut app = app(CarKind::Piera);
+        // (The renderer's plugins give a mesh its visibility; here there are none.)
+        let w = app.world_mut();
+        let parts: Vec<Entity> = w.query_filtered::<Entity, With<CarVisual>>().iter(w).collect();
+        for e in parts {
+            w.entity_mut(e).insert(Visibility::default());
+        }
+        // (Whoever has no parent, and the root: the rest goes with them.)
+        fn shown(app: &mut App) -> (usize, usize) {
+            let w = app.world_mut();
+            let mut q = w.query::<(&Visibility, Option<&CarVisual>, Option<&CarAssets>)>();
+            let all: Vec<bool> = q.iter(w).filter(|p| p.1.is_some() || p.2.is_some()).map(|p| *p.0 != Visibility::Hidden).collect();
+            (all.iter().filter(|s| **s).count(), all.len())
+        }
+        let before = shown(&mut app);
+        assert!(before.0 > 5, "{before:?}");
+        // (Its contact shadow too.)
+        app.world_mut().run_system_once(spawn_blob).unwrap();
+        let blob = |app: &mut App| {
+            let w = app.world_mut();
+            w.run_system_once(place_blob).unwrap();
+            *w.query_filtered::<&Visibility, With<ContactBlob>>().single(w).unwrap() != Visibility::Hidden
+        };
+        assert!(blob(&mut app));
+        app.world_mut().resource_mut::<SimRes>().0.hold(0, crate::hold::RESET);
+        app.update();
+        assert_eq!(shown(&mut app), (0, before.1));
+        assert!(!blob(&mut app));
+        app.world_mut().resource_mut::<ViewSettings>().body_mode = BodyMode::FrameOnly;
+        app.update();
+        assert_eq!(shown(&mut app).0, 0);
+        app.world_mut().resource_mut::<SimRes>().0.teleport(0, [0.0, 0.0], 0.0);
+        app.update();
+        let w = app.world_mut();
+        let mut q = w.query_filtered::<&Visibility, With<BodyPart>>();
+        assert!(q.iter(w).all(|v| *v == Visibility::Hidden), "the frame alone");
+        app.world_mut().resource_mut::<ViewSettings>().body_mode = BodyMode::Solid;
+        app.update();
+        assert_eq!(shown(&mut app), before);
+        assert!(blob(&mut app));
     }
 
     fn close(a: &Transform, b: &Transform) -> bool {

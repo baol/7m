@@ -79,6 +79,8 @@ pub struct Sim {
     pub world_place: Option<(String, Goal, bevy::platform::time::Instant)>,
     /// The place waited for is a reset in place's (`reset_in_place`): it counts once the car is put there.
     reset_waits: bool,
+    /// The car put there is then held (`hold`).
+    hold_waits: Option<crate::hold::Hold>,
     /// The world scene: another region was opened and player 1's car is not put down in it
     /// yet: where it stands is in the metres of the region it left.
     pub world_left: bool,
@@ -210,6 +212,7 @@ impl Sim {
             world_note: None,
             world_place: None,
             reset_waits: false,
+            hold_waits: None,
             world_left: false,
             went: None,
             world_give_up: crate::landing::GIVE_UP,
@@ -602,8 +605,11 @@ impl Sim {
     /// Nothing while player 1's car waits for its ground (`world_place`): it is on its way
     /// to a place already, and where it still stands is the place it left. (Ground that has
     /// not come in `world_give_up` may never: then the key takes the car back there, or to
-    /// the region's start if it left another region.)
+    /// the region's start if it left another region.) Nor while the car is held off the road (`hold`).
     pub fn reset_in_place(&mut self, i: usize) {
+        if self.held(i).is_some() {
+            return;
+        }
         if let Some((_, _, since)) = self.world_place.as_ref().filter(|_| i == 0) {
             if since.elapsed().as_secs_f64() <= self.world_give_up || self.off_the_left_region() {
                 return;
@@ -618,6 +624,48 @@ impl Sim {
             None => self.teleport(i, p, yaw),
         }
         self.count_reset_in_place(i);
+    }
+
+    /// Hold car `i`, just put down, off the road (`crate::hold`): from now, or once the ground it waits for is read and
+    /// it is put down.
+    pub fn hold(&mut self, i: usize, hold: crate::hold::Hold) {
+        if i == 0 && self.world_place.is_some() {
+            self.hold_waits = Some(hold);
+        } else {
+            self.cars[i].hold = Some(crate::hold::Held::from(hold, self.ticks));
+        }
+    }
+
+    /// Car `i`'s hold, while it lasts.
+    pub fn held(&self, i: usize) -> Option<&crate::hold::Held> {
+        self.cars[i].hold.as_ref().filter(|h| h.until > self.ticks)
+    }
+
+    /// Whether car `i` was held off the road at `t` [s of simulation].
+    pub fn held_at(&self, i: usize, t: f64) -> bool {
+        let car = &self.cars[i];
+        car.held.iter().chain(&car.hold).any(|h| h.at(t))
+    }
+
+    /// Car `i` is held no longer, its time over or not.
+    fn let_go(&mut self, i: usize) {
+        let car = &mut self.cars[i];
+        if let Some(mut h) = car.hold.take() {
+            h.until = h.until.min(self.ticks);
+            car.held.push(h);
+            car.at_rest();
+        }
+    }
+
+    /// The cars whose hold is over stand on the road again. (What was pushed there meanwhile goes back to its place.)
+    fn end_holds(&mut self) {
+        for i in 0..self.cars.len() {
+            if self.cars[i].hold.is_some() && self.held(i).is_none() {
+                self.let_go(i);
+                let corners = self.outline_corners(i);
+                self.pushed.make_room(&corners, &mut self.layout, &mut self.changes);
+            }
+        }
     }
 
     /// Car `i` was reset in place: counted beside its `resets`, now, or once the ground it waits for is read and it is put
@@ -635,6 +683,7 @@ impl Sim {
     fn drop_world_place(&mut self) {
         self.world_place = None;
         self.reset_waits = false;
+        self.hold_waits = None;
     }
 
     /// The roads of the scene bricks in memory (None on the lot).
@@ -784,6 +833,7 @@ impl Sim {
         if i == 0 {
             self.drop_world_place();
         }
+        self.let_go(i);
         // The world scene, the ground at `p` not read (the area's start after a far place,
         // say): player 1's car goes there once it is (`advance`, on the spot), not into the
         // void under it.
@@ -1042,20 +1092,22 @@ impl Sim {
     }
 
     /// Advance one fixed tick. A car stands frozen while a physics fault stands; with every
-    /// car frozen, nothing moves. Every car is driven by the one `raw` input and the one set
+    /// car frozen, nothing moves. One held off the road (`hold`) takes no step either, and the rest goes on.
+    /// Every car is driven by the one `raw` input and the one set
     /// of aids, player 1's (input per player is a later step), through its own controller.
     pub fn tick(&mut self, raw: &RawInput) {
-        // (The cars not frozen, in order.)
+        self.end_holds();
+        // (The cars neither frozen nor held, in order.)
         let mut live = Vec::with_capacity(self.cars.len());
         for (i, c) in self.cars.iter_mut().enumerate() {
-            if c.fault.is_some() {
+            if c.fault.is_some() || c.hold.is_some() {
                 c.stats.active = 0;
                 c.stats.force = 0.0;
             } else {
                 live.push(i);
             }
         }
-        if live.is_empty() {
+        if live.is_empty() && self.cars.iter().all(|c| c.hold.is_none()) {
             return;
         }
         self.changes.from_tick(self.ticks + 1);
@@ -1249,7 +1301,7 @@ impl Sim {
             let mut ready = w.ready_within(p, reach);
             if let (true, Some((goal, waited))) = (ready, target) {
                 let (at, _, _) = self.world_place.take().unwrap();
-                let reset = std::mem::take(&mut self.reset_waits);
+                let (reset, hold) = (std::mem::take(&mut self.reset_waits), self.hold_waits.take());
                 if waited > self.world_give_up && goal.reach() > crate::world_store::HOLD_REACH {
                     bevy::log::warn!("world: {at}: the bricks within {:.0} m could not all be read in {:.0} s: the nearest road among those that were", goal.reach(), self.world_give_up);
                 }
@@ -1258,6 +1310,9 @@ impl Sim {
                         bevy::log::info!("world: the ground at {at} is read: the car is there");
                         if reset {
                             self.count_reset_in_place(0);
+                        }
+                        if let Some(h) = hold {
+                            self.hold(0, h);
                         }
                     }
                     Err(e) => {

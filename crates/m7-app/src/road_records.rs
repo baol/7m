@@ -81,9 +81,9 @@ pub struct Record {
     pub scene: String,
     pub driver: String,
     pub class: Class,
-    /// Start to finish, with the penalties [s].
+    /// Start to finish [s].
     pub time: f64,
-    /// Resets on the way (`courses::ROAD_RESET_S` each, counted in `time`).
+    /// Resets on the way (`time` has what they cost: the wait, 10 s each in a run made before).
     pub resets: u32,
     pub splits: Vec<Split>,
     /// The day (YYYY-MM-DD: local time natively, UTC in the browser; "unknown" where
@@ -258,7 +258,7 @@ impl Records {
             })
             .collect();
         serde_json::to_string_pretty(&json!({
-            "about": "7m: timed runs on the real roads. One row per course version, driver and car set-up: that driver's best run. Times in seconds of game time from the start line, with 10 s per reset; distances in metres from it.",
+            "about": "7m: timed runs on the real roads. One row per course version, driver and car set-up: that driver's best run. Times in seconds of game time from the start line (in an earlier version's run with 10 s added per reset); distances in metres from it.",
             "format": 1,
             "courses": courses,
             "runs": runs,

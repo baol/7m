@@ -1523,7 +1523,7 @@ fn feed(
         None
     };
     // (One pair of speakers: car 0 is heard, whatever the views show.)
-    let silent = audio.muted || flags.frozen || (flags.paused && replay.is_none());
+    let silent = audio.muted || flags.frozen || (flags.paused && replay.is_none()) || rewind.away(&sim.0, 0);
     let dt = time.delta_secs();
     let car = &sim.0.cars[0];
     let now = match replay {

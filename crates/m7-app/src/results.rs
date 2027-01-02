@@ -111,13 +111,6 @@ pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
     if c.resets > 0 {
         rows.push((plural(c.resets, "reset", "resets"), only(0, 0, 0, c.resets)));
     }
-    if c.road_resets > 0 {
-        let road = Counts {
-            road_resets: c.road_resets,
-            ..Counts::default()
-        };
-        rows.push((plural(c.road_resets, "reset", "resets"), road.seconds()));
-    }
     rows
 }
 
@@ -129,7 +122,7 @@ pub fn popup_text(p: Penalty) -> String {
         Penalty::Missed(1) => format!("GATE MISSED +{s:.0} s"),
         Penalty::Missed(n) => format!("{n} GATES MISSED +{s:.0} s"),
         Penalty::Over => format!("OVER THE LINE +{s:.0} s"),
-        Penalty::Reset | Penalty::RoadReset => format!("RESET +{s:.0} s"),
+        Penalty::Reset => format!("RESET +{s:.0} s"),
     }
 }
 

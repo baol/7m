@@ -1829,7 +1829,7 @@ mod tests {
         walk(&root, &mut keys, &mut points, &mut words);
         let known = [
             "id", "type", "frame", "ground", "description", "length_m", "name", "start", "box", "at", "heading_deg", "clock", "width_m", "steps", "cross", "either_way", "ways",
-            "cones", "costs", "cone_s", "missed_s", "never_came", "reset_s", "score", "size_m",
+            "cones", "costs", "cone_s", "missed_s", "never_came", "reset_s", "reset_hold_s", "score", "size_m",
         ];
         assert!(keys.iter().all(|k| known.contains(&k.as_str())), "{keys:?}");
         // (the box, its size, the clock's line, the split and the finish)

@@ -140,6 +140,7 @@ mod ground_look;
 mod headless;
 mod help;
 mod house_colours;
+mod hold;
 mod hud;
 mod dash;
 mod driver_name;

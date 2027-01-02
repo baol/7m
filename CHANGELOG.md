@@ -37,6 +37,9 @@
   4x4 lever's place, a timed run's clock and the messages. In a start box a button starts the run. The replay bar, the cards, the
   arrows to the starts, "Who's driving?" and the help fit too. The globe's legend and buttons keep clear of a phone's notch, and the
   buttons are high enough for a finger. On the iPad the controls are as they were.
+- **A reset in a race on the roads costs you the wait, not 10 s on the clock.** R takes the car off the road for 3 s. You see the
+  empty place where it comes back, and a card counts 3, 2, 1; then it stands there and you drive off. The clock runs on and
+  nothing is added. Best times and ghosts from before stay as they are. The Scrub Loop and the Test Yard keep their 5 s.
 - No cars are parked on the motorway any more.
 - Lake Garda is whole: its water goes on to the southern end, where it used to stop in a straight line with dry ground beyond.
 - **Houses, trees and grass are drawn high up too.** They vanished with the height above the sea, on `high` the trees from some 900 m and

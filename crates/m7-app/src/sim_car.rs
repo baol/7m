@@ -57,6 +57,10 @@ pub struct SimCar {
     /// Of those, the resets in place (the reset key, `Sim::reset_in_place`): the coast
     /// road's timed run goes on across one (`course_run`).
     pub resets_in_place: u32,
+    /// It is held off the road (`Sim::hold`; whether still: `Sim::held`).
+    pub(crate) hold: Option<crate::hold::Held>,
+    /// The holds that are over, as long as they lasted: a replay shows the car off the road as it was.
+    pub(crate) held: Vec<crate::hold::Held>,
     /// This run's chosen start (`--at`) and the scene it was chosen in (`Sim::set_start`):
     /// in that scene `Sim::reset_to_start` puts the car there instead of the scene's own
     /// start, so the restart key keeps it.
@@ -138,6 +142,8 @@ impl SimCar {
             steer_rate: 0.0,
             resets: 0,
             resets_in_place: 0,
+            hold: None,
+            held: Vec::new(),
             start_at: None,
             shift_assist,
             kept: Default::default(),
@@ -246,6 +252,12 @@ impl SimCar {
     pub(crate) fn after_reset(&mut self) {
         self.contact_state.reset_car();
         self.fault = None;
+        self.at_rest();
+        self.resets = self.resets.wrapping_add(1);
+    }
+
+    /// No input or shift carried over, the force-feedback filters at rest.
+    pub(crate) fn at_rest(&mut self) {
         self.controller.reset();
         self.pending_up = 0;
         self.pending_down = 0;
@@ -253,7 +265,6 @@ impl SimCar {
         self.controls = Controls::default();
         self.steer_torque = 0.0;
         self.steer_rate = 0.0;
-        self.resets = self.resets.wrapping_add(1);
     }
 
     /// The car as its driver feels it now: what the controller reads in a step.

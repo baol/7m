@@ -115,7 +115,7 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
                             road_resets: r.resets,
                             ..Default::default()
                         };
-                        format!("{} +{:.0} s", crate::results::counts_text(n), n.seconds())
+                        crate::results::counts_text(n)
                     } else {
                         String::new()
                     },
@@ -502,7 +502,7 @@ fn row_of(ui: &mut egui::Ui, key: &str, r: &Record, salt: (&str, usize)) {
                     road_resets: r.resets,
                     ..Default::default()
                 };
-                let pen = format!("{} +{:.0} s", crate::results::counts_text(n), n.seconds());
+                let pen = crate::results::counts_text(n);
                 notes = [notes, pen]
                     .into_iter()
                     .filter(|s| !s.is_empty())

@@ -166,6 +166,9 @@ pub fn read_draft(file: &str, text: &str) -> Result<Race, FileError> {
     r.race(&root)
 }
 
+/// What a reset added to the clock in the races' files of earlier versions, and what every version's fingerprint has [s].
+const RESET_COUNTED_S: f64 = 10.0;
+
 /// The race `r` as its file: what `read` makes the same race of. It has what `Race` has and no more, so
 /// of the map the numbers of its streets alone, and no line of a road.
 pub fn written(r: &Race) -> Value {
@@ -187,7 +190,7 @@ pub fn written(r: &Race) -> Value {
         "id": r.id, "type": TYPE, "frame": "earth", "name": r.name, "ground": r.ground,
         "start": {"name": r.start, "box": spot(&r.box_at), "clock": cross(&r.clock)},
         "steps": r.steps.iter().map(|s| json!({"name": s.name, "cross": cross(&s.cross)})).collect::<Vec<_>>(),
-        "costs": {"cone_s": 0, "missed_s": 0, "never_came": "no result", "reset_s": crate::courses::ROAD_RESET_S},
+        "costs": {"cone_s": 0, "missed_s": 0, "never_came": "no result", "reset_s": 0, "reset_hold_s": crate::hold::RESET.s},
         "score": "time", "ways": r.ways, "cones": r.cones,
     });
     let side = crate::road_course::BOX_SIDE;
@@ -315,11 +318,13 @@ impl Reader<'_> {
         }
         let Some(costs) = self.opt(root, "costs") else { return Ok(()) };
         let p = [key("costs")];
-        self.only(costs, &p, &["cone_s", "missed_s", "never_came", "reset_s"])?;
-        for (k, is) in [("cone_s", 0.0), ("missed_s", 0.0), ("reset_s", crate::courses::ROAD_RESET_S)] {
+        self.only(costs, &p, &["cone_s", "missed_s", "never_came", "reset_s", "reset_hold_s"])?;
+        for (k, is) in [("cone_s", 0.0), ("missed_s", 0.0), ("reset_s", 0.0), ("reset_hold_s", crate::hold::RESET.s)] {
             let Some(x) = self.opt(costs, k) else { continue };
             let at = join(&p, key(k));
-            if self.num(x, &at)? != is {
+            // (A file of an earlier version has the 10 s a reset added then: it holds the car as in every race.)
+            let had = k == "reset_s" && self.num(x, &at)? == RESET_COUNTED_S;
+            if self.num(x, &at)? != is && !had {
                 return Err(self.err(&at, format!("is {is} s in a race in this game")));
             }
         }
@@ -469,7 +474,8 @@ impl Race {
             say(&[c.width, f64::from(u8::from(c.either_way))]);
         }
         self.cones.iter().for_each(|c| say(c));
-        say(&[crate::courses::ROAD_RESET_S]);
+        // (As when the versions were first made: a race's times stay under the version they have.)
+        say(&[RESET_COUNTED_S]);
         h.hex()
     }
 }
@@ -541,6 +547,17 @@ mod tests {
         assert_eq!(v(&same("11111111")), own, "said of another file");
     }
 
+    /// A file with the 10 s a reset added in earlier versions reads on, as one that holds the car, and its version,
+    /// under which its times and ghosts are kept, is the one it had. Written again it says what a reset costs now.
+    #[test]
+    fn a_race_of_an_earlier_version_keeps_its_times() {
+        let old = read("race.json", RACE).unwrap();
+        let now = RACE.replacen("\"reset_s\": 10", "\"reset_s\": 0, \"reset_hold_s\": 3", 1);
+        // (The version it had before: worked out apart from this code too.)
+        assert_eq!((old.version.as_str(), read("race.json", &now).unwrap().version.as_str()), ("c5885732", "c5885732"));
+        assert_eq!(written(&old)["costs"], json!({"cone_s": 0, "missed_s": 0, "never_came": "no result", "reset_s": 0, "reset_hold_s": 3.0}));
+    }
+
     /// What does not read, or is not known here, is refused at its line and field.
     #[test]
     fn a_broken_race_names_line_and_field() {
@@ -549,6 +566,7 @@ mod tests {
             ("[38.0, 14.005]", "[138.0, 14.005]", "steps[0].cross.at"),
             ("{\"name\": \"Half\", \"cross\"", "{\"name\": \"Half\", \"drift\"", "steps[0].drift"),
             ("\"reset_s\": 10", "\"reset_s\": 5", "costs.reset_s"),
+            ("\"reset_s\": 10", "\"reset_hold_s\": 5", "costs.reset_hold_s"),
             ("\"score\": \"time\"", "\"score\": \"points\"", "score"),
             ("\"score\"", "\"laps\": 3, \"score\"", "laps"),
             ("[1, 2]", "[]", "ways"),

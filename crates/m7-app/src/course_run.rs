@@ -26,8 +26,8 @@
 //! `ENDED_NOTE_S`; a new scene has no race readout, and the log says why (on the lot a
 //! run ends as before, without a word). The reset key does not end it: the car is put
 //! back on the course's own street where it last was on it, in the right-hand lane
-//! heading along the run, stopped, the clock goes on and `courses::ROAD_RESET_S` is
-//! added (`back_on_course`; no line counts across the move, `Run::road_reset`). Nor does
+//! heading along the run, stopped, and held off the road for `hold::RESET` while the clock
+//! goes on (`back_on_course`; no line counts across the move, `Run::road_reset`). Nor does
 //! leaving the route: a wrong turn costs the time it takes to come back, the readout says
 //! the car is off the route, and a split's line missed on the way makes the run no record
 //! (`race_verdict`).
@@ -1383,7 +1383,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     }
     // A teleport, a reset or a new car ends the run (the restart key starts a new one);
     // in a race a reset in place does not (`race_reset`): with the clock running
-    // it puts the car back on the course where it last was on it, at a penalty
+    // it puts the car back on the course where it last was on it, after a wait
     // (`back_on_course`).
     let prev = runs.last_tick.replace(key);
     let last_pos = runs.last_pos.replace(o.pos);
@@ -1395,16 +1395,13 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     if runs.note.as_ref().is_some_and(|n| o.t > n.1) {
         runs.note = None;
     }
-    // (How many presses of the reset key: several while paused are one move, each its
-    // own penalty.)
-    let presses = prev.filter(|_| coast && moved).map_or(0, |l| {
+    let reset = prev.filter(|_| coast && moved).is_some_and(|l| {
         race_reset(
             key.1.wrapping_sub(l.1),
             key.4.wrapping_sub(l.4),
             l.2 != key.2 || l.3 != key.3,
         )
     });
-    let reset = presses > 0;
     let running = runs
         .run
         .as_ref()
@@ -1413,7 +1410,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
         runs.last_on = None;
     }
     if let (true, true, Some(spot)) = (reset, running, runs.last_on) {
-        back_on_course(runs, sim, spot, presses);
+        back_on_course(runs, sim, spot);
         return;
     }
     if running && !moved {
@@ -1430,9 +1427,10 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     if in_place {
         let along = runs.along.unwrap_or(0.0);
         if let Some((_, run)) = runs.run.as_mut() {
-            // (Under way, not yet on the course's streets: a reset where it stands, the
-            // penalty as any reset's.)
-            if road_resets(&mut runs.hud, run, presses) {
+            // (Under way, not yet on the course's streets: a reset where it stands, held as
+            // after any.)
+            if run.road_reset() {
+                sim.hold(0, crate::hold::RESET);
                 info!(
                     "timed run: car reset at km {:.2} of the run, {}: the clock goes on",
                     along / 1000.0,
@@ -1631,7 +1629,7 @@ pub struct Tried {
     /// The version of the race it was, and where the car went.
     pub version: String,
     pub trace: Vec<[f64; 2]>,
-    /// The splits it missed, and its time [s], the resets' penalties in it.
+    /// The splits it missed, and its time [s].
     pub missed: u32,
     pub time: f64,
 }
@@ -1765,12 +1763,12 @@ fn race_events(
                 skipped,
                 counts,
             } => {
-                // (The run's time: driving time plus the resets' penalties.)
+                // (The run's time. Its resets are in it: the clock went on while the car was held.)
                 let driving = *time;
                 let time = driving + *penalties;
                 let resets = counts.road_resets;
                 let pen = if resets > 0 {
-                    format!("  {} +{:.0} s", results::counts_text(*counts), penalties)
+                    format!("  {}", results::counts_text(*counts))
                 } else {
                     String::new()
                 };
@@ -1847,47 +1845,25 @@ fn race_events(
     save
 }
 
-/// How many presses of the reset key the car's move since the last tick was, when it was
-/// only resets in place, which a race goes on across (0: something else, or none):
-/// `resets` teleports and resets, `in_place` resets in place among them, `new_gen` a new
-/// car or scene.
-pub fn race_reset(resets: u32, in_place: u32, new_gen: bool) -> u32 {
-    if resets > 0 && resets == in_place && !new_gen {
-        in_place
-    } else {
-        0
-    }
-}
-
-/// `presses` resets of a race (`Run::road_reset`): `courses::ROAD_RESET_S` and a
-/// pop-up each while its clock runs. Whether any was charged.
-fn road_resets(hud: &mut Vec<HudEvent>, run: &mut Run, presses: u32) -> bool {
-    let mut charged = false;
-    for _ in 0..presses {
-        if let Some(Event::Penalty(p)) = run.road_reset() {
-            hud.push(HudEvent::Penalty(p));
-            charged = true;
-        }
-    }
-    charged
+/// Whether the car's move since the last tick was the reset key's alone, which a race goes
+/// on across: `resets` teleports and resets, `in_place` resets in place among them (several
+/// while paused are one reset), `new_gen` a new car or scene.
+pub fn race_reset(resets: u32, in_place: u32, new_gen: bool) -> bool {
+    resets > 0 && resets == in_place && !new_gen
 }
 
 /// The reset key during a race under way: the car back on the course's street
 /// where it last was on it (`Runs::last_on`), in the right-hand lane heading along the
-/// run (`Roads::lane`), stopped; `courses::ROAD_RESET_S` on the clock for each of the
-/// key's `presses` (several while paused), which goes on. The move crosses no line.
-fn back_on_course(
-    runs: &mut Runs,
-    sim: &mut crate::sim::Sim,
-    spot: road_course::OnCourse,
-    presses: u32,
-) {
+/// run (`Roads::lane`), stopped, and held there (`hold::RESET`) while the clock goes on.
+/// The move crosses no line.
+fn back_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, spot: road_course::OnCourse) {
     let (p, yaw, level) = spot.lane;
     sim.teleport_level(0, p, yaw, level);
+    sim.hold(0, crate::hold::RESET);
     runs.along = runs.race().and_then(|c| c.locate(p)).map(|(m, _)| m);
     runs.off_route = None;
     if let Some((_, run)) = runs.run.as_mut() {
-        road_resets(&mut runs.hud, run, presses);
+        run.road_reset();
         info!(
             "timed run: car reset, back on the course at km {:.2} of the run, {} with {} \
              resets: the clock goes on",
@@ -2391,7 +2367,6 @@ fn race_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Optio
     let along = runs.along?;
     let note = runs.note.as_ref().filter(|n| n.1 >= runs.now).map(|n| &n.0);
     let mut notes = Vec::new();
-    // (The clock: driving time plus the resets' penalties so far.)
     let mut clock = run.total();
     // At the start box: within `SHOW_NEAR` of its middle.
     let at_box = runs.last_pos.is_some_and(|p| {
@@ -2462,9 +2437,9 @@ fn race_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Optio
             _ => "reset".to_string(),
         };
         let text = format!(
-            "OFF THE ROUTE ({}): back to the course, or {reset} (+{:.0} s)",
+            "OFF THE ROUTE ({}): back to the course, or {reset} ({:.0} s wait)",
             distance_text(d),
-            courses::ROAD_RESET_S
+            crate::hold::RESET.s
         );
         notes.insert(0, (NoteKind::OffRoute, text));
     }

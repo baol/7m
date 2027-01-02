@@ -23,7 +23,7 @@ pub const KEPT_S: f64 = 60.0;
 /// Columns appended to the drive recorder's row, after every other: the chassis' attitude
 /// (quaternion), the centre of gravity's speed upwards in chassis axes [m/s] (`vx` and `vz` are
 /// among the first columns), the angular velocity in chassis axes [rad/s], how often the
-/// car has been put somewhere (a reset, a jump, a change of car or scene), the area of the
+/// car has been put somewhere (a reset, a jump, a change of car or scene, the end of a hold, `hold`), the area of the
 /// world scene whose metres the position is in (empty on the lot), and the 4x4 lever's place.
 pub const HEADER: &str = "qw,qx,qy,qz,vy,wx,wy,wz,puts,area,lever";
 
@@ -32,10 +32,11 @@ pub fn fields(sim: &Sim) -> String {
     let car = &sim.cars[0].car;
     let rot = car.chassis_pose().rotation;
     let (q, v, w) = (rot.quaternion(), rot.inverse() * car.velocity(), car.angular_velocity());
+    let puts = sim.cars[0].resets.wrapping_add(sim.cars[0].held.len() as u32);
     let area = sim.world.as_ref().map_or("", |w| w.area.as_str());
     format!(
         "{:.6},{:.6},{:.6},{:.6},{:.3},{:.4},{:.4},{:.4},{},{area},{}",
-        q.w, q.i, q.j, q.k, v.y, w.x, w.y, w.z, sim.cars[0].resets, transfer_lever::key(car.transfer_place())
+        q.w, q.i, q.j, q.k, v.y, w.x, w.y, w.z, puts, transfer_lever::key(car.transfer_place())
     )
 }
 

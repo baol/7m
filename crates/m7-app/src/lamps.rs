@@ -692,8 +692,8 @@ fn set_lamps(
             When::Stop => stop && signals.is_none(),
             When::Turn(side) => s.flash(side, of_kind(car.kind).flash),
         };
-        // (Lit where the car itself is not drawn too: a note's view, `--shots` look.)
-        seen.set_if_neq(match on && lit {
+        // (Lit where the car itself is not drawn too: a note's view, `--shots` look. Not while it is off the road.)
+        seen.set_if_neq(match on && lit && !rewind.away(&sim.0, l.car) {
             true => Visibility::Visible,
             false => Visibility::Hidden,
         });
@@ -905,6 +905,35 @@ mod tests {
             .collect();
         faces.sort_unstable();
         (lights, faces)
+    }
+
+    /// A car held off the road (`hold`) has no lamp lit, and its own again after it.
+    #[test]
+    fn a_held_cars_lamps_are_out() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut sim = crate::sim::Sim::new();
+        sim.cars[0].lamps = Switches::parse("low").unwrap();
+        let mut w = World::new();
+        w.insert_resource(Dusk { sun_deg: -60.0 });
+        w.init_resource::<crate::replay::Rewind>();
+        w.init_resource::<ViewSettings>();
+        w.init_resource::<Assets<Mesh>>();
+        w.init_resource::<Assets<StandardMaterial>>();
+        w.spawn((SimCarOf(0), crate::models::own_car(sim.cars[0].kind).lamps_lit.clone()));
+        w.insert_resource(SimRes(sim));
+        w.run_system_once(fit_lamps).unwrap();
+        // (The lamps' faces are parts of the body, which is not drawn: `car_view::hide_held`.)
+        let lit = |w: &mut World| {
+            w.run_system_once(set_lamps).unwrap();
+            let mut q = w.query_filtered::<&Visibility, With<LampLight>>();
+            q.iter(w).filter(|v| **v != Visibility::Hidden).count()
+        };
+        let before = lit(&mut w);
+        assert!(before > 0);
+        w.resource_mut::<SimRes>().0.hold(0, crate::hold::RESET);
+        assert_eq!(lit(&mut w), 0);
+        w.resource_mut::<SimRes>().0.teleport(0, [0.0, 0.0], 0.0);
+        assert_eq!(lit(&mut w), before);
     }
 
     /// Each of la Piera's lights burns as its own bulb is fed; la Scheggia, who says nothing of

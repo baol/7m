@@ -946,6 +946,30 @@ fn low_card(
     (at, b, Rect::from_min_size(at, size))
 }
 
+/// The card that counts the seconds a car is held off the road (`hold`), and the shade over its view, both as on
+/// the design's drawing [pt].
+const HOLD_CARD: Vec2 = vec2(320.0, 150.0);
+const HOLD_SIZES: [f32; 3] = [20.0, 64.0, 17.0];
+const HOLD_SHADE: Color32 = Color32::from_rgba_premultiplied(3, 4, 8, 89);
+
+/// That card for the seconds `left`, smaller where the `room` is.
+fn hold_card(ctx: &egui::Context, hold: &crate::hold::Hold, left: u64, room: Vec2) -> Block {
+    let scale = (room / HOLD_CARD).min_elem().min(1.0);
+    let size = HOLD_CARD * scale;
+    let count = left.to_string();
+    let lines = [(hold.title, DIM), (count.as_str(), TEXT), (hold.why, DIM)];
+    let rows = std::array::from_fn::<_, 3, _>(|i| lay(ctx, lines[i].0, HOLD_SIZES[i] * scale, lines[i].1));
+    let mut y = (size.y - rows.iter().map(|g| g.size().y).sum::<f32>()) / 2.0;
+    let whole = Rect::from_min_size(Pos2::ZERO, size);
+    let mut items = vec![Item::Fill(whole, 8.0, CARD), Item::Ring(whole, 8.0, ORANGE)];
+    for g in rows {
+        let (x, h) = ((size.x - g.size().x) / 2.0, g.size().y);
+        items.push(Item::Text(vec2(x, y), g));
+        y += h;
+    }
+    Block { size, items }
+}
+
 /// Width of the car's figures at the strip's right end, and what the 4x4 lever's place adds on a
 /// car that has one [pt].
 const GAUGE_W: f32 = 92.0;
@@ -1351,7 +1375,8 @@ pub(crate) fn run_hud_ui(
     }
     let lever = hud.lever.words(&sim.0.cars[0], now).map(str::to_string);
     let said = said.or(lever).filter(|_| low.is_some() && !flags.help);
-    if readout.is_none() && laps.is_none() && !hud.showing() && said.is_none() {
+    let hold = sim.0.held(0);
+    if readout.is_none() && laps.is_none() && !hud.showing() && said.is_none() && hold.is_none() {
         return Ok(());
     }
     let screen = ctx.content_rect();
@@ -1449,6 +1474,9 @@ pub(crate) fn run_hud_ui(
             at.below,
         )
     };
+    if hold.is_some() {
+        painter.rect_filled(screen, 0.0, HOLD_SHADE);
+    }
     for (p, b) in &placed {
         b.paint(&painter, *p);
     }
@@ -1463,6 +1491,25 @@ pub(crate) fn run_hud_ui(
         let b = card_block(&ctx, &c.lines, age, FULL_CARD_W, alpha);
         let top = if c.a_try { y } else { (screen.top() + FINISH_TOP * screen.height()).max(y) };
         b.paint(&painter, pos2(mid - b.size.x / 2.0, top));
+    }
+    // The seconds the car is held off the road: there too, on a phone in the cards' room.
+    if let Some(h) = hold {
+        let count = h.count(sim.0.ticks);
+        let (b, at) = match low {
+            Some(t) => {
+                let room = crate::touch::card_room(&t.layout, t.insets);
+                let b = hold_card(&ctx, &h.hold, count, vec2(room.width(), room.height()));
+                let at = pos2(room.center().x - b.size.x / 2.0, room.center().y - b.size.y / 2.0);
+                (b, at)
+            }
+            None => {
+                let b = hold_card(&ctx, &h.hold, count, screen.size());
+                let top = (screen.top() + FINISH_TOP * screen.height()).max(y);
+                let at = pos2(mid - b.size.x / 2.0, top);
+                (b, at)
+            }
+        };
+        b.paint(&painter, at);
     }
     // The visit's laps, at the right edge; on the touch layer over its right-hand
     // controls, its bottom a gap above the handbrake bar.
@@ -1491,6 +1538,68 @@ pub(crate) fn run_hud_ui(
 mod tests {
     use super::*;
     use crate::courses::{Penalty, Place};
+
+    /// The card of a held car fits the cards' room on every phone, under the buttons and clear of the controls.
+    #[test]
+    fn on_a_phone_the_hold_card_fits() {
+        use crate::touch::{card_room, layout, Insets};
+        let ctx = ctx();
+        for (w, h, side) in [(852.0, 393.0, 59.0), (932.0, 430.0, 59.0), (667.0, 375.0, 0.0), (812.0, 375.0, 50.0), (568.0, 320.0, 0.0)] {
+            let insets = Insets { top: 0.0, bottom: 21.0, left: side, right: side };
+            let l = layout(bevy::math::Vec2::new(w, h), insets, true);
+            let room = card_room(&l, insets);
+            let b = hold_card(&ctx, &crate::hold::RESET, 3, vec2(room.width(), room.height()));
+            assert!(b.size.x <= room.width() && b.size.y <= room.height(), "{w}x{h}: {} in {room:?}", b.size);
+            let inside = Rect::from_min_size(Pos2::ZERO, b.size);
+            for i in &b.items {
+                if let Item::Text(at, g) = i {
+                    assert!(inside.contains_rect(Rect::from_min_size(at.to_pos2(), g.size())), "{w}x{h}: {:?}", g.text());
+                }
+            }
+        }
+    }
+
+    /// While the car is held, and no longer, the HUD draws the card with the seconds left, with no run on too.
+    #[test]
+    fn the_hold_card_shows_while_the_car_is_held() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.insert_resource(crate::SimRes(crate::sim::Sim::new()));
+        w.insert_resource(Runs::for_tests());
+        w.insert_resource(crate::UiFlags { help: false, paused: false, autodrive: false, frozen: false, waiting: false });
+        w.init_resource::<RunHud>();
+        w.init_resource::<crate::replay::Rewind>();
+        w.init_resource::<Time<Real>>();
+        w.init_resource::<crate::name_prompt::NamePrompt>();
+        w.init_resource::<crate::wheel::WheelState>();
+        w.init_resource::<bevy_egui::EguiUserTextures>();
+        let ctx = ctx();
+        let mut on = bevy_egui::EguiContext::default();
+        *on.get_mut() = ctx.clone();
+        w.spawn((on, bevy_egui::PrimaryEguiContext));
+        let mut drawn = || {
+            let out = ctx.run_ui(Default::default(), |_| {
+                let ran: Result = w.run_system_once(run_hud_ui).unwrap();
+                ran.unwrap();
+            });
+            let words: Vec<String> = (out.shapes.iter())
+                .filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_string()) } else { None })
+                .collect();
+            let sim = &mut w.resource_mut::<crate::SimRes>().0;
+            if sim.held(0).is_none() && words.is_empty() {
+                sim.hold(0, crate::hold::RESET);
+            }
+            for _ in 0..1000 {
+                sim.tick(&crate::controls::shaping::RawInput::default());
+            }
+            words
+        };
+        assert_eq!(drawn(), Vec::<String>::new());
+        for count in ["2", "1"] {
+            assert_eq!(drawn(), [crate::hold::RESET.title, count, crate::hold::RESET.why]);
+        }
+        assert_eq!(drawn(), Vec::<String>::new());
+    }
 
     /// A replay hides the run HUD; the name prompt's own pause does not.
     #[test]
@@ -2206,7 +2315,7 @@ mod tests {
         let off = Readout {
             notes: vec![(
                 NoteKind::OffRoute,
-                "OFF THE ROUTE (120 m): back to the course, or reset (+10 s)".into(),
+                "OFF THE ROUTE (120 m): back to the course, or reset (3 s wait)".into(),
             )],
             ..race.clone()
         };
@@ -2220,7 +2329,7 @@ mod tests {
         };
         let split = with("PASSAGGIO A LIVELLO SANT'AMBROGIO  11:25.4  −10.6 s");
         let finish = with(
-            "FINISH 11:25.4  resets 12 +120 s  NOT A RECORD: CLOCK SLOWED (80 % of real time: \
+            "FINISH 11:25.4  resets 12  NOT A RECORD: CLOCK SLOWED (80 % of real time: \
              frame rate too low)",
         );
         let card = results::lap_card(
@@ -2360,9 +2469,9 @@ mod tests {
     fn a_figure_keeps_its_unit() {
         let ctx = ctx();
         for text in [
-            "FINISH 21:04.3 resets 2 +20 s PERSONAL BEST −3.2 s",
+            "FINISH 21:04.3 resets 2 PERSONAL BEST −3.2 s",
             "4WD low goes in only below 5 km/h: back to 2WD",
-            "OFF THE ROUTE (120 m): back to the course, or reset (+10 s)",
+            "OFF THE ROUTE (120 m): back to the course, or reset (3 s wait)",
         ] {
             for fit in 30..300 {
                 let lines = broken(&ctx, text, 11.0, fit as f32);

@@ -259,7 +259,7 @@ flowchart TB
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["m7-controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · gamepad · wheel<br/>(curve: a wheel's own) over rate<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>keymap (the keys' names, which key<br/>does what) · wheel_functions (what a<br/>wheel can be bound to)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
-        contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
+        contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit<br/>hold (a car held off the road)"]
         changes["changes · ground_mark<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
         auto["autodrive<br/>the scripted driver:<br/>one per drive"]
         replayed["replay · rewind<br/>the recording, the cursor in it<br/>and the car it shows"]
@@ -591,6 +591,9 @@ Points that hold the design together:
 - **One store.** User files go through `store` (`m7-files`): plain files natively, `localStorage` in
   the browser. The pictures and texts of notes and snapshots, which the
   browser does not keep, are written as files directly.
+- **A car can be held off the road.** `hold` says for how long and why; `Sim::hold` begins it once the car is put down,
+  `Sim::tick` leaves a held car out (no step, no contact, its pedals, steering and gears lost) while the simulation's time goes on, and
+  ends it. What shows or sounds the car asks `Rewind::away`, which knows it for a replay too. A reset in a race is the one use so far.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
   car after each physics step and queues what the run HUD shows, `run_hud` draws it in egui

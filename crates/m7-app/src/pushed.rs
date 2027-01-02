@@ -677,6 +677,38 @@ mod tests {
         assert!(sim.pushed.cars.is_empty(), "{} left, put down at {at:?}", sim.pushed.cars.len());
     }
 
+    /// A pushed car rolls into the place where a held car comes back (`hold`): the held one is not touched, and when it
+    /// comes back the other is home again.
+    #[test]
+    fn who_rolls_into_a_held_cars_place_goes_home() {
+        // (Hit, then the driver's car put down at `to` and held: where the other comes to rest meanwhile.)
+        let rolled = |to: [f64; 2]| {
+            let mut sim = on_a_plane(Plane(0.0, 1.0), &[("lepre", [0.0, 0.0], 0.0)], &[]);
+            go(&mut sim, [-6.0, 0.0], 0.0, 18.0);
+            for _ in 0..600 {
+                sim.tick(&coast());
+            }
+            sim.teleport(0, to, 0.0);
+            sim.hold(0, crate::hold::Hold { s: 6.0, ..crate::hold::RESET });
+            let put = sim.cars[0].car.chassis_pose();
+            for _ in 0..6000 {
+                sim.tick(&coast());
+            }
+            assert_eq!(sim.cars[0].car.chassis_pose(), put);
+            sim
+        };
+        let at = rolled([-40.0, 20.0]).pushed.cars[0].slider.at;
+        assert!(at[0] > 8.0, "{at:?}");
+        let mut sim = rolled(at);
+        assert!(sim.held(0).is_none() && sim.pushed.cars[0].slider.at == at, "not stopped by it");
+        for _ in 0..500 {
+            sim.tick(&coast());
+        }
+        assert!(sim.pushed.cars.is_empty(), "home");
+        let c = &sim.cars[0];
+        assert!(c.contact_state.max_crush() == 0.0 && c.car.velocity().norm() < 0.2);
+    }
+
     /// Ground on one side of x = 0 only, as at the end of the bricks or of the tiles in memory.
     #[derive(Debug)]
     struct Edge;

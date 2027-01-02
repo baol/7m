@@ -281,7 +281,8 @@ fn ffb_system(
     let flip = wheel
         .bound(crate::controls::wheel_functions::Func::Steer)
         .is_some_and(|(_, b)| b.invert);
-    if hands.resets != res.last_resets {
+    // (No force while the car is held off the road, `hold`; it comes back as after any reset.)
+    if hands.resets != res.last_resets || sim.held(0).is_some() {
         res.last_resets = hands.resets;
         res.hold_until = now + 0.5;
     }
