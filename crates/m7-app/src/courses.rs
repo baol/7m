@@ -33,11 +33,14 @@
 //!   still in it; each challenge's checks in order (a later challenge's entry line
 //!   crossed first: the ones between are missed); it stops when the car stands still,
 //!   backed into the parking gap.
-//! - The coast road: one way (`Course::one_way`), started as the loop is: once the run
-//!   is armed in its start box (on the road before the start line, turned with the road,
-//!   `Course::box_yaw`), the clock starts as the car crosses the start line going west
-//!   (an armed run driven `ARMED_REACH` from the box instead is idle again); each split
-//!   is a line across the road crossed the same way, the finish line (either way: its
+//! - The races on the roads: one way (`Course::one_way`), started by a light (`Start::Light`):
+//!   once the run is armed in its start box (on the road before the start line, turned with
+//!   the road, `Course::box_yaw`), its lamps turn red one after the other; all turn green after a
+//!   wait that is never the same (`Lights`), and the clock starts then, wherever the car is. A car
+//!   over the start line before green is put back in the box (`Event::Early`) and held there
+//!   until some seconds after green (`hold::EARLY`). The lines after the start's count once
+//!   that one is crossed (`Run::set_off`); a car driven `ARMED_REACH` from the box instead
+//!   ends the run (`Event::Left`). Each split is a line across the road crossed the same way, the finish line (either way: its
 //!   `alt` is the same line turned round) ends the run. A line crossed the other way,
 //!   or jumped over between two observations (`JUMP`), counts for nothing. A split
 //!   missed (the car never crossed its line) costs no seconds and makes the run no
@@ -125,9 +128,9 @@ pub const PARK_ANGLE: f64 = 20.0 * std::f64::consts::PI / 180.0;
 /// teleport the run was not told of), not a drive: no line counts across it. (A choice:
 /// 1000 m/s for the longest physics catch-up of a frame, `sim::MAX_CATCH_UP` 0.05 s.)
 pub const JUMP: f64 = 50.0;
-/// An armed run on a one-way course (the coast road, whose bounds are the whole scene)
-/// lapses back to idle when the car is farther than this from its start box's middle
-/// before it crosses the start line [m] (a choice: the line is 15 m from the box, and
+/// A run on a one-way course (the coast road, whose bounds are the whole scene)
+/// ends when the car, its light green, is farther than this from its start box's middle
+/// and has not crossed the start line [m] (a choice: the line is 15 m from the box, and
 /// 200 m leaves room to turn round in a side road or a lay-by; a car beyond it has left).
 /// Another start in the box arms it again.
 pub const ARMED_REACH: f64 = 200.0;
@@ -212,11 +215,89 @@ pub const R_AHEAD: f64 = 0.5;
 /// passes further out has driven round the station, not run wide past it.
 pub const NEAR: f64 = 3.5;
 
+/// The start light of a race: its lamps, off at first, and the time from one turning red to the next [s] (the first
+/// that long after the run is armed).
+pub const LAMPS: usize = 4;
+pub const LAMP_EVERY_S: f64 = 1.0;
+/// How long all the lamps are red [s], at the least and at the most: 2 s, then 1 to 3 s by chance. ESTIMATES, to be
+/// tuned by driving: not to be guessed, and short enough to start again gladly.
+pub const LIGHT_RED_S: [f64; 2] = [3.0, 5.0];
+/// How long the green light shows [s] (a choice: read at a glance, gone before the first bend).
+pub const LIGHT_GREEN_S: f64 = 1.5;
+
+/// A lamp turning red, and all of them green: a short tone, and a longer one an octave higher. Pitch [Hz] and
+/// length [s] by ear.
+pub const LAMP_TONE: Tone = Tone { hz: 800.0, s: 0.1 };
+pub const GREEN_TONE: Tone = Tone { hz: 1600.0, s: 0.7 };
+
+/// How long after its end a tone is still asked for [s] (a choice: a slow frame, 0.05 s, and the sound card's buffer behind
+/// it, 0.05 s, twice over). Whoever plays it begins it once and plays it out, however late it was seen.
+const TONE_KEPT_S: f64 = 0.2;
+
+/// A tone of the start light (`Lights::tone`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tone {
+    pub hz: f64,
+    pub s: f64,
+}
+
+/// The start light of a run: when it began, all lamps off, and when they turn green [s of simulation]. Lamps, tones
+/// and clock all go by these two.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lights {
+    pub from: f64,
+    pub green: f64,
+}
+
+impl Lights {
+    pub fn from(t: f64) -> Lights {
+        Lights { from: t, green: t + LAMPS as f64 * LAMP_EVERY_S + light_wait(t) }
+    }
+
+    /// When the lamp `k` of 1 to `LAMPS` turns red.
+    pub fn lamp_at(&self, k: usize) -> f64 {
+        self.from + k as f64 * LAMP_EVERY_S
+    }
+
+    /// The lamps that are red at `t`, before green. (A tenth of a tick is rounding.)
+    pub fn red(&self, t: f64) -> usize {
+        (1..=LAMPS).filter(|&k| t + 1e-4 >= self.lamp_at(k)).count()
+    }
+
+    /// The tone to be heard at `t`, and when it began [s of simulation].
+    pub fn tone(&self, t: f64) -> Option<(Tone, f64)> {
+        let lamps = (1..=LAMPS).map(|k| (self.lamp_at(k), LAMP_TONE));
+        let on = |(at, tone): &(f64, Tone)| (*at..at + tone.s + TONE_KEPT_S).contains(&(t + 1e-4));
+        lamps.chain([(self.green, GREEN_TONE)]).find(on).map(|(at, tone)| (tone, at))
+    }
+}
+
+/// How long a light that began at `t` [s of simulation] has all its lamps red: spread evenly over
+/// `LIGHT_RED_S` by the tick it is. The player's key decides the tick, a thousand of them a second, so
+/// no one can tell the wait, and a drive played again has the same one. Each run has a light of its own, from its own tick.
+pub fn light_wait(t: f64) -> f64 {
+    let mut h = crate::road_course::Fnv::default();
+    h.bytes(&((t / crate::sim::DT).round() as u64).to_le_bytes());
+    // (the hash's lower bits: its upper ones change little from tick to tick)
+    let part = (h.value() & 0xffff) as f64 / 65536.0;
+    LIGHT_RED_S[0] + part * (LIGHT_RED_S[1] - LIGHT_RED_S[0])
+}
+
+/// What the start light shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light {
+    /// So many lamps red, the others off.
+    Red(usize),
+    Green,
+}
+
 /// How the clock starts, once the run is armed in its start box (`Course::start_box`).
 #[derive(Clone, Debug)]
 pub enum Start {
     /// Crossing the line a → b.
     Line([[f64; 2]; 2]),
+    /// A light turning green, the line a → b not to be crossed before (the races on the roads).
+    Light([[f64; 2]; 2]),
     /// Leaving the box (x0, x1, z0, z1): the start box itself.
     Box([f64; 4]),
 }
@@ -672,7 +753,7 @@ pub enum Phase {
     /// so after the start while the place's cones come out (`Run::arming`).
     Ready,
     /// Started from the box, under a driver's name: the clock starts on leaving the box
-    /// (the yard) or crossing the line (the loop).
+    /// (the yard), crossing the line (the loop) or with the green light (a race).
     Armed,
     Running,
     /// Finished (the yard).
@@ -758,6 +839,11 @@ impl Penalty {
 /// What a step of the run produced.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
+    /// The car crossed the start line before the light turned green: it goes back in the box. When
+    /// the light is green [s].
+    Early { green: f64 },
+    /// A race's car was driven away from the box, the start line never crossed: the run is over.
+    Left,
     /// The clock started (a run, or the next lap): the place's cones can stand up again.
     Started,
     /// A lap of the circuit or the yard's run, finished: time and penalties [s], and the
@@ -822,6 +908,11 @@ pub struct Run {
     /// or a check of it passed).
     entered: Vec<bool>,
     last: Option<Obs>,
+    /// A race: its start light (from the first look at an armed run); whether the car was put back in the
+    /// box to wait there, after an early start or a reset; and whether it has crossed the start line since green.
+    pub lights: Option<Lights>,
+    pub sent_back: bool,
+    pub set_off: bool,
     /// Per-check state: angle about one or two centres, a stop's time, over the line.
     acc: [f64; 2],
     still_since: Option<f64>,
@@ -928,6 +1019,9 @@ impl Run {
             cones_down: vec![false; course.cones.len()],
             entered: vec![false; course.stations.len()],
             last: None,
+            lights: None,
+            sent_back: false,
+            set_off: false,
             acc: [0.0; 2],
             still_since: None,
             crossed: false,
@@ -963,6 +1057,28 @@ impl Run {
         self.phase = Phase::Armed;
         self.entrant = Some(e);
         self.arming = None;
+        (self.lights, self.sent_back, self.set_off) = (None, false, false);
+    }
+
+    /// What the start light shows: its lamps turning red while a race is armed, then green for a moment; to a
+    /// driver who was put back in the box and waits on, no green.
+    pub fn light(&self, course: &Course) -> Option<Light> {
+        match (&course.start, self.phase) {
+            (Start::Light(_), Phase::Armed) => Some(Light::Red(self.lights.map_or(0, |l| l.red(self.now)))),
+            (Start::Light(_), Phase::Running) if !self.sent_back && self.now - self.t0 < LIGHT_GREEN_S => Some(Light::Green),
+            _ => None,
+        }
+    }
+
+    /// The start light's tone now, and when it began [s of simulation]: also for a driver who was early, the light goes on.
+    /// None once the run is left.
+    pub fn tone(&self) -> Option<(Tone, f64)> {
+        self.lights.filter(|_| matches!(self.phase, Phase::Armed | Phase::Running))?.tone(self.now)
+    }
+
+    /// A race armed or started whose car has not crossed its start line since green.
+    pub fn before_line(&self) -> bool {
+        self.phase == Phase::Armed || self.phase == Phase::Running && !self.set_off
     }
 
     /// The car's speed at the last observation [m/s] (none yet: infinite).
@@ -1176,14 +1292,32 @@ impl Run {
                 // (Leaving the box does not start it: the line does.)
                 if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
                     self.begin(time_at(&last, &o, f), &mut ev);
-                } else if course.one_way {
-                    // Driven away instead (the coast road's bounds are the whole scene):
-                    // the start lapses, back to idle.
-                    let b = &course.start_box;
-                    let m = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
-                    if (o.pos[0] - m[0]).hypot(o.pos[1] - m[1]) > ARMED_REACH {
-                        self.phase = Phase::Idle;
-                    }
+                }
+                return ev;
+            }
+            (Start::Light(l), Phase::Armed) => {
+                let green = self.lights.get_or_insert_with(|| Lights::from(o.t)).green;
+                let over = line_at(course, last.pos, o.pos, l[0], l[1]).map(|f| time_at(&last, &o, f));
+                if over.is_some_and(|t| t < green) {
+                    self.sent_back = true;
+                    // (Put back: a move, not a path.)
+                    self.last = None;
+                    ev.push(Event::Early { green });
+                } else if o.t >= green {
+                    self.set_off = over.is_some();
+                }
+                if o.t >= green {
+                    self.begin(green, &mut ev);
+                }
+                return ev;
+            }
+            (Start::Light(l), Phase::Running) if !self.set_off => {
+                self.set_off = line_at(course, last.pos, o.pos, l[0], l[1]).is_some();
+                let b = &course.start_box;
+                let m = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+                if !self.set_off && (o.pos[0] - m[0]).hypot(o.pos[1] - m[1]) > ARMED_REACH {
+                    self.phase = Phase::Idle;
+                    ev.push(Event::Left);
                 }
                 return ev;
             }

@@ -364,15 +364,20 @@ pub(crate) fn gather_input(
         .insert_if(Function::Quit, fixed(Function::Quit));
 
     // A change of car stops the car where it is: a button touched in a bend does not do it. (The
-    // limit is the one for the start of a run.)
+    // limit is the one for the start of a run.) Nor does one while it is held off the road (`hold`): another car
+    // would end the wait, and the run.
     let v = sim.0.cars[0].car.velocity();
     let stands = v.x.hypot(v.z) < crate::courses::STOPPED;
+    let off_the_road = sim.0.held(0).is_some();
     let mut stop_first = false;
     let mut standing = |given: FunctionSet| {
         let mut cars = FunctionSet::default();
         cars.insert(Function::Car);
         cars.insert(Function::PreviousCar);
         let others = given.minus(cars);
+        if off_the_road {
+            return others;
+        }
         if stands || others == given {
             return given;
         }
@@ -1280,6 +1285,39 @@ mod tests {
         assert_eq!(said, super::STOP_FIRST);
         press(&mut w, KeyCode::KeyO);
         assert_eq!(kind(&w), first);
+    }
+
+    /// While the car is held off the road, after a reset in a race or an early start, RB and LB do nothing and say
+    /// nothing, and the wait goes on; after it they change the car again. O changes it in the wait too.
+    #[test]
+    fn a_gamepad_changes_no_car_in_the_wait() {
+        use bevy::prelude::{GamepadButton as B, KeyCode};
+        let mut w = world(crate::sim::Sim::new());
+        let kind = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.cars[0].kind;
+        let held = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.held(0).copied();
+        let first = kind(&w);
+        for (hold, later) in [(crate::hold::RESET, 0), (crate::hold::EARLY, 2000)] {
+            let sim = &mut w.resource_mut::<crate::SimRes>().0;
+            sim.hold_from(0, hold, sim.ticks + later);
+            let before = held(&w);
+            assert!(before.is_some());
+            press_pad(&mut w, B::RightTrigger);
+            press_pad(&mut w, B::LeftTrigger);
+            press_pad(&mut w, B::LeftTrigger);
+            assert_eq!((kind(&w), held(&w)), (first, before), "{}", hold.why);
+            assert!(w.resource::<crate::toasts::Toasts>().shown.is_empty());
+            let sim = &mut w.resource_mut::<crate::SimRes>().0;
+            while sim.held(0).is_some() {
+                sim.tick(&Default::default());
+            }
+            press_pad(&mut w, B::RightTrigger);
+            assert_eq!(kind(&w), first.next());
+            press_pad(&mut w, B::LeftTrigger);
+            assert_eq!(kind(&w), first);
+        }
+        w.resource_mut::<crate::SimRes>().0.hold(0, crate::hold::RESET);
+        press(&mut w, KeyCode::KeyO);
+        assert_eq!((kind(&w), held(&w)), (first.next(), None));
     }
 
     /// The car away from the start, and a cone knocked over (moved 3 m up).

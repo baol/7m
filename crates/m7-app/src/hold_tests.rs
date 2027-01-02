@@ -166,3 +166,24 @@ fn a_replay_has_the_car_away_when_it_was() {
     assert!(away(&sim, true, t + 0.5), "held then, not now");
     assert!(!away(&sim, true, t + 3.5));
 }
+
+/// A hold whose seconds count from a tick still to come: 3 until then, and the car off the road all the while. The reset
+/// key does nothing in it, and a restart ends it.
+#[test]
+fn a_count_may_begin_later() {
+    let mut sim = Sim::new();
+    sim.reset_in_place(0);
+    sim.hold_from(0, EARLY, sim.ticks + 2000);
+    let (at, resets) = (sim.cars[0].car.chassis_pose(), sim.cars[0].resets);
+    let count = |sim: &Sim| sim.held(0).map(|h| h.count(sim.ticks));
+    for left in [3, 3, 3, 3, 3, 3, 2, 2, 1, 1] {
+        assert_eq!(count(&sim), Some(left), "at {}", sim.ticks);
+        sim.reset_in_place(0);
+        run(&mut sim, 0.5, &full());
+    }
+    assert_eq!((sim.cars[0].car.chassis_pose(), sim.cars[0].resets), (at, resets));
+    assert_eq!(count(&sim), None);
+    sim.hold_from(0, EARLY, sim.ticks + 2000);
+    sim.teleport(0, [5.0, 5.0], 0.0);
+    assert_eq!(count(&sim), None);
+}

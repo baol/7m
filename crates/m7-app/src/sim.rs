@@ -80,7 +80,7 @@ pub struct Sim {
     /// The place waited for is a reset in place's (`reset_in_place`): it counts once the car is put there.
     reset_waits: bool,
     /// The car put there is then held (`hold`).
-    hold_waits: Option<crate::hold::Hold>,
+    hold_waits: Option<(crate::hold::Hold, u64)>,
     /// The world scene: another region was opened and player 1's car is not put down in it
     /// yet: where it stands is in the metres of the region it left.
     pub world_left: bool,
@@ -629,10 +629,15 @@ impl Sim {
     /// Hold car `i`, just put down, off the road (`crate::hold`): from now, or once the ground it waits for is read and
     /// it is put down.
     pub fn hold(&mut self, i: usize, hold: crate::hold::Hold) {
+        self.hold_from(i, hold, self.ticks);
+    }
+
+    /// As `hold`, its seconds counted from the tick `counted`: still to come, or just gone by.
+    pub fn hold_from(&mut self, i: usize, hold: crate::hold::Hold, counted: u64) {
         if i == 0 && self.world_place.is_some() {
-            self.hold_waits = Some(hold);
+            self.hold_waits = Some((hold, counted));
         } else {
-            self.cars[i].hold = Some(crate::hold::Held::from(hold, self.ticks));
+            self.cars[i].hold = Some(crate::hold::Held::from(hold, self.ticks, counted));
         }
     }
 
@@ -1311,8 +1316,9 @@ impl Sim {
                         if reset {
                             self.count_reset_in_place(0);
                         }
-                        if let Some(h) = hold {
-                            self.hold(0, h);
+                        if let Some((h, counted)) = hold {
+                            // (Its seconds do not go by while nothing of the place is seen.)
+                            self.hold_from(0, h, counted.max(self.ticks));
                         }
                     }
                     Err(e) => {

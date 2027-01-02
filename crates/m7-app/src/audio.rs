@@ -4,8 +4,9 @@
 //! follow throttle. A gearbox without synchromesh adds the rattle of clashing dogs.
 //! A second source synthesises tyre scrub / squeal / wheelspin per axle from the slip
 //! telemetry, a third the ground under each wheel (its rolling noise, stones, clods,
-//! spray and mud). Parameters cross to the audio thread through atomics.
+//! spray and mud), a fourth a tone with a place in the world (`placed`). Parameters cross to the audio thread through atomics.
 
+pub mod placed;
 mod turbo;
 
 use crate::SimRes;
@@ -22,6 +23,7 @@ impl Plugin for EngineAudioPlugin {
         app.add_audio_source::<EngineSound>()
             .add_audio_source::<TyreSound>()
             .add_audio_source::<GroundSound>()
+            .add_plugins(placed::PlacedTonePlugin)
             .add_systems(Startup, start)
             .add_systems(Update, feed.in_set(crate::Stage::View));
     }

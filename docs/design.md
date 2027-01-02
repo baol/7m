@@ -2882,8 +2882,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   start key opens the name prompt, and the answer arms it: the yard's cones fade in over
   `CONE_FADE_S` (1 s, a design choice; the loop has no cones and waits the same second)
   and only then is the run `Armed`; leaving the box before that voids the start. An armed yard run starts at
-  the box's exit, a loop run at the line, so a lap is never timed without a start. The
-  coast road's run is started the same way, from a box of the same size off the route:
+  the box's exit, a loop run at the line, so a lap is never timed without a start. A race on the
+  roads starts by a light (`courses::Start::Light`, `Lights`): four lamps, off as the run is armed, turn red one a second from left to
+  right; all red, they wait 2 s and a further 1 to 3 s by chance (`LIGHT_RED_S`, an estimate to be tuned by driving), then all turn green.
+  A short tone sounds with each lamp and a long one, an octave higher, with green (`LAMP_TONE`, `GREEN_TONE`: 0.1 s at 800 Hz, 0.7 s at
+  1600 Hz, by ear). Lamps, tones and clock go by the same two times, so a pause holds all three. The tones come from a place in the
+  world, 3 m up (an estimate) the post of the START board, which stands beside the box while the light is on (without a board: where the flag's pole stood until the start): half as loud at twice the distance, full within 8 m, louder in the ear on its side
+  (`audio::placed`); with two players they are heard once, from the nearer view. A replay is silent for them.
+  The wait is made from the tick the light began
+  (`light_wait`), which the player's key decides to a thousandth of a second, so it cannot be told, a pause holds it, and a run
+  played again has the same one. The clock runs from green. A car over the line before, by the time
+  the path crosses it, is put back in the box and held until 3 s after green (`hold::EARLY`, a choice): a reset's wait,
+  counted from green. The reset key before the line puts the car back in the box: on red at no cost, after green for a reset's wait. No split counts before the line is crossed, and a run taken `ARMED_REACH` (200 m) from the box
+  instead is over. The coast road's box has the same size and lies off the route:
   on the plain asphalt forecourt in front of the restaurant on the Lampare beach, a point
   measured on the bake (the `start` of `coast.json`: the box, the line, the gate's posts and the
   board), turned to face the start line's
@@ -2914,7 +2925,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   counts from the side before it) passes both. The course is measured along the main
   road: 24.46 km. Until 28 December 2026 the file carried the roads' own centre lines; the way found lies on that line within
   0.03 m in the middle of the distances, 0.28 m in 95 of 100 places and 4.7 m at most, at a corner, and is 27 m (0.11 %)
-  longer. The clock runs from line to line, and the lines are the same within a fifth of a millimetre, so times stay comparable.
+  longer. The lines are the same within a fifth of a millimetre.
   The ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
   route up to the first way in's fork and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
@@ -2934,7 +2945,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   both lie within it) the car is never off the route and may take any street; no split
   stands in a town; the cones there show the way and close nothing by rule. Along a way other than the course's own, the town
   reads the course's distance in proportion to the way, so it has no jump where the way
-  leaves. What is driven is the course's version (its box, its lines, its cones, the cost of a reset); the towns and the
+  leaves. What is driven is the course's version (its box, its lines, its cones) with how the game counts a race (the clock from green, the two holds); the towns and the
   streets' numbers are not. The start's
   and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
   estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the

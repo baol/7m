@@ -1252,7 +1252,7 @@ the Lampare, the fishing beach below the castle at Castel di Tusa, through the v
 to the SS113, west along it to Cefalù and through the town to Via Vittorio
 Emanuele by the shore: 24.5 km with ten splits on the way.
 
-- **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
+- **Start**: from a box, by a light. The start box is a square of white lines, 6 m by 6 m,
   on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
   before the start line, which crosses Via Cesare Battisti's one-way loop where it leaves
   the forecourt between two houses, with the chequered flag beside it
@@ -1263,20 +1263,31 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
   run is armed.
+- **The light**: four lamps stand at the top of the screen with the word `Wait`. They turn red
+  one after the other, one a second, each with a short tone. Then it is silent for 3 to 5 s,
+  never the same, and all four turn green with one long tone: `Go`. The clock starts at that
+  moment, wherever you are: a slow start is in your time. While the lamps are red you may move
+  up to the start line; over it before green is too early. The tones come from the post of the
+  START board beside the box (on a race without one, from where the flag stood), and follow the
+  Sound switch (**V**). **R** before the start line puts you back in the box: at no cost while
+  the light is red, after green for a wait of 3 s. Over the start line before green the car is
+  back in the box at once and stays off the road until 3 s after green, while the clock runs: a
+  card says `You may go in` 3 until green, then 3, 2, 1, and `crossed before green`. What does
+  nothing in the wait after a reset does nothing in this one. A pause holds the light too.
 - **The course appears when you start**: before the start only the box and the flag
   stand on the road. When you press the start, the START board rises beside the box and
   the rest of the course builds up from the box outward over the next second (the gates,
   the bands across the road and the route hints' cones, each springing up out of the
   road); the run is armed once it is all up. When the run is left (back to the start
   box with no run, a teleport, a new car, a new scene), the course goes again from the
-  finish back. The clock starts as you cross the start line, and stops at the finish
-  line in Cefalù. Driving over the line without a start times nothing, and an armed run
-  driven more than 200 m from the box without crossing the line is no longer armed
-  (start again in the box). Before a start the readout shows only within 40 m of the
+  finish back. The clock stops at the finish
+  line in Cefalù. Driving over the line without a start times nothing, and a run
+  driven more than 200 m from the box without crossing the line ends (`RUN ENDED: start line not crossed`;
+  start again in the box). Before a start the readout shows only within 40 m of the
   box: how to start, and the course (its length, its splits, the start line). The run is
   kept under the name you give, the game's one driver's name (also set in the Records
   tab, below). The restart key puts the car back in the box with the run armed again
-  under the same name.
+  under the same name, and the light begins anew.
 - **Out of Castel di Tusa**: from the line the run follows the loop the way it runs, up Via Cesare
   Battisti to the junction under the railway, then Via Stazione to the SS113, which is Via
   Nazionale in the village: 459 m, at
@@ -1312,8 +1323,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   the coast road, in the towns and along both ways into Cefalù: 898 cones, in straight rows from edge to
   edge, no more than about 1.8 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
-  a hint, not a rule. They come out when the run is started in the box, stand up
-  afresh at the start line, and are taken in at the finish and when the run is left.
+  a hint, not a rule. They come out when the run is started in the box, and are taken in at the finish and when the run is left.
   Each stands where the course's file has it.
 - **Splits**: at each one the readout shows its time and, when this car has a record on
   this course, the difference to that record's time at the same split (minus: ahead);
@@ -1358,22 +1368,24 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   opened a new list of best times (its course stands a little differently), with no best
   to beat yet; every time set before stays in the records pane under the older course's
   notes. The course through Via Stazione with its rows of cones is a new one again: times set on the course before it
-  stay in the pane under that one. A copy whose course you have edited is a new course, with its
+  stay in the pane under that one. With the start light every race on the roads begins a new list, its times counted from green;
+  the times from before, counted from the start line, stay in the pane under the course before, and their ghosts do not drive
+  in the new list. A copy whose course you have edited is a new course, with its
   own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no race readout, and the log says
-  why. R does not: with the clock going it puts the car back on the course where it was
+  why. R does not: once over the start line it puts the car back on the course where it was
   last on it (where it left the road, or the route in a town), in the right-hand lane
   heading along the run (on a divided road on the carriageway that goes the run's way, also when you strayed onto
   the other), stopped, and makes you wait **3 s**. In that time the car is off the road: you see the
   empty place where it comes back, and a card counts `Back on the road in` 3, 2, 1. The pedals, the
-  steering, the gears and R do nothing meanwhile, and a pause holds the count. Then the car stands there and you
+  steering, the gears, R and the buttons for another car (**RB**, **LB**, or a wheel's) do nothing meanwhile, and a pause holds the count. Then the car stands there and you
   drive off. The clock goes on all the while and nothing is added to it; beside it stands `resets 1`. Nor does a wrong turn: off
   the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
   you are back (or R puts you back, for the same wait), and the clock goes on. A run that finishes is a record
   only with every split crossed (going round one is no time), without autodrive, with the
-  car's setup unchanged all the way from the start line to the finish (changed and put
+  car's setup unchanged all the way from green to the finish (changed and put
   back counts as changed), and with the clock not slowed:
   below 20 frames a second the game's time runs slower than real time, and a run that
   took more than 2 % or 3 s longer in real time than on the clock is shown but not kept.

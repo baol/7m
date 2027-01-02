@@ -2044,7 +2044,7 @@ pub(crate) fn lot_start(
     let size = turned_size(sb, m.box_yaw);
     let mid = frame(mid_at);
     let line = match course.start {
-        crate::courses::Start::Line(l) => Some(l.map(frame)),
+        crate::courses::Start::Line(l) | crate::courses::Start::Light(l) => Some(l.map(frame)),
         crate::courses::Start::Box(_) => Some(exit_edge(mid, m.box_yaw, size)),
     };
     PlacedStart {

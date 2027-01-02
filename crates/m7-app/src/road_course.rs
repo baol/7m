@@ -20,8 +20,8 @@
 //! street will do.
 //!
 //! A race's version is its file's (`race_file`), so times saved under it stay current
-//! (`road_records`) on any set of bricks: the clock runs from line to line, whatever the map
-//! makes of the road between them.
+//! (`road_records`) on any set of bricks: the clock runs from the green light to the finish line, whatever
+//! the map makes of the road between them.
 
 use crate::data_file::FileError;
 use crate::race_route::{self, Stop, Streets};
@@ -595,6 +595,9 @@ impl Fnv {
         self.bytes(s.as_bytes());
         self.bytes(&[0]);
     }
+    pub fn value(&self) -> u64 {
+        self.0
+    }
     pub fn hex(self) -> String {
         format!("{:08x}", (self.0 ^ (self.0 >> 32)) as u32)
     }
@@ -635,7 +638,7 @@ pub fn course(r: &Resolved) -> crate::courses::Course {
     Course {
         place: r.place,
         bounds: [f64::MIN, f64::MAX, f64::MIN, f64::MAX],
-        start: Start::Line(r.start_line),
+        start: Start::Light(r.start_line),
         steps,
         stations,
         laps: false,

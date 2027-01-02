@@ -689,7 +689,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | la Peperina's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car berta` it is the minibus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body, and with `--car gipippa` la Gipippa's: any palette colour (tool runs: orange). La Lepre, la Scatoletta, la Zeppa and la Codamozza have colours of their own (`own_colours` in their files; tool runs: the first). With each of these four `--tyres` and `--engine` are the car's too (`7m --help` has the names). A colour the run's car does not have stops the run with that car's list |
-| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `hold`: a race under way, the car held off the road after a reset (start on a race: `--at coast`); `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
+| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `hold`: a race under way, the car held off the road after a reset; `lamps`, `red`, `green`: a race's start light, two lamps on, all red, and green; `early`: the car held for having crossed the line before green (these five start on a race: `--at coast`); `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ`; the 3D view as `--screenshot` draws it on every quality, without the HUD's dials and minimap (a timed run's readout and the SETUP tab are on it). The latitude and longitude written in it are the camera's own for `look`, `orbit`, `left` and `right`, the car's for the others. The car stands still until the ground is drawn and the sky's light meter is at rest, and 1/60 s goes by from one of the `--frames` to the next, so two runs of one list show the same (with `--time`: without it the sun goes on; tiles still to be read farther off than the ground the car waits for are not waited for). A car just put down needs some tenths of a second to come to rest on its springs, so give it 60 frames or more. The frame rate such a run logs is no measurement: take that with `--screenshot` |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
@@ -2521,7 +2521,7 @@ there is read a second later. The smallest race:
 | `ways_in` | other ways to the finish: a `name` and `ways` each |
 | `towns` | stretches where any street will do: `name`, `from`, `to` (a point, `"start"` or `"finish"`), `reach_m` |
 | `cones` | the route hints, a point each |
-| `costs`, `score` | what the game does today and nothing else: a reset holds the car 3 s (`reset_hold_s`) and adds nothing (`reset_s` 0), cones 0 s, a missed split no result, score `"time"`. A file of an earlier version, with `reset_s` 10, is read too: its resets hold the car as in every race, and its version stays |
+| `costs`, `score` | what the game does today and nothing else: a reset holds the car 3 s (`reset_hold_s`) and adds nothing (`reset_s` 0), cones 0 s, a missed split no result, score `"time"`. A file of an earlier version, with `reset_s` 10, is read too: its resets hold the car as in every race |
 | `saved_as` | the key its times are saved under, where that is not the id: keep it in a file that stands in for one of the game's; a copy of one of the game's races under another id has it left out, and its times to itself |
 | `same_as` | an earlier version whose times stay current (below) |
 
@@ -2535,12 +2535,12 @@ the log names the file, its line and the field, and that race is not offered. Th
 Several races may share a road. The start box the car stops in decides which one is on: its course is drawn, its cones
 stand, its readout shows (`course_run::here_of`).
 
-The **version** is a fingerprint of what is driven and judged (the box, the lines, the cones, the cost of a reset), not of names, words or the list of streets.
+The **version** is a fingerprint of what is driven and judged (the box, the lines, the cones, and how the game counts a race: the clock from the green light, the seconds a reset and an early
+start hold the car), not of names, words or the list of streets.
 Times belong to a race (its `id`, or `saved_as`) and a version. `same_as` names an earlier version that drives the same course, with the
-fingerprint of the file it was written for (`for`), so that a later change of the file ends it by itself. The coast
-race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
-compared and lie within a fifth of a millimetre of the old ones. In its rows of cones the wall of the club block
-stands for four, and two moved by 0.06 and 0.23 m; lines, ways and costs are the same and the way left open is too, so the times stay.
+fingerprint of the file it was written for (`for`), so that a later change of the file, or of how the game counts, ends it by itself. No race of ours has one: with the start light
+every race began a new list. A run kept says what its clock ran from (`clock_from`: `"green"`, or `"start line"`, also where nothing is said),
+and one from the line is never what a new run's splits are measured against.
 
 **The race editor** (`course_map/editor.rs`, the hand, the list and the keys; `race_draft.rs`, the race being made and
 its route) writes such files. The draft is a race as its file has it (`race_file::written`), with which of its lines
@@ -2584,7 +2584,7 @@ cargo test --release -p m7-app road_course -- --nocapture
 
 The marks on the road (`course_view.rs`: the bands, the gates) and the route hints
 (the file's `cones`: rows across the side roads meeting the run, out only while a
-run's clock is going, `Sim::hint_cones`) come from the same file. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
+run goes on, from its start in the box, `Sim::hint_cones`) come from the same file. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
 The log has one `timed run:` line for the start, each split, the finish (with its verdict)
 and a run's end (with why). A drive recorder file (`telemetry.csv`) replays through the
 timer, printing what the panel showed and when:
@@ -2623,6 +2623,7 @@ run on a folder that holds the two files: `M7_HOME=<folder> 7m --screenshot out.
       "car_name": "la Piera", "fitted": "gear changes by the car, tyres ...",
       "input_aid": false, "road": "", "time_s": 1308.412, "time": "21:48.4",
       "resets": 1,
+      "clock_from": "green",
       "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0, "time_s": 92.731 }, ... ],
       "date": "2026-12-17", "game": "0.2.1" }
   ]
@@ -2630,7 +2631,7 @@ run on a folder that holds the two files: `M7_HOME=<folder> 7m --screenshot out.
 ```
 
 One row per course version, driver and class (`car`, `fitted`, `input_aid`, `road`):
-that driver's best. `time_s` is start to finish, and `resets` how many resets
+that driver's best. `time_s` runs from what `clock_from` says to the finish, and `resets` how many resets
 there were on the way, each a wait of 3 s in that time (`hold::RESET`). In a run of an earlier version each
 added 10 s instead, which `time_s` and the splits after it have. `time` is `time_s` as the game shows it,
 for reading; `time_s` is what is read back. Rows that cannot be read are skipped; a file that cannot be read is

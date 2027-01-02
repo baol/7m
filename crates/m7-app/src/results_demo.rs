@@ -31,14 +31,26 @@ pub enum Demo {
     Summary,
     /// A race under way, the car held off the road after a reset (`hold`). (From a race's ground: `--at`.)
     Hold,
+    /// A race about to start, two lamps of its light on; all of them red; just started, they are green; and the car held
+    /// for having crossed the line before green. (From a race's ground: `--at`.)
+    Lamps,
+    Red,
+    Green,
+    Early,
     /// "Who's driving?" open on "ANNA".
     Prompt,
     /// "Quit 7m?", the card Esc opens with nothing else open (`esc`): nothing of a run.
     Quit,
 }
 
+impl Demo {
+    fn on_a_race(self) -> bool {
+        matches!(self, Demo::Hold | Demo::Lamps | Demo::Red | Demo::Green | Demo::Early)
+    }
+}
+
 /// The values `--results-demo` takes.
-pub const NAMES: [&str; 10] = [
+pub const NAMES: [&str; 14] = [
     "yard",
     "yard-clean",
     "yard-record",
@@ -47,12 +59,16 @@ pub const NAMES: [&str; 10] = [
     "loop",
     "summary",
     "hold",
+    "lamps",
+    "red",
+    "green",
+    "early",
     "prompt",
     "quit",
 ];
 
 pub fn parse(s: &str) -> Option<Demo> {
-    const ALL: [Demo; 10] = [
+    const ALL: [Demo; 14] = [
         Demo::Yard,
         Demo::YardClean,
         Demo::YardRecord,
@@ -61,6 +77,10 @@ pub fn parse(s: &str) -> Option<Demo> {
         Demo::Loop,
         Demo::Summary,
         Demo::Hold,
+        Demo::Lamps,
+        Demo::Red,
+        Demo::Green,
+        Demo::Early,
         Demo::Prompt,
         Demo::Quit,
     ];
@@ -104,13 +124,26 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
     runs.hud.clear();
     runs.session = None;
     runs.bests = Default::default();
-    if demo == Demo::Hold {
+    if demo.on_a_race() {
         // (The race whose ground this is.)
         let run = standing.filter(|r| runs.courses[r.0].place.is_race()).map(|(k, mut run)| {
-            (run.phase, run.road_resets) = (Phase::Running, 1);
+            (run.phase, run.road_resets, run.set_off) = match demo {
+                Demo::Hold => (Phase::Running, 1, true),
+                Demo::Lamps | Demo::Red => (Phase::Armed, 0, false),
+                _ => (Phase::Running, 0, false),
+            };
+            run.sent_back = demo == Demo::Early;
             (k, run)
         });
-        return Staged { run, elapsed: 399.2, events: Vec::new() };
+        let elapsed = match demo {
+            Demo::Hold => 399.2,
+            // (Since the light began.)
+            Demo::Lamps => 2.5,
+            Demo::Red => 4.5,
+            Demo::Green => 0.6,
+            _ => 1.0,
+        };
+        return Staged { run, elapsed, events: Vec::new() };
     }
     let place = match demo {
         Demo::Loop | Demo::Summary => Place::Circuit,
@@ -138,7 +171,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
     runs.run = Some((k, Run::armed(&runs.courses[k], anna())));
     match demo {
         // (The prompt opens over the run as it stands in the box: nothing staged.)
-        Demo::Prompt | Demo::Quit | Demo::Hold => {}
+        Demo::Prompt | Demo::Quit | Demo::Hold | Demo::Lamps | Demo::Red | Demo::Green | Demo::Early => {}
         Demo::Yard | Demo::YardClean | Demo::YardRecord | Demo::YardNoTime => {
             seed(car, best(107.3, "Anna", "2026-12-17"));
             seed(other, best(99.0, "Anna", "2026-12-12"));
@@ -299,12 +332,17 @@ pub fn install(app: &mut App, demo: Demo) {
             if runs.courses.is_empty() {
                 return;
             }
-            if demo == Demo::Hold {
+            if demo.on_a_race() {
                 // (Once the car is put down; held anew each frame, so the count stays.)
                 if sim.0.world_place.is_some() || staged.is_none() && runs.run.is_none() {
                     return;
                 }
-                sim.0.hold(0, crate::hold::RESET);
+                match demo {
+                    Demo::Hold => sim.0.hold(0, crate::hold::RESET),
+                    // (A second after green: two of the three left.)
+                    Demo::Early => sim.0.hold(0, crate::hold::Hold { s: 2.0, ..crate::hold::EARLY }),
+                    _ => {}
+                }
             }
             let now = sim.0.ticks as f64 * crate::sim::DT;
             let first = staged.is_none();
@@ -322,6 +360,7 @@ pub fn install(app: &mut App, demo: Demo) {
             if let Some((k, mut run)) = s.run.clone() {
                 run.now = now;
                 run.t0 = now - s.elapsed;
+                run.lights = matches!(demo, Demo::Lamps | Demo::Red).then_some(crate::courses::Lights { from: run.t0, green: now + 1.0 });
                 // (The place's cones out, as after a start: `course_run::sync_cones`.)
                 run.arming = first.then_some(now);
                 runs.run = Some((k, run));

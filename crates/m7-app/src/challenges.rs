@@ -135,7 +135,7 @@ impl Place {
                 // (A race has no cards: its finish is a line of its readout.)
                 record_word: "RACE",
                 missed: ["SPLIT", "SPLITS"],
-                armed: "go when ready",
+                armed: "wait for green",
                 lot: None,
             };
             let def: &'static PlaceDef = Box::leak(Box::new(def));
@@ -311,7 +311,7 @@ mod tests {
                 "{p:?}: the home {h:?} outside the box {b:?}"
             );
             let line = match &course.start {
-                Start::Line(l) => *l,
+                Start::Line(l) | Start::Light(l) => *l,
                 Start::Box(_) => {
                     let s = &course.steps[0];
                     s.entry.expect("a box start's first step has an entry line")

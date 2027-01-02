@@ -1598,7 +1598,7 @@ mod tests {
             sim.ticks = (t / crate::sim::DT).round() as u64;
             course_run::step(runs, sim, false);
             course_run::arm_here(runs, sim);
-            let mut x = -300.0;
+            let (mut x, mut waits) = (-300.0, true);
             while x < to {
                 let p = at(x, -598.0);
                 if (x as i64) % 100 == 0 {
@@ -1608,7 +1608,9 @@ mod tests {
                 t += 0.05;
                 sim.ticks = (t / crate::sim::DT).round() as u64;
                 course_run::step(runs, sim, false);
-                x += 1.0;
+                // (in the box until its light is green)
+                waits &= runs.run.as_ref().is_some_and(|r| r.1.phase == crate::courses::Phase::Armed);
+                x += if waits { 0.0 } else { 1.0 };
             }
         };
         drive(&mut runs, &mut sim, 200.0);
