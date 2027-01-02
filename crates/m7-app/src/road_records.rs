@@ -86,6 +86,8 @@ pub struct Record {
     /// Resets on the way (`time` has what they cost: the wait, 10 s each in a run made before).
     pub resets: u32,
     pub splits: Vec<Split>,
+    /// Its clock ran from the green light; in a run of an earlier version of the game from the start line.
+    pub from_green: bool,
     /// The day (YYYY-MM-DD: local time natively, UTC in the browser; "unknown" where
     /// there is no clock) and the game's version.
     pub date: String,
@@ -133,6 +135,10 @@ impl CourseNote {
         )
     }
 }
+
+/// What a run's clock ran from, in the file; none said: the start line.
+const GREEN: &str = "green";
+const LINE: &str = "start line";
 
 /// The records file.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -182,13 +188,13 @@ impl Records {
     }
 
     /// The run a new one's splits are measured against: the class's best on this course
-    /// version, else its best on any version of the same race (`course`) from the same start (whose splits may still
-    /// compare, `split_gap`).
+    /// version, else its best on any version of the same race (`course`) from the same start and counted as now, from
+    /// green (whose splits may still compare, `split_gap`).
     pub fn reference(&self, class: &Class, course: &str, version: &str, start: &str) -> Option<&Record> {
         self.best(class, course, version).or_else(|| {
             self.runs
                 .iter()
-                .filter(|r| r.class == *class && r.course == course && r.start == start)
+                .filter(|r| r.class == *class && r.course == course && r.start == start && r.from_green)
                 .min_by(|a, b| a.time.total_cmp(&b.time))
         })
     }
@@ -247,6 +253,7 @@ impl Records {
                     "time_s": (r.time * 1000.0).round() / 1000.0,
                     "time": crate::courses::clock_text(r.time),
                     "resets": r.resets,
+                    "clock_from": if r.from_green { GREEN } else { LINE },
                     "splits": r.splits.iter().map(|s| json!({
                         "name": s.name,
                         "m": (s.m * 10.0).round() / 10.0,
@@ -258,7 +265,7 @@ impl Records {
             })
             .collect();
         serde_json::to_string_pretty(&json!({
-            "about": "7m: timed runs on the real roads. One row per course version, driver and car set-up: that driver's best run. Times in seconds of game time from the start line (in an earlier version's run with 10 s added per reset); distances in metres from it.",
+            "about": "7m: timed runs on the real roads. One row per course version, driver and car set-up: that driver's best run. Times in seconds of game time from the green light (clock_from \"green\") or, in an earlier version's run, from the start line with 10 s added per reset; distances in metres from the start line.",
             "format": 1,
             "courses": courses,
             "runs": runs,
@@ -336,6 +343,7 @@ impl Records {
                         })
                     })
                     .collect(),
+                from_green: r["clock_from"].as_str() == Some(GREEN),
                 date: s(r, "date"),
                 game: s(r, "game"),
             });
@@ -550,6 +558,7 @@ mod tests {
                     t,
                 })
                 .collect(),
+            from_green: true,
             date: "2026-12-17".into(),
             game: "0.0.0".into(),
         }
@@ -583,7 +592,7 @@ mod tests {
         a.class.aids = true;
         a.class.road = "roughness 0.50".into();
         r.note_run(a);
-        r.note_run(run("aaaa0001", "Bo", "scheggia", 1200.0, &[]));
+        r.note_run(Record { from_green: false, ..run("aaaa0001", "Bo", "scheggia", 1200.0, &[]) });
         r.save(&path).unwrap();
         let back = Records::load(&path);
         assert_eq!(back, r);

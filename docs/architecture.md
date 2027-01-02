@@ -594,7 +594,11 @@ Points that hold the design together:
   browser does not keep, are written as files directly.
 - **A car can be held off the road.** `hold` says for how long and why; `Sim::hold` begins it once the car is put down,
   `Sim::tick` leaves a held car out (no step, no contact, its pedals, steering and gears lost) while the simulation's time goes on, and
-  ends it. What shows or sounds the car asks `Rewind::away`, which knows it for a replay too. A reset in a race is the one use so far.
+  ends it. What shows or sounds the car asks `Rewind::away`, which knows it for a replay too. Two uses: a reset in a race, and a start before the light is green,
+  whose seconds count from a tick still to come (`Sim::hold_from`).
+- **A tone can have a place in the world.** Who makes it says what sounds and where (`audio::placed::PlacedTone`); `audio::placed` hears it
+  from the nearest view: its distance, its side, the Sound switch, the pause. One tone at a time; the start light is the one use so far
+  (`course_run::start_tone`).
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
   car after each physics step and queues what the run HUD shows, `run_hud` draws it in egui

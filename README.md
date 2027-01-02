@@ -246,6 +246,8 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![A reset in a race on the coast road: the car is off the road, a card counts the seconds until it stands there again, and the clock runs on](docs/img/race-reset.png)
 
+![The start of a race on the coast road: the car in the start box, and at the top of the screen four lamps, two of them red so far, and the word Wait, until all four turn green and the clock starts](docs/img/race-start-light.png)
+
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
 ![The globe 4 km over the coast at Castel di Tusa, a dark map with the coast, the roads, the motorway in and out of its tunnels and the houses: the gold rings of the two races at their start boxes, with their names, and the car as a blue dot in the village](docs/img/globe-challenges.png)

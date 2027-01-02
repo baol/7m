@@ -5,7 +5,7 @@
 //! read here for itself; how it lies on the real roads is `road_bricks_tests`'.
 
 use crate::course_run::{self, race_verdict, step, Runs};
-use crate::courses::{Course, Entrant, Event, Obs, Phase, Run};
+use crate::courses::{self, Course, Entrant, Event, Obs, Phase, Run};
 use crate::road_course::{self, Resolved};
 use crate::made_run::{self, road, HAMLET, START, TOWNS};
 use crate::scene::{RoadScene, SceneId};
@@ -323,7 +323,293 @@ fn feed(run: &mut Run, c: &Course, obs: &[Obs]) -> Vec<Event> {
     obs.iter().flat_map(|o| run.update(c, *o, &[])).collect()
 }
 
-/// Down the whole road at 25 m/s, armed: the clock starts at the start line, every split
+/// A run armed in the box, the car standing there until the light is green: the run under way, and when it was
+/// last looked at.
+fn off(course: &Course) -> (Run, f64) {
+    let (mut run, mut t) = (Run::armed(course, Entrant::default()), 0.0);
+    while run.phase != Phase::Running {
+        t += 0.05;
+        run.update(course, in_box(course, t), &[]);
+    }
+    (run, t)
+}
+
+/// The car standing in the start box at `t`.
+fn in_box(course: &Course, t: f64) -> Obs {
+    let (p, yaw) = course.home;
+    let fwd = [yaw.cos(), -yaw.sin()];
+    Obs { t, pos: p, nose: [p[0] + 1.7 * fwd[0], p[1] + 1.7 * fwd[1]], fwd, speed: 0.0 }
+}
+
+/// The light: its lamps red one after the other, all green after the wait, then out; the clock runs from green with the car still in the box, and a
+/// split's line counts for nothing before the start line is crossed.
+#[test]
+fn the_clock_runs_from_the_green_light() {
+    use crate::courses::{light_wait, Light, GREEN_TONE, LAMPS, LAMP_EVERY_S, LAMP_TONE, LIGHT_GREEN_S};
+    let r = road();
+    let c = resolved(&r);
+    let course = road_course::course(&c);
+    let mut run = Run::armed(&course, Entrant::default());
+    let (mut started, mut shown, mut heard) = (Vec::new(), Vec::new(), Vec::new());
+    for k in 1..=1200 {
+        let t = k as f64 * 0.01;
+        for e in run.update(&course, in_box(&course, t), &[]) {
+            assert_eq!(e, Event::Started);
+            started.push(t);
+        }
+        if shown.last().is_none_or(|l: &(f64, Option<Light>)| l.1 != run.light(&course)) {
+            shown.push((t, run.light(&course)));
+        }
+        if heard.last().is_none_or(|h: &(f64, Option<f64>)| h.1 != run.tone().map(|s| s.0.hz)) {
+            heard.push((t, run.tone().map(|s| s.0.hz)));
+        }
+    }
+    // (The light begins at the second look.)
+    let green = 0.02 + LAMPS as f64 * LAMP_EVERY_S + light_wait(0.02);
+    let near = |a: f64, b: f64| (a - b).abs() < 0.011;
+    let lights: Vec<_> = (0..=LAMPS).map(|n| Some(Light::Red(n))).chain([Some(Light::Green), None]).collect();
+    assert_eq!(shown.iter().map(|s| s.1).collect::<Vec<_>>(), lights);
+    for (n, (t, _)) in shown[1..=LAMPS].iter().enumerate() {
+        assert!(near(*t, 0.02 + (n + 1) as f64 * LAMP_EVERY_S), "lamp {n}: {t}");
+    }
+    assert!(near(shown[LAMPS + 2].0, green + LIGHT_GREEN_S), "{shown:?} for {green}");
+    // (A short tone with each lamp, the long one with green, and silence between them and after.)
+    let tones: Vec<_> = heard.iter().skip(1).filter_map(|(t, hz)| hz.map(|hz| (*t, hz))).collect();
+    let ends: Vec<_> = heard.iter().skip(1).filter(|h| h.1.is_none()).map(|h| h.0).collect();
+    assert_eq!((heard[0].1, tones.len(), ends.len()), (None, LAMPS + 1, LAMPS + 1), "{heard:?}");
+    for (k, ((t, hz), end)) in tones.iter().zip(ends).enumerate() {
+        let (at, tone) = if k < LAMPS { (shown[k + 1].0, LAMP_TONE) } else { (shown[LAMPS + 1].0, GREEN_TONE) };
+        // (Asked for 0.2 s longer than it lasts: it is played out however late it was seen.)
+        assert!(*t == at && *hz == tone.hz && near(end, at + tone.s + 0.2), "tone {k} at {t} to {end}, the light at {at}");
+    }
+    assert!(started.len() == 1 && (started[0] - green).abs() < 0.011, "{started:?} for {green}");
+    assert!((run.t0 - green).abs() < 1e-9 && !run.set_off);
+    let s1 = c.splits[0].s;
+    let ev = feed(&mut run, &course, &drive(&r, s1 - c.dir * 30.0, s1 + c.dir * 30.0, 20.0, 0.05, 12.05));
+    assert!(ev == [Event::Left], "{ev:?}");
+}
+
+/// Over the line before green, seen only after it (a slow frame): early all the same; over it after green in the same
+/// step: not.
+#[test]
+fn a_crossing_is_early_by_when_the_line_was_crossed() {
+    let r = road();
+    let course = road_course::course(&resolved(&r));
+    let ([a, b], (p, yaw)) = (match course.start { crate::courses::Start::Light(l) => l, _ => panic!("a light") }, course.home);
+    let line = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+    let f = [yaw.cos(), -yaw.sin()];
+    let d = (line[0] - p[0]) * f[0] + (line[1] - p[1]) * f[1];
+    for (share, early) in [(0.25, true), (0.75, false)] {
+        let mut run = Run::armed(&course, Entrant::default());
+        for t in [0.1, 0.2] {
+            run.update(&course, in_box(&course, t), &[]);
+        }
+        let green = run.lights.unwrap().green;
+        // (0.2 s about green in one step of 10 m, the line `share` of it on.)
+        let at = |t: f64, m: f64| Obs { pos: [p[0] + m * f[0], p[1] + m * f[1]], ..in_box(&course, t) };
+        run.update(&course, at(green - 0.1, d - 10.0 * share), &[]);
+        let ev = run.update(&course, at(green + 0.1, d + 10.0 * (1.0 - share)), &[]);
+        assert_eq!(ev.contains(&Event::Early { green }), early, "{ev:?}");
+        assert!(ev.contains(&Event::Started) && run.t0 == green && run.set_off != early);
+    }
+}
+
+/// The wait is within its bounds, spread over them, and another from one thousandth of a second to the next.
+#[test]
+fn the_lights_wait_cannot_be_told() {
+    use crate::courses::{light_wait, LIGHT_RED_S};
+    let waits: Vec<f64> = (1..=60_000).map(|k| light_wait(k as f64 * crate::sim::DT)).collect();
+    let mut tenths = [0; 10];
+    for w in &waits {
+        assert!((LIGHT_RED_S[0]..LIGHT_RED_S[1]).contains(w), "{w}");
+        tenths[((w - LIGHT_RED_S[0]) / (LIGHT_RED_S[1] - LIGHT_RED_S[0]) * 10.0) as usize] += 1;
+    }
+    assert!(tenths.iter().all(|n| (5_000..7_000).contains(n)), "{tenths:?}");
+    let near = waits.windows(2).filter(|w| (w[0] - w[1]).abs() < 0.1).count();
+    // (One in ten by chance alone: 0.1 s to either side in 2 s.)
+    assert!(near < waits.len() / 8, "{near} of {} about as the one before", waits.len());
+}
+
+/// The tones come from 3 m up the post of the race's board, or the pole of its flag where it has no board. A run started
+/// anew begins its light anew; one that is left has no tone more.
+#[test]
+fn the_start_light_is_heard_from_its_pole() {
+    let r = road();
+    let c = resolved(&r);
+    let mut g = Road::red(&r);
+    let pole = crate::challenge_list::list()
+        .iter()
+        .find(|e| crate::challenge_list::place_of(e) == Some(c.place))
+        .and_then(|e| course_run::marks_here(&g.sim, e))
+        .map(|m| m.flag_at);
+    let pole = c.board.or(pole).unwrap_or(c.box_at.0);
+    let until_tone = |g: &mut Road| {
+        for k in 0..60 {
+            if let Some(s) = course_run::start_tone(&g.runs, &g.sim) {
+                return (k, s);
+            }
+            g.stand(&c);
+        }
+        panic!("no tone");
+    };
+    let (_, s) = until_tone(&mut g);
+    assert!((s.at[0] - pole[0]).hypot(s.at[2] - pole[1]) < 0.01, "{s:?} for {pole:?}");
+    let ground = m7_physics::Terrain::height(r.terrain.as_ref(), pole[0], pole[1]);
+    assert!((s.at[1] - ground - 3.0).abs() < 0.1, "{s:?} over {ground}");
+    // The sound part is given it, and no longer than it lasts.
+    let given = |g: &mut Road, before| {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = bevy::prelude::World::new();
+        w.insert_resource(std::mem::replace(&mut g.runs, Runs::for_tests()));
+        w.insert_resource(crate::SimRes(std::mem::replace(&mut g.sim, Sim::new())));
+        w.insert_resource(crate::audio::placed::PlacedTone(before));
+        w.run_system_once(course_run::start_tones).unwrap();
+        g.runs = w.remove_resource().unwrap();
+        g.sim = w.remove_resource::<crate::SimRes>().unwrap().0;
+        w.resource::<crate::audio::placed::PlacedTone>().0
+    };
+    assert_eq!(given(&mut g, None), Some(s));
+    while course_run::start_tone(&g.runs, &g.sim).is_some() {
+        g.stand(&c);
+    }
+    assert_eq!(given(&mut g, Some(s)), None);
+    // The restart key, all its lamps off again: silent, and the first one is heard a second later.
+    while g.t < g.runs.run.as_ref().unwrap().1.lights.unwrap().lamp_at(3) {
+        g.stand(&c);
+    }
+    assert!(course_run::start_tone(&g.runs, &g.sim).is_some());
+    step(&mut g.runs, &mut g.sim, true);
+    assert!(course_run::start_tone(&g.runs, &g.sim).is_none());
+    let (k, _) = until_tone(&mut g);
+    assert!((18..=23).contains(&k), "{k} looks of 0.05 s");
+    // Paused, no time goes by: the light as it was.
+    let light = |g: &Road| g.runs.run.as_ref().unwrap().1.light(&g.runs.courses[0]);
+    let was = light(&g);
+    step(&mut g.runs, &mut g.sim, false);
+    assert!(was.is_some() && light(&g) == was);
+    // Left: another car, on red and on green.
+    for green in [false, true] {
+        let mut g = if green { Road::green(&r) } else { Road::red(&r) };
+        until_tone(&mut g);
+        g.sim.cars[0].car_gen += 1;
+        for _ in 0..40 {
+            g.stand(&c);
+            assert!(course_run::start_tone(&g.runs, &g.sim).is_none());
+        }
+    }
+}
+
+/// Over the line before green and seen only after it, in one slow frame: back in the box all the same, the clock from
+/// green. A restart in the wait lets go of the car and begins a new light.
+#[test]
+fn an_early_start_and_green_in_one_frame() {
+    let r = road();
+    let c = resolved(&r);
+    let mut g = Road::red(&r);
+    g.stand(&c);
+    g.stand(&c);
+    let green = g.runs.run.as_ref().unwrap().1.lights.unwrap().green;
+    let way = along_path(&lead_part(&c, -c.lead.at_line, 5.0), 10.0, 0.05, 0.0);
+    let line = way.iter().position(|o| (o.pos[0] - c.box_at.0[0]).hypot(o.pos[1] - c.box_at.0[1]) > c.lead.at_line).unwrap();
+    while g.t < green - 0.15 {
+        g.stand(&c);
+    }
+    // (To just before the line, with the clock as it is; then over it, in a step that ends after green.)
+    g.t = green - 0.08;
+    g.put_xy(way[line - 3].pos, way[line - 3].fwd);
+    assert_eq!(g.phase(), Some(Phase::Armed));
+    g.put_xy(way[line + 1].pos, way[line + 1].fwd);
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert!(g.t > green && run.phase == Phase::Running && run.t0 == green && !run.set_off && run.sent_back);
+    let p = g.sim.cars[0].car.chassis_pose().translation;
+    assert!((p.x - c.box_at.0[0]).hypot(p.z - c.box_at.0[1]) < 0.3, "{p:?}");
+    let h = *g.sim.held(0).expect("held");
+    assert!((h.until as f64 * crate::sim::DT - green - 3.0).abs() < 0.002);
+    step(&mut g.runs, &mut g.sim, true);
+    assert!(g.sim.held(0).is_none() && g.phase() == Some(Phase::Armed));
+    g.stand(&c);
+    g.stand(&c);
+    assert!(g.runs.run.as_ref().unwrap().1.lights.unwrap().from > green);
+}
+
+/// The reset key before the start line puts the car in the box, wherever it was: on red at no cost; after green with a
+/// reset's wait, and then the run is driven as any.
+#[test]
+fn a_reset_before_the_line_is_back_in_the_box() {
+    let r = road();
+    let c = resolved(&r);
+    for green in [false, true] {
+        let mut g = if green { Road::green(&r) } else { Road::red(&r) };
+        g.stand(&c);
+        g.stand(&c);
+        let t0 = g.runs.run.as_ref().unwrap().1.lights.unwrap();
+        g.climb(&c, -c.lead.at_line, -5.0, 5.0);
+        g.reset();
+        let p = g.sim.cars[0].car.chassis_pose().translation;
+        assert!((p.x - c.box_at.0[0]).hypot(p.z - c.box_at.0[1]) < 0.3, "green {green}: {p:?}");
+        let run = &g.runs.run.as_ref().unwrap().1;
+        assert_eq!((run.road_resets, run.light(&g.runs.courses[0]).is_some()), (u32::from(green), !green));
+        assert_eq!(g.sim.held(0).map(|h| h.hold), green.then_some(crate::hold::RESET));
+        g.wait_for_green();
+        while g.sim.held(0).is_some() {
+            g.stand(&c);
+        }
+        g.run_to(&c, c.splits[0].m + 20.0, 30.0);
+        let run = &g.runs.run.as_ref().unwrap().1;
+        assert!(run.lights == Some(t0) && run.t0 == t0.green && run.set_off && run.step == 1, "green {green}");
+    }
+}
+
+/// Over the start line on red: the car is back in the box at once, the run goes on, its clock from green; the car is held
+/// until 3 s after it, and the card counts those alone. Then it drives off, and its run has the wait in its time.
+#[test]
+fn a_car_over_the_line_before_green_is_held_until_3_s_after_it() {
+    let r = road();
+    let c = resolved(&r);
+    let mut g = Road::red(&r);
+    g.stand(&c);
+    g.stand(&c);
+    let green = g.runs.run.as_ref().unwrap().1.lights.unwrap().green;
+    assert!(g.t < green - 1.5);
+    for o in along_path(&lead_part(&c, -c.lead.at_line, 5.0), 30.0, 0.05, 0.0) {
+        g.put_xy(o.pos, o.fwd);
+        if g.sim.held(0).is_some() {
+            break;
+        }
+    }
+    let at = |g: &Road| {
+        let p = g.sim.cars[0].car.chassis_pose().translation;
+        (p.x - c.box_at.0[0]).hypot(p.z - c.box_at.0[1])
+    };
+    assert!(at(&g) < 0.3, "{:.1} m from the box", at(&g));
+    assert_eq!(g.phase(), Some(Phase::Armed));
+    let h = *g.sim.held(0).expect("held");
+    assert_eq!(h.hold, crate::hold::EARLY);
+    assert!((h.until as f64 * crate::sim::DT - green - 3.0).abs() < 0.002, "{h:?} for {green}");
+    assert_eq!(h.count(g.sim.ticks), 3, "the count waits for green");
+    // (Looked at while the green light still shows to who started well.)
+    while g.t < green + 0.5 {
+        g.stand(&c);
+    }
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert!(g.t < green + courses::LIGHT_GREEN_S && run.light(&g.runs.courses[0]).is_none(), "no green for who waits on");
+    while g.t < green + 1.5 {
+        g.stand(&c);
+    }
+    assert_eq!((g.phase(), h.count(g.sim.ticks)), (Some(Phase::Running), 2));
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert_eq!(run.t0, green);
+    assert!(g.shown().contains(&format!("next: start line at {START}")), "{}", g.shown());
+    while g.sim.held(0).is_some() {
+        g.stand(&c);
+    }
+    assert!((g.t - green - 3.0).abs() < 0.06, "{} for {green}", g.t);
+    g.run_to(&c, c.splits[0].m + 20.0, 30.0);
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert!(run.set_off && run.step == 1 && run.penalties() == 0.0 && run.road_resets == 0);
+}
+
+/// Down the whole road at 25 m/s, off at green: the clock starts with the light, every split
 /// is passed once in order at its distance's time, the finish ends the run with no split
 /// missed.
 #[test]
@@ -333,15 +619,14 @@ fn a_drive_down_the_route_times_every_split_and_the_finish() {
     let course = road_course::course(&c);
     assert!(course.one_way);
     assert_eq!(course.place, made_run::place());
-    let mut run = Run::armed(&course, Entrant::default());
+    let (mut run, green) = off(&course);
     let v = 25.0;
-    let up = climb(&c, v, 0.05, 0.0);
+    let up = climb(&c, v, 0.05, green + 0.05);
     let t1 = up.last().unwrap().t + 0.05;
     let mut obs = up;
     obs.extend(drive_in(&r, &c, 0, c.lead.join, v, 0.05, t1));
     let ev = feed(&mut run, &course, &obs);
-    let started = ev.iter().filter(|e| **e == Event::Started).count();
-    assert_eq!(started, 1);
+    assert!(!ev.contains(&Event::Started), "the light started it");
     let passed: Vec<(usize, f64)> = ev
         .iter()
         .filter_map(|e| match e {
@@ -352,7 +637,7 @@ fn a_drive_down_the_route_times_every_split_and_the_finish() {
     assert_eq!(passed.len(), c.splits.len() + 1, "{passed:?}");
     for (k, (step, time)) in passed.iter().enumerate() {
         assert_eq!(*step, k);
-        let m = c.splits.get(k).unwrap_or(&c.finish).m;
+        let m = c.lead.at_line + c.splits.get(k).unwrap_or(&c.finish).m;
         // The lane is 1.8 m off the centre line: its length differs from the chainage
         // by under 0.5 % on these bends (the climb and the way in follow the streets'
         // centre lines, a corner cut at each street's end: a few metres).
@@ -406,9 +691,9 @@ fn lines_count_only_forwards_and_never_across_a_jump() {
     assert!(ev.is_empty(), "{ev:?}");
     assert_eq!(run.phase, Phase::Idle);
     // Started, past the first split, then back over it and on again.
-    let mut run = Run::armed(&course, Entrant::default());
+    let (mut run, green) = off(&course);
     let s1 = c.splits[0].s;
-    let up = climb(&c, 20.0, 0.05, 0.0);
+    let up = climb(&c, 20.0, 0.05, green + 0.05);
     let mut t = up.last().unwrap().t + 0.05;
     let mut ev = feed(&mut run, &course, &up);
     let mut go = |run: &mut Run, a: f64, b: f64| {
@@ -417,7 +702,6 @@ fn lines_count_only_forwards_and_never_across_a_jump() {
         feed(run, &course, &obs)
     };
     ev.extend(go(&mut run, c.lead.join, on(s1, 30.0)));
-    assert!(ev.contains(&Event::Started));
     assert_eq!(run.step, 1);
     let ev = go(&mut run, on(s1, 30.0), on(s1, -30.0));
     assert!(ev.is_empty(), "backwards over a split: {ev:?}");
@@ -483,7 +767,7 @@ fn lines_count_only_forwards_and_never_across_a_jump() {
 
 /// The run from the start box, as on the loop: standing still in the box it is ready,
 /// the start opens "Who's driving?" for the coast road, its answer arms the run after
-/// the cones' second, and the clock starts at the line. Without a start, driving over
+/// the cones' second, and the clock starts as the light turns green. Without a start, driving over
 /// the line times nothing, and the panel shows nothing far from the box.
 #[test]
 fn a_run_starts_from_the_box_and_none_without_a_start() {
@@ -515,33 +799,33 @@ fn a_run_starts_from_the_box_and_none_without_a_start() {
         g.stand(&c);
     }
     assert_eq!(g.phase(), Some(Phase::Armed));
-    assert!(g.shown().contains("Mia: go when ready"), "{}", g.shown());
-    // Off over the line at 10 m/s: the clock from the line.
-    let t_line = g.t + c.lead.at_line / 10.0;
+    assert!(g.shown().contains("Mia: wait for green"), "{}", g.shown());
+    g.wait_for_green();
+    let green = g.t;
     g.climb(&c, back, 20.0, 10.0);
     let run = &g.runs.run.as_ref().unwrap().1;
     assert_eq!(run.phase, Phase::Running);
-    assert!((run.t0 - t_line).abs() < 0.2, "{} vs {t_line}", run.t0);
+    assert!((run.t0 - green).abs() < 0.06, "{} vs {green}", run.t0);
 }
 
-/// An armed run driven away from the box instead of over the line lapses once the car is
-/// `ARMED_REACH` from the box: no gold-light-off "armed" readout across the scene, and
-/// coming back over the line later times nothing. Within the reach it stays armed.
+/// A run driven away from the box instead of over the line ends once the car is `ARMED_REACH` from the box, with a
+/// word and the hint cones taken in, and coming back over the line later times nothing. Within the reach it goes on.
 #[test]
-fn an_armed_run_driven_away_lapses() {
+fn a_run_driven_away_before_the_line_ends() {
     let r = road();
     let c = resolved(&r);
-    let mut g = Road::armed(&r);
-    assert_eq!(g.phase(), Some(Phase::Armed));
+    let mut g = Road::green(&r);
+    assert_eq!(g.phase(), Some(Phase::Running));
     // Away from the line, straight back from the box (the harness puts the car where it
-    // is told, through walls and over the sea): armed while near, then idle.
+    // is told, through walls and over the sea): under way while near, then idle.
     let (m, yaw) = c.box_at;
     let away = |d: f64| [m[0] - d * yaw.cos(), m[1] + d * yaw.sin()];
     g.go_path(&[away(0.0), away(150.0)], 15.0);
-    assert_eq!(g.phase(), Some(Phase::Armed), "150 m back");
+    assert_eq!(g.phase(), Some(Phase::Running), "150 m back");
     g.go_path(&[away(150.0), away(600.0)], 15.0);
     assert_eq!(g.phase(), Some(Phase::Idle), "600 m back");
-    assert!(g.shown().is_empty(), "600 m back: {}", g.shown());
+    assert!(g.shown().contains("RUN ENDED: start line not crossed"), "600 m back: {}", g.shown());
+    assert!(g.sim.hint_cones.is_empty() && course_run::scene_held(&g.runs).is_none());
     // Turned round, back to the box and over the line: nothing timed.
     g.go_path(&[away(600.0), away(0.0)], 20.0);
     g.climb(&c, -c.lead.at_line, 100.0, 20.0);
@@ -675,7 +959,7 @@ fn the_finish_line_counts_either_way_per_tick_and_per_slow_frame() {
         for dt in [crate::sim::DT, 0.2] {
             let mut run = Run::new(&course);
             // Running, every split passed: put at the last split's far side.
-            run.phase = Phase::Running;
+            (run.phase, run.set_off) = (Phase::Running, true);
             run.step = c.splits.len();
             let ev = feed(&mut run, &course, &along_path(&pts, v, dt, 0.0));
             let fin: Vec<f64> = ev
@@ -722,11 +1006,30 @@ impl<'a> Road<'a> {
         g
     }
 
-    /// At the start box, the run armed (as a start answered, `course_run::arm_here`).
-    fn armed(r: &'a RoadScene) -> Road<'a> {
+    /// At the start box, the run armed (as a start answered, `course_run::arm_here`), its light red.
+    fn red(r: &'a RoadScene) -> Road<'a> {
         let mut g = Road::idle(r);
         course_run::arm_here(&mut g.runs, &mut g.sim);
         g
+    }
+
+    /// The same, a moment after its light turned green.
+    fn green(r: &'a RoadScene) -> Road<'a> {
+        let mut g = Road::red(r);
+        g.wait_for_green();
+        g
+    }
+
+    /// The car stood in the start box until the light is green.
+    fn wait_for_green(&mut self) {
+        let (m, yaw) = self.runs.race().expect("a race").box_at;
+        for _ in 0..400 {
+            self.put_xy(m, [yaw.cos(), -yaw.sin()]);
+            if self.phase() == Some(Phase::Running) {
+                return;
+            }
+        }
+        panic!("no green light: {:?}", self.phase());
     }
 
     /// The car put at a place by its name, its ground read.
@@ -859,7 +1162,7 @@ fn a_wrong_turn_near_the_finish_keeps_the_run() {
     let dir = c.dir;
     let st = |m: f64| c.station(m);
     let off_at = c.fork() - 200.0;
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, off_at, 40.0);
     assert_eq!(g.phase(), Some(Phase::Running));
     assert_eq!(g.runs.run.as_ref().unwrap().1.step, c.splits.len());
@@ -894,7 +1197,7 @@ fn a_run_finishes_by_either_way_in() {
     let last = c.splits.last().unwrap().m;
     for k in 0..c.ins.len() {
         let w = &c.ins[k];
-        let mut g = Road::armed(&r);
+        let mut g = Road::green(&r);
         g.run_to(&c, last + 100.0, 40.0);
         assert_eq!(g.runs.run.as_ref().unwrap().1.step, c.splits.len());
         g.go(c.station(last + 100.0), w.leave, 30.0, LANE);
@@ -948,8 +1251,9 @@ fn a_run_records_the_aid_switched_on_along_the_way() {
     let (on, off) = (c.splits[0].m + 100.0, c.splits[0].m + 300.0);
     let last = c.splits.last().unwrap().m + 100.0;
     for switched in [false, true] {
-        let mut g = Road::armed(&r);
+        let mut g = Road::red(&r);
         g.sim.aids.traction = false;
+        g.wait_for_green();
         g.run_to(&c, on, 40.0);
         assert_eq!(g.phase(), Some(Phase::Running));
         g.sim.aids.traction = switched;
@@ -1054,7 +1358,7 @@ fn a_cut_through_a_town_finishes_the_run() {
         cut.push(far_p);
         let back = (m + 200.0).min(turn - 10.0);
         cut.push(t.road_point(0, c.station(back), LANE).0);
-        let mut g = Road::armed(&r);
+        let mut g = Road::green(&r);
         g.run_to(&c, m, 30.0);
         assert_eq!(g.phase(), Some(Phase::Running));
         for o in along_path(&cut, 10.0, 0.05, 0.0) {
@@ -1076,21 +1380,21 @@ fn a_cut_through_a_town_finishes_the_run() {
     }
 }
 
-/// Across the start line, back over it and across again: the clock keeps the first
-/// crossing. A stop and a turn short of the finish, 150 m back east over the last split's
+/// Across the start line, back over it and across again: the clock runs on from
+/// green. A stop and a turn short of the finish, 150 m back east over the last split's
 /// line and west again: nothing counts twice, the finish is timed.
 #[test]
 fn rolling_back_over_lines_and_turning_round_before_the_finish() {
     let r = road();
     let c = resolved(&r);
     let st = |m: f64| c.station(m);
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.climb(&c, -c.lead.at_line, 10.0, 10.0);
     let t0 = g.runs.run.as_ref().unwrap().1.t0;
     assert_eq!(g.phase(), Some(Phase::Running));
     g.climb(&c, 10.0, -10.0, 3.0);
     g.climb(&c, -10.0, c.lead.len, 10.0);
-    assert_eq!(g.runs.run.as_ref().unwrap().1.t0, t0, "the first crossing");
+    assert_eq!(g.runs.run.as_ref().unwrap().1.t0, t0, "from green");
     let last = c.splits.last().unwrap().m;
     g.go(c.lead.join, st(last + 100.0), 45.0, LANE);
     assert_eq!(g.runs.run.as_ref().unwrap().1.step, c.splits.len());
@@ -1117,7 +1421,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     let r = road();
     let c = resolved(&r);
     let st = |m: f64| c.station(m);
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, 5_000.0, 40.0);
     let t0 = g.runs.run.as_ref().unwrap().1.t0;
     g.put(st(5_000.0), 7.0, -c.dir); // spun round, off the lane
@@ -1135,7 +1439,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     g.finish_by(&c, 0, st(5_000.0), 45.0);
     assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
     // A new run, then the car moved along the road: ended, and said.
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, 2_000.0, 40.0);
     assert_eq!(g.phase(), Some(Phase::Running));
     g.place(HAMLET);
@@ -1147,7 +1451,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert!(shown.contains("RUN ENDED: car moved"), "{shown}");
     assert!(shown.contains("D-pad up: back to the start box"), "{shown}");
     // The back-to-start key under way.
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, 800.0, 30.0);
     g.sim.cars[0].start_at = Some((SceneId::World, START.to_lowercase()));
     g.sim.reset_to_start(0);
@@ -1162,7 +1466,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert_eq!(g.kind("RUN ENDED"), Some(course_run::NoteKind::Ended));
     // A new car under way, as the player changes it (O, the drawer, the touch menu): in
     // place. The car stays where it stood, the run ends with a word, the hints come in.
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, 800.0, 30.0);
     assert!(!g.sim.hint_cones.is_empty(), "the hints are out under way");
     let before = g.sim.cars[0].car.chassis_pose().translation;
@@ -1182,7 +1486,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert!(shown.contains("D-pad up: back to the start box"), "{shown}");
     assert!(g.sim.hint_cones.is_empty(), "the hints taken in");
     // The same through the tools' path (`set_car`, which also goes back to the start).
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, 800.0, 30.0);
     g.sim.set_car(0, crate::cars::CarKind::Piera);
     g.t += 0.05;
@@ -1195,7 +1499,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     );
     assert!(g.sim.hint_cones.is_empty(), "the hints taken in");
     // Nothing ends a run that is not going: no word.
-    let mut g = Road::armed(&r);
+    let mut g = Road::red(&r);
     g.place(HAMLET);
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
@@ -1258,7 +1562,7 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
             past,
         ),
     ] {
-        let mut g = Road::armed(&r);
+        let mut g = Road::green(&r);
         g.run_to(&c, from_m - 100.0, 30.0);
         g.go(c.station(from_m - 100.0), c.station(from_m), 20.0, LANE);
         g.go_path(&[t.road_point(0, c.station(from_m), LANE).0, before], 5.0);
@@ -1311,7 +1615,7 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_after_3_s() {
             })
         })
         .expect("a spot off the road near another road");
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, m, 30.0);
     let t0 = g.runs.run.as_ref().unwrap().1.t0;
     // Off the road, straight out to that spot, and R.
@@ -1376,9 +1680,10 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_after_3_s() {
     let rec = g.runs.records.runs.last().expect("a record");
     assert_eq!(rec.resets, 2);
     assert_eq!(rec.time, time);
+    assert!(rec.from_green, "saved as counted from green");
     assert!(g.shown().contains("resets 2") && !g.shown().contains("resets 2 +"), "{}", g.shown());
     // The restart key in the wait ends it too: the car stands in the start box, ready to go again.
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, m, 30.0);
     g.reset();
     assert!(g.sim.held(0).is_some());
@@ -1387,7 +1692,7 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_after_3_s() {
     assert!(g.sim.held(0).is_none());
     assert_eq!(g.phase(), Some(Phase::Armed), "{}", g.shown());
     // A teleport under way still ends the run.
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, m, 30.0);
     g.reset();
     g.place(HAMLET);
@@ -1427,6 +1732,7 @@ fn the_coast_run_holds_the_scene() {
     assert_eq!(scene_held(&g.runs), None, "no start pressed");
     course_run::arm_here(&mut g.runs, &mut g.sim);
     held(&mut g, Phase::Armed);
+    g.wait_for_green();
     g.run_to(&c, 3_000.0, 30.0);
     held(&mut g, Phase::Running);
     g.finish_by(&c, 0, c.station(3_000.0), 45.0);
@@ -1437,7 +1743,7 @@ fn the_coast_run_holds_the_scene() {
     crate::input::choose_scene(&mut g.sim, &g.runs, SceneId::Lot).unwrap();
     assert!(g.sim.in_lot());
     // Under way, then back to the start: ended.
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, 3_000.0, 30.0);
     held(&mut g, Phase::Running);
     crate::input::back_to_start(&mut g.sim);
@@ -1464,7 +1770,7 @@ fn which_moves_are_resets_in_place() {
 fn resets_pressed_while_paused_are_one() {
     let r = road();
     let c = resolved(&r);
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, 3_000.0, 30.0);
     g.runs.hud.clear();
     for _ in 0..3 {
@@ -1553,23 +1859,24 @@ fn replay_a_drive_recording() {
     }
 }
 
-/// The hint cones are out from the run's acceptance until its finish: out once the run is
-/// armed, before the line, taken in at the finish, and taken in when a run ends on the way.
+/// The hint cones are out from the start of a run to its finish: taken in at the finish, and taken in when a run ends on the way.
 #[test]
 fn hint_cones_only_while_the_clock_goes() {
     let r = road();
     let c = resolved(&r);
     let n = c.hints.len();
     let st = |m: f64| c.station(m);
-    let mut g = Road::armed(&r);
-    assert!(g.sim.hint_cones.is_empty());
+    let mut g = Road::red(&r);
+    g.stand(&c);
+    assert_eq!(g.sim.hint_cones.len(), n, "out while the light is red");
+    g.wait_for_green();
     g.climb(&c, -c.lead.at_line, 50.0, 20.0);
     assert_eq!(g.sim.hint_cones.len(), n);
     g.climb(&c, 50.0, c.lead.len, 45.0);
     g.finish_by(&c, 0, c.lead.join, 45.0);
     assert_eq!(g.phase(), Some(Phase::Done));
     assert!(g.sim.hint_cones.is_empty(), "taken in at the finish");
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.climb(&c, -c.lead.at_line, 50.0, 20.0);
     assert_eq!(g.sim.hint_cones.len(), n);
     g.place(HAMLET);
@@ -1581,7 +1888,7 @@ fn hint_cones_only_while_the_clock_goes() {
     assert_eq!(g.sim.hint_cones.len(), n);
     crate::course_run::look_at(&mut g.runs, &mut g.sim, false);
     assert!(g.sim.hint_cones.is_empty());
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.climb(&c, -c.lead.at_line, 50.0, 20.0);
     g.sim.hint_cones[0].x.y += 0.25;
     let y = g.sim.hint_cones[0].x.y;
@@ -1669,7 +1976,7 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
     let dir = c.dir;
     let st = |m: f64| c.station(m);
     let (m1, m2) = (c.splits[0].m, c.splits[1].m);
-    let mut g = Road::armed(&r);
+    let mut g = Road::green(&r);
     g.run_to(&c, m1 - 100.0, 40.0);
     // Out to 40 m beside the road, past the first split's line, and back.
     for k in 0..=40 {
@@ -1875,22 +2182,27 @@ fn no_split_past_the_fork_or_in_a_town() {
     }
 }
 
-/// The course's version, under which its times are saved: another number is another course, whose best times
-/// start afresh. A run saved under it (a file of 24 December 2026's form, its driver and times made up) is the
+/// The course's version, under which its times are saved: another number is another course or another way to count,
+/// whose best times start afresh. A run saved under it (a file of 24 December 2026's form, its driver and times made up) is the
 /// course's record: a slower one does not replace it, each of its splits is compared, and it is not listed as
 /// another version's. A run on the course before (102 cones, over Via Turrisi) is kept and listed as that
-/// version's, and is no record here. (The file says `same_as` that version: its lines, box and cones were compared
-/// with those of the file before it, which held the roads' lines, when it was written: within a millimetre.
-/// Since then four cones that a wall stands for are gone, and two stand up to 0.25 m further on.)
+/// version's, and is no record here; no more is one on today's lines whose clock ran from the start line (`17d1d01d`), and no split is
+/// compared with its.
 #[test]
 fn the_course_keeps_the_version_its_times_are_saved_under() {
     use crate::road_records::{split_gap, Record, Records, Split};
     let r = road_course::made("coast");
-    assert_eq!(r.version, "17d1d01d");
+    assert_eq!(r.version, "df9d3dc0");
     let before = Records::from_json(SAVED);
     assert_eq!(before.runs.len(), 1);
     assert_eq!(before.best(&before.runs[0].class, &r.runs_key, &r.version), None);
     assert_eq!(before.older("tusa-cefalu", &r.version).len(), 1);
+    let line = Records::from_json(&SAVED.replace("a2c12348", "17d1d01d"));
+    let class = &line.runs[0].class;
+    assert_eq!(line.older("tusa-cefalu", &r.version).len(), 1);
+    assert!(!line.runs[0].from_green);
+    assert_eq!(line.best(class, &r.runs_key, &r.version), None);
+    assert_eq!(line.reference(class, &r.runs_key, &r.version, &r.start.name), None);
     let mut saved = Records::from_json(&SAVED.replace("a2c12348", &r.version));
     for (was, p) in saved.runs[0].splits.iter_mut().zip(&r.splits) {
         was.m = p.m;

@@ -1,5 +1,5 @@
 //! A race on the roads as its file gives it (`assets/challenges/<id>.json`, or the player's own in
-//! the `challenges` folder): a start box, a line that starts the clock, the lines to cross in order,
+//! the `challenges` folder): a start box, a start line not to be crossed before green, the lines to cross in order,
 //! the last of them the finish, and the cones. Each line is a point and the way it is crossed.
 //!
 //! The file holds no line of a road. It names the streets driven by their numbers in the map
@@ -166,7 +166,7 @@ pub fn read_draft(file: &str, text: &str) -> Result<Race, FileError> {
     r.race(&root)
 }
 
-/// What a reset added to the clock in the races' files of earlier versions, and what every version's fingerprint has [s].
+/// What a reset added to the clock in the races' files of earlier versions of the game [s].
 const RESET_COUNTED_S: f64 = 10.0;
 
 /// The race `r` as its file: what `read` makes the same race of. It has what `Race` has and no more, so
@@ -474,8 +474,10 @@ impl Race {
             say(&[c.width, f64::from(u8::from(c.either_way))]);
         }
         self.cones.iter().for_each(|c| say(c));
-        // (As when the versions were first made: a race's times stay under the version they have.)
-        say(&[RESET_COUNTED_S]);
+        // (How a run is counted is the game's, the same for every race: its clock runs from the green light, a reset
+        // and an early start hold the car. A change there gives every race a new version, so a new list of times.)
+        say(&[crate::hold::RESET.s, crate::hold::EARLY.s]);
+        h.str("from green");
         h.hex()
     }
 }
@@ -547,14 +549,15 @@ mod tests {
         assert_eq!(v(&same("11111111")), own, "said of another file");
     }
 
-    /// A file with the 10 s a reset added in earlier versions reads on, as one that holds the car, and its version,
-    /// under which its times and ghosts are kept, is the one it had. Written again it says what a reset costs now.
+    /// A file with the 10 s a reset added in earlier versions of the game reads on, as one that holds the car: the same
+    /// race as written now. Its version is another than the one it had when the clock ran from the start line
+    /// (`c5885732`), so its times begin anew. Written again it says what a reset costs now.
     #[test]
-    fn a_race_of_an_earlier_version_keeps_its_times() {
+    fn a_race_file_of_an_earlier_version_reads_on() {
         let old = read("race.json", RACE).unwrap();
         let now = RACE.replacen("\"reset_s\": 10", "\"reset_s\": 0, \"reset_hold_s\": 3", 1);
-        // (The version it had before: worked out apart from this code too.)
-        assert_eq!((old.version.as_str(), read("race.json", &now).unwrap().version.as_str()), ("c5885732", "c5885732"));
+        // (Worked out apart from this code too.)
+        assert_eq!((old.version.as_str(), read("race.json", &now).unwrap().version.as_str()), ("1752181d", "1752181d"));
         assert_eq!(written(&old)["costs"], json!({"cone_s": 0, "missed_s": 0, "never_came": "no result", "reset_s": 0, "reset_hold_s": 3.0}));
     }
 

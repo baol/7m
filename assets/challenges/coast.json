@@ -1048,11 +1048,5 @@
     [38.00944372, 14.25063144],
     [38.00945223, 14.25061788]
   ],
-  "saved_as": "tusa-cefalu",
-  "same_as": [
-    {
-      "version": "17d1d01d",
-      "for": "be3fa2b6"
-    }
-  ]
+  "saved_as": "tusa-cefalu"
 }

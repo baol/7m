@@ -12,7 +12,7 @@
 //! a card paused over is still there on resume.
 
 use crate::course_run::{HudEvent, NoteKind, Readout, Runs};
-use crate::courses::Phase;
+use crate::courses::{Light, Phase, LAMPS};
 use crate::results::{self, CardLine, Style};
 use crate::sim_car::SimCar;
 use crate::touch::TouchLayout;
@@ -489,6 +489,9 @@ impl Rows {
 /// The readout: the clock line (place, lap, the total, the gap, the counts), what to do
 /// next (`gold`: in the start's colour, for a run waiting to go), and the two bests.
 fn readout_block(ctx: &egui::Context, r: &Readout, gold: bool) -> Block {
+    if let Some(l) = r.light {
+        return light_block(ctx, l, &LIGHT, f32::INFINITY, None);
+    }
     let mut rows = Rows::default();
     let mut line = vec![(lay(ctx, r.place, BODY, TEXT), BODY)];
     if let Some(n) = r.lap {
@@ -532,6 +535,79 @@ fn readout_block(ctx: &egui::Context, r: &Readout, gold: bool) -> Block {
         }
     }
     rows.finish().framed(vec2(14.0, 7.0), PANEL)
+}
+
+/// The start light's panel [pt] on the screen and in a phone's strip: its size, a lamp's width and the gap between two,
+/// its two lines' letters; the gap between lamps and words. Choices, by eye.
+struct LightLook {
+    size: Vec2,
+    lamp: [f32; 2],
+    words: [f32; 2],
+    gap: f32,
+}
+const LIGHT: LightLook = LightLook { size: vec2(420.0, 88.0), lamp: [32.0, 10.0], words: [24.0, 14.0], gap: 22.0 };
+const LOW_LIGHT: LightLook = LightLook { size: vec2(0.0, crate::touch::MIN_TARGET), lamp: [18.0, 6.0], words: [15.0, 10.0], gap: 10.0 };
+const LAMP_RED: Color32 = Color32::from_rgb(255, 77, 61);
+const LAMP_GREEN: Color32 = Color32::from_rgb(61, 220, 110);
+/// A lamp that is off: dark, with a rim, so that it is seen to be one.
+const LAMP_OFF: Color32 = Color32::from_rgb(26, 34, 53);
+const LAMP_RIM: Color32 = Color32::from_rgb(93, 107, 140);
+
+/// The start light: its lamps, and what to do, or what is `said` now (broken into lines). As wide as its words where the look gives no width, and its second
+/// line left out where the `room` has none for it.
+fn light_block(ctx: &egui::Context, light: Light, look: &LightLook, room: f32, said: Option<String>) -> Block {
+    let (lit, lamp, head, why) = match light {
+        Light::Red(n) => (n, LAMP_RED, "Wait", format!("before green: held for {:.0} s", crate::hold::EARLY.s)),
+        Light::Green => (LAMPS, LAMP_GREEN, "Go", "the clock runs".to_string()),
+    };
+    let [d, between] = look.lamp;
+    let lamps = LAMPS as f32 * d + (LAMPS - 1) as f32 * between;
+    let mut words = vec![lay(ctx, head, look.words[0], TEXT), lay(ctx, &why, look.words[1], DIM)];
+    // (As wide for "Go" as for "Wait": the lamps stay where they are when they turn green.)
+    let least = lay(ctx, "Wait", look.words[0], TEXT).size().x;
+    let wide = |w: &[Arc<egui::Galley>]| lamps + look.gap + w.iter().map(|g| g.size().x).fold(least, f32::max);
+    // (How much lower than the lamps' tops the words begin where they stand under them.)
+    let mut under = None;
+    if let Some(t) = said {
+        let fit = room - lamps - look.gap - 2.0 * LOW_PAD.x;
+        // (Smaller where the lines are higher than the panel; higher still, they go under the lamps.)
+        let of = |pt: f32, fit: f32| -> Vec<_> { broken(ctx, &t, pt, fit).iter().map(|l| lay(ctx, l, pt, GOLD)).collect() };
+        let too_high = |w: &[Arc<egui::Galley>]| w.iter().map(|g| g.size().y).sum::<f32>() > look.size.y;
+        words = of(look.words[1], fit);
+        if too_high(&words) {
+            words = of(9.0, fit);
+        }
+        if too_high(&words) {
+            words = of(9.0, room - 2.0 * LOW_PAD.x);
+            under = Some(d + LOW_PAD.y);
+        }
+    } else if wide(&words) + 2.0 * LOW_PAD.x > room {
+        words.truncate(1);
+    }
+    let high: f32 = words.iter().map(|g| g.size().y).sum();
+    let size = match under {
+        None => vec2(look.size.x.max(wide(&words) + 2.0 * LOW_PAD.x), look.size.y),
+        Some(u) => vec2(room, u + high + 2.0 * LOW_PAD.y),
+    };
+    let top = under.map_or((size.y - d) / 2.0, |_| LOW_PAD.y);
+    let mut x = LOW_PAD.x;
+    let mut items = vec![Item::Fill(Rect::from_min_size(Pos2::ZERO, size), 8.0, CARD)];
+    for k in 0..LAMPS {
+        let r = Rect::from_min_size(pos2(x, top), Vec2::splat(d));
+        items.push(Item::Fill(r, d / 2.0, if k < lit { lamp } else { LAMP_OFF }));
+        if k >= lit {
+            items.push(Item::Ring(r.shrink(1.0), d / 2.0 - 1.0, LAMP_RIM));
+        }
+        x += d + between;
+    }
+    x = under.map_or(x + look.gap - between, |_| LOW_PAD.x);
+    let mut y = under.map_or((size.y - high) / 2.0, |u| top + u);
+    for g in words {
+        let h = g.size().y;
+        items.push(Item::Text(vec2(x, y), g));
+        y += h;
+    }
+    Block { size, items }
 }
 
 /// The colour of a race's line: a warning in orange, a record in gold.
@@ -1163,6 +1239,10 @@ struct StripParts<'a> {
 /// longer than a line stands in small lines beside the clock, or in its place where the strip is
 /// too narrow for both.
 fn strip_block(ctx: &egui::Context, s: StripParts, room: f32) -> Option<Block> {
+    if let Some(l) = s.readout.and_then(|r| r.0.light) {
+        // (A toast in the place of what the light says: the lamps are seen all the same.)
+        return Some(light_block(ctx, l, &LOW_LIGHT, room, s.said.map(|t| t.replace('\n', " · "))));
+    }
     let fit = room - 2.0 * LOW_PAD.x;
     let second: Option<(String, Color32)> = if let Some(t) = s.said {
         Some((t.replace('\n', " · "), GOLD))
@@ -1548,12 +1628,14 @@ mod tests {
             let insets = Insets { top: 0.0, bottom: 21.0, left: side, right: side };
             let l = layout(bevy::math::Vec2::new(w, h), insets, true);
             let room = card_room(&l, insets);
-            let b = hold_card(&ctx, &crate::hold::RESET, 3, vec2(room.width(), room.height()));
-            assert!(b.size.x <= room.width() && b.size.y <= room.height(), "{w}x{h}: {} in {room:?}", b.size);
-            let inside = Rect::from_min_size(Pos2::ZERO, b.size);
-            for i in &b.items {
-                if let Item::Text(at, g) = i {
-                    assert!(inside.contains_rect(Rect::from_min_size(at.to_pos2(), g.size())), "{w}x{h}: {:?}", g.text());
+            for hold in [crate::hold::RESET, crate::hold::EARLY] {
+                let b = hold_card(&ctx, &hold, 3, vec2(room.width(), room.height()));
+                assert!(b.size.x <= room.width() && b.size.y <= room.height(), "{w}x{h}: {} in {room:?}", b.size);
+                let inside = Rect::from_min_size(Pos2::ZERO, b.size);
+                for i in &b.items {
+                    if let Item::Text(at, g) = i {
+                        assert!(inside.contains_rect(Rect::from_min_size(at.to_pos2(), g.size())), "{w}x{h}: {:?}", g.text());
+                    }
                 }
             }
         }
@@ -1758,6 +1840,7 @@ mod tests {
     #[test]
     fn the_readout_leaves_the_bests_to_a_card_that_has_them() {
         let r = Readout {
+            light: None,
             place: "TEST YARD",
             lap: None,
             clock: "1:47.3".into(),
@@ -1985,6 +2068,7 @@ mod tests {
     fn the_readout_is_laid_out_tidily() {
         let ctx = ctx();
         let r = Readout {
+            light: None,
             place: "SCRUB LOOP",
             lap: Some(12),
             clock: "10:04.0".into(),
@@ -2152,6 +2236,7 @@ mod tests {
         use crate::courses::Counts;
         let ctx = ctx();
         let r = Readout {
+            light: None,
             place: "SCRUB LOOP",
             lap: Some(6),
             clock: "0:25.4".into(),
@@ -2238,6 +2323,7 @@ mod tests {
         sim.set_car(0, crate::cars::CarKind::Gipippa);
         let strip = |place: &'static str, room: f32| {
             let r = Readout {
+                light: None,
                 place,
                 lap: None,
                 clock: "0:00.0".into(),
@@ -2296,6 +2382,7 @@ mod tests {
             road_resets: 0,
         };
         let lap = Readout {
+            light: None,
             place: "SCRUB LOOP",
             lap: Some(14),
             clock: "11:25.4".into(),
@@ -2307,6 +2394,7 @@ mod tests {
             notes: Vec::new(),
         };
         let race = Readout {
+            light: None,
             place: "LAMPARE - CEFALÙ",
             lap: None,
             state: "next: Castel di Tusa  1.2 km   FINISH 1.4 km".into(),
@@ -2409,6 +2497,7 @@ mod tests {
             // In a start box the strip names the course, whichever it is: the button does not.
             for &name in &names {
                 let ready = Readout {
+                    light: None,
                     place: name,
                     lap: None,
                     clock: "0:00.0".into(),
@@ -2493,6 +2582,7 @@ mod tests {
         let ctx = ctx();
         for state in ["ready to start", "get set"] {
             let r = Readout {
+                light: None,
                 place: "LAMPARE - CEFALÙ",
                 lap: None,
                 clock: "0:00.0".into(),
@@ -2514,6 +2604,44 @@ mod tests {
                 };
                 assert_eq!(says(state), waits);
                 assert_eq!(says("RUN ENDED: car moved"), !waits);
+            }
+        }
+    }
+
+    /// The start light takes the readout's place: on the screen in the drawing's size, and in a phone's strip no wider nor
+    /// higher than it, its second line left out first.
+    #[test]
+    fn the_start_light_fits_where_the_readout_stands() {
+        let ctx = ctx();
+        for light in [Light::Red(0), Light::Red(2), Light::Red(LAMPS), Light::Green] {
+            let wide = light_block(&ctx, light, &LIGHT, f32::INFINITY, None);
+            assert_eq!(wide.size, LIGHT.size);
+            let lamps: Vec<_> = (wide.items[1..].iter()).filter_map(|i| if let Item::Fill(.., c) = i { Some(*c) } else { None }).collect();
+            let lit = |n: usize, c| (0..LAMPS).map(|k| if k < n { c } else { LAMP_OFF }).collect::<Vec<_>>();
+            assert_eq!(lamps, if let Light::Red(n) = light { lit(n, LAMP_RED) } else { lit(LAMPS, LAMP_GREEN) });
+            // (The longest of the toasts, `transfer_lever`'s refusal: whole, beside the lamps.)
+            let long = "4WD low goes in only with the clutch open (stop off the throttle, or neutral): back to 2WD";
+            for (w, h, side) in [(852.0, 393.0, 59.0), (932.0, 430.0, 59.0), (667.0, 375.0, 0.0), (812.0, 375.0, 50.0), (568.0, 320.0, 0.0)] {
+                let insets = crate::touch::Insets { top: 0.0, bottom: 21.0, left: side, right: side };
+                let l = crate::touch::layout(bevy::math::Vec2::new(w, h), insets, true);
+                let room = words_strip(&l, &crate::sim::Sim::new().cars[0]).width();
+                let b = light_block(&ctx, light, &LOW_LIGHT, room, Some(long.to_string()));
+                let said: Vec<_> = b.items.iter().filter_map(|i| if let Item::Text(at, g) = i { Some((at, g)) } else { None }).collect();
+                assert_eq!(said.iter().map(|t| t.1.text()).collect::<Vec<_>>().join(" "), long);
+                println!("{w}x{h}: {} in {room}", b.size);
+                // (The narrowest has the words under the lamps, 74 pt in all: short of the lower controls.)
+                assert!(b.size.x <= room && b.size.y <= if w < 600.0 { 76.0 } else { crate::touch::MIN_TARGET }, "{w}x{h}: {} in {room}", b.size);
+                assert!(said.iter().all(|(at, g)| at.y >= 0.0 && at.y + g.size().y <= b.size.y && at.x + g.size().x <= b.size.x));
+            }
+            for (room, lines) in [(400.0, 2), (160.0, 1)] {
+                let b = light_block(&ctx, light, &LOW_LIGHT, room, None);
+                let n = b.items.iter().filter(|i| matches!(i, Item::Text(..))).count();
+                assert!(b.size.x <= room && b.size.y <= crate::touch::MIN_TARGET && n == lines, "{room}: {:?}, {n}", b.size);
+                for i in &b.items {
+                    if let Item::Text(o, g) = i {
+                        assert!(o.y >= 0.0 && o.y + g.size().y <= b.size.y && o.x + g.size().x <= b.size.x);
+                    }
+                }
             }
         }
     }

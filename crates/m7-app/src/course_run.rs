@@ -10,15 +10,15 @@
 //! Held outside the physics: it reads the car and the cones and never writes them, except
 //! on the restart key (which puts the car at the run's start and stands the cones up, as
 //! the back-to-start key does), on the reset key (on a place, to its safe spot,
-//! `reset_on_course`; in a race with the clock running, back on the course's
-//! streets, `back_on_course`), at a lap's or run's start (the cones up again), when a
+//! `reset_on_course`; in a race, back on the course's streets, `back_on_course`, or before
+//! the start line in its box, `back_in_box`, as after an early start), at a lap's or run's start (the cones up again), when a
 //! place's cones come out or go (`sync_cones`) and when a race's route hints are
 //! put out or taken in. The clock is sim time, so it holds still while paused or
 //! replaying, and a rewind cannot leave a run with a wrong time.
 //!
 //! A race starts as the loop's run: stopped in its start box, the
-//! start asks "Who's driving?", and the clock of the run so armed starts as the car
-//! crosses the start line (one way, `Course::one_way`). Its records are kept under the
+//! start asks "Who's driving?", and the clock of the run so armed starts as its light turns green
+//! (`courses::Lights`; its tones, `start_tone`). Its records are kept under the
 //! game's one driver's name (`Runs::driver`, `--driver`): the name "Who's driving?"
 //! asks for, also set in the records pane (`prompt_name`). Its fair-run
 //! rules (`race_verdict`): a teleport (the back-to-start key among them), a new car or a
@@ -130,6 +130,8 @@ impl Plugin for CourseRunPlugin {
                     .after(crate::step_physics),
             )
             .add_systems(Update, note_keys.in_set(crate::Stage::Hud))
+            .init_resource::<crate::audio::placed::PlacedTone>()
+            .add_systems(Update, start_tones.in_set(crate::Stage::View))
             .add_systems(
                 Update,
                 (
@@ -1409,6 +1411,17 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     if !running {
         runs.last_on = None;
     }
+    if let Some((_, run)) = runs.run.as_mut().filter(|(_, r)| reset && r.before_line()) {
+        // (Not where the reset found a road: that may be beyond the line.) Before green it costs nothing.
+        let waits = run.road_reset();
+        run.sent_back |= waits;
+        info!("timed run: car reset before the start line: back in the start box");
+        back_in_box(runs, sim);
+        if waits {
+            sim.hold(0, crate::hold::RESET);
+        }
+        return;
+    }
     if let (true, true, Some(spot)) = (reset, running, runs.last_on) {
         back_on_course(runs, sim, spot);
         return;
@@ -1711,10 +1724,9 @@ fn race_events(
                     c.splits.len(),
                     sim.cars[0].kind.label()
                 );
-                sim.put_out_hint_cones(&c.hints);
                 runs.note = None;
                 runs.split_gap = None;
-                runs.trace = vec![o.pos];
+                runs.trace.clear();
                 runs.live = Some(Live {
                     class: class_of(sim),
                     params: params_print(sim),
@@ -1816,6 +1828,7 @@ fn race_events(
                             time,
                             resets,
                             splits: live.splits,
+                            from_green: true,
                             date,
                             game: env!("CARGO_PKG_VERSION").to_string(),
                         });
@@ -1835,6 +1848,17 @@ fn race_events(
                 };
                 info!("timed run: finish line at {}: {text}", c.finish.name);
                 runs.note = Some((text, o.t + FINISH_NOTE_S));
+            }
+            Event::Left => {
+                info!("timed run: ended, driven away without crossing the start line");
+                sim.take_in_hint_cones();
+                (runs.live, runs.split_gap) = (None, None);
+                runs.note = Some((format!("{ENDED}: start line not crossed"), o.t + ENDED_NOTE_S));
+            }
+            Event::Early { green } => {
+                info!("timed run: over the start line {:.2} s before green: back in the start box", green - o.t);
+                back_in_box(runs, sim);
+                sim.hold_from(0, crate::hold::EARLY, (green / crate::sim::DT).round() as u64);
             }
             Event::Reached(_) | Event::Penalty(_) => {}
         }
@@ -1872,8 +1896,50 @@ fn back_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, spot: road_course:
             run.road_resets
         );
     }
-    // Not a jump: the run goes on from here (from where it is put, once the ground there is
-    // read).
+    not_a_jump(runs, sim, p);
+}
+
+/// The car of the race under way back in its start box: after an early start, and after the reset key before the
+/// start line. The run goes on, its light too.
+fn back_in_box(runs: &mut Runs, sim: &mut crate::sim::Sim) {
+    let Some((k, _)) = runs.run else {
+        return;
+    };
+    let (p, yaw) = runs.courses[k].home;
+    let level = sim.roads().and_then(|r| r.height(p[0], p[1])).unwrap_or(f64::INFINITY);
+    sim.teleport_level(0, p, yaw, level);
+    not_a_jump(runs, sim, p);
+}
+
+/// How high the loudspeaker of a start light hangs on its pole [m] (an estimate: over the cars' roofs).
+const SPEAKER_UP: f64 = 3.0;
+
+/// The start light is heard (`Run::tone`) from a loudspeaker on the post of the race's START board, which stands
+/// while the light is on; where a race has none, where its start flag's pole stood until the start; with neither here, over
+/// the middle of its box.
+pub(crate) fn start_tones(runs: Res<Runs>, sim: Res<SimRes>, mut out: ResMut<crate::audio::placed::PlacedTone>) {
+    let now = start_tone(&runs, &sim.0);
+    if out.0 != now {
+        out.0 = now;
+    }
+}
+
+pub(crate) fn start_tone(runs: &Runs, sim: &crate::sim::Sim) -> Option<crate::audio::placed::Sounding> {
+    use crate::course_view::Ground;
+    let (k, run) = runs.run.as_ref()?;
+    let (tone, began) = run.tone()?;
+    let c = &runs.courses[*k];
+    let list = crate::challenge_list::list();
+    let marks = list.iter().find(|e| crate::challenge_list::place_of(e) == Some(c.place)).and_then(|e| marks_here(sim, e));
+    let p = runs.races.get(*k).and_then(|r| r.board).or(marks.map(|m| m.flag_at)).unwrap_or(c.home.0);
+    // (Ground not read: as high as the car stands.)
+    let ground = sim.world.as_ref().map(|w| w.terrain.bare_y(p)).filter(|y| *y > m7_scene::world::NO_GROUND);
+    let y = ground.unwrap_or(sim.cars[0].car.chassis_pose().translation.y) + SPEAKER_UP;
+    Some(crate::audio::placed::Sounding { n: (began / crate::sim::DT).round() as u32, hz: tone.hz, s: tone.s, at: [p[0], y, p[1]] })
+}
+
+/// The run put the car down at `p` (the scene's x, z) and goes on from there (once the ground there is read).
+fn not_a_jump(runs: &mut Runs, sim: &crate::sim::Sim, p: [f64; 2]) {
     runs.last_pos = Some(p);
     runs.landing = sim.world_place.as_ref().map(|_| p);
     runs.last_tick = sim.world_place.is_none().then_some((
@@ -2000,6 +2066,8 @@ pub fn take_events(runs: &mut Runs, events: Vec<Event>, car: &str) -> bool {
                     runs.still_since = None;
                 }
             }
+            // (A race's: `race_events`.)
+            Event::Early { .. } | Event::Left => {}
             Event::Penalty(p) => runs.hud.push(HudEvent::Penalty(p)),
             // (A race's splits: `race_events`.)
             Event::Passed { .. } => {}
@@ -2207,6 +2275,8 @@ pub enum NoteKind {
 /// What the readout at the top says of the run in the place the car is in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Readout {
+    /// The start light, while it shows: in the place of all the rest.
+    pub light: Option<courses::Light>,
     pub place: &'static str,
     /// The lap being driven (the loop, while the clock runs).
     pub lap: Option<u32>,
@@ -2311,6 +2381,7 @@ pub fn readout(runs: &Runs, car: &str, key: Option<&str>, touch: bool) -> Option
         })
     });
     Some(Readout {
+        light: None,
         place: c.place.label(),
         lap: (c.laps && running).then_some(run.lap + 1),
         clock: courses::clock_text(run.total()),
@@ -2409,6 +2480,7 @@ fn race_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Optio
             notes.push((NoteKind::WayBack, back));
             n.clone()
         }
+        Phase::Running if !run.set_off => format!("next: start line at {}", c.start.name),
         Phase::Running => {
             let to_finish = c.finish.m - along;
             match c.splits.get(run.step) {
@@ -2453,6 +2525,7 @@ fn race_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Optio
         notes.push((kind, n.clone()));
     }
     Some(Readout {
+        light: run.light(&runs.courses[runs.run.as_ref()?.0]),
         place: c.place.label(),
         lap: None,
         clock: courses::clock_text(clock),

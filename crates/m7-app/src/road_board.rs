@@ -146,6 +146,7 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
                         time: b.total.unwrap_or_default(),
                         resets: 0,
                         splits: Vec::new(),
+                        from_green: false,
                         date: b.date.clone().unwrap_or_else(|| NONE.to_string()),
                         game: String::new(),
                     },
@@ -609,6 +610,7 @@ mod tests {
             time,
             resets: 0,
             splits: Vec::new(),
+            from_green: true,
             date: "2026-12-23".into(),
             game: "0.0.0".into(),
         };

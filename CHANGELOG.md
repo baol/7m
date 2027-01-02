@@ -41,7 +41,11 @@
   buttons are high enough for a finger. On the iPad the controls are as they were.
 - **A reset in a race on the roads costs you the wait, not 10 s on the clock.** R takes the car off the road for 3 s. You see the
   empty place where it comes back, and a card counts 3, 2, 1; then it stands there and you drive off. The clock runs on and
-  nothing is added. Best times and ghosts from before stay as they are. The Scrub Loop and the Test Yard keep their 5 s.
+  nothing is added. The Scrub Loop and the Test Yard keep their 5 s.
+- **A race on the roads starts by a light.** Press the start in the box: four lamps turn red one after the other, a short
+  tone with each. After a silence that is never the same all four turn green with a long tone, and the clock runs. The tones come from the
+  post beside the box. Over the line before, you are back in the box and may drive off 3 s after green. So each race begins a
+  new list of best times; those from before stay in the Records tab under the course before.
 - **A thumb on the screen steers to the limit and past it.** With the driving aids on, three quarters of its travel go to the car's best
   cornering at the speed driven, where it ended before, and the last quarter goes past it. Small ticks on the track show where. On a phone the whole travel
   is 20 mm, which a thumb reaches while its hand holds the phone. A gamepad, the keyboard and a wheel steer as before.

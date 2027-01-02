@@ -118,6 +118,23 @@ impl Ground {
         step(&mut self.runs, &mut self.sim, false);
     }
 
+    /// The run in the start box armed, and the light waited for there.
+    fn start(&mut self) {
+        course_run::arm_here(&mut self.runs, &mut self.sim);
+        self.wait_for_green();
+    }
+
+    fn wait_for_green(&mut self) {
+        let (p, yaw) = self.course().box_at;
+        for _ in 0..400 {
+            self.put(p, [yaw.cos(), -yaw.sin()], 0.05);
+            if self.phase() == Some(Phase::Running) {
+                return;
+            }
+        }
+        panic!("no green light: {:?}", self.phase());
+    }
+
     /// Along `pts`, one step every `by` [m].
     fn go(&mut self, pts: &[([f64; 2], [f64; 2])], dt: f64) {
         for &(p, f) in pts {
@@ -443,7 +460,7 @@ fn the_start_line_cannot_be_driven_round() {
 fn every_race_is_driven_from_its_box_to_its_finish() {
     for mut g in each() {
         let c = g.course();
-        course_run::arm_here(&mut g.runs, &mut g.sim);
+        g.start();
         let line: Vec<_> = along(&whole(&c), 2.0, 0.0);
         let mut read = [f64::MAX; 2];
         for (p, f) in line {
@@ -461,7 +478,8 @@ fn every_race_is_driven_from_its_box_to_its_finish() {
         let time = run.result.map_or(0.0, |r| r.0);
         println!("{} splits, {time:.1} s at 20 m/s over {:.0} m", c.splits.len(), c.length());
         assert_eq!((run.phase, run.skipped(&g.runs.courses[*k])), (Phase::Done, 0));
-        assert!((time - c.length() / 20.0).abs() < 1.0, "{time:.2} s");
+        // (From green, so with the way from the box to the line.)
+        assert!((time - (c.at_line + c.length()) / 20.0).abs() < 1.0, "{time:.2} s");
         let r = g.runs.records.runs.last().expect("a record");
         assert_eq!((&r.course, &r.version, r.splits.len()), (&c.runs_key, &c.version, c.splits.len()));
     }
@@ -674,7 +692,7 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     assert!(off(&g, r.box_at.0) < 0.2, "in the box");
     assert_eq!(g.phase(), Some(Phase::Ready));
 
-    course_run::arm_here(&mut g.runs, &mut g.sim);
+    g.start();
     g.go(&over_the_line(&r), 0.05);
     assert_eq!(g.phase(), Some(Phase::Running));
     g.read(far.0);
@@ -684,6 +702,7 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     assert!(off(&g, r.box_at.0) < 0.2, "back in the box");
     assert_eq!(g.phase(), Some(Phase::Armed), "armed again");
 
+    g.wait_for_green();
     g.go(&over_the_line(&r), 0.05);
     let left = along(&r.route.pts, 1.0, 1.8)[2_000];
     let t0 = g.runs.run.as_ref().unwrap().1.t0;
@@ -730,6 +749,35 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     assert!(off(&g, r.box_at.0) < 0.2, "at the start");
     assert_ne!(g.phase(), Some(Phase::Running), "the run is over");
     assert!(g.sim.held(0).is_none(), "and with it the wait");
+}
+
+/// The reset key from the box and half way to the line: in every race the car is back in its box, not on a road beyond the
+/// start line, and the run is driven over the line after it.
+#[test]
+fn a_reset_before_the_line_is_in_the_box_of_every_race() {
+    for mut g in each() {
+        let r = g.course();
+        for share in [0.0, 0.5] {
+            g.read(r.box_at.0);
+            g.start();
+            let path = over_the_line(&r);
+            // (A step every metre, ten of them over the line.)
+            let n = (share * (path.len() - 10) as f64) as usize;
+            g.go(&path[..n], 0.05);
+            g.sim.reset_in_place(0);
+            g.t += 0.05;
+            g.sim.ticks = (g.t / DT).round() as u64;
+            step(&mut g.runs, &mut g.sim, false);
+            g.settle();
+            let off = (g.at()[0] - r.box_at.0[0]).hypot(g.at()[1] - r.box_at.0[1]);
+            let run = &g.runs.run.as_ref().unwrap().1;
+            assert!(off < 0.2 && run.road_resets == 1 && !run.set_off, "{off:.1} m from the box after {n} steps");
+            g.go(&over_the_line(&r), 0.05);
+            assert!(g.runs.run.as_ref().unwrap().1.set_off);
+            g.sim.reset_to_start(0);
+            g.settle();
+        }
+    }
 }
 
 /// A road's roughness other than as baked (`--road-roughness`, given to every tile as it is
@@ -814,7 +862,7 @@ fn go_leads_from_the_coast_run_to_the_lot_and_back() {
     let list = crate::challenge_list::list();
     let of = |p: Place| list.iter().find(|e| e.id == p.key()).unwrap();
     let places = |g: &Ground| g.runs.courses.iter().map(|c| c.place).collect::<Vec<_>>();
-    course_run::arm_here(&mut g.runs, &mut g.sim);
+    g.start();
     g.go(&over_the_line(&r), 0.05);
     assert_eq!(g.phase(), Some(Phase::Running));
     assert!(course_run::go(&mut g.runs, &mut g.sim, of(Place::Yard)).is_err());
@@ -1028,7 +1076,7 @@ fn back_from_behind(mut g: Ground, way: usize, places: &[[f64; 2]]) -> (Vec<usiz
         }
     }
     let (mut read, mut looked, mut wrong, mut streets, mut over) = ([f64::MAX; 2], Vec::new(), Vec::new(), 0, None);
-    course_run::arm_here(&mut g.runs, &mut g.sim);
+    g.start();
     // (how far on along the run the car was put back at most, and where)
     let mut ahead = (0.0f64, [0.0; 2]);
     // (where the car last was on the course: its lane there)
@@ -1195,7 +1243,7 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
         g.settle();
     }
     g.sim.reset_cones();
-    course_run::arm_here(&mut g.runs, &mut g.sim);
+    g.start();
     // (`M7_FROM`: where on the line the car sets off under its own power [m], carried there from the box. 25: past
     // the beach sand and the grass under the box: known issue, `the_start_box_is_on_asphalt`)
     let from = std::env::var("M7_FROM").map_or(25.0, |m| m.parse::<f64>().expect("M7_FROM"));

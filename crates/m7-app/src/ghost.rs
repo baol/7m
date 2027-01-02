@@ -1168,7 +1168,7 @@ mod tests {
         let mut runs = Runs::for_tests();
         crate::course_run::step(&mut runs, &mut { sim }, false);
         let circuit = runs.courses.iter().find(|c| c.place == Place::Circuit).unwrap().version();
-        assert_eq!((coast.as_str(), circuit.as_str()), ("17d1d01d", "ced83083"));
+        assert_eq!((coast.as_str(), circuit.as_str()), ("df9d3dc0", "ced83083"));
         // (the coast road's course before today's: its ghosts are still found under their old names)
         let before = "a2c12348".to_string();
 
