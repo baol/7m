@@ -240,6 +240,8 @@ pub struct TouchMenu {
     /// A controller has moved the selection since the menu opened: only then is it drawn
     /// (a touch player sees no second highlight).
     nav_used: bool,
+    /// The system said, as the menu opened, that it mutes the sound (`ios_sound`).
+    muted_by_system: bool,
 }
 
 /// The row the selection starts on: the current car's.
@@ -494,6 +496,10 @@ pub fn touch_menu_ui(
             menu.close(&mut flags);
         } else {
             menu.open(&mut flags);
+            #[cfg(target_os = "ios")]
+            {
+                menu.muted_by_system = crate::ios_sound::output_muted();
+            }
             // The scenes that are here, looked up once per opening (a file check).
             *scenes = SceneId::ALL.into_iter().filter(|s| s.available()).collect();
             let items = rows_of(sim.0.cars[0].kind, &scenes);
@@ -559,8 +565,9 @@ pub fn touch_menu_ui(
                         .max_height(h)
                         .min_scrolled_height(h)
                         .show(ui, |ui| {
-                            let sound = audio.as_ref().is_some_and(|a| !a.muted);
-                            let rows = menu_rows(ui, &items, quick, menu.outline(), &sim.0, sound, w);
+                            let on = audio.as_ref().is_some_and(|a| !a.muted);
+                            let sound = sound_line(on, menu.muted_by_system, low && cfg!(target_os = "ios"));
+                            let rows = menu_rows(ui, &items, quick, menu.outline(), &sim.0, &sound, w);
                             picked = picked.or(rows);
                         });
                 });
@@ -680,7 +687,19 @@ fn quick_row(
     picked
 }
 
-/// The rows (`sound`: the engine sound is on); returns the index of the one tapped.
+/// The Sound row's words: the sound is `on` in the game, the system says it is `muted`, and this is an
+/// iPhone, which plays nothing of the game's in silent mode and may not say so (`ios_sound`).
+fn sound_line(on: bool, muted: bool, iphone: bool) -> String {
+    let state = match (on, muted, iphone) {
+        (false, ..) => "OFF",
+        (true, true, _) => "silent mode",
+        (true, false, true) => "ON (not in silent mode)",
+        (true, false, false) => "ON",
+    };
+    format!("Sound: {state}")
+}
+
+/// The rows (`sound`: the words of the sound's); returns the index of the one tapped.
 fn menu_rows(
     ui: &mut egui::Ui,
     items: &[MenuItem],
@@ -688,7 +707,7 @@ fn menu_rows(
     quick: usize,
     sel: Option<usize>,
     sim: &Sim,
-    sound: bool,
+    sound: &str,
     w: f32,
 ) -> Option<usize> {
     let mut picked = None;
@@ -774,7 +793,7 @@ fn menu_rows(
                 format!("Traction aid: {}", on_off(sim.aids.traction))
             }
             MenuItem::Engine => format!("Engine: {}", engine_label(sim)),
-            MenuItem::Sound => format!("Sound: {}", on_off(sound)),
+            MenuItem::Sound => sound.to_string(),
             MenuItem::Neutral => "Neutral".to_string(),
             MenuItem::BackToStart => "Back to the start".to_string(),
             MenuItem::Help => "Help".to_string(),
@@ -1786,6 +1805,20 @@ mod tests {
         activate(MenuItem::Engine, &mut sim, false, None).unwrap();
         assert_eq!(sim.cars[0].car.params().engine.id, "1.6");
         assert_eq!(engine_label(&sim), "1.6 l / 135 bhp");
+    }
+
+    /// The row says ON without more only where nothing else may mute the game.
+    #[test]
+    fn the_sound_row_says_what_is_heard() {
+        assert_eq!(sound_line(true, false, false), "Sound: ON");
+        assert_eq!(
+            sound_line(true, false, true),
+            "Sound: ON (not in silent mode)"
+        );
+        for iphone in [true, false] {
+            assert_eq!(sound_line(true, true, iphone), "Sound: silent mode");
+            assert_eq!(sound_line(false, true, iphone), "Sound: OFF");
+        }
     }
 
     /// The sound row turns the engine sound off and on as the sound key does, and stays

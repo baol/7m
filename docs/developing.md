@@ -2758,6 +2758,10 @@ gamepad messages, so the rest of the game takes an iOS controller as any other. 
 the one dependency the iPad adds, `objc2-game-controller` 0.3, iOS only; it is built on
 `objc2` 0.6 and `objc2-foundation` 0.3, which the tree already compiles for iOS.
 
+The game sets no audio session category, so iOS uses the default one, which silent mode mutes. There is no documented way to
+read silent mode. `ios_sound.rs` reads the session's `isOutputMuted` (iOS 26) each time the touch menu opens and
+writes it to the log ("7m: iOS says the sound output is muted: ..."); whether it follows silent mode is not checked.
+
 Pictures of the iPad layout come from the Mac:
 
 ```sh

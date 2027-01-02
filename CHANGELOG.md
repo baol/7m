@@ -45,6 +45,7 @@
 - **A thumb on the screen steers to the limit and past it.** With the driving aids on, three quarters of its travel go to the car's best
   cornering at the speed driven, where it ended before, and the last quarter goes past it. Small ticks on the track show where. On a phone the whole travel
   is 20 mm, which a thumb reaches while its hand holds the phone. A gamepad, the keyboard and a wheel steer as before.
+- On an iPhone the touch menu's Sound row no longer says ON without more: silent mode mutes the game, and the row says so.
 - No cars are parked on the motorway any more.
 - Lake Garda is whole: its water goes on to the southern end, where it used to stop in a straight line with dry ground beyond.
 - **Houses, trees and grass are drawn high up too.** They vanished with the height above the sea, on `high` the trees from some 900 m and

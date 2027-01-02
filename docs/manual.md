@@ -2405,7 +2405,9 @@ It opens on the current car. Its rows:
   touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (il Camoscio and la Gipippa), **Traction aid**, **Engine** (the cars with more than
-  one, as Z), **Sound** on / off (as V): each changes at once and the menu stays open.
+  one, as Z), **Sound** on / off (as V): each changes at once and the menu stays open. An iPhone in silent mode
+  plays none of the game's sound; the row then may still say ON, so it adds "not in silent mode" there
+  ([On a phone](#on-a-phone)).
 - **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
 
@@ -2459,6 +2461,8 @@ room for all of that one above the other. The controls work as on the iPad; this
   tap anywhere else puts it away, and still works what it lands on; driving off puts it away too. It is there
   again when the car has moved and stands in the box; until then the menu's row starts the run. It does not
   come up while a summary or a finish card shows.
+- **No sound?** Look whether the iPhone is in silent mode: it silences the game, whatever **Sound** says in the menu. The row
+  says **silent mode** where the phone tells the game so.
 - **The replay bar** runs over the place of the pedals, which are hidden while paused, and the dials are back,
   small, over it.
 - **The help** shows the scene's credits on a page of their own: the first tap shows them, the next closes
