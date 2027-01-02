@@ -320,6 +320,9 @@ nothing else; `docs/developing.md` says how a file gets into one.
   (`crates/m7-osm-format/src/says.rs` has the list). What the map does not say is not stored: a width by the road's
   class, the edge of a junction or a lane line is worked out by the game, so changing such a rule bakes nothing
   again. Where two extracts hold the same element, the region named first on the list has the word.
+  A house's colour goes in as the map has it: figures as they are, a word ("red") as the number the web gives that name. The game gives
+  each word the shade such plaster or roofing has, one list for everywhere (`assets/houses/colours.ron`; the shades are our
+  choice), so another shade bakes nothing again ([The houses' colours](developing.md#the-houses-colours)).
 - The CC Baker, `m7-open`, writes `open/` from elevation files (GeoTIFF, folders of ground, surface and coarse model as
   `packaging/inputs/open-sources.ron` describes them) and outlines of houses from open technical maps (text): the ground's heights on 2 m nodes where the terrain model has a value for them
   (small holes, and the single lines of nodes the national lidar's own 2 m grid leaves empty, are closed from the

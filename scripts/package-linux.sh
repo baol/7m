@@ -94,6 +94,8 @@ cp -R assets/world/v12 "$APPDIR/usr/share/7m/world/"
 
 # The cars (assets/cars), read by the game from usr/share/7m/cars/.
 cp -R assets/cars "$APPDIR/usr/share/7m/"
+# The shades of the houses' colours (assets/houses), read by the game from usr/share/7m/houses/.
+cp -R assets/houses "$APPDIR/usr/share/7m/"
 # Where the parking lot stands, for its pictures without a set of bricks, read by the game from usr/share/7m/metadata/.
 mkdir -p "$APPDIR/usr/share/7m/metadata/"
 cp -R assets/metadata/grounds "$APPDIR/usr/share/7m/metadata/"

@@ -42,6 +42,8 @@ fi
 # (The cars, fetched by the game before it starts, and the list of their folders.)
 cp -R assets/cars "$OUT/"
 for car in assets/cars/*/car.ron; do basename "$(dirname "$car")"; done > "$OUT/cars/index.txt"
+# (The shades of the houses' colours, fetched too.)
+cp -R assets/houses "$OUT/"
 # (The page's links to the cars that can be driven, in the game's order, with the names of their files.)
 links=$(for car in assets/cars/*/car.ron; do
     awk -v key="$(basename "$(dirname "$car")")" '

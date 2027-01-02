@@ -238,6 +238,18 @@ mod tests {
         assert_eq!(says(&[("building", "ruins"), ("historic", "ruins")]), (house::RUIN, None));
     }
 
+    /// The brick holds the number of the map's word or its own figures, and no shade of ours.
+    #[test]
+    fn a_house_has_the_colours_the_map_says() {
+        let says = |wall: &str, roof: &str| {
+            let t = house_with(&[("building", "yes"), ("building:colour", wall), ("roof:colour", roof)]).tags;
+            (t.get(key::WALL_COLOUR), t.get(key::ROOF_COLOUR))
+        };
+        assert_eq!(says("red", "grey"), (Some(0xff0000), Some(0x808080)));
+        assert_eq!(says("#F2DFBB", "#fd0"), (Some(0xf2dfbb), Some(0xffdd00)));
+        assert_eq!(says("a word we do not know", "#12345"), (None, None));
+    }
+
     #[test]
     fn a_castle_a_fort_and_a_tower_are_strongholds() {
         let kind = |tags: &[(&str, &str)]| house_with(tags).kind;

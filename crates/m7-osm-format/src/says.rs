@@ -16,6 +16,11 @@ impl Tags {
         self.get(key) == Some(v)
     }
 
+    /// Takes what is said under `key` out.
+    pub fn unset(&mut self, key: u8) {
+        self.0.retain(|t| t.0 != key);
+    }
+
     pub fn set(&mut self, key: u8, v: i32) {
         match self.0.binary_search_by_key(&key, |t| t.0) {
             Ok(n) => self.0[n].1 = v,
@@ -127,7 +132,7 @@ pub mod key {
     pub const ROOF: u8 = 63;
     /// Its ridge: 1 along the longer side, 2 across.
     pub const RIDGE: u8 = 64;
-    /// Red, green and blue as one number.
+    /// Red, green and blue as one number; a word of the map as its number in [`super::COLOURS`].
     pub const WALL_COLOUR: u8 = 65;
     pub const ROOF_COLOUR: u8 = 66;
     /// [`super::made`]
@@ -150,6 +155,26 @@ pub mod key {
     /// Whether a wire hangs over a railway.
     pub const WIRED: u8 = 83;
 }
+
+/// The map's words for a colour, each with the number the web gives its name: what the word is stored as. It names the
+/// colour and is no shade of plaster; which one a house gets is the game's to choose.
+pub const COLOURS: [(&str, i32); 15] = [
+    ("white", 0xffffff),
+    ("lightgrey", 0xd3d3d3),
+    ("lightgray", 0xd3d3d3),
+    ("silver", 0xc0c0c0),
+    ("grey", 0x808080),
+    ("gray", 0x808080),
+    ("black", 0x000000),
+    ("red", 0xff0000),
+    ("brown", 0xa52a2a),
+    ("beige", 0xf5f5dc),
+    ("yellow", 0xffff00),
+    ("lightyellow", 0xffffe0),
+    ("orange", 0xffa500),
+    ("green", 0x008000),
+    ("blue", 0x0000ff),
+];
 
 /// The keys whose value is a text.
 pub(crate) const TEXTS: [u8; 5] = [key::NAME, key::REF, key::OVER_NAME, key::TURNS, key::TURNS_BACK];

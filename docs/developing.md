@@ -78,6 +78,8 @@ Packages:
   two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
 - All four scripts put the cars' files into the package (`assets/cars/`): the game does not start
   without them.
+- All four scripts put `assets/houses/` into the package: the shades of the houses whose colour the map gives in a word
+  ([The houses' colours](#the-houses-colours)).
 - All four scripts put `assets/metadata/grounds/` into the package: where the parking lot stands, read for the
   latitude and longitude of its pictures when no set of bricks says it. Without it those pictures have none, and
   the log says so once. The web version, which saves no pictures, has no such file.
@@ -2222,6 +2224,19 @@ drawn as a colour's is. Steep rock in no such outline is drawn plain. What is le
 The defaults are by eye. What the rows cost a brick is `what_a_bricks_pictures_cost` (`M7_WORLD`, `M7_AT=45.925,10.886`), `--ignored`, in an `alone` slot. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
 is best drawn over ground that is not steep: across a face the lines of the two sides break off along an upright seam, and the log names the area once with a place on it. A game older than this refuses a file with `rock` whole.
 
+### The houses' colours
+
+Where the map gives a house's wall or roof a colour in a word ("red"), the game draws the shade that
+[`assets/houses/colours.ron`](../assets/houses/colours.ron) has for it: one list for everywhere, each word with a `wall` and a `roof`
+(red, green, blue, 0 to 255) and its basis in a comment. The game reads it when it starts, from `assets/houses/` in the working folder, beside
+or above the program, or in its package; a page fetches it. So a changed figure shows after a restart, without a build or a
+bake. It is in no program, and no baker reads it. A colour the map gives in figures is drawn as it stands.
+
+A file that is missing, or wrong (a word it does not know, twice or left out, a figure over 255, a slip of the notation), is not used at all:
+the terminal (on a page the browser's console) says what is wrong, and on which line where there is one, and the houses with a colour in a word get ordinary colours, as if the map
+had said none. The words are those the OSM Baker takes from the map (`COLOURS` in `crates/m7-osm-format/src/says.rs`), and a test holds the
+file to the rules at its top.
+
 ### Landmark model sources
 
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
@@ -2690,7 +2705,7 @@ force feedback) is built by hand with a script, not in CI:
     web/build.sh
     python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
 
-`web/dist/` holds the page, the JS, the wasm and the cars' files (`cars/`), which the page fetches
+`web/dist/` holds the page, the JS, the wasm, the cars' files (`cars/`) and the houses' colours (`houses/`), which the page fetches
 before the game starts. It drives the parking lot: the world scene's
 bricks are not read in the browser yet, and `?scene=world` stops with the words `--scene world`
 has on a machine without bricks. wasm-opt is used when it is installed

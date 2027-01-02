@@ -37,6 +37,7 @@ pub mod decks;
 pub mod format;
 pub mod globe;
 pub mod ground;
+pub mod house_colours;
 pub mod join;
 pub mod lattice;
 pub mod picture;

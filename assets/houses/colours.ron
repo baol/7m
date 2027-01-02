@@ -1,0 +1,46 @@
+// The colour a house is drawn in when the map gives it in a word: "red" is a red plaster or a tiled roof, not the red
+// of a screen. The game reads this file when it starts: change a figure, start it again, and every house of that word
+// has it. No brick is baked again. A colour the map gives in figures is drawn as it stands.
+//
+// `word` is the map's (gray and lightgray are grey and lightgrey). `wall` and `roof` are red, green and blue from 0 to
+// 255. Every word is here once. A file with a mistake is not used: the houses then have the game's ordinary colours,
+// and the game says what is wrong.
+//
+// The shades are our choice, by eye; none is a measured one. What holds them together:
+// - where the houses of no said colour have the shade already, it is that one. Its figure is repeated here ("ours
+//   already"), from the lists at the top of crates/m7-scene/src/join/things.rs.
+// - The others keep the word's hue in the tone that pigments of earth give lime: iron red, umber, ochre, green earth;
+//   blue and green are weaker still, as paint the sun has bleached.
+// - White stays under 245 and black over 60: no wall gives all the light back, and none swallows it. A strong colour
+//   keeps 30 and more of each light, as no pigment swallows one whole.
+// - A roof is darker than a wall of the same word. Red is the one exception: a red roof is the clay tiles every tiled
+//   house has, and they are lighter than a deep red plaster.
+[
+    // Ours already, both: the whitest plaster; a roof of pale gravel.
+    (word: "white", wall: (242, 238, 230), roof: (214, 208, 192)),
+    // Cement render, pale. The roof ours already: a grey flat one.
+    (word: "lightgrey", wall: (208, 206, 200), roof: (196, 194, 188)),
+    // A metal front or sheet roof, dull.
+    (word: "silver", wall: (192, 193, 192), roof: (172, 175, 176)),
+    // Cement render as it is; slate and fibre cement.
+    (word: "grey", wall: (166, 163, 157), roof: (134, 132, 128)),
+    // Tarred wood or dark paint; bitumen felt.
+    (word: "black", wall: (78, 75, 72), roof: (70, 69, 68)),
+    // A deep iron red, by eye after a photograph of a red plastered house: chosen so that the wall the game draws, and
+    // not this figure, has its hue and depth (a wall the sun grazes is drawn as 115, 48, 44). Clay tiles, ours already.
+    (word: "red", wall: (148, 46, 38), roof: (208, 112, 78)),
+    // Umber; old tiles.
+    (word: "brown", wall: (146, 110, 82), roof: (140, 100, 76)),
+    // Ours already, both: a cream; old tan tiles.
+    (word: "beige", wall: (232, 224, 204), roof: (184, 140, 104)),
+    // Yellow ochre, stronger than our own ochres; straw-coloured tiles.
+    (word: "yellow", wall: (228, 190, 110), roof: (196, 164, 112)),
+    // A cream; the same a little darker.
+    (word: "lightyellow", wall: (242, 228, 186), roof: (214, 198, 156)),
+    // Ochre burnt half way; fresh tiles, ours already.
+    (word: "orange", wall: (216, 148, 98), roof: (212, 118, 82)),
+    // Green earth; painted sheet or copper gone green.
+    (word: "green", wall: (146, 164, 128), roof: (108, 130, 106)),
+    // A washed blue; painted sheet.
+    (word: "blue", wall: (124, 150, 178), roof: (96, 116, 138)),
+]

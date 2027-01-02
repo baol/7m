@@ -55,6 +55,8 @@ cp -R assets/world/v12 "$STAGE/assets/world/"
 
 # The cars, read by the game from assets/cars/ beside it.
 cp -R assets/cars "$STAGE/assets/"
+# The shades of the houses' colours, read by the game from assets/houses/ beside it.
+cp -R assets/houses "$STAGE/assets/"
 # Where the parking lot stands, for its pictures without a set of bricks, read by the game from assets/metadata/ beside it.
 mkdir -p "$STAGE/assets/metadata/"
 cp -R assets/metadata/grounds "$STAGE/assets/metadata/"

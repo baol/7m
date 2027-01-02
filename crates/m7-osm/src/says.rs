@@ -161,12 +161,7 @@ fn colour(w: &Feature, k: &str) -> Option<i32> {
         let wide: String = if hex.len() == 3 { hex.chars().flat_map(|c| [c, c]).collect() } else { hex.into() };
         return i32::from_str_radix(&wide, 16).ok().filter(|v| wide.len() == 6 && *v >= 0);
     }
-    // (the web's colours of these names)
-    let names = [
-        ("white", 0xffffff), ("grey", 0x808080), ("gray", 0x808080), ("lightgrey", 0xd3d3d3), ("lightgray", 0xd3d3d3), ("silver", 0xc0c0c0), ("black", 0x000000), ("red", 0xff0000), ("brown", 0xa52a2a),
-        ("beige", 0xf5f5dc), ("yellow", 0xffff00), ("lightyellow", 0xffffe0), ("orange", 0xffa500), ("green", 0x008000), ("blue", 0x0000ff),
-    ];
-    word(w, k, &names)
+    word(w, k, &COLOURS)
 }
 
 fn made(w: &Feature, k: &str) -> Option<i32> {
