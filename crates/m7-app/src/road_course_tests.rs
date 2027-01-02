@@ -840,6 +840,12 @@ impl<'a> Road<'a> {
     fn shown(&self) -> String {
         course_run::readout_text(&self.runs).unwrap_or_default()
     }
+
+    /// The kind of the readout's line that begins with `words`.
+    fn kind(&self, words: &str) -> Option<course_run::NoteKind> {
+        let r = course_run::readout(&self.runs, "", None, true)?;
+        (r.notes.iter().find(|n| n.1.starts_with(words))).map(|n| n.0)
+    }
 }
 
 /// A wrong turn before the finish: every split timed, then the car leaves the route, up to
@@ -1153,6 +1159,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
         "{}",
         g.shown()
     );
+    assert_eq!(g.kind("RUN ENDED"), Some(course_run::NoteKind::Ended));
     // A new car under way, as the player changes it (O, the drawer, the touch menu): in
     // place. The car stays where it stood, the run ends with a word, the hints come in.
     let mut g = Road::armed(&r);
@@ -1688,6 +1695,13 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
         assert_eq!((run.phase, run.step), (Phase::Running, 2), "{}", g.shown());
         assert_eq!(run.total(), run.clock(), "no penalty seconds");
     }
+    let split = g.runs.race().unwrap().splits[1].name.to_uppercase();
+    assert_eq!(
+        g.kind(&split),
+        Some(course_run::NoteKind::Result),
+        "{}",
+        g.shown()
+    );
     g.finish_by(&c, 0, st(m2 + 50.0), 40.0);
     assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
     let shown = g.shown();
@@ -1695,6 +1709,7 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
     assert!(shown.lines().next().unwrap().contains(&clock), "{shown}");
     assert!(shown.contains(&format!("FINISH {clock}")), "{shown}");
     assert!(shown.contains("1 SPLIT MISSED"), "{shown}");
+    assert_eq!(g.kind("FINISH"), Some(course_run::NoteKind::Result));
 }
 
 /// A file that does not fit the map is refused at its field: a split off every street or along its own, the finish on a street

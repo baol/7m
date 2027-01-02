@@ -413,6 +413,12 @@ const KEY: f32 = 48.0;
 /// The grid's keys per row. Design choice, assumed: ten, as a phone keyboard's top row;
 /// 10 x 48 pt and the gaps fit an iPhone in landscape (812 pt) with room either side.
 const KEYS_PER_ROW: usize = 10;
+/// Under this height [pt] the card with KEEP and OK on a row of their own (420 pt high, by its
+/// sizes) does not fit with a phone's strips at the screen's edges: they go into the last row of
+/// letters, and the keys are `LOW_KEY_H` high.
+const LOW_SCREEN: f32 = 460.0;
+/// A key's height on such a screen [pt]: Apple's minimum.
+const LOW_KEY_H: f32 = crate::touch::MIN_TARGET;
 /// The grid's keys: A–Z, 0–9, the space, then delete.
 const GRID: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
 /// (In words: no font the game has draws the erase-to-the-left sign.)
@@ -505,6 +511,7 @@ fn card(
     let mut tapped: Option<&str> = None;
     let mut ok = false;
     let mut keep = false;
+    let low = screen.height() < LOW_SCREEN;
     let grid_w = KEYS_PER_ROW as f32 * (KEY + 6.0) - 6.0;
     let w = if on_touch { grid_w } else { CARD_W }.min(screen.width() - 48.0);
     egui::Area::new(egui::Id::new("name_prompt"))
@@ -515,7 +522,8 @@ fn card(
             egui::Frame::new()
                 .fill(PANEL)
                 .corner_radius(12.0)
-                .inner_margin(egui::Margin::same(16))
+                // (A low screen has no height to spare.)
+                .inner_margin(egui::Margin::symmetric(16, if low { 8 } else { 16 }))
                 .show(ui, |ui| {
                     ui.set_width(w);
                     ui.vertical_centered(|ui| {
@@ -550,7 +558,7 @@ fn card(
                         ui.label(egui::RichText::new(hint).size(11.0).color(DIM));
                         if on_touch {
                             ui.add_space(10.0);
-                            grid(ui, &mut tapped, &mut ok, &mut keep);
+                            grid(ui, low, &mut tapped, &mut ok, &mut keep);
                         }
                     });
                 });
@@ -645,7 +653,6 @@ fn select_pick(ctx: &egui::Context, id: egui::Id, st: &PromptState) {
     state.store(ctx, id);
 }
 
-/// The touch layer's keys: A–Z, 0–9, space and delete in rows, then KEEP and OK.
 /// The line under the name: on the touch layer, what the keys under it do (a pad, if one
 /// is held, still answers A and B, but the card names what is on the screen); elsewhere the
 /// keyboard's and the pad's keys.
@@ -658,7 +665,15 @@ fn hint(on_touch: bool, last: &str) -> String {
     }
 }
 
-fn grid(ui: &mut egui::Ui, tapped: &mut Option<&'static str>, ok: &mut bool, keep: &mut bool) {
+/// The touch layer's keys: A–Z, 0–9, space and delete in rows, then KEEP and OK, on a `low`
+/// screen at the end of the last row.
+fn grid(
+    ui: &mut egui::Ui,
+    low: bool,
+    tapped: &mut Option<&'static str>,
+    ok: &mut bool,
+    keep: &mut bool,
+) {
     let keys: Vec<&'static str> = GRID
         .char_indices()
         .map(|(i, c)| &GRID[i..i + c.len_utf8()])
@@ -666,9 +681,11 @@ fn grid(ui: &mut egui::Ui, tapped: &mut Option<&'static str>, ok: &mut bool, kee
         .collect();
     let key = |ui: &mut egui::Ui, label: &str, w: f32| {
         let text = if label == " " { "space" } else { label };
+        // (A word on a key as wide as a letter's: smaller.)
+        let size = if low && text.len() > 1 { 13.0 } else { 18.0 };
         ui.add_sized(
-            [w, KEY],
-            egui::Button::new(egui::RichText::new(text).size(18.0).color(TEXT)).fill(WIDGET),
+            [w, if low { LOW_KEY_H } else { KEY }],
+            egui::Button::new(egui::RichText::new(text).size(size).color(TEXT)).fill(WIDGET),
         )
         .clicked()
     };
@@ -677,12 +694,23 @@ fn grid(ui: &mut egui::Ui, tapped: &mut Option<&'static str>, ok: &mut bool, kee
         ui.horizontal(|ui| {
             for k in row {
                 // (The space fills the last row's three free places.)
-                let w = if *k == " " { 3.0 * KEY + 12.0 } else { KEY };
+                let w = if *k == " " && !low {
+                    3.0 * KEY + 12.0
+                } else {
+                    KEY
+                };
                 if key(ui, k, w) {
                     *tapped = Some(k);
                 }
             }
+            if low && row.contains(&DELETE) {
+                *keep |= key(ui, "KEEP", KEY);
+                *ok |= key(ui, "OK", KEY);
+            }
         });
+    }
+    if low {
+        return;
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
@@ -720,6 +748,38 @@ mod tests {
             autodrive: false,
             frozen: false,
             waiting: false,
+        }
+    }
+
+    /// The card on the touch layer is whole on a phone's safe area, KEEP and OK with it, and on
+    /// the iPad as high as it was.
+    #[test]
+    fn the_card_fits_a_phone() {
+        for (w, h, room) in [
+            (852.0, 393.0, 353.0),
+            (812.0, 375.0, 335.0),
+            (667.0, 375.0, 375.0),
+            (1180.0, 820.0, 820.0),
+        ] {
+            let ctx = egui::Context::default();
+            let input = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(w, h),
+                )),
+                ..Default::default()
+            };
+            let (mut f, mut n) = (flags(), NamePrompt::default());
+            n.open(Place::Yard, Some("Anna".into()), &mut f);
+            // (A few passes: the first of an area only measures it.)
+            for _ in 0..3 {
+                let _ = ctx.run_ui(input(), |ui| {
+                    card(ui.ctx(), &mut n, &mut f, true, false, false);
+                });
+            }
+            let r = ctx.memory(|m| m.area_rect("name_prompt")).unwrap();
+            assert!(r.height() <= room && r.width() <= w, "{w}x{h}: {r:?}");
+            assert_eq!(r.height() > 400.0, h > LOW_SCREEN, "{w}x{h}: {r:?}");
         }
     }
 

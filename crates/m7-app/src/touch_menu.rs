@@ -45,6 +45,27 @@ pub enum MenuItem {
     BackToStart,
     Help,
     Resume,
+    /// A button that is only in the menu on a phone (`quick_items`).
+    Tap(Button),
+}
+
+/// On a low screen the buttons' row at the head of the menu: Resume where the menu's own button
+/// was, so that a second tap there does nothing else, and RESET beside it.
+pub fn quick_items(kind: CarKind) -> Vec<MenuItem> {
+    let mut v = vec![
+        MenuItem::Resume,
+        MenuItem::Tap(Button::Reset),
+        MenuItem::Tap(Button::Camera),
+        MenuItem::Replay,
+        MenuItem::Help,
+    ];
+    // (The lever moves in the menu, which stays open and says what came of it.)
+    if is_lever(kind) {
+        v.push(MenuItem::FourByFour);
+    } else if crate::cars::has_own_control(kind) {
+        v.push(MenuItem::Tap(Button::Roof));
+    }
+    v
 }
 
 /// The menu's rows for car `kind`: the cars (all of them), the scenes that can be loaded,
@@ -87,6 +108,16 @@ pub fn menu_items(
     v
 }
 
+/// The menu's rows `all` (`menu_items`) on a low screen: the buttons' row first, then the run's
+/// start where there is one, then the rest without what those have.
+fn low_items(all: Vec<MenuItem>, kind: CarKind) -> Vec<MenuItem> {
+    let mut v = quick_items(kind);
+    v.extend(all.iter().find(|i| **i == MenuItem::StartRun));
+    let more: Vec<_> = all.into_iter().filter(|i| !v.contains(i)).collect();
+    v.extend(more);
+    v
+}
+
 /// What the menu does after an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuOutcome {
@@ -94,6 +125,8 @@ pub enum MenuOutcome {
     Stay,
     /// The menu closes and the game runs.
     Resume,
+    /// The menu closes; a pause or a replay it was opened over stays.
+    Close,
     /// The menu closes, the game stays paused: the replay.
     Replay,
     /// The menu closes and the help shows.
@@ -159,7 +192,9 @@ pub fn activate(
             MenuOutcome::Resume
         }
         MenuItem::Help => MenuOutcome::Help,
-        MenuItem::Resume => MenuOutcome::Resume,
+        // (The tap itself is asked for by the menu's system.)
+        MenuItem::Resume | MenuItem::Tap(Button::Reset) => MenuOutcome::Resume,
+        MenuItem::Tap(_) => MenuOutcome::Close,
     })
 }
 
@@ -259,7 +294,7 @@ impl TouchMenu {
                 self.close(flags);
                 flags.help = true;
             }
-            MenuOutcome::Records => self.close(flags),
+            MenuOutcome::Close | MenuOutcome::Records => self.close(flags),
         }
     }
 
@@ -426,6 +461,7 @@ pub fn touch_menu_ui(
     // (Absent without an audio device.)
     mut audio: Option<ResMut<crate::audio::EngineAudio>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
+    (mode, mut fingers): (Res<TouchMode>, ResMut<crate::touch_view::TouchState>),
     (runs, mut start, mut globe, mut pane, quit): (
         Res<crate::course_run::Runs>,
         ResMut<crate::course_run::StartAsk>,
@@ -439,6 +475,15 @@ pub fn touch_menu_ui(
     }
     // (The start row only where a start would open the prompt.)
     let can_start = crate::course_run::start_pressed(&runs).is_some();
+    let low = mode.layout.low;
+    let rows_of = |kind: CarKind, scenes: &[SceneId]| {
+        let all = menu_items(kind, |s| scenes.contains(&s), can_start);
+        if low {
+            low_items(all, kind)
+        } else {
+            all
+        }
+    };
     let pad = PadMenu::read(&pads);
     // (A controller works a menu that was open before this frame, not the one its Menu
     // button has just opened.)
@@ -451,7 +496,7 @@ pub fn touch_menu_ui(
             menu.open(&mut flags);
             // The scenes that are here, looked up once per opening (a file check).
             *scenes = SceneId::ALL.into_iter().filter(|s| s.available()).collect();
-            let items = menu_items(sim.0.cars[0].kind, |s| scenes.contains(&s), can_start);
+            let items = rows_of(sim.0.cars[0].kind, &scenes);
             menu.sel = start_row(&items, sim.0.cars[0].kind);
         }
     }
@@ -459,7 +504,7 @@ pub fn touch_menu_ui(
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
-    let items = menu_items(sim.0.cars[0].kind, |s| scenes.contains(&s), can_start);
+    let items = rows_of(sim.0.cars[0].kind, &scenes);
     let n = items.len();
     menu.nav(n, 0);
     let pad_pick = if was_open {
@@ -475,8 +520,18 @@ pub fn touch_menu_ui(
     // Above the telemetry panel while it is open (its plots are drawn over egui).
     let free = screen.height() - plots.height;
     let mut picked = None;
-    egui::Area::new(egui::Id::new("touch_menu"))
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, -plots.height / 2.0])
+    let area = egui::Area::new(egui::Id::new("touch_menu"));
+    let margin = if low {
+        crate::touch::CORNER_MARGIN
+    } else {
+        16.0
+    };
+    let area = if low {
+        area.fixed_pos(egui::pos2(mode.insets.left, mode.insets.top))
+    } else {
+        area.anchor(egui::Align2::CENTER_CENTER, [0.0, -plots.height / 2.0])
+    };
+    area
         .order(egui::Order::Foreground)
         .show(&ctx, |ui| {
             // (Corner radius and margin: the look, a little rounder and roomier than the
@@ -484,7 +539,7 @@ pub fn touch_menu_ui(
             egui::Frame::new()
                 .fill(PANEL)
                 .corner_radius(12.0)
-                .inner_margin(egui::Margin::same(16))
+                .inner_margin(egui::Margin::same(margin as i8))
                 .show(ui, |ui| {
                     // The card's width less its two margins, 8 pt of screen kept either
                     // side on a narrow window (estimate).
@@ -493,16 +548,44 @@ pub fn touch_menu_ui(
                     // As tall as the rows, up to the free height (the card's margins and
                     // 32 pt of road kept clear): the minimum keeps the area from staying at
                     // its first-frame size.
-                    let h = (free - 64.0).max(ROW_H * 3.0);
+                    let mut h = (free - 64.0).max(ROW_H * 3.0);
+                    let quick = if low { quick_items(sim.0.cars[0].kind).len() } else { 0 };
+                    if low {
+                        picked = quick_row(ui, &items[..quick], menu.outline(), &sim.0, w);
+                        ui.add_space(GAP);
+                        h = free - mode.insets.top - mode.insets.bottom - 2.0 * margin - ROW_H - GAP;
+                    }
                     egui::ScrollArea::vertical()
                         .max_height(h)
                         .min_scrolled_height(h)
                         .show(ui, |ui| {
                             let sound = audio.as_ref().is_some_and(|a| !a.muted);
-                            picked = menu_rows(ui, &items, menu.outline(), &sim.0, sound, w);
+                            let rows = menu_rows(ui, &items, quick, menu.outline(), &sim.0, sound, w);
+                            picked = picked.or(rows);
                         });
                 });
         });
+    // (On a phone the card lies over the place of the toasts: what the menu has to say, a lever
+    // that does not move among it, at the foot of the screen.)
+    if let Some((said, _)) = cui.shown.last().filter(|_| low) {
+        egui::Area::new(egui::Id::new("touch_menu_said"))
+            .anchor(
+                egui::Align2::CENTER_BOTTOM,
+                [0.0, -mode.insets.bottom - GAP],
+            )
+            .order(egui::Order::Tooltip)
+            .interactable(false)
+            .show(&ctx, |ui| {
+                let frame = egui::Frame::new().fill(PANEL).corner_radius(8.0);
+                let frame = frame
+                    .stroke(egui::Stroke::new(1.0, ACCENT))
+                    .inner_margin(HELP_PAD);
+                frame.show(ui, |ui| {
+                    ui.set_max_width(CARD_W - 2.0 * margin);
+                    ui.label(egui::RichText::new(said).size(LABEL_PT).color(YELLOW));
+                });
+            });
+    }
     if let Some(i) = picked.or(pad_pick) {
         menu.sel = i;
         let persist = choice.persist;
@@ -515,6 +598,9 @@ pub fn touch_menu_ui(
             (&mut start, &mut globe),
         ) {
             Ok(out) => {
+                if let MenuItem::Tap(b) = items[i] {
+                    fingers.0.tap(b);
+                }
                 if out == MenuOutcome::Records {
                     pane.asked = true;
                 }
@@ -527,10 +613,79 @@ pub fn touch_menu_ui(
     Ok(())
 }
 
+/// Whether the car's own control is the 4x4 lever (a roof that opens comes before it).
+fn is_lever(kind: CarKind) -> bool {
+    kind.has_transfer() && !crate::cars::has_sunroof(kind)
+}
+
+/// The car's own control in the row: what it is, and under it where the 4x4 lever is now.
+fn own_control_text(car: &crate::sim_car::SimCar) -> String {
+    // (Written as the row's other words are: "Roof", and "4x4" as it is.)
+    let label = crate::cars::own_control_label(car.kind).unwrap_or("");
+    let (first, rest) = label.split_at(label.len().min(1));
+    let label = format!("{first}{}", rest.to_lowercase());
+    match crate::transfer_lever::status_word(car).filter(|_| is_lever(car.kind)) {
+        Some(w) => format!("{label}\n{}", w.trim_start_matches("4x4 ")),
+        None => label,
+    }
+}
+
+/// The buttons' row on a low screen (`quick_items`); returns the index of the one tapped.
+fn quick_row(
+    ui: &mut egui::Ui,
+    items: &[MenuItem],
+    sel: Option<usize>,
+    sim: &Sim,
+    w: f32,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
+    // (Resume as wide as the button it stands on.)
+    let first = ROW_H;
+    let n = items.len() as f32 - 1.0;
+    let wide = (w - first - n * GAP) / n;
+    ui.horizontal(|ui| {
+        for (i, it) in items.iter().enumerate() {
+            let text = match it {
+                MenuItem::Resume => "×",
+                MenuItem::Tap(Button::Reset) => "Reset",
+                MenuItem::Tap(Button::Camera) => "Camera",
+                MenuItem::Replay => "Replay",
+                MenuItem::Help => "Help",
+                _ => "",
+            };
+            let text = match it {
+                MenuItem::Tap(Button::Roof) | MenuItem::FourByFour => {
+                    own_control_text(&sim.cars[0])
+                }
+                _ => text.to_string(),
+            };
+            let (fill, size) = match it {
+                MenuItem::Tap(Button::Reset) => (CURRENT, 17.0),
+                MenuItem::Resume => (WIDGET, 26.0),
+                MenuItem::FourByFour => (WIDGET, 14.0),
+                _ => (WIDGET, 17.0),
+            };
+            let mut b =
+                egui::Button::new(egui::RichText::new(text).size(size).color(TEXT)).fill(fill);
+            if Some(i) == sel {
+                b = b.stroke(egui::Stroke::new(SEL_STROKE, ACCENT));
+            }
+            let size = egui::vec2(if i == 0 { first } else { wide }, ROW_H);
+            if ui.add_sized(size, b).clicked() {
+                picked = Some(i);
+            }
+        }
+    });
+    picked
+}
+
 /// The rows (`sound`: the engine sound is on); returns the index of the one tapped.
 fn menu_rows(
     ui: &mut egui::Ui,
     items: &[MenuItem],
+    // (Those of `quick_row`, drawn already; then the run's start heads the rows.)
+    quick: usize,
     sel: Option<usize>,
     sim: &Sim,
     sound: bool,
@@ -538,12 +693,14 @@ fn menu_rows(
 ) -> Option<usize> {
     let mut picked = None;
     ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
-    ui.label(
-        egui::RichText::new("MENU")
-            .size(TEXT_PT)
-            .color(YELLOW)
-            .strong(),
-    );
+    if quick == 0 {
+        ui.label(
+            egui::RichText::new("MENU")
+                .size(TEXT_PT)
+                .color(YELLOW)
+                .strong(),
+        );
+    }
     let label = |ui: &mut egui::Ui, t: &str| {
         ui.add_space(GAP / 2.0);
         ui.label(egui::RichText::new(t).size(LABEL_PT).color(DIM));
@@ -571,6 +728,12 @@ fn menu_rows(
             picked = Some(i);
         }
     };
+    let start = items
+        .get(quick)
+        .filter(|i| quick > 0 && **i == MenuItem::StartRun);
+    if start.is_some() {
+        button(ui, quick, "Start the run".to_string(), true, w);
+    }
     // Cars two to a row, the current one marked.
     label(ui, "Car");
     let cars: Vec<(usize, CarKind)> = items
@@ -601,7 +764,8 @@ fn menu_rows(
     let on_off = |b: bool| if b { "ON" } else { "OFF" };
     for (i, it) in items.iter().enumerate() {
         let text = match it {
-            MenuItem::Car(_) | MenuItem::Scene(_) | MenuItem::Globe => continue,
+            MenuItem::Car(_) | MenuItem::Scene(_) | MenuItem::Globe | MenuItem::Tap(_) => continue,
+            _ if i < quick || (i == quick && start.is_some()) => continue,
             MenuItem::StartRun => "Start the run".to_string(),
             MenuItem::Replay => "Replay".to_string(),
             MenuItem::Records => "Records".to_string(),
@@ -807,6 +971,7 @@ pub fn help_labels(l: &TouchLayout, kind: CarKind) -> Vec<(Rect, &'static str)> 
     ];
     v.extend(l.all_buttons().map(|(b, r)| {
         let t = match b {
+            Button::Menu if l.low => LOW_MENU,
             Button::Menu => "menu: car, scene, replay",
             Button::Help => "this help",
             Button::Camera => "camera",
@@ -926,6 +1091,9 @@ const HELP_ROW_STEP: f32 = 40.0;
 /// Gap between the pedal column and the labels left of it [pt]. Estimate, as `HELP_PAD.x`
 /// plus a little: the line to the control shows.
 const HELP_SIDE_GAP: f32 = 16.0;
+/// The same on a low screen, which has less room [pt].
+/// Estimate, as above.
+const HELP_LOW_GAP: f32 = 12.0;
 /// Width of the outline round each control [pt]. Estimate, plainly visible.
 const HELP_OUTLINE: f32 = 2.0;
 /// Distance of the credits block from the screen edges and the pedal column [pt]: the
@@ -933,6 +1101,8 @@ const HELP_OUTLINE: f32 = 2.0;
 const HELP_EDGE: f32 = crate::touch::EDGE;
 /// Credits text [pt]: the PC help card's.
 const CREDITS_PT: f32 = 10.5;
+/// The smallest credits text on their own page [pt]. Estimate: a phone at reading distance.
+const CREDITS_LEAST_PT: f32 = 7.0;
 /// The scrim's darkness (alpha of 255): the PC help card's.
 const HELP_SCRIM: u8 = 120;
 /// Corner radius of the labels and panels [pt]: the look (estimate).
@@ -946,7 +1116,9 @@ const HELP_TITLE_GAP: f32 = 4.0;
 /// The help on the touch layer: the controls stay on screen under a dim scrim, each
 /// labelled where it is, with "tap anywhere to close"; a tap closes it. With a controller
 /// in use (the overlay hidden after a pad was used) it shows the controller's card instead,
-/// which B or A closes as well. The scene credits are on both.
+/// which B or A closes as well. The scene credits are on both; on a low screen
+/// (a phone) they have no room there and are a page of their own, and the card is two
+/// (`help_pages`): a tap, B or A turns to the next, and closes the last.
 pub fn touch_help_ui(
     mut contexts: EguiContexts,
     mut flags: ResMut<UiFlags>,
@@ -956,10 +1128,12 @@ pub fn touch_help_ui(
     wheel: Res<crate::wheel::WheelState>,
     mut cap: ResMut<UiCapture>,
     mut shown: Local<bool>,
+    mut page: Local<usize>,
     sim: Res<SimRes>,
 ) -> Result {
     if !flags.help || flags.frozen || menu.open {
         *shown = false;
+        *page = 0;
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -986,17 +1160,173 @@ pub fn touch_help_ui(
             close |= ui.allocate_rect(screen, egui::Sense::click()).clicked();
         });
 
-    if pad_card {
-        pad_card_ui(&ctx, &wheel.keys);
-    } else {
-        labels_ui(&ctx, &mode, sim.0.cars[0].kind);
+    let pages = help_pages(mode.layout.low, pad_card);
+    // (The controller put down on a later page: on with what there is.)
+    let at = (*page).min(pages.len() - 1);
+    match pages[at] {
+        HelpPage::Labels => labels_ui(&ctx, &mode, sim.0.cars[0].kind),
+        HelpPage::Pad { rows, tap, credits } => {
+            pad_card_ui(&ctx, &wheel.keys, rows, tap, credits);
+        }
+        HelpPage::Credits => credits_ui(&ctx, &mode),
     }
     if close {
-        flags.help = false;
+        *page = at + 1;
+        flags.help = *page < pages.len();
     }
     *shown = flags.help;
     cap.pointer = true;
     Ok(())
+}
+
+/// A page of the touch help.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum HelpPage {
+    /// The labels over the controls.
+    Labels,
+    /// The controller's card: which rows of `help::IOS_PAD`, what its head says a tap does, and
+    /// whether the credits are under them.
+    Pad {
+        rows: (usize, usize),
+        tap: &'static str,
+        credits: bool,
+    },
+    Credits,
+}
+
+/// The pages of the touch help, in order: one, closed by a tap, where the controls are stacked
+/// (the iPad); on a `low` screen (a phone) the credits are a page of their own
+/// and the controller's card, too high for the screen, is halved.
+fn help_pages(low: bool, pad_card: bool) -> Vec<HelpPage> {
+    let n = crate::help::IOS_PAD.rows.len();
+    let half = n.div_ceil(2);
+    let pad = |rows, tap, credits| HelpPage::Pad { rows, tap, credits };
+    match (low, pad_card) {
+        (false, false) => vec![HelpPage::Labels],
+        (false, true) => vec![pad((0, n), "or tap to close", true)],
+        (true, false) => vec![HelpPage::Labels, HelpPage::Credits],
+        (true, true) => vec![
+            pad((0, half), "or tap for the rest", false),
+            pad((half, n), "or tap for the credits", false),
+            HelpPage::Credits,
+        ],
+    }
+}
+
+/// A help label beside the control it names, as `labels_low` places it.
+struct Label {
+    at: egui::Rect,
+    text: &'static str,
+    /// The line from the label to its control (none: the label is on it).
+    line: Option<[egui::Pos2; 2]>,
+}
+
+/// What a tap does under the first page of a phone's help.
+const LOW_TAP: &str = "tap for\nthe credits";
+
+/// The menu button's on a low screen, where it has the other buttons too.
+const LOW_MENU: &str = "menu and pause: reset, camera,\nreplay, car, scene";
+
+/// The labels on a low screen (`TouchLayout::low`), `size` being a label's size with its
+/// padding: the menu button's on a line down from it; steering's under that, and beside it what a
+/// tap does; the handbrake's over it; the pedals' and the shift buttons' on them.
+fn labels_low(
+    l: &TouchLayout,
+    insets: crate::touch::Insets,
+    kind: CarKind,
+    size: impl Fn(&str) -> egui::Vec2,
+) -> Vec<Label> {
+    use egui::{pos2, Align2, Rect as R};
+    /// From the menu's button to its label, and from that to steering's [pt] (by eye).
+    const ROW0: f32 = 14.0;
+    const ROW_GAP: f32 = 12.0;
+    let mut v = Vec::new();
+    let mut label = |at: R, text: &'static str, line| v.push(Label { at, text, line });
+    for (r, t) in help_labels(l, kind) {
+        let c = pos2(r.center().x, r.center().y);
+        if l.all_buttons().any(|(_, b)| b == r) {
+            let at = R::from_min_size(pos2(r.min.x, r.max.y + ROW0), size(t));
+            label(at, t, Some([pos2(c.x, r.max.y), pos2(c.x, at.min.y)]));
+        } else if r != l.steer && r != l.handbrake {
+            let t = match t {
+                "shift up" => "shift\nup",
+                "shift down" => "shift\ndown",
+                t => t,
+            };
+            label(Align2::CENTER_CENTER.anchor_size(c, size(t)), t, None);
+        }
+    }
+    let menu = l.buttons[0].1;
+    let y = menu.max.y + ROW0 + size(LOW_MENU).y + ROW_GAP;
+    let bar = l.handbrake;
+    let foot = bar.min.y - HELP_LOW_GAP;
+    let t = "handbrake\n(hold)";
+    let hold = Align2::RIGHT_BOTTOM.anchor_size(pos2(bar.max.x, foot), size(t));
+    let x = bar.center().x;
+    label(hold, t, Some([pos2(x, foot), pos2(x, bar.min.y)]));
+    let steer = "steer: thumb down,\nslide sideways";
+    let at = R::from_min_size(pos2(insets.left + HELP_EDGE, y), size(steer));
+    label(at, steer, None);
+    // (Under steering's: beside it is the handbrake's on the narrowest.)
+    let tap = pos2(at.min.x, at.max.y + ROW_GAP);
+    label(R::from_min_size(tap, size(LOW_TAP)), LOW_TAP, None);
+    v
+}
+
+/// The credits' `text` in `room` (wide, high), made smaller where it would not fit at its own
+/// size.
+fn credits_galley(p: &egui::Painter, text: &str, room: egui::Vec2) -> std::sync::Arc<egui::Galley> {
+    let lay = |pt: f32| {
+        p.layout(
+            text.to_string(),
+            egui::FontId::proportional(pt),
+            DIM,
+            room.x,
+        )
+    };
+    let mut pt = CREDITS_PT;
+    let mut g = lay(pt);
+    while g.size().y > room.y && pt > CREDITS_LEAST_PT {
+        pt -= 0.5;
+        g = lay(pt);
+    }
+    g
+}
+
+/// The panel of the scene credits on a page of their own, over the safe area.
+fn credits_ui(ctx: &egui::Context, mode: &TouchMode) {
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("touch_help_credits"),
+    ));
+    let (s, i) = (mode.layout.screen, mode.insets);
+    let r = egui::Rect::from_min_max(
+        egui::pos2(i.left + HELP_EDGE, i.top + HELP_EDGE),
+        egui::pos2(s.x - i.right - HELP_EDGE, s.y - i.bottom - HELP_EDGE),
+    );
+    p.rect_filled(r, HELP_RADIUS, PANEL);
+    let inner = r.shrink2(HELP_PAD);
+    let close = p.layout_no_wrap(
+        "tap anywhere to close".to_string(),
+        egui::FontId::proportional(HELP_LABEL_PT),
+        TEXT,
+    );
+    let room = inner.height() - close.size().y - HELP_TITLE_GAP;
+    let g = credits_galley(
+        &p,
+        &crate::about::credits(),
+        egui::vec2(inner.width(), room),
+    );
+    p.galley(
+        egui::pos2(inner.center().x - close.size().x / 2.0, inner.min.y),
+        close.clone(),
+        TEXT,
+    );
+    p.galley(
+        egui::pos2(inner.min.x, inner.min.y + close.size().y + HELP_TITLE_GAP),
+        g,
+        DIM,
+    );
 }
 
 /// The labels over the controls, the closing line and the credits.
@@ -1025,6 +1355,25 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
         p.galley(r.min + HELP_PAD, g, TEXT);
     };
     let l = &mode.layout;
+    if l.low {
+        let size = |t: &str| {
+            let font = egui::FontId::proportional(HELP_LABEL_PT);
+            p.layout_no_wrap(t.to_string(), font, TEXT).size() + 2.0 * HELP_PAD
+        };
+        let stroke = egui::Stroke::new(HELP_OUTLINE, ACCENT);
+        let inside = egui::StrokeKind::Inside;
+        for (r, _) in help_labels(l, kind) {
+            p.rect_stroke(er(r), HELP_RADIUS, stroke, inside);
+        }
+        let labels = labels_low(l, mode.insets, kind, size);
+        for line in labels.iter().filter_map(|b| b.line) {
+            p.line_segment(line, stroke);
+        }
+        for b in labels {
+            pill(b.at.min, egui::Align2::LEFT_TOP, b.text);
+        }
+        return;
+    }
     let mid = l.screen.x / 2.0;
     let mut left = Vec::new();
     let mut right = Vec::new();
@@ -1122,7 +1471,31 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
         .iter()
         .map(|(r, _)| r.min.x)
         .fold(l.screen.x, f32::min);
-    let c = egui::pos2((x0 + x1) / 2.0, top);
+    title_ui(
+        &p,
+        egui::pos2((x0 + x1) / 2.0, top),
+        "tap anywhere to close",
+    );
+    // The scene credits (required attribution), bottom left, clear of the pedal column.
+    let left_x = mode.insets.left + HELP_EDGE;
+    let width = (l.brake.min.x - HELP_EDGE - left_x).max(crate::touch::MIN_TARGET);
+    let g = p.layout(
+        crate::about::credits(),
+        egui::FontId::proportional(CREDITS_PT),
+        DIM,
+        width - 2.0 * HELP_PAD.x,
+    );
+    let bottom = l.screen.y - mode.insets.bottom - HELP_EDGE;
+    let r = egui::Rect::from_min_max(
+        egui::pos2(left_x, bottom - g.size().y - 2.0 * HELP_PAD.y),
+        egui::pos2(left_x + width, bottom),
+    );
+    p.rect_filled(r, HELP_RADIUS, PANEL);
+    p.galley(r.min + HELP_PAD, g, DIM);
+}
+
+/// The help picture's title, centred on `c`, and under it what a tap does.
+fn title_ui(p: &egui::Painter, c: egui::Pos2, tap: &str) {
     let title = p.layout_job(crate::help::spaced(
         "TOUCH CONTROLS",
         HELP_TITLE_PT,
@@ -1130,7 +1503,7 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
         HELP_TITLE_SPACING,
     ));
     let close = p.layout_no_wrap(
-        "tap anywhere to close".to_string(),
+        tap.to_string(),
         egui::FontId::proportional(HELP_LABEL_PT),
         TEXT,
     );
@@ -1151,31 +1524,28 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
         close,
         TEXT,
     );
-    // The scene credits (required attribution), bottom left, clear of the pedal column.
-    let left_x = mode.insets.left + HELP_EDGE;
-    let width = (l.brake.min.x - HELP_EDGE - left_x).max(crate::touch::MIN_TARGET);
-    let g = p.layout(
-        crate::about::credits(),
-        egui::FontId::proportional(CREDITS_PT),
-        DIM,
-        width - 2.0 * HELP_PAD.x,
-    );
-    let bottom = l.screen.y - mode.insets.bottom - HELP_EDGE;
-    let r = egui::Rect::from_min_max(
-        egui::pos2(left_x, bottom - g.size().y - 2.0 * HELP_PAD.y),
-        egui::pos2(left_x + width, bottom),
-    );
-    p.rect_filled(r, HELP_RADIUS, PANEL);
-    p.galley(r.min + HELP_PAD, g, DIM);
 }
 
 /// The controller card's width [pt]: the PC card's 112 pt key column and the Menu row's
 /// text at the card's 13.5 pt, rounded up (measured on a render; estimate).
 const PAD_CARD_W: f32 = 580.0;
 
-/// The controller's card (`help::IOS_PAD`), centred, in the PC help card's look.
-fn pad_card_ui(ctx: &egui::Context, map: &crate::controls::keymap::KeyMap) {
-    use crate::help::{Item, EDGE};
+/// The controller's card (`help::IOS_PAD`, its `rows` from the first number up to the second),
+/// centred, in the PC help card's look, with the scene credits under it where they are not a
+/// page of their own; `tap`: what its head says a tap does. Its rect.
+fn pad_card_ui(
+    ctx: &egui::Context,
+    map: &crate::controls::keymap::KeyMap,
+    rows: (usize, usize),
+    tap: &str,
+    credits: bool,
+) -> egui::Rect {
+    use crate::help::{Item, Section, EDGE, IOS_PAD};
+    let section = Section {
+        title: IOS_PAD.title,
+        note: IOS_PAD.note,
+        rows: &IOS_PAD.rows[rows.0..rows.1],
+    };
     egui::Area::new(egui::Id::new("touch_help_pad"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -1192,7 +1562,7 @@ fn pad_card_ui(ctx: &egui::Context, map: &crate::controls::keymap::KeyMap) {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new("7m").size(26.0).color(ACCENT).strong());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(egui::RichText::new("or tap to close").size(12.0).color(DIM));
+                            ui.label(egui::RichText::new(tap).size(12.0).color(DIM));
                             crate::help::keys(
                                 ui,
                                 // (Right to left: "B / A".)
@@ -1201,11 +1571,19 @@ fn pad_card_ui(ctx: &egui::Context, map: &crate::controls::keymap::KeyMap) {
                         });
                     });
                     ui.add_space(10.0);
-                    crate::help::section(ui, &crate::help::IOS_PAD, map);
-                    ui.add_space(14.0);
-                    ui.label(egui::RichText::new(crate::about::credits()).size(CREDITS_PT).color(DIM));
+                    crate::help::section(ui, &section, map);
+                    if credits {
+                        ui.add_space(14.0);
+                        ui.label(
+                            egui::RichText::new(crate::about::credits())
+                                .size(CREDITS_PT)
+                                .color(DIM),
+                        );
+                    }
                 });
-        });
+        })
+        .response
+        .rect
 }
 
 /// The slider's least width [pt]: a target as wide as Apple's minimum (on a window too
@@ -1281,9 +1659,70 @@ mod tests {
         );
     }
 
+    /// On a phone the menu begins with the buttons that are not on its screen, Resume first, and
+    /// in a start box the run's start; nothing is there twice, and nothing of the iPad's is gone.
+    #[test]
+    fn a_phones_menu_begins_with_its_buttons() {
+        for kind in CarKind::all() {
+            for can_start in [false, true] {
+                let all = menu_items(kind, |_| true, can_start);
+                let v = low_items(all.clone(), kind);
+                let quick = quick_items(kind);
+                assert_eq!(v[..quick.len()], quick[..]);
+                assert_eq!(v[..2], [MenuItem::Resume, MenuItem::Tap(Button::Reset)]);
+                assert_eq!(v[quick.len()] == MenuItem::StartRun, can_start);
+                for (k, i) in v.iter().enumerate() {
+                    assert!(!v[k + 1..].contains(i), "{kind:?}: {i:?} twice");
+                }
+                for i in all {
+                    assert!(v.contains(&i), "{kind:?}: no {i:?}");
+                }
+            }
+        }
+    }
+
+    /// RESET on a phone is two taps, the menu's button and its own: the menu closes, the game runs
+    /// on by itself and the car is reset once.
+    #[test]
+    fn reset_from_a_phones_menu_runs_on() {
+        let (mut menu, mut f) = (TouchMenu::default(), flags(false));
+        menu.open(&mut f);
+        assert!(f.paused);
+        let tap = |b| activate(MenuItem::Tap(b), &mut Sim::new(), false, None);
+        menu.finish(tap(Button::Reset).unwrap(), &mut f);
+        assert!(!menu.open && !f.paused);
+        // (The camera over a replay is the replay's: it stays.)
+        let mut f = flags(true);
+        menu.open(&mut f);
+        menu.finish(tap(Button::Camera).unwrap(), &mut f);
+        assert!(!menu.open && f.paused);
+        let mut fingers = crate::touch::TouchControls::default();
+        let l = crate::touch::layout(Vec2::new(852.0, 393.0), Default::default(), false);
+        fingers.tap(Button::Reset);
+        assert!(fingers.frame(&l).reset);
+        assert!(!fingers.frame(&l).reset, "once");
+    }
+
+    /// The lever's button in a phone's menu says where the lever is.
+    #[test]
+    fn the_levers_button_says_its_place() {
+        let mut sim = crate::transfer_lever::tests::low_range_sim();
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            seen.push(own_control_text(&sim.cars[0]));
+            crate::transfer_lever::step(&mut sim.cars[0]);
+        }
+        assert_eq!(seen, ["4x4\n2WD", "4x4\n4WD"]);
+        sim.set_car(0, CarKind::Camoscio);
+        assert_eq!(own_control_text(&sim.cars[0]), "4x4\nout");
+        sim.set_car(0, CarKind::Piera);
+        assert_eq!(own_control_text(&sim.cars[0]), "Roof");
+    }
+
     /// "Start the run" is listed only while a start is possible (`course_run::start_pressed`:
     /// stopped in a start box), first of the driving rows; picking it closes the menu,
-    /// lets the game run and asks for the start (`StartAsk`), which nothing else does.
+    /// lets the game run and asks for the start (`StartAsk`), as no other row
+    /// does. (A phone's start button asks for it too: `touch_view::track_touches`.)
     #[test]
     fn start_run_row_only_when_a_start_is_possible() {
         use crate::course_run::StartAsk;
@@ -1569,6 +2008,136 @@ mod tests {
         assert!(roof.min.y - (gap + HELP_ROW_STEP) >= HELP_ROW_STEP);
         assert!(roof.min.x - HELP_SIDE_GAP > l.steer.max.x);
         assert!(HELP_ROW_STEP >= HELP_LABEL_PT + 2.0 * HELP_PAD.y + 4.0);
+    }
+
+    /// On a phone every label of the help picture, and what a tap does, is on the screen; none
+    /// covers another or a corner button, and no corner button's line runs over another's label.
+    /// (The dials and the bar's text are left out under the help, `touch_view::fit_hud`. A
+    /// label's width: 9.6 pt a letter and the padding, measured on a picture of the help.)
+    #[test]
+    fn labels_on_a_phone_stand_apart() {
+        use crate::touch::{layout, Insets};
+        let size = |t: &str| {
+            let w = t.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+            egui::vec2(9.6 * w as f32, 19.0 * t.lines().count() as f32) + 2.0 * HELP_PAD
+        };
+        let more = [(0.0, 21.0), (20.0, 20.0)].map(|(top, bottom)| {
+            let (left, right) = (47.0, 47.0);
+            (
+                Vec2::new(844.0, 390.0),
+                Insets {
+                    top,
+                    bottom,
+                    left,
+                    right,
+                },
+            )
+        });
+        for (size_pt, insets) in crate::touch::tests::PHONES.into_iter().chain(more) {
+            let (w, h) = (size_pt.x, size_pt.y);
+            let screen = egui::Rect::from_min_max(
+                egui::pos2(insets.left, insets.top),
+                egui::pos2(w - insets.right, h - insets.bottom),
+            );
+            for kind in [CarKind::Scheggia, CarKind::Piera, CarKind::Camoscio] {
+                let roof = crate::cars::has_own_control(kind);
+                let l = layout(size_pt, insets, roof);
+                let v = labels_low(&l, insets, kind, size);
+                assert_eq!(v.len(), help_labels(&l, kind).len() + 1);
+                for (k, a) in v.iter().enumerate() {
+                    assert!(screen.contains_rect(a.at), "{w}: {} {:?}", a.text, a.at);
+                    for o in v.iter().filter(|o| o.text != a.text) {
+                        let Some([p, q]) = o.line else { continue };
+                        let line = egui::Rect::from_two_pos(p, q);
+                        assert!(
+                            !a.at.intersects(line),
+                            "{w}: {} over {}'s line",
+                            a.text,
+                            o.text
+                        );
+                    }
+                    for b in &v[k + 1..] {
+                        assert!(
+                            !a.at.shrink(0.1).intersects(b.at),
+                            "{w}: {} {:?} on {} {:?}",
+                            a.text,
+                            a.at,
+                            b.text,
+                            b.at
+                        );
+                    }
+                    for (_, r) in l.all_buttons() {
+                        assert!(
+                            a.at.min.y > r.max.y || a.at.min.x > r.max.x,
+                            "{w}: {}",
+                            a.text
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// On a phone the credits, which a licence asks for, are whole on a page of their own: the
+    /// last of the help. On the iPad a tap closes it at once. The controller's card shows every
+    /// row, on a phone over two pages that each fit its screen.
+    #[test]
+    fn the_credits_and_the_pad_card_are_whole_on_a_phone() {
+        for pad in [false, true] {
+            assert_eq!(help_pages(false, pad).len(), 1, "the iPad's");
+            assert_eq!(help_pages(true, pad).last(), Some(&HelpPage::Credits));
+        }
+        let ctx = egui::Context::default();
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "fira".into(),
+            std::sync::Arc::new(egui::FontData::from_static(bevy::text::DEFAULT_FONT_DATA)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "fira".into());
+        ctx.set_fonts(fonts);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let map = crate::controls::keymap::KeyMap::default();
+        let mut next = 0;
+        for page in help_pages(true, true) {
+            let HelpPage::Pad { rows, tap, credits } = page else {
+                continue;
+            };
+            assert_eq!(rows.0, next, "no row left out");
+            next = rows.1;
+            // (Twice: the first pass of an area only measures it.)
+            let mut card = egui::Rect::NOTHING;
+            for _ in 0..2 {
+                let _ = ctx.run_ui(Default::default(), |ui| {
+                    card = pad_card_ui(ui.ctx(), &map, rows, tap, credits);
+                });
+            }
+            // (The safe areas: 812 x 375 with 20 pt off above and below, 667 x 375.)
+            assert!(card.height() > 200.0 && card.height() <= 335.0, "{card:?}");
+            assert!(card.width() <= 667.0, "{card:?}");
+        }
+        assert_eq!(next, crate::help::IOS_PAD.rows.len());
+        let p = ctx.layer_painter(egui::LayerId::background());
+        // The page inside the safe area, the edges, the padding and the closing line's 24 pt off.
+        let off = 2.0 * HELP_EDGE + 2.0 * HELP_PAD.y + 24.0;
+        for (w, h) in [
+            (734.0, 372.0),
+            (734.0, 353.0),
+            (712.0, 335.0),
+            (667.0, 375.0),
+        ] {
+            let room = egui::vec2(w - 2.0 * HELP_EDGE - 2.0 * HELP_PAD.x, h - off);
+            let g = credits_galley(&p, &crate::about::todays_credits(), room);
+            assert!(
+                g.size().y <= room.y,
+                "{w} x {h}: {:?} in {room:?}",
+                g.size()
+            );
+            assert!(g.size().x <= room.x);
+        }
     }
 
     #[test]

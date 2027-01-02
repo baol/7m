@@ -744,6 +744,18 @@ enum Tap {
 #[derive(Component)]
 struct Crosshair;
 
+/// Which plate this is, for its place on the screen (`fit_plates`).
+#[derive(Component, Clone, Copy)]
+enum Stand {
+    Legend,
+    Source,
+    Look,
+    Readout,
+    /// The row with Drive there and Close, and a plate in it.
+    Row,
+    InRow,
+}
+
 /// The plates that take a click.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 enum Plate {
@@ -786,7 +798,7 @@ impl Plugin for GlobePlugin {
                     (toggle, (setup, first_read).run_if(first_opened)).chain(),
                     (
                         receive,
-                        apply_open,
+                        (apply_open, fit_plates).chain(),
                         fit_image,
                         taps,
                         switch_side,
@@ -903,7 +915,7 @@ const CHALLENGE_GOLD: [f32; 3] = [0.93, 0.70, 0.10];
 /// as the towns, `NAMED_UNDER`).
 const CHALLENGE_NAMED_UNDER: f64 = 0.35;
 /// The switch's place under the legend [points], and the least height of what a finger
-/// touches (Apple's 44 pt).
+/// touches ([`finger`]; Apple's 44 pt).
 const SWITCH_TOP: f32 = 50.0;
 const FINGER: f32 = 44.0;
 /// The pin on the place chosen.
@@ -1046,6 +1058,67 @@ fn accented_font(fonts: &mut Assets<Font>) -> bevy::text::FontSource {
         list.push(bevy::text::FontSource::Handle(fonts.add(Font::from_bytes(d.font.to_vec()))));
     }
     bevy::text::FontSource::List(list)
+}
+
+/// The strips of the screen the plates keep out of [UI px]: the safe area's, a phone's notch
+/// among them, on the touch layer; none elsewhere.
+fn clear_of(touch: &crate::touch_view::TouchMode) -> crate::touch::Insets {
+    if !touch.enabled {
+        return Default::default();
+    }
+    let (i, k) = (touch.insets, touch.scale);
+    crate::touch::Insets {
+        top: i.top / k,
+        bottom: i.bottom / k,
+        left: i.left / k,
+        right: i.right / k,
+    }
+}
+
+/// The least height of a plate a finger touches [UI px]. On a low screen, a phone's, it is
+/// `FINGER` on the glass whatever the HUD's scale. On a higher one the scale makes it smaller:
+/// 40 pt on an 820 pt high tablet, as it was.
+fn finger(touch: &crate::touch_view::TouchMode) -> f32 {
+    if touch.layout.low {
+        FINGER / touch.scale
+    } else {
+        FINGER
+    }
+}
+
+/// Puts the plates where the screen has room for them, and makes those a finger touches high
+/// enough: at every frame, for the globe can be open before the touch layer knows its screen
+/// (`--globe`), and the screen can change.
+fn fit_plates(
+    globe: Res<Globe>,
+    touch: Res<crate::touch_view::TouchMode>,
+    mut plates: Query<(&Stand, &mut Node)>,
+) {
+    if !globe.open {
+        return;
+    }
+    let (clear, finger) = (clear_of(&touch), finger(&touch));
+    let (left, second) = (Val::Px(14.0 + clear.left), SWITCH_TOP + clear.top);
+    let (high, step) = match touch.enabled {
+        true => (Val::Px(finger), finger + 8.0),
+        false => (Val::Auto, 38.0),
+    };
+    for (stand, mut node) in &mut plates {
+        let mut n = node.clone();
+        match stand {
+            Stand::Legend => (n.left, n.top) = (left, Val::Px(12.0 + clear.top)),
+            Stand::Source => (n.left, n.top, n.min_height) = (left, Val::Px(second), high),
+            Stand::Look => (n.left, n.top, n.min_height) = (left, Val::Px(second + step), high),
+            Stand::Readout => (n.left, n.bottom) = (left, Val::Px(12.0)),
+            Stand::Row => {
+                n.right = Val::Px(14.0 + clear.right);
+                n.bottom = Val::Px(12.0 + clear.bottom);
+            }
+            // ("Close" is a short word: at least as wide as high.)
+            Stand::InRow => (n.min_height, n.min_width) = (high, high),
+        }
+        node.set_if_neq(n);
+    }
 }
 
 fn setup(
@@ -1305,19 +1378,11 @@ fn setup(
                         TextColor(Color::srgb(0.86, 0.89, 0.93)),
                     )
                 };
-                p.spawn(plate(Node {
-                    left: Val::Px(14.0),
-                    bottom: Val::Px(12.0),
-                    ..default()
-                }))
+                p.spawn((Stand::Readout, plate(Node::default())))
                 .with_children(|l| {
                     l.spawn((Readout, words("")));
                 });
-                p.spawn(plate(Node {
-                    left: Val::Px(14.0),
-                    top: Val::Px(12.0),
-                    ..default()
-                }))
+                p.spawn((Stand::Legend, plate(Node::default())))
                 .with_children(|l| {
                     for (c, name) in [(CLOUD, "in the cloud"), (DISK, "on this disk")] {
                         l.spawn((
@@ -1340,12 +1405,8 @@ fn setup(
                 // The switch, under the legend.
                 p.spawn((
                     Plate::Source,
-                    plate(Node {
-                        left: Val::Px(14.0),
-                        top: Val::Px(SWITCH_TOP),
-                        min_height: if touch.enabled { Val::Px(FINGER) } else { Val::Auto },
-                        ..default()
-                    }),
+                    Stand::Source,
+                    plate(Node::default()),
                 ))
                 .with_children(|l| {
                     l.spawn(words("bricks:"));
@@ -1366,15 +1427,10 @@ fn setup(
                     }
                 });
                 // The look, under the switch.
-                let high = if touch.enabled { FINGER + 8.0 } else { 38.0 };
                 p.spawn((
                     Plate::Look,
-                    plate(Node {
-                        left: Val::Px(14.0),
-                        top: Val::Px(SWITCH_TOP + high),
-                        min_height: if touch.enabled { Val::Px(FINGER) } else { Val::Auto },
-                        ..default()
-                    }),
+                    Stand::Look,
+                    plate(Node::default()),
                 ))
                 .with_children(|l| {
                     l.spawn(words("map:"));
@@ -1393,21 +1449,22 @@ fn setup(
                 });
                 // A touch screen has no keys: Drive there and Close.
                 if touch.enabled {
-                    p.spawn(Node {
-                        position_type: PositionType::Absolute,
-                        right: Val::Px(14.0 + touch.insets.right),
-                        bottom: Val::Px(12.0 + touch.insets.bottom),
-                        column_gap: Val::Px(12.0),
-                        ..default()
-                    })
+                    p.spawn((
+                        Stand::Row,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            column_gap: Val::Px(12.0),
+                            ..default()
+                        },
+                    ))
                     .with_children(|row| {
                         for (kind, name) in [(Plate::Drive, "Drive there"), (Plate::Close, "Close")] {
                             let (mut node, back) = plate(Node {
-                                min_height: Val::Px(FINGER),
+                                justify_content: JustifyContent::Center,
                                 ..default()
                             });
                             node.position_type = PositionType::Relative;
-                            row.spawn((kind, node, back))
+                            row.spawn((kind, Stand::InRow, node, back))
                             .with_children(|l| {
                                 l.spawn(words(name));
                             });
@@ -2723,6 +2780,123 @@ fn switch_look(globe: Res<Globe>, mut words: Query<(Option<&SideWord>, Option<&L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The plates stand clear of a phone's notch, whatever the HUD's scale; off the touch layer
+    /// nothing moves them.
+    #[test]
+    fn the_plates_keep_out_of_the_notch() {
+        let insets = crate::touch::Insets {
+            top: 20.0,
+            bottom: 21.0,
+            left: 59.0,
+            right: 59.0,
+        };
+        let layout = crate::touch::layout(Vec2::new(852.0, 393.0), insets, false);
+        let mut t = crate::touch_view::TouchMode {
+            enabled: true,
+            visible: true,
+            insets,
+            layout,
+            scale: 0.6,
+        };
+        let c = clear_of(&t);
+        for (ui, pt) in [
+            (c.left, 59.0),
+            (c.right, 59.0),
+            (c.top, 20.0),
+            (c.bottom, 21.0),
+        ] {
+            assert!((ui * 0.6 - pt).abs() < 1e-3);
+        }
+        t.enabled = false;
+        assert_eq!(clear_of(&t), crate::touch::Insets::default());
+    }
+
+    /// The plates a finger touches are 44 pt high on a phone's glass, and none lies over the
+    /// next; they stand clear of its notch. A tablet's and the desktop's are as they were.
+    #[test]
+    fn a_phones_plates_are_high_enough_for_a_finger() {
+        let notch = crate::touch::Insets {
+            top: 0.0,
+            bottom: 21.0,
+            left: 59.0,
+            right: 59.0,
+        };
+        // The four plates' (least height, top) in UI px, by the globe as it is built; what has a
+        // place of its own is clear of the strips at the sides and at the bottom.
+        let plates = |size: Vec2, scale: f32, enabled: bool| {
+            let insets = if enabled { notch } else { Default::default() };
+            let mut app = App::new();
+            app.init_resource::<Assets<Image>>()
+                .init_resource::<Assets<Mesh>>()
+                .init_resource::<Assets<StandardMaterial>>()
+                .init_resource::<Assets<Font>>()
+                .insert_resource(Globe::for_tests())
+                // (a run for pictures: the player's settings are not read)
+                .insert_resource(crate::camera::OffscreenTarget(Handle::default(), 2.0))
+                .insert_resource(crate::touch_view::TouchMode {
+                    enabled,
+                    visible: enabled,
+                    insets,
+                    layout: crate::touch::layout(Vec2::new(1180.0, 820.0), insets, false),
+                    scale: 1.0,
+                })
+                .add_systems(Update, (setup.run_if(run_once), fit_plates).chain());
+            app.world_mut().resource_mut::<Globe>().open = true;
+            // (Built for the screen the touch layer starts with, before the real one is known.)
+            app.update();
+            let mut touch = app
+                .world_mut()
+                .resource_mut::<crate::touch_view::TouchMode>();
+            touch.layout = crate::touch::layout(size, insets, false);
+            touch.scale = scale;
+            app.update();
+            let w = app.world_mut();
+            let mut placed = 0;
+            for (stand, n) in w.query::<(&Stand, &Node)>().iter(w).filter(|_| enabled) {
+                let pt = |v: Val| match v {
+                    Val::Px(x) => x * scale,
+                    v => panic!("{v:?}"),
+                };
+                match stand {
+                    Stand::InRow => continue,
+                    Stand::Row => {
+                        assert!(pt(n.right) >= insets.right, "{n:?}");
+                        assert!(pt(n.bottom) >= insets.bottom, "{n:?}");
+                    }
+                    _ => assert!(pt(n.left) >= insets.left, "{n:?}"),
+                }
+                placed += 1;
+            }
+            assert_eq!(placed, if enabled { 5 } else { 0 });
+            let all: Vec<_> = w
+                .query::<(&Plate, &Node)>()
+                .iter(w)
+                .map(|(p, n)| (*p, n.min_height, n.top))
+                .collect();
+            move |p: Plate| all.iter().find(|a| a.0 == p).map(|a| (a.1, a.2))
+        };
+        let px = |v: Val| match v {
+            Val::Px(x) => x,
+            v => panic!("{v:?}"),
+        };
+        for size in [Vec2::new(852.0, 393.0), Vec2::new(667.0, 375.0)] {
+            let at = plates(size, 0.6, true);
+            for p in [Plate::Source, Plate::Look, Plate::Drive, Plate::Close] {
+                let high = px(at(p).unwrap().0) * 0.6;
+                assert!(high > 43.99, "{p:?} at {size}: {high} pt");
+            }
+            let (high, top) = at(Plate::Source).unwrap();
+            assert!(px(at(Plate::Look).unwrap().1) > px(top) + px(high));
+        }
+        let tablet = plates(Vec2::new(1180.0, 820.0), 820.0 / 900.0, true);
+        assert_eq!(tablet(Plate::Source), Some((Val::Px(44.0), Val::Px(50.0))));
+        assert_eq!(tablet(Plate::Look), Some((Val::Px(44.0), Val::Px(102.0))));
+        assert_eq!(tablet(Plate::Close).unwrap().0, Val::Px(44.0));
+        let desktop = plates(Vec2::new(1600.0, 900.0), 1.0, false);
+        assert_eq!(desktop(Plate::Look), Some((Val::Auto, Val::Px(88.0))));
+        assert_eq!(desktop(Plate::Close), None);
+    }
 
     /// A click on the look's plate, and on nothing else, changes the look, and the earth's colours with it.
     #[test]

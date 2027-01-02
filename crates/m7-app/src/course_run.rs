@@ -339,6 +339,9 @@ pub struct Runs {
     pub restart_key: Option<String>,
     /// The reset key's name, for the readout's off-the-route hint (as `restart_key`).
     pub reset_key: Option<String>,
+    /// On a phone, whether the button that starts a run shows (`run_hud::StartButton`), for the
+    /// readout's words; `None` elsewhere.
+    pub start_button: Option<bool>,
     /// The next-scene key's name, for the records pane (the key map's, set by `note_keys`).
     pub next_scene_key: Option<String>,
     /// The back-to-start key's name, for `held_text` (the key map's, set by `note_keys`;
@@ -433,6 +436,7 @@ impl Runs {
             last_on: None,
             restart_key: keys.first(crate::controls::Function::RestartRun),
             reset_key: keys.first(crate::controls::Function::Reset),
+            start_button: None,
             next_scene_key: keys.first(crate::controls::Function::NextScene),
             back_key: keys.first(crate::controls::Function::BackToStart),
         }
@@ -2209,6 +2213,21 @@ fn arm_at() -> Option<f64> {
     *AT.get_or_init(|| std::env::var("M7_ARM_AT").ok()?.trim().parse().ok())
 }
 
+/// What a line under a race's state is of (`Readout::notes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteKind {
+    /// The course's length, its splits and its start line, at the start box.
+    Course,
+    /// The way back to the start box, under a run that ended.
+    WayBack,
+    /// The car is off the route.
+    OffRoute,
+    /// A split's time or the finish, with its record or why it is none.
+    Result,
+    /// The run ended on the way, and why.
+    Ended,
+}
+
 /// What the readout at the top says of the run in the place the car is in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Readout {
@@ -2229,7 +2248,7 @@ pub struct Readout {
     pub record: Option<String>,
     /// Lines under what to do (a race's: off the route, a split's time, the
     /// finish, a run ended and how to start again); none elsewhere.
-    pub notes: Vec<String>,
+    pub notes: Vec<(NoteKind, String)>,
 }
 
 #[cfg(test)]
@@ -2244,7 +2263,7 @@ impl Readout {
             first.push(self.counts.clone());
         }
         let mut lines = vec![first.join("   "), self.state.clone()];
-        lines.extend(self.notes.iter().cloned());
+        lines.extend(self.notes.iter().map(|n| n.1.clone()));
         lines.extend(self.car_best.iter().cloned());
         lines.extend(self.record.iter().cloned());
         lines.join("\n")
@@ -2270,6 +2289,24 @@ pub fn ready_hint(key: Option<&str>, touch: bool) -> String {
     }
 }
 
+impl Runs {
+    /// `start_hint`; on a phone, where a button comes up in the box, without the menu.
+    fn start_hint(&self, key: Option<&str>, touch: bool) -> String {
+        match self.start_button {
+            Some(_) => "stop in the box to start".to_string(),
+            None => start_hint(key, touch),
+        }
+    }
+
+    /// `ready_hint`; on a phone the button says it while it shows.
+    fn ready_hint(&self, key: Option<&str>, touch: bool) -> String {
+        match self.start_button {
+            Some(true) => "ready to start".to_string(),
+            _ => ready_hint(key, touch),
+        }
+    }
+}
+
 /// The readout of the run in the place the car is in (`None`: no run, the car is in
 /// the lot or on a road). `car`: the driven car's key.
 pub fn readout(runs: &Runs, car: &str, key: Option<&str>, touch: bool) -> Option<Readout> {
@@ -2282,10 +2319,10 @@ pub fn readout(runs: &Runs, car: &str, key: Option<&str>, touch: bool) -> Option
     let running = run.phase == Phase::Running;
     let name = || results::name_or_dash(run.entrant.as_ref().and_then(|e| e.name.as_deref()));
     let state = match run.phase {
-        Phase::Idle => start_hint(key, touch),
+        Phase::Idle => runs.start_hint(key, touch),
         // (While the cones come out after the start: wait for them.)
         Phase::Ready if run.arming.is_some() => "get set".to_string(),
-        Phase::Ready => ready_hint(key, touch),
+        Phase::Ready => runs.ready_hint(key, touch),
         Phase::Armed => format!("{}: {}", name(), c.place.def().armed),
         Phase::Running => format!("next: {}", run.next_label(c)),
         Phase::Done => "finished".to_string(),
@@ -2375,25 +2412,26 @@ fn race_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Optio
         // its note under this; the car is in the box already.)
         Phase::Ready if run.arming.is_some() => "get set".to_string(),
         Phase::Ready => {
-            notes.push(course());
-            ready_hint(key, touch)
+            notes.push((NoteKind::Course, course()));
+            runs.ready_hint(key, touch)
         }
         Phase::Armed => format!("{}: {}", name(), c.place.def().armed),
         // Near the box (again, after a finish: back at the start).
         Phase::Idle | Phase::Done if at_box => {
-            notes.push(course());
-            start_hint(key, touch)
+            notes.push((NoteKind::Course, course()));
+            runs.start_hint(key, touch)
         }
         // A run that ended on the way: the readout says so for a while (`ENDED_NOTE_S`),
         // and how to start again.
         Phase::Idle => {
             let n = note.filter(|n| n.starts_with(ENDED))?;
             clock = 0.0;
-            notes.push(match (&runs.restart_key, touch) {
+            let back = match (&runs.restart_key, touch) {
                 (_, true) => "drive back to the start box".to_string(),
                 (Some(k), false) => format!("{k} / D-pad up: back to the start box"),
                 (None, false) => "the restart key: back to the start box".to_string(),
-            });
+            };
+            notes.push((NoteKind::WayBack, back));
             n.clone()
         }
         Phase::Running => {
@@ -2423,18 +2461,21 @@ fn race_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Optio
             (Some(k), false) => format!("{k}: reset"),
             _ => "reset".to_string(),
         };
-        notes.insert(
-            0,
-            format!(
-                "OFF THE ROUTE ({}): back to the course, or {reset} (+{:.0} s)",
-                distance_text(d),
-                courses::ROAD_RESET_S
-            ),
+        let text = format!(
+            "OFF THE ROUTE ({}): back to the course, or {reset} (+{:.0} s)",
+            distance_text(d),
+            courses::ROAD_RESET_S
         );
+        notes.insert(0, (NoteKind::OffRoute, text));
     }
     // (The ended note is the state line itself.)
     if let Some(n) = note.filter(|n| !n.starts_with(ENDED) || *n != &state) {
-        notes.push(n.clone());
+        let kind = if n.starts_with(ENDED) {
+            NoteKind::Ended
+        } else {
+            NoteKind::Result
+        };
+        notes.push((kind, n.clone()));
     }
     Some(Readout {
         place: c.place.label(),
@@ -3405,7 +3446,14 @@ mod tests {
             state(&r, Some("Y"), true),
             "stop in the box, then Start the run in the menu"
         );
+        // (A phone has a button in the box, and the menu's row when that was put away.)
+        r.start_button = Some(false);
+        assert_eq!(state(&r, Some("Y"), true), "stop in the box to start");
         r.run.as_mut().unwrap().1.phase = Phase::Ready;
+        assert_eq!(state(&r, Some("Y"), true), "Start the run in the menu");
+        r.start_button = Some(true);
+        assert_eq!(state(&r, Some("Y"), true), "ready to start");
+        r.start_button = None;
         assert_eq!(state(&r, None, false), "press start");
         assert_eq!(state(&r, Some("Y"), false), "Y / D-pad down to start");
         assert_eq!(state(&r, None, true), "Start the run in the menu");

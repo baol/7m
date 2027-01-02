@@ -273,6 +273,8 @@ own. A controller paired with the iPad works too.
 
 ![Touch controls on the iPad](docs/img/ipad-touch.png)
 
+![Touch controls on a phone: a strip at the top says what there is to say, the road stays clear](docs/img/phone-touch.png)
+
 ![The touch menu](docs/img/ipad-menu.png)
 
 ![The touch help](docs/img/ipad-help.png)

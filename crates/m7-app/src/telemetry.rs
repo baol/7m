@@ -888,6 +888,8 @@ pub(crate) fn telemetry_ui(
     if let Some(v) = rw
         .shown()
         .filter(|_| crate::hud::replay_tag_shows(true, pause_only))
+        // (On a phone its place is the driving controls', which the touch help shows.)
+        .filter(|_| !(mode.enabled && mode.layout.low && flags.help))
     {
         // Bottom-left corner: on the PC beside the tacho, above the panel; on the touch
         // layer above the dials, which sit above the replay bar there.

@@ -651,6 +651,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--resolution auto\|720\|1080\|1440\|1800\|2160\|full` | how large the scene is drawn at most, this run, in lines of a 16:9 picture (`auto`: the quality level's `picture.pixels`); `full` for a picture above 3200x1800 drawn pixel for pixel |
 | `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
+| `--touch-insets TOP,BOTTOM,LEFT,RIGHT` | with `--touch`: the strips at the screen's edges that the system keeps for itself [pt], for a screen other than the iPad's (default `0,20,0,0`, an iPad's; on iOS the device's own are read). `0,21,59,59` is an iPhone 15 Pro's in landscape |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it, as it does the lamps, and puts both in its `command:` line |
 | `--lights off\|low\|high` | the car's lamps at the start (default: off; see [the guide](manual.md#lights)) |
@@ -2759,6 +2760,32 @@ Pictures of the iPad layout come from the Mac:
 M7_SNAPSHOT_AT_FRAME=999999 ./target/release/7m --touch --size 2360x1640 \
     --screenshot ipad-touch.png              # add --touch-menu for the menu
 ```
+
+A phone's picture needs its insets too, and is drawn at 2 pixels a point like the iPad's, not
+at the phone's own 3: 852 x 393 pt, an iPhone 15 Pro's, is
+
+```sh
+M7_SNAPSHOT_AT_FRAME=999999 ./target/release/7m --touch --size 1704x786 \
+    --touch-insets 0,21,59,59 --screenshot phone-touch.png
+```
+
+`touch::layout` knows no device: where the handbrake does not fit over the shift buttons and the
+pedals under the corner buttons, the screen is low (`TouchLayout::low`): the handbrake goes beside the
+brake, and of the corner buttons the menu's alone is left; the menu has the others in a row
+(`touch_menu::quick_items`), which taps them for the driver (`TouchControls::tap`). The rest goes by `low` too:
+
+- All that is said while driving is in `touch::top_strip`, drawn by `run_hud`: the car's figures (`gauge`), and
+  the run's words, the toasts, the lever's new place and the arrows to the starts in `words_strip`. What is
+  under `touch::CLEAR_FROM`, 22 % of the height from the top, stays clear;
+  `on_a_phone_the_road_stays_clear` holds the longest single messages to it on every size (two long ones at once,
+  one toast over the other, may go 1.5 pt past it at 667 x 375 pt). A new message while driving
+  goes through `StripParts`; a race's line has a `course_run::NoteKind`, by which the strip chooses.
+- The start's button (`run_hud::StartButton`, at `touch::start_button`) sets `course_run::StartAsk`, as the menu's row
+  and the Y key do.
+- A card at rest has `touch::card_room`.
+
+The sizes the tests hold are in `touch.rs` (`PHONES`, `stacked_screens`), each with where its insets
+come from.
 
 To try it on an iPad (landscape, connected by cable, Developer Mode on; the layout is made
 for the iPad Air 11-inch):

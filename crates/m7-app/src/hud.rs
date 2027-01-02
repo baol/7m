@@ -75,12 +75,16 @@ struct SteerBar;
 /// (`Dusk::dark_sky`).
 const INK: Color = Color::srgb(0.1, 0.12, 0.2);
 
+/// The top bar's lines of text, which the touch layer leaves out on a low screen
+/// (`touch_view::fit_hud`).
+#[derive(Component)]
+pub struct TopLine;
 #[derive(Component)]
 struct FpsText;
 #[derive(Component)]
 struct StatusText;
 #[derive(Component)]
-struct ToastText;
+pub(crate) struct ToastText;
 #[derive(Component)]
 struct McpText;
 #[derive(Component)]
@@ -383,7 +387,7 @@ const PANEL_PAD: f32 = 10.0;
 /// and its text (the status line, the fps block) [px].
 const BAR_TOP: f32 = 8.0;
 pub(crate) const BAR_SIDE: f32 = 12.0;
-const BAR_GAP: f32 = 4.0;
+pub(crate) const BAR_GAP: f32 = 4.0;
 const BAR_TEXT: f32 = 14.0;
 /// The minimap hangs this far under the fps block [px]; the MCP tag under it, its text
 /// and its padding above and below.
@@ -789,6 +793,7 @@ fn spawn_rest(
                 },
                 text("", BAR_TEXT, INK),
                 BoxShadow::default(),
+                TopLine,
                 StatusText,
                 view,
             ));
@@ -801,6 +806,7 @@ fn spawn_rest(
                     text("fps", BAR_TEXT, INK),
                     TextLayout::justify(Justify::Right),
                     BoxShadow::default(),
+                    TopLine,
                     FpsText,
                     view,
                 ));
@@ -1411,7 +1417,7 @@ fn update_hud(
 }
 
 /// A gear's name on the HUD.
-fn gear_name(g: i32) -> String {
+pub(crate) fn gear_name(g: i32) -> String {
     match g {
         -1 => "R".to_string(),
         0 => "N".to_string(),

@@ -238,6 +238,21 @@ pub fn size_from(v: &str) -> Option<(u32, u32)> {
     ))
 }
 
+/// `--touch-insets TOP,BOTTOM,LEFT,RIGHT`: safe-area insets in points, none below 0.
+pub fn insets_from(v: &str) -> Result<crate::touch::Insets, String> {
+    let n = several(v, &[4])?;
+    if n.iter().any(|x| *x < 0.0) {
+        return Err(format!("'{v}' has a figure below 0"));
+    }
+    let [top, bottom, left, right] = [0, 1, 2, 3].map(|k| n[k] as f32);
+    Ok(crate::touch::Insets {
+        top,
+        bottom,
+        left,
+        right,
+    })
+}
+
 /// `--bench-switch S:PRESET,...`: (seconds, preset or `None` for auto).
 pub fn bench_switch_from(v: &str) -> Option<Vec<(f64, Option<crate::quality::Preset>)>> {
     v.split(',')
@@ -815,6 +830,19 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: any,
         example: "--touch --screenshot ipad.png --size 2360x1640",
+    },
+    Opt {
+        name: "--touch-insets",
+        short: None,
+        takes: Takes::Value("TOP,BOTTOM,LEFT,RIGHT"),
+        group: Group::Controls,
+        about: "The strips at the screen's edges that the system keeps for itself, in points, for\n\
+                the touch controls of a screen other than the iPad's (on iOS the device's own).",
+        values: none,
+        default: "0,20,0,0, an iPad's",
+        needs: Some("--touch"),
+        check: |v| insets_from(v).map(|_| ()),
+        example: "--touch --touch-insets 0,21,59,59 --screenshot phone.png --size 1704x786",
     },
     Opt {
         name: "--touch-menu",
@@ -2213,6 +2241,7 @@ mod tests {
             &["--paint", "pastel-blue"],
             &["--quality", "AUTO"],
             &["--orbit", "30, 15, 8"],
+            &["--touch", "--touch-insets", "0,21,59,59"],
             &["--time", "16:46"],
             &["--time", "2026-06-21T12:48"],
         ] {
@@ -2255,6 +2284,12 @@ mod tests {
         assert!(m.contains("not 2 or 3"), "{m}");
         let m = wrong(&["--orbit", "30,15"]);
         assert!(m.contains("not 3"), "{m}");
+        let m = wrong(&["--touch", "--touch-insets", "0,21,59"]);
+        assert!(m.contains("not 4"), "{m}");
+        let m = wrong(&["--touch", "--touch-insets", "0,21,-59,59"]);
+        assert!(m.contains("below 0"), "{m}");
+        let m = wrong(&["--touch-insets", "0,21,59,59"]);
+        assert!(m.contains("--touch-insets only works with --touch"), "{m}");
         let m = wrong(&["--car=piera"]);
         assert!(
             m.contains("write the value after a space: --car piera"),
