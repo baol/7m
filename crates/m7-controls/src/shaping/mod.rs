@@ -41,6 +41,10 @@ pub const TEST_WHEEL_TURN_DEG: f64 = 612.0;
 pub struct RawInput {
     /// −1 (left) .. 1 (right).
     pub steer: f64,
+    /// Where the steering stick is the other way, -1 (down) .. 1 (up): 0 for whatever has no such way.
+    pub up: f64,
+    /// How far the nose is to go in (1) or out (-1) beside what `steer` and the throttle ask for: made of `up` with the help with slides on (`gamepad::meant`), no device's own.
+    pub nose: f64,
     /// True when `steer` is a stick's travel (a gamepad's after its dead zone, or a finger's).
     pub analog_steer: bool,
     /// True when that is a finger's on the screen, which steers by a law of its own (`touch`).
@@ -94,6 +98,10 @@ pub struct Hands {
     handbrake: f64,
     /// Current throttle ceiling from the traction aid (0..1).
     throttle_cap: f64,
+    /// How long the handbrake has been pulled [s].
+    pulled: f64,
+    /// How far the tail may be out on the stick (`tail_allowed`) [deg].
+    allowed: Option<f64>,
 }
 
 impl Hands {
@@ -111,6 +119,8 @@ impl Hands {
             brake: 0.0,
             handbrake: 0.0,
             throttle_cap: 1.0,
+            pulled: 0.0,
+            allowed: None,
         }
     }
 
@@ -118,17 +128,29 @@ impl Hands {
     /// pedals each follow their own device; the handbrake moves at the rates of the device
     /// that gives the pedals.
     pub fn step(&mut self, raw: &RawInput, aids: Aids, car: &CarSide, dt: f64) -> Controls {
-        let set = &self.settings;
+        let mut set = self.settings;
+        // (The help with slides is the gamepad's stick's alone.)
+        if raw.finger {
+            set.controller.stick.catches = 0.0;
+        }
+        self.pulled = if raw.handbrake > 0.0 {
+            self.pulled + dt
+        } else {
+            0.0
+        };
+        self.allowed = None;
+        let raw = &gamepad::meant(raw, aids, &set.controller.stick);
         if raw.direct_steer {
             self.steer = wheel::wheel_steer(raw);
         } else if raw.analog_steer {
-            let k = &set.controller.stick;
-            let angle = if raw.finger {
-                touch::finger_angle(raw.steer, aids, car, k, &set.finger)
+            let (c, pulled) = (&set.controller, self.pulled);
+            if raw.finger {
+                let angle = touch::finger_angle(raw.steer, aids, car, &c.stick, &set.finger);
+                self.steer = hands_turn(self.steer, angle, car, dt);
             } else {
-                stick_angle(raw.steer, aids, car, k)
-            };
-            self.steer = hands_turn(self.steer, angle, car, dt);
+                self.steer = stick_steer(self.steer, raw, aids, car, c, pulled, dt);
+                self.allowed = tail_allowed(self.steer, raw, aids, car, &c.stick, pulled);
+            }
         } else {
             let base = self.base_lock_deg;
             self.steer = key_steer(self.steer, raw, car, base, &set.keys, dt);
@@ -141,7 +163,14 @@ impl Hands {
         } else if raw.analog_pedals {
             let k = &set.controller;
             let brake = gamepad::brake_pedal(raw.brake, aids.traction, &car.grip, &k.brake);
-            let to = (k.throttle.of_max(raw.throttle), brake);
+            // (The help is the stick's: beside keys or a wheel the triggers are the driver's.)
+            let most = if raw.analog_steer && !raw.direct_steer {
+                gamepad::gas_ceiling(self.steer, raw, aids, car, &k.stick, self.pulled)
+            } else {
+                1.0
+            };
+            let gas = k.throttle.of_max(raw.throttle).min(most);
+            let to = (gas, brake);
             (self.throttle, self.brake) = gamepad::triggers((self.throttle, self.brake), to, dt);
             &gamepad::HANDBRAKE
         } else {
@@ -190,6 +219,11 @@ impl Hands {
     pub fn throttle(&self) -> f64 {
         self.throttle
     }
+
+    /// How far the tail may be out now [deg] (`tail_allowed`): nothing unless a stick steers and its help with slides is at work.
+    pub fn tail_allowed(&self) -> Option<f64> {
+        self.allowed
+    }
 }
 
 #[cfg(test)]
@@ -219,10 +253,27 @@ mod tests {
                     wheelbase_m: 2.225,
                     speed: 0.0,
                     rear_alpha: 0.0,
+                    tail_rate: 0.0,
+                    tail_push: 0.0,
+                    yaw_rate: 0.0,
+                    rear_wheels: [[0.0, 0.5]; 2],
+                    front_down: true,
                     rear_slip: 0.0,
                     grip: Grip {
                         best_g: 1.0,
                         slip_deg: 2.0,
+                        rear_deg: 5.0,
+                        front_m: 1.1,
+                        side: 35.0,
+                        turns: 35.0,
+                        slide_g: 0.9,
+                        drive: crate::Drive {
+                            holds: 1.0,
+                            needs: 0.0,
+                            gives: [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0],
+                        },
+                        drives_rear: true,
+                        spins_s: 0.0,
                         second_lock: 1.0,
                     },
                 },
@@ -286,6 +337,36 @@ mod tests {
             0.2,
         );
         assert!(c.steer.abs() < 0.1 && c.throttle < 0.1 && c.clutch == 0.0);
+    }
+
+    /// The help with slides belongs to the stick: a trigger beside keys or a wheel gives its whole throttle however far the tail is out, beside the stick it
+    /// is eased. A ceiling for every trigger takes the throttle from a driver whose steering gets no help.
+    #[test]
+    fn a_trigger_beside_keys_or_a_wheel_keeps_its_throttle() {
+        let gives = |analog_steer: bool, direct_steer: bool| {
+            let mut r = Rig::default();
+            r.aids.traction = true;
+            let mut settings = Settings::fixture();
+            let stick = &mut settings.controller.stick;
+            (stick.catches, stick.eases) = (1.0, 1.0);
+            r.hands.set_settings(settings);
+            let raw = RawInput {
+                analog_steer,
+                direct_steer,
+                analog_pedals: true,
+                throttle: 1.0,
+                ..Default::default()
+            };
+            let mut c = Controls::default();
+            for _ in 0..500 {
+                c = r.step(&raw, 14.0, 0.0, 30f64.to_radians());
+            }
+            c.throttle
+        };
+        assert!(gives(true, false) < 0.01);
+        for (stick, wheel) in [(false, false), (false, true), (true, true)] {
+            assert!(gives(stick, wheel) > 0.99, "{stick} {wheel}");
+        }
     }
 
     #[test]

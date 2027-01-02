@@ -2060,14 +2060,15 @@ get, brings that down while the wheels spin and gives it back when they grip.
 
 The stick and the triggers go by what the car can do. **T** switches the driving aids. In both
 ways a movement around the middle of the stick is finer than one near its end, and the hands take
-0.23 s for half a turn of the steering wheel: that is the only delay between the stick and the
+0.23 s for half a turn of the steering wheel (0.18 s with the help with slides): that is the only delay between the stick and the
 wheels. Let go, and the wheels come back straight.
 
 **With aids on the stick goes by the grip.** The whole stick turns the wheels as far as the car
 needs to corner as hard as it can at the speed driven, so it is full lock when parking and less and
 less the faster you go. Half the stick gives 44 % of that. Each car has its own best cornering, worked out from its
 weights, its tyres and its setup for dry asphalt. Hold the whole stick for long and the tail goes first in
-two of them: la Berta slides, la Gipippa turns right round. Give them less of it. Three push wide with the front and stay under
+two of them on dry asphalt, la Berta and la Gipippa: about 20 degrees out. With **helps with slides** (below) unticked la Berta slides and la Gipippa turns right
+round; give them less of it then. Three push wide with the front and stay under
 their best, which the game puts too high for them: il Soffione, la Cassapanca and la Briciola corner with 0.7 to 0.8 g, about
 a tenth to a fifth less than with the wheels turned further.
 
@@ -2075,24 +2076,54 @@ a tenth to a fifth less than with the wheels turned further.
 it at the car's own top speed, in a straight line in between: a mark to steer by, not a limit on what the tyres can
 do. Half the stick gives 15 % of the whole one's.
 
-**In a slide you do the countersteering**, with aids on or off. Against the slide the whole stick
+**With aids on your stick and your throttle say how far the tail comes out, and the car holds it there.**
+
+- Stick into the bend: the nose comes in first, the front wheels turned to where their tyres grip best.
+- With throttle the tail of a car with driven rear wheels then comes out, further with more stick and more throttle, and is held there.
+- Stick **down** as well, towards you: the nose goes further in, as far as the front wheels can hold the car at all. So it does with the throttle closed and on the brake.
+- Stick **up** as well, away from you: the nose comes out, all the way up until the slide ends.
+- Stick let go: no slide is wanted and the car straightens. At speed a car whose tail is out 9 to 16 degrees may stay so and go on turning, without spinning: among others la Berta on dry asphalt, and la Visiera, la Zeppa or la Cassapanca on wet or loose
+  ground. On loose ground la Paciosa, il Soffione and la Scheggia do it too, 5 to 8 degrees out. Steer a little against it, or close the throttle.
+- Stick to the other side: you catch the slide yourself, the help never turns against you. Keep the stick there and the car swings into the
+  other slide. The wheels get ready for it before the car is straight, so that it is held there too.
+
+Up and down count from 40 % of the stick's travel, so a thumb that strays changes nothing, and wholly from 71 %, which is halfway round between the side and straight down or up. Up to there the stick still counts as wholly to the side.
+
+Without up or down, how far the tail comes out at most is each car's own: what its engine, its differential and its tyres can hold at that speed on that ground, with
+three quarters of the lock kept for catching. It is less the faster the car goes: on a loose road, the whole stick and the whole throttle held for some seconds, la Scheggia stays about 20 degrees out and la Zeppa 35. On dry asphalt many cars have
+too little power at that speed to bring the tail out at all. A car with front-wheel drive slides only while it slows, and then the help brings it back.
+La Berta slides at half the stick too: turned in at 100 km/h on dry asphalt her tail comes 15 degrees out and the slide slows her to about 70; without the help it is 4 degrees.
+
+The help turns the steering wheel a little faster than the quickest driver in a test could for a whole second, in every car. **The throttle is yours**, and steering alone does not hold everything: spinning rear wheels have no grip left to hold the car. Kept wide open in a tight, slow
+bend, most of all on wet or loose ground, la Visiera or la Zeppa can turn round if you went in at 35 km/h or less, and sooner with the stick down. In a bend to the left la Paciosa and il Soffione can too on a loose road, la Paciosa also on a wet one: the driver sits off the middle, so the two sides are not the same. To slide round in circles on asphalt with la Zeppa go in at 20 to 40 km/h, the trigger pressed seven tenths or more: the circle is 13 to 23 m in radius, smaller with the stick down. From a walk she only drives round at full lock. Ease the throttle as the tail comes out, or tick **eases the throttle in a slide**: then it closes by itself where the steering cannot hold the
+tail, early enough for spinning wheels to stop. On loose ground you feel it when you pull away in a bend. Countersteer and you have the throttle as far out as the help could hold the car. Cars whose rear wheels are not driven keep theirs.
+
+A **short pull at the handbrake**, under 0.7 s, with the stick held is a slide that is caught, as if you gave half the throttle. **Hold the handbrake** longer and the car is yours to turn round; the help is back when you let it go.
+All this is the gamepad's stick's alone. With a gamepad connected on a touch screen it takes over when you lift the thumb.
+A car in the air, going backwards, standing or at a walk (under 11 km/h) gets no help. Untick **helps with slides** on the gamepad's page and the
+countersteering is all yours.
+
+It is a help and no promise. A short pull still turns il Camoscio round, on a wet road la Peperina and la Codamozza, and on a wet or loose one la Paciosa to the left. A car that lands from a jump across its way can go round too. So can one whose rear wheels suddenly lose half their grip or more in a fast bend,
+at 120 km/h say (worked out on paper, not driven): the front wheels are not there in time.
+
+**With aids off you do the countersteering.** Aids on or off, against the slide the whole stick
 turns the wheels further by the angle the tail is out, up to full lock, so there is always enough.
 
-**The throttle** gives 26 % of its pedal at half the trigger. No aid touches it.
+**The throttle** gives 26 % of its pedal at half the trigger. No aid touches it, unless you tick **eases the throttle in a slide** (above).
 
 **The brake, aids off**, is the whole pedal: half the trigger gives 18 % of it. The wheels lock well before the end of
 the trigger, and sooner on a wet or a loose road.
 
-**The brake, aids on**, stops short of locking the wheels: one may lock, two may not. While you steer, a wheel
+**The brake, aids on**: the whole trigger is as hard as your foot can press before a second wheel locks. One may lock, two may not. While you steer, a wheel
 that carries less than 7 % of the car's weight does not count: the inner rear one hangs almost free when you
 brake in a bend, and may lock beside another. The brake goes by the
 grip of the moment, on this ground and in this bend, easing off at once when it falls and coming back
-most of the way in 0.06 s when it grows. The wheels a pulled handbrake holds do not count: the
+most of the way in 0.06 s when it grows. It belongs to the trigger: a wheel's pedal and a key brake without it. The wheels a pulled handbrake holds do not count: the
 foot then goes by the other axle. The whole trigger gives 93 % of the pedal at which a second wheel would
 lock. That keeps the car steerable and does not make the shortest stop: from 100 km/h on dry asphalt
 it takes from 9 m less than the brakes locked (la Peperina) to 9 m more (il Camoscio), on loose
 soil 15 to 36 m more and on loose gravel 10 to 32 m more. A car that already
-slides when you brake is not caught by it: at 80 km/h with 85 % of the stick held la Berta and la Gipippa
+slides when you brake is not caught by the brake but by the steering (**helps with slides**). The rest of this paragraph is with that unticked. At 80 km/h with 85 % of the stick held la Berta and la Gipippa
 swing their tails out by more than 50 degrees. So does la Piera, by 41, at half the stick, braked with 85 % of
 the trigger. La Tozza and la Visiera carry most of their weight behind and can swing their tails out by 45 to 65 degrees
 when braked hard with half the stick or more, la Tozza on a wet road too. With 70 % of the stick or more even half the trigger does it in la Visiera,
@@ -2112,6 +2143,11 @@ puts all of them back.
 - **starts at** is the travel at the start that counts as none.
 - **curve** is what half the travel gives. 50 % is a straight line; less is gentler at the start and leaves more for the
   end. The steering keeps two of them, one with the aids on and one with them off, and shows the one in use.
+- **helps with slides (with the aids on)** is a tick, set to begin with: the steering helps in a slide as described above, and the stick's up and down count. It rests while the aids
+  are off.
+- **eases the throttle in a slide (with the help)** is a tick below it, not set to begin with: the throttle closes too where the steering cannot hold the tail. It rests
+  while the other is unticked.
+- How fast the help turns the steering wheel is not on the page: it is `steering.help_turns` in the file below.
 - **max**, for the throttle and the brake, is what the whole trigger gives. At 100 % the brake is as described above; less
   takes its share off all of it, so with less than 100 % the wheels lock later or not at all.
 - **Limit steering at higher speeds** is for the aids off: **most** of full lock **up to** one speed, **least** **from** another,
@@ -2120,7 +2156,7 @@ puts all of them back.
 
 The values are saved half a second after the last change in `controller.json` in the folder `controls` beside
 `controls.json`; a reset keeps a copy of that file beside it. A thumb on the touch screen goes through the same steering and
-pedals, but for the starts and the throttle's curve, which a finger does not need, and the last quarter of its
+pedals, but for the starts and the throttle's curve, which a finger does not need, the help with slides, and the last quarter of its
 [steering](#touch-ipad) with the aids on, which goes past the best cornering. Its HANDBRAKE bar pressed with no pedal
 held moves at the keyboard's handbrake speeds.
 
@@ -2131,6 +2167,9 @@ What an older version saved for the gamepad is not used.
 | `steering.starts_at` | 5 | % | the stick's movement around the centre that counts as none; more if the car wanders with the thumb off the stick |
 | `steering.curve` | 15 | % | aids off: what half the stick gives of the whole stick; 50 is a straight line, less is finer around the centre with more left for the end |
 | `steering.curve_aids` | 44 | % | aids on: what half the stick gives of the whole stick, which corners as hard as the car can at its speed; 50 is a straight line |
+| `steering.catches_slides` | 1 | 1 = yes, 0 = no | aids on: the stick into the bend and the throttle say how far the tail comes out; the front wheels hold it there and catch what is further; not once the handbrake is held for 0.7 s |
+| `steering.help_turns` | 1018 | deg/s | aids on, with the help with slides: how fast the steering wheel is turned, in every car; drivers reached 608 to 963 over a whole second in a test |
+| `steering.eases_throttle` | 0 | 1 = yes, 0 = no | aids on, with the help with slides: the throttle closes where the front wheels alone cannot hold the slide; without it the throttle is yours, and a car whose wheels you keep spinning can turn round |
 | `steering.most` | 100 | % | aids off: how much of full lock the whole stick gives when slow |
 | `steering.up_to` | 0 | % | aids off: up to how much of the car's top speed the whole stick gives the most |
 | `steering.least` | 35 | % | aids off: how much of full lock the whole stick gives when fast; in between it goes in a straight line with the speed; less is calmer |
@@ -2934,12 +2973,14 @@ centre line, m, positive to the right looking along the station; empty on the lo
 N) and `car` (the name of its folder: `scheggia`, `camoscio`, ...). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
 a slow spot can be found by position afterwards. After them come the car's attitude (`qw` to `qz`), its
-speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`), the `area` of the world and the place of the 4x4 `lever` (`2wd`, `4wd`, `4wd_low`; `2wd` on a car without one): with them
+speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`), the `area` of the world and the place of the 4x4 `lever` (`2wd`, `4wd`, `4wd_low`; `2wd` on a car without one). With these
 `7m --replay` starts the recorded car where, and as fast as, the first row has it, and puts it
 again wherever it was put in the drive. Older recordings without these columns
-still replay, from the scene's start with la Scheggia.
+still replay, from the scene's start with la Scheggia. `raw_up`, the last, is how far up the gamepad's steering stick was (1 all the way, negative down). The four before it say how the gamepad helped: `aids` (1 with the driving aids on), `helps_slides` and `eases_throttle` (1 with that tick set) and
+`tail_allowed`, how far the tail may be out now (degrees of the rear tyres' slip angle, positive or negative for the two sides; empty while the help rests).
 
-A replay from a file drives the inputs again and draws nothing: the car is on its standard
+A replay from a file drives the inputs again and draws nothing. It does not read the recorded aids and ticks: the aids
+are on (`--raw`: off) and the ticks as the game comes. The car is on its standard
 setup, and it parts slowly from the recorded way, sooner where the tyres slide or where the
 recording begins with the clutch slipping (the engine starts at its wheels' speed). The last line
 says how far apart the two ended.

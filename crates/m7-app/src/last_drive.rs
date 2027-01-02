@@ -24,19 +24,25 @@ pub const KEPT_S: f64 = 60.0;
 /// (quaternion), the centre of gravity's speed upwards in chassis axes [m/s] (`vx` and `vz` are
 /// among the first columns), the angular velocity in chassis axes [rad/s], how often the
 /// car has been put somewhere (a reset, a jump, a change of car or scene, the end of a hold, `hold`), the area of the
-/// world scene whose metres the position is in (empty on the lot), and the 4x4 lever's place.
-pub const HEADER: &str = "qw,qx,qy,qz,vy,wx,wy,wz,puts,area,lever";
+/// world scene whose metres the position is in (empty on the lot), the 4x4 lever's place, and how the gamepad's help stood: whether the
+/// driving aids are on, whether its ticks for the help with slides and for easing the throttle are set, and how far the tail may be out [deg, with the sign of the rear tyres' slip angle], empty while it rests. Last, where the steering stick was
+/// the other way, up 1.
+pub const HEADER: &str = "qw,qx,qy,qz,vy,wx,wy,wz,puts,area,lever,aids,helps_slides,eases_throttle,tail_allowed,raw_up";
 
 /// The appended fields for one row (same order as [`HEADER`]).
-pub fn fields(sim: &Sim) -> String {
+pub fn fields(sim: &Sim, raw: &RawInput) -> String {
     let car = &sim.cars[0].car;
     let rot = car.chassis_pose().rotation;
     let (q, v, w) = (rot.quaternion(), rot.inverse() * car.velocity(), car.angular_velocity());
+    let hands = sim.cars[0].controller.hands();
+    let stick = hands.settings().controller.stick;
+    let allowed = hands.tail_allowed().map_or(String::new(), |a| format!("{a:.1}"));
     let puts = sim.cars[0].resets.wrapping_add(sim.cars[0].held.len() as u32);
     let area = sim.world.as_ref().map_or("", |w| w.area.as_str());
     format!(
-        "{:.6},{:.6},{:.6},{:.6},{:.3},{:.4},{:.4},{:.4},{},{area},{}",
-        q.w, q.i, q.j, q.k, v.y, w.x, w.y, w.z, puts, transfer_lever::key(car.transfer_place())
+        "{:.6},{:.6},{:.6},{:.6},{:.3},{:.4},{:.4},{:.4},{},{area},{},{},{},{},{allowed},{:.4}",
+        q.w, q.i, q.j, q.k, v.y, w.x, w.y, w.z, puts, transfer_lever::key(car.transfer_place()),
+        u8::from(sim.aids.traction), u8::from(stick.catches >= 0.5), u8::from(stick.eases >= 0.5), raw.up
     )
 }
 
@@ -109,6 +115,8 @@ pub struct Columns {
     area: usize,
     /// (None: a recording of before it was there; the lever is out.)
     lever: Option<usize>,
+    /// (None: a recording of before the steering stick's other way was in it.)
+    up: Option<usize>,
 }
 
 impl Columns {
@@ -128,7 +136,14 @@ impl Columns {
             puts: col("puts")?,
             area: col("area")?,
             lever: col("lever"),
+            up: col("raw_up"),
         })
+    }
+
+    /// Where the steering stick was the other way in this row.
+    pub fn up(&self, line: &str) -> f64 {
+        let up = self.up.and_then(|i| line.split(',').nth(i));
+        up.and_then(|x| x.trim().parse().ok()).unwrap_or(0.0)
     }
 
     pub fn pose(&self, line: &str) -> Option<Pose> {
@@ -271,6 +286,26 @@ mod tests {
         assert!(!row(&sim).is_put(&at));
         sim.reset_in_place(0);
         assert!(row(&sim).is_put(&at));
+        // How the gamepad's help stood: at rest on the keys; on a stick with its figure, the aids and its tick.
+        let last = |sim: &Sim, raw: &RawInput| {
+            let row = crate::recorder::recorded(sim, raw, [16.7, 1.0, 17.0]);
+            let n = header.split(',').position(|c| c == "aids").unwrap();
+            row.split(',').skip(n).map(String::from).collect::<Vec<_>>()
+        };
+        let stick = RawInput { steer: 1.0, up: 0.25, throttle: 1.0, analog_steer: true, analog_pedals: true, ..Default::default() };
+        assert_eq!(last(&sim, &raw)[3], "");
+        let mut set = *sim.cars[0].controller.hands().settings();
+        for (aids, tick) in [(true, 1.0), (true, 0.0), (false, 1.0)] {
+            (set.controller.stick.catches, set.controller.stick.eases) = (tick, 1.0 - tick);
+            sim.cars[0].controller.set_settings(set);
+            sim.aids.traction = aids;
+            sim.cars[0].car.set_motion(Vector3::new(10.0, 0.0, 0.0), Vector3::zeros());
+            sim.tick(&stick);
+            let said = last(&sim, &stick);
+            assert_eq!((said[4].as_str(), Columns::of(&header).unwrap().up(&crate::recorder::recorded(&sim, &stick, [0.0; 3]))), ("0.2500", 0.25));
+            assert_eq!((said[0] == "1", said[1] == "1", said[2] == "1"), (aids, tick > 0.5, tick < 0.5));
+            assert_eq!(said[3].parse::<f64>().is_ok_and(|a| a.abs() > 1.0), aids && tick > 0.5, "{said:?}");
+        }
         // A recording of before these columns.
         assert!(Columns::of(header.split(",qw").next().unwrap()).is_none());
     }

@@ -243,6 +243,15 @@ const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSet
     "steering.curve_aids" = stick.curve_aids, "curve, aids on", "%", 10.0, 50.0,
         "aids on: what half the stick gives of the whole stick, which corners as hard as the car \
          can at its speed; 50 is a straight line";
+    "steering.catches_slides" = stick.catches, "helps with slides (with the aids on)", "1 = yes, 0 = no", 0.0, 1.0,
+        "aids on: the stick into the bend and the throttle say how far the tail comes out; the front wheels hold it there and \
+         catch what is further; not once the handbrake is held for 0.7 s";
+    "steering.help_turns" = stick.turns, "the help's hands", "deg/s", 400.0, 1400.0,
+        "aids on, with the help with slides: how fast the steering wheel is turned, in every car; drivers reached 608 to 963 over a \
+         whole second in a test";
+    "steering.eases_throttle" = stick.eases, "eases the throttle in a slide (with the help)", "1 = yes, 0 = no", 0.0, 1.0,
+        "aids on, with the help with slides: the throttle closes where the front wheels alone cannot hold the slide; without it \
+         the throttle is yours, and a car whose wheels you keep spinning can turn round";
     "steering.most" = stick.most, "most", "%", 20.0, 100.0,
         "aids off: how much of full lock the whole stick gives when slow";
     "steering.up_to" = stick.up_to, "up to", "%", 0.0, 100.0,

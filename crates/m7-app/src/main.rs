@@ -416,8 +416,8 @@ fn run(args: Vec<String>) {
             eprintln!("7m: {e}");
             std::process::exit(1);
         }
-        // (On the game's own figures: the player's files are not read here, and a recording does
-        // not say which it was driven on.)
+        // (On the game's own figures, with the aids unless `--raw`: the player's files are not read here, and what the
+        // recording says of the aids and the help's ticks is not read back.)
         let sim = Sim::with_settings(controls::settings::Settings::built_in());
         redrive::run(&path, sim, !args.iter().any(|a| a == "--raw"));
         return;

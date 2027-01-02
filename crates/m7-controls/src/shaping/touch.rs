@@ -1,5 +1,5 @@
-//! A finger on the screen that steers. It goes by the gamepad's law and figures, but for one thing:
-//! with the aids on, the last part of its travel takes the wheels past the car's best cornering,
+//! A finger on the screen that steers. It goes by the gamepad's law and figures, but for two things: it
+//! has no help with slides (`Hands::step`), and with the aids on the last part of its travel takes the wheels past the car's best cornering,
 //! where the gamepad's stick ends. Its own figure is data (`FingerLaw`), from the touch layer's file
 //! (`assets/controls/touch.ron`). That file is the game's alone: no player has one of their own, and the
 //! drawer does not show it.

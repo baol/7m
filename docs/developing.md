@@ -1237,14 +1237,14 @@ four are of the second form (`"format": 2`); one of the first is refused with a 
 says so.
 
 The controller's file holds the values of the gamepad's page (`gamepad_page.rs`). What else the law goes by is a
-constant in `m7-controls/src/shaping/gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, and
-how near the brake goes to the second lock.
+constant in `m7-controls/src/shaping/gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, the 3 m/s under which
+no slide is caught, the lock kept for catching, how early the wheels start, how long a pull at the handbrake is a slide, over how many degrees the throttle shuts, and how near the brake goes to the second lock.
 
 What the stick and the brake need of the car is its `Grip` (in `CarSide`): the cornering of its weaker axle, the front
-tyres' slip beyond the rear's at it, and the brake pedal at which a second wheel would lock now (while the driver steers, without a wheel under 7 % of the car's weight).
+tyres' slip beyond the rear's at it, the rear's own, where the mass lies, how hard the front tyres push the car aside and round, how far its rear wheels' drive holds the tail out in a steady slide, how long spinning wheels take to stop, and the brake pedal at which a second wheel would lock now (while the driver steers, without a wheel under 7 % of the car's weight).
 `car_grip.rs` works it out from the car, its loads and the valve in its rear brake line, for whatever car is driven, and again when its setup changes.
 Assumed, not measured on a real car: a wheel counts as
-locked beyond a slip of -0.25, the best cornering is taken as 98 % of the weaker axle's, a wheel hangs in a bend below 7 % of the car's weight, and the brake never goes below 3 % of the pedal.
+locked beyond a slip of -0.25, the best cornering is taken as 98 % of the weaker axle's, a wheel hangs in a bend below 7 % of the car's weight, the four wheels share the unsprung mass evenly, and the brake never goes below 3 % of the pedal.
 
 The structs, in `crates/m7-controls/src/shaping/`, say each figure's unit; the manual says
 what each does ("The keyboard's feel", "The gamepad's page", "The wheel's feel",

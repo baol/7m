@@ -19,13 +19,20 @@
 - The gamepad steers and brakes by what the car can do, each car by its own. With the driving aids on the whole stick is the car's best
   cornering at its speed, and the brake lets one wheel lock, not two; the stop is longer in most cars, most of all on loose ground.
   With the aids off the stick's reach falls from full lock at a standstill to 35 % at the car's top speed, and the triggers are the
-  whole pedals. Against a slide the stick reaches further, by the angle the tail is out; the countersteering is yours now. Flick steering
-  and the gamepad's response curves are gone. The keyboard and the wheel are as they were.
+  whole pedals. Against a slide the stick reaches further, by the angle the tail is out; the countersteering is yours, but for
+  the slides the steering helps to catch with the aids on (below). Flick steering and the gamepad's response curves are gone. The keyboard and the wheel are as they were.
 - With the driving aids on the gamepad's brake slows the car in a bend too: a wheel that hangs, with less than 7 % of the car's weight on
   it, no longer holds the brake back while you steer. Braked at 80 km/h with 70 % of the stick held, the cars slow by 0.5 to 0.9 g in the first
   second, before by 0.3 to 0.6 g. A straight stop is as it was.
-- The gamepad has a page of its own in the drawer's Controller tab: the switch of the driving aids, a reset, and thirteen values beside
-  the curves they make, with a dot where your thumb and your fingers are. The values are new and start as the game has them:
+- With the driving aids on the gamepad helps with slides. The stick into the bend brings the nose in first; the stick and the throttle say how far the tail then comes out, up to what
+  the car can hold. In a slide the stick's push down takes the nose further in and its push up brings it out. The front wheels hold the car there by themselves and catch what is further, a little faster than the quickest
+  driver measured turns a steering wheel for a second. The throttle stays yours: kept wide open in a bend from 35 km/h or less it can still turn la Visiera, la Zeppa, la Paciosa or il Soffione round, and a second tick, **eases the throttle
+  in a slide**, closes it where the steering cannot hold the car. Let
+  the stick go and the car straightens; throw it over and the car swings into the other slide and is held there. A short pull at the handbrake is a slide too, a held one still turns the car round.
+  **Helps with slides** on the gamepad's page switches it off. Cars can still spin when the rear wheels
+  suddenly have half their grip in a bend at 120 km/h (worked out on paper).
+- The gamepad has a page of its own in the drawer's Controller tab: the switch of the driving aids, a reset, thirteen values beside
+  the curves they make and the tick for the help with slides, with a dot where your thumb and your fingers are. The values are new and start as the game has them:
   what an older version saved for the gamepad is not used.
 - **Tyres bend.** The tyres of a car you drive are flat where they stand on the road and are pushed sideways in a bend and back in a
   stop, by what the simulation says and no more: a few centimetres as you drive, more on a hard landing, best seen close to a

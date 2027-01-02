@@ -55,9 +55,10 @@ fn replayed(text: &str, mut sim: Sim, aids: bool) -> Result<Replayed, String> {
     let mut held = RawInput::default();
     let (mut max_beta, mut spins, mut in_spin, mut max_speed) = (0.0f64, 0, false, 0.0f64);
     for line in lines {
-        let Some((t_row, raw, g)) = replay_row(line) else {
+        let Some((t_row, mut raw, g)) = replay_row(line) else {
             continue;
         };
+        raw.up = columns.as_ref().map_or(0.0, |c| c.up(line));
         // (A row's inputs hold from its time on: it is written before the frame's ticks.)
         while t_sim < t_row && (columns.is_none() || started.is_some()) {
             if columns.is_some() && ((t_sim * 1000.0).round() as i64) % 50 == 0 {
@@ -273,8 +274,9 @@ mod tests {
         }
         assert!(in_low > 1.0, "{in_low} m/s in the low range");
         let apart = replayed(&text, Sim::new(), false).unwrap().apart.unwrap();
-        // (Without the lever's column, as a recording of before it.)
-        let cut = |l: &str| l.rsplit_once(',').unwrap().0.to_string();
+        // (Without the lever's column and those after it, as a recording of before it.)
+        let lever = csv_header().split(',').position(|c| c == "lever").unwrap();
+        let cut = |l: &str| l.split(',').take(lever).collect::<Vec<_>>().join(",");
         let without: String = text.lines().map(|l| cut(l) + "\n").collect();
         let out = replayed(&without, Sim::new(), false).unwrap().apart.unwrap();
         println!("{apart:.2} m apart, {out:.2} m with the lever out");

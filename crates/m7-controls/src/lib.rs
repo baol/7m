@@ -61,12 +61,44 @@ pub struct CarSide {
     pub speed: f64,
     /// Mean rear slip angle [rad], from the telemetry: how far the tail is out.
     pub rear_alpha: f64,
+    /// How much faster the car turns than its path does [rad/s], to the side of a positive `rear_alpha`: how fast the tail comes
+    /// out (`tail_rate`).
+    pub tail_rate: f64,
+    /// How fast its turning grows to that side [rad/s²]: what all its tyres together do to the tail.
+    pub tail_push: f64,
+    /// How fast it turns to that side [rad/s].
+    pub yaw_rate: f64,
+    /// Of each rear wheel, its slip ratio (how much faster than the road it turns) and its share of the load on both.
+    pub rear_wheels: [[f64; 2]; 2],
+    /// Whether a front wheel is on the ground: in the air they steer nothing.
+    pub front_down: bool,
     /// The larger slip ratio of the driven wheels (positive = wheelspin), from the
     /// telemetry.
     pub rear_slip: f64,
     /// What it can do on its tyres. Worked out while a gamepad or a finger drives (`car_grip`); at
     /// rest for the others, which do not read it.
     pub grip: Grip,
+}
+
+/// How fast a car that stands `tail` [rad] across its way goes further across it [rad/s]: how fast it turns (`yaw`, to the left)
+/// less how fast its path does, from how it speeds up sideways (to the right) and forwards, both level [m/s²], and its forward speed [m/s].
+/// The forwards one counts as much as it points across the path: braked, the same turning takes the tail further out.
+/// (The slip angle of the rear wheels is taken for the mass centre's: they differ by a few degrees, and while the car brakes in a bend the rear's
+/// grows a degree or two a second faster.)
+pub fn tail_rate(tail: f64, yaw: f64, sideways: f64, forwards: f64, speed: f64) -> f64 {
+    -yaw - tail.cos().powi(2) * (sideways + tail.tan() * forwards) / speed.max(3.0)
+}
+
+/// What the rear wheels pull in a steady slide, at this speed on this ground, all as shares of what their tyres hold sideways in it. Nothing for a car
+/// whose rear wheels are not driven.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drive {
+    /// The most they can pull, by their load and the differential.
+    pub holds: f64,
+    /// What the engine gives them in the gear the car is in, with the pedal at 0, 0.1 .. 1.
+    pub gives: [f64; 11],
+    /// What the car needs to keep its speed.
+    pub needs: f64,
 }
 
 /// What a car can do on its tyres, as the stick and the triggers use it.
@@ -76,6 +108,23 @@ pub struct Grip {
     pub best_g: f64,
     /// The front tyres' slip angle less the rear ones' at it [deg].
     pub slip_deg: f64,
+    /// The rear tyres' slip angle at it [deg]: how far the tail is out in that bend.
+    pub rear_deg: f64,
+    /// How far the front axle is ahead of the mass centre [m].
+    pub front_m: f64,
+    /// The side force of the front tyres for each radian they slip, up to their best cornering, as the car's acceleration
+    /// [m/s²].
+    pub side: f64,
+    /// The same force as how fast it begins to turn the car [1/s²].
+    pub turns: f64,
+    /// The cornering it has left in a slide on this ground [g].
+    pub slide_g: f64,
+    /// What its rear wheels pull in a slide.
+    pub drive: Drive,
+    /// Whether the engine drives its rear wheels now.
+    pub drives_rear: bool,
+    /// How long its driven wheels go on spinning once the throttle is shut [s].
+    pub spins_s: f64,
     /// The pedal at which a second wheel would lock now, 0..1: on this ground, in this bend.
     pub second_lock: f64,
 }

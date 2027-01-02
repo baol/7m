@@ -8,7 +8,7 @@ use crate::cars::CarKind;
 use crate::contact::{ContactForce, ContactState};
 use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
-use crate::controls::{CarSide, Controller, Scripted};
+use crate::controls::{tail_rate, CarSide, Controller, Scripted};
 use crate::scene::SceneId;
 use crate::sim::{ContactStats, DT, FFB_CUTOFF_HZ};
 use m7_physics::nalgebra::{Point3, Vector3};
@@ -26,6 +26,9 @@ pub struct SimCar {
     pub controller: Scripted,
     /// What it can do on its tyres, kept while a stick or triggers drive it.
     grip: crate::car_grip::CarGrip,
+    /// The yaw rate in the last tick [rad/s], none just after a reset, and how fast it grew since then (`CarSide::tail_push`).
+    yaw_was: Option<f64>,
+    tail_push: f64,
     /// Controls sent to the physics in the last tick.
     pub controls: Controls,
     pending_up: u32,
@@ -126,6 +129,8 @@ impl SimCar {
             car_gen: 0,
             controller: Scripted::new(crate::controls::shaping::BASE_LOCK_DEG, settings),
             grip: Default::default(),
+            yaw_was: None,
+            tail_push: 0.0,
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,
@@ -259,6 +264,7 @@ impl SimCar {
     /// No input or shift carried over, the force-feedback filters at rest.
     pub(crate) fn at_rest(&mut self) {
         self.controller.reset();
+        self.yaw_was = None;
         self.pending_up = 0;
         self.pending_down = 0;
         self.pending_neutral = false;
@@ -268,13 +274,19 @@ impl SimCar {
     }
 
     /// The car as its driver feels it now: what the controller reads in a step.
-    fn car_side(&self) -> CarSide {
+    pub(crate) fn car_side(&self) -> CarSide {
         let t = self.car.telemetry();
         let driven = self.kind.traction_wheels();
         let rear_slip = driven
             .map(|i| t.wheels[i].kappa)
             .fold(f64::NEG_INFINITY, f64::max);
         let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
+        // What the car feels, level with the ground of the world: its lean and a banked road pull at it and bend no path.
+        let turned = self.car.chassis_pose().rotation;
+        let felt = turned * Vector3::new(t.long_g, t.vert_g, t.lat_g) * 9.81;
+        let nose = turned * Vector3::x();
+        let ahead = level(nose);
+        let (sideways, forwards) = (felt.dot(&ahead.cross(&Vector3::y())), felt.dot(&ahead));
         CarSide {
             wheel_turn_deg: self.kind.wheel_turn_deg(self.car.params()),
             full_lock_deg: self.car.info().full_lock_deg.abs(),
@@ -282,6 +294,14 @@ impl SimCar {
             wheelbase_m: self.car.params().wheelbase,
             speed: t.speed,
             rear_alpha,
+            tail_rate: tail_rate(rear_alpha, t.yaw_rate, sideways, forwards, t.speed),
+            tail_push: self.tail_push,
+            yaw_rate: -t.yaw_rate,
+            rear_wheels: [2, 3].map(|i| {
+                let both = (t.wheels[2].fz + t.wheels[3].fz).max(1.0);
+                [t.wheels[i].kappa, t.wheels[i].fz / both]
+            }),
+            front_down: t.wheels[..2].iter().any(|w| w.fz > 0.0),
             rear_slip,
             grip: self.grip.now(),
         }
@@ -296,6 +316,9 @@ impl SimCar {
             let (hand, bend) = (raw.handbrake > 0.0, raw.steer != 0.0);
             self.grip.feel(&self.car, hand, bend, DT);
         }
+        let yaw = self.car.telemetry().yaw_rate;
+        let was = self.yaw_was.replace(yaw);
+        self.tail_push = was.map_or(0.0, |was| (was - yaw) / DT);
         let car = self.car_side();
         let mut c = self.controller.step(&car, DT);
         if self.pending_neutral {
@@ -362,9 +385,49 @@ impl SimCar {
     }
 }
 
+/// Which way the nose points over the ground [unit vector]. A car that stands on her nose points nowhere: none, so that nothing is divided by nothing and the
+/// steering is not lost for good.
+fn level(nose: Vector3<f64>) -> Vector3<f64> {
+    Vector3::new(nose.x, 0.0, nose.z)
+        .try_normalize(1e-9)
+        .unwrap_or_else(Vector3::zeros)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_car_on_her_nose_points_nowhere() {
+        assert_eq!(level(-Vector3::y()), Vector3::zeros());
+        let down = level(Vector3::new(0.6, -0.5, 0.8));
+        assert!(
+            (down - Vector3::new(0.6, 0.0, 0.8)).norm() < 1e-12,
+            "{down}"
+        );
+    }
+
+    /// What pushes the tail out is the change of the car's turning from one tick to the next. Put down somewhere else a car has no tick before: a turning
+    /// car put down at rest would else begin with a push of a thousand rad/s², and the steering with it.
+    #[test]
+    fn a_car_put_down_has_no_push_from_before() {
+        let push = |put_down: bool| {
+            let terrain = std::sync::Arc::new(m7_physics::Flat::default());
+            let mut sc = SimCar::new(CarKind::Scheggia, terrain, Settings::fixture());
+            for yaw in [1.0, 0.0] {
+                sc.car
+                    .set_motion(Vector3::new(10.0, 0.0, 0.0), Vector3::new(0.0, yaw, 0.0));
+                sc.car.step(DT, &Controls::default());
+                if yaw == 0.0 && put_down {
+                    sc.after_reset();
+                }
+                sc.shape_input(&RawInput::default(), Aids::default());
+            }
+            sc.tail_push
+        };
+        assert!(push(false).abs() > 500.0);
+        assert_eq!(push(true), 0.0);
+    }
 
     /// Every figure of a car as she stands, written so that two that differ in a bit differ here.
     fn figures(car: &Car) -> String {
