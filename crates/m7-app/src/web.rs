@@ -167,6 +167,7 @@ pub fn start() {
     wasm_bindgen_futures::spawn_local(async move {
         status("starting...");
         repaint().await;
+        crate::house_colours::keep(fetch_text(crate::house_colours::FILE).await.map_err(|e| format!("{}: {e}", crate::house_colours::FILE)));
         match fetch_cars().await {
             Ok(()) => crate::run(args),
             Err(why) => failed(&why),

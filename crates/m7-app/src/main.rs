@@ -139,6 +139,7 @@ mod globe_world;
 mod ground_look;
 mod headless;
 mod help;
+mod house_colours;
 mod hud;
 mod dash;
 mod driver_name;
@@ -358,6 +359,8 @@ fn run(args: Vec<String>) {
         eprintln!("7m: {e}");
         std::process::exit(1);
     }
+    // (The houses' colours too; a browser's start has fetched them.)
+    house_colours::shades();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print!("{}", cli::help_text());
         return;

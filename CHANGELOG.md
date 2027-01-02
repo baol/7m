@@ -19,6 +19,8 @@
 - **Tyres bend.** The tyres of a car you drive are flat where they stand on the road and are pushed sideways in a bend and back in a
   stop, by what the simulation says and no more: a few centimetres as you drive, more on a hard landing, best seen close to a
   wheel. Replays show it too.
+- **Houses whose colour the map knows look plastered.** A "red" or "blue" house was drawn in the pure colour of a screen; now it has the
+  shade such plaster, tiles or sheet have. A colour the map gives in figures stays as it is.
 - No cars are parked on the motorway any more.
 - Lake Garda is whole: its water goes on to the southern end, where it used to stop in a straight line with dry ground beyond.
 - **Houses, trees and grass are drawn high up too.** They vanished with the height above the sea, on `high` the trees from some 900 m and

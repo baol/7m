@@ -280,14 +280,23 @@ impl Folders {
         self.landmarks.get()
     }
 
-    /// The map of brick `c` as everything is laid out from it: without what a landmark stands for. Every join asks
+    /// The map of brick `c` as everything is laid out from it: without what a landmark stands for, and with the
+    /// shades of the houses whose colour is a word. Every join asks
     /// here, for the bricks beside its own too, so a road or a tree by the line between two bricks is the same in both.
     fn map(&self, c: Cell) -> Result<Arc<Map>, String> {
         let gone = self.landmarks()?.gone(c, &|n| self.raw(n))?;
-        if gone.is_empty() {
-            return self.raw(c);
+        let (raw, shades) = (self.raw(c)?, crate::house_colours::shades());
+        if gone.is_empty() && !shades.meets(&raw) {
+            return Ok(raw);
         }
-        held(&self.thinned, NEAR_HELD, c, || Ok(join::without(&*self.raw(c)?, &gone.houses, &gone.walls).0))
+        held(&self.thinned, NEAR_HELD, c, || {
+            let mut map = match gone.is_empty() {
+                true => (*raw).clone(),
+                false => join::without(&raw, &gone.houses, &gone.walls).0,
+            };
+            shades.lay(&mut map);
+            Ok(map)
+        })
     }
 
     /// The map of brick `c` as the bricks have it.
@@ -1199,6 +1208,27 @@ mod tests {
             assert_eq!([m, by, next].map(|p| stands(&s, p)), [there, false, true]);
             std::fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    /// A house whose colour the map has as a word has the word's shade in the scene, one in figures its own.
+    #[test]
+    fn a_red_house_is_plastered_red() {
+        let (a, m) = (crate::made::cell(), crate::made::middle(crate::made::cell()));
+        let house = |id, x: f64, wall: i32| {
+            let mut h = m7_osm_format::Line { id, pts: outline([m[0] + x, m[1]]), ..Default::default() };
+            h.tags.set(m7_osm_format::key::WALL_COLOUR, wall);
+            h
+        };
+        let map = Map { houses: vec![house(7, 0.0, 0xff0000), house(8, 60.0, 0xf2dfbb)], ..Default::default() };
+        let mut shaded = map.clone();
+        crate::house_colours::shades().lay(&mut shaded);
+        let red = shaded.houses[0].tags.get(m7_osm_format::key::WALL_COLOUR).unwrap();
+        assert_ne!(red, 0xff0000);
+        let root = two_bricks("red-house", [map, Map::default()], |_, _| Some(100.0), 100);
+        let s = Folders::read(&root, a.parent(object::LIST_LEVEL)).unwrap().brick(a).unwrap().unwrap();
+        let walls: std::collections::BTreeSet<i32> = s.buildings.iter().map(|b| i32::from_be_bytes([0, b.wall_rgb[0], b.wall_rgb[1], b.wall_rgb[2]])).collect();
+        assert_eq!(walls, [red, 0xf2dfbb].into());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Where the brick of a landmark's foot has no ground nothing stands there: what it would stand for in the brick beside

@@ -48,6 +48,8 @@ cp -R assets/world/v12 "$APP/Contents/Resources/world/"
 
 # The cars (assets/cars), read by the game from Resources/cars/.
 cp -R assets/cars "$APP/Contents/Resources/"
+# The shades of the houses' colours (assets/houses), read by the game from Resources/houses/.
+cp -R assets/houses "$APP/Contents/Resources/"
 # Where the parking lot stands, for its pictures without a set of bricks, read by the game from Resources/metadata/.
 mkdir -p "$APP/Contents/Resources/metadata/"
 cp -R assets/metadata/grounds "$APP/Contents/Resources/metadata/"
