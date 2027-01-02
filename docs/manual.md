@@ -1876,8 +1876,11 @@ Piera a little over). A press just before that is not lost: the lever is pushed 
 by then. Else you are left in neutral, locked wheels or not, and the top of the HUD says
 **REVERSE REFUSED: still rolling forward** (or that the wheels are still turning, when only they do). Stop, then press again.
 
-Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
+Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), 2 and F2 (Controller tab), 3 and F3
+(telemetry), Alt-Enter (Option-Enter on a Mac) and F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc
+(see below). A Mac keeps some of the F keys for itself (F2, F3 and F11 need fn held there), so each of those three has
+a key that works everywhere. 2 and 3 are those of the top row, not the number pad's, and on the course map they are the race
+editor's. While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -1909,7 +1912,7 @@ or hold Cmd (Ctrl on Windows and Linux) and press the key for a Cmd- (Ctrl-) key
 pressed and let go alone is bound as a key of its own (Esc cancels); x removes the row's last
 key. A key that another action has is named and moves only after a click on **take it**.
 Throttle, brake and steering always keep at least one key, in one column or the other; the
-other actions may have none. H, F1, Tab, Esc and the F keys cannot be given to an action; the
+other actions may have none. H, 2, 3, Tab, Esc and the F keys cannot be given to an action; the
 screenshot, which works on the globe too, cannot have the globe's keys either (Home, Page Up,
 Page Down, Enter, Space and the arrows). An action other than Pause whose key is also a replay key
 does nothing while replaying; Pause always works, and its key then does not work the replay.
@@ -1933,7 +1936,7 @@ list for an action that is to have no key: one whose line is missing in both lay
 newer than the file and gets the game's key. A key goes
 by its place on the keyboard, under names such as `"KeyW"`, `"ArrowUp"`, `"Space"`,
 `"ShiftRight"` and `"Digit1"`; `"Mod+"` before a name is the key with Cmd on Apple systems and
-with Ctrl elsewhere, so the file means the same everywhere. `fixed` and `reserved` list the
+with Ctrl elsewhere, `"Alt+"` the key with Alt (Option on a Mac), so the file means the same everywhere. `fixed` and `reserved` list the
 game's own keys and are the game's whatever the file says. `variants` has what differs in the
 browser, under `web`: an entry there stands in place of the layout's.
 
@@ -1947,6 +1950,10 @@ kept beside it, and the game says under which name. A file saved by an earlier
 version is brought up to date, and the terminal says what was done: a new action gets its key
 if you have not given that key to something else, a key the game has since taken for
 itself is left out, that one alone, and so is an action the game no longer has.
+
+**When an update takes a key you had set**, the game tells you on the screen, once, after the help card is
+closed: which key, what it does now, and which key your action has in its place ("2 is now the game's key for
+"controller tab". "camera" has C."). An action left without a key says so: give it one in the Keyboard tab.
 
 Keys saved by an earlier version, in `controls.json`, are moved to this file the first time
 this version starts. `controls.json` as it was is kept as `controls-v1.json` (`controls-v1-2.json`
@@ -2071,7 +2078,7 @@ Keyboard keys keep working while a gamepad is connected.
 
 #### The gamepad's page
 
-The drawer's Controller tab (F2) shows it while a gamepad is chosen under **Devices**, and also while nothing is
+The drawer's Controller tab (2 or F2) shows it while a gamepad is chosen under **Devices**, and also while nothing is
 connected. With a wheel alone, or with both, click **gamepad** or the device there to change between the page and the wheel's settings. The switch **driving aids** is **T**. Below it are four plots with a slider for each value. The yellow
 dot on a plot is where your thumb, your finger or the car's speed is now, so you can watch what a value does while
 you drive. Under each curve stands what half and three quarters of the travel give. A change acts at once, for every car. A value you have changed has a yellow name; **reset to defaults**
@@ -2124,7 +2131,7 @@ closes the menu. While the help shows, A or B closes it.
 
 ### Steering wheel and pedals
 
-Press F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
+Press 2 or F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
 **Bindings** the tab lists what each of its sticks, triggers and buttons does, marked
 "built in", with ON beside the one you press. Those cannot be changed yet, and there is no
 **bind** button for a gamepad. The game tells a wheel from a gamepad by the device's name
@@ -2264,7 +2271,7 @@ of the motor; soft limit from 8 Nm, limit 50 %".
 **Clipping.** When the car asks for more than 60 % of the force limit while driving, the
 soft limit compresses the force and some detail is lost. The **clipping** meter under the strength
 shows the share of the last 5 s spent there (its hover text also says what the car asks
-for now); it turns yellow above 5 %. With force feedback on, the telemetry panel (F3)
+for now); it turns yellow above 5 %. With force feedback on, the telemetry panel (3 or F3)
 shows the same share in its header as **FFB clip NN %**. A little clipping in hard
 corners is normal; if it stays high, lower the strength or raise the force limit.
 
@@ -2819,7 +2826,7 @@ ask whether 7m may accept connections: allow it for the phone to reach the page.
 
 ## Telemetry and replay
 
-F3 opens the telemetry panel at the bottom of the window (drag its top edge to resize).
+3 or F3 opens the telemetry panel at the bottom of the window (drag its top edge to resize).
 It plots the last 10, 30 or 60 s: speed; throttle, brake and steering; body slip angle and
 yaw rate; front and rear slip angles; rear slip ratios; lateral and longitudinal g; the
 four wheel loads; rpm and gear. Rear slides are shaded orange.
@@ -2922,10 +2929,10 @@ preset, also when `auto` quality steps down. On a large screen it is the setting
 most: a screen of 6016x3384 has three and a half times the pixels of 3200x1800. It is saved;
 `--resolution 1440` sets it for one run.
 
-**Full screen**: F11, or the drawer's "Window" row, or the window's own button. (A Mac usually
-keeps F11 for showing its desktop: there use the row or the button.) The game
+**Full screen**: Alt-Enter (Option-Enter on a Mac, either of the two keys), F11, the drawer's "Window" row, or the
+window's own button. (A Mac usually keeps F11 for showing its desktop.) The game
 opens as you left it, the first time in a window; `--full-screen on` or `off` is for one run,
-and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
+and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen: Alt-Enter does nothing there. Not
 while notes are being taken (their pins are places on the picture), nor by key over the course map.
 
 **The screen stays on** while the game is in front and you drive, with a wheel or a gamepad

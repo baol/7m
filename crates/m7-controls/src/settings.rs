@@ -18,6 +18,7 @@
 //! refused is used for neither.
 
 use super::figures::{Kind, GROUPS, KEYBOARD};
+use super::own_keys::Taken;
 use super::players::Players;
 use super::saved_keys;
 use super::shaping::traction::AidSettings;
@@ -59,6 +60,9 @@ static PLAYER: OnceLock<Settings> = OnceLock::new();
 /// The keys of a normal run, put here once by `load_player`.
 static KEYS: OnceLock<KeyMap> = OnceLock::new();
 
+/// What `news` gives, put here once by `load_player`.
+static NEWS: OnceLock<Vec<String>> = OnceLock::new();
+
 /// The keys a run starts on: the player's, or without `load_player` the game's.
 pub fn keys() -> KeyMap {
     KEYS.get().cloned().unwrap_or_default()
@@ -77,6 +81,7 @@ pub fn settings() -> Settings {
 /// `controls.json` are moved to the keyboard's file (`saved_keys`).
 pub fn load_player() {
     let config = &paths::dirs().config;
+    let taken = keys_taken(config);
     let (settings, mut said) = Settings::with_player(config);
     said.extend(saved_keys::move_over(config));
     said.extend(Players::take(config));
@@ -84,7 +89,28 @@ pub fn load_player() {
         eprintln!("7m: {line}");
     }
     let _ = PLAYER.set(settings);
-    let _ = KEYS.set(player_keys(config));
+    let keys = player_keys(config);
+    let told = |t: &Taken| t.message(super::bindings::keyboard(), &keys);
+    let _ = NEWS.set(taken.iter().map(told).collect());
+    let _ = KEYS.set(keys);
+}
+
+/// What to tell the player in the game, each a message of its own: the keys of theirs that an
+/// update of the game took for itself. `load_player` finds them at the start that brings the
+/// player's file up to date, so they are told once.
+pub fn news() -> Vec<String> {
+    NEWS.get().cloned().unwrap_or_default()
+}
+
+/// The keys of the player's under `config` that are the game's own now, before their file is
+/// brought up to date: of their keyboard file, else of those still saved in `controls.json`.
+fn keys_taken(config: &Path) -> Vec<Taken> {
+    match KEYBOARD.read_own(config) {
+        // (Refused: nothing is brought up to date.)
+        Some(Err(_)) => Vec::new(),
+        Some(Ok(own)) if own.keys.is_some() => own.taken,
+        _ => saved_keys::taken(config),
+    }
 }
 
 /// The player's keys under `config`: those of their keyboard file, else those still saved in
@@ -154,6 +180,8 @@ pub(super) struct Own<S> {
     text: String,
     /// What was done to it, if anything was (`Kind::completed`).
     changed: Option<String>,
+    /// The keys of the player's that were taken out of it then.
+    pub(super) taken: Vec<Taken>,
 }
 
 /// The player's own file of a kind.
@@ -173,13 +201,14 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
     /// The player's file `name`, which holds `text`: brought to this game's day where it is
     /// older than it and nothing else is wrong with it.
     fn understood(&self, name: &str, text: String) -> Result<Own<S>, String> {
-        if let Some((whole, done)) = self.completed(&text) {
+        if let Some((whole, done, taken)) = self.completed(&text) {
             if let Ok((settings, keys)) = self.read_whole(name, &whole) {
                 return Ok(Own {
                     settings,
                     keys,
                     text: whole,
                     changed: Some(done),
+                    taken,
                 });
             }
         }
@@ -190,6 +219,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             keys,
             text,
             changed: None,
+            taken: Vec::new(),
         })
     }
 
@@ -619,6 +649,54 @@ mod tests {
         let mut keys = KeyMap::default();
         keys.take_over(Function::Camera, 0, K::KeyZ).unwrap();
         assert_eq!(player_keys(&dir), keys);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A key the player gave to something and an update of the game takes: they are told of it at
+    /// the first start after it, and not at the next, nor when nothing of theirs was taken; from
+    /// the keyboard's file and from an older game's `controls.json` alike.
+    #[test]
+    fn a_key_taken_is_told_once() {
+        use crate::Function;
+        use bevy_input::keyboard::KeyCode as K;
+        let dir = std::env::temp_dir().join(format!("m7-key-taken-{}", std::process::id()));
+        let told = |mine: bool, older: bool| {
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("controls")).unwrap();
+            let camera = if mine { "Digit2" } else { "KeyC" };
+            if older {
+                let v = json!({ "keyboard": { "camera": [camera], "minimap": ["KeyZ"] } });
+                std::fs::write(paths::controls_file_in(&dir), v.to_string()).unwrap();
+            } else {
+                let old = edited(KEYBOARD.text, |v| {
+                    v["revision"] = json!(5);
+                    v["layouts"]["arrows"]["camera"] = json!([camera]);
+                    v["layouts"]["arrows"]["minimap"] = json!(["KeyZ"]);
+                });
+                std::fs::write(paths::keyboard_file(&dir), old).unwrap();
+            }
+            [(); 2].map(|()| {
+                let taken = keys_taken(&dir);
+                Settings::with_player(&dir);
+                saved_keys::move_over(&dir);
+                let keys = player_keys(&dir);
+                assert_eq!(keys.keys(Function::Minimap).next(), Some(K::KeyZ));
+                let told = taken
+                    .iter()
+                    .map(|t| t.message(super::super::bindings::keyboard(), &keys));
+                told.collect::<Vec<_>>()
+            })
+        };
+        for older in [false, true] {
+            let none = Vec::<String>::new();
+            let said = "2 is now the game's key for \"controller tab\".\n\"camera\" has C.";
+            assert_eq!(
+                told(true, older),
+                [vec![said.to_string()], none.clone()],
+                "{older}"
+            );
+            assert_eq!(told(false, older), [none.clone(), none], "{older}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

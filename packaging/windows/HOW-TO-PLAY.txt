@@ -21,7 +21,7 @@ DRIVE
   H               all keys
   Esc             quit
   Keys can be changed: press Tab, open the Keyboard tab.
-  A gamepad or a steering wheel also works (F2 sets up a wheel).
+  A gamepad or a steering wheel also works (2 or F2 sets up a wheel).
   If it runs slowly: press Tab and pick a lower quality.
 
 LEAVE A NOTE

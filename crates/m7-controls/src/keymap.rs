@@ -10,11 +10,14 @@
 //! platform. While the command modifier is held, a plain key that some function also has
 //! with the modifier does not fire (Cmd-R is back to the start, not also R's reset).
 //!
+//! The files know a second modifier, either Alt key on every platform (Option on a Mac):
+//! `"Alt+Enter"` (`Bind::alt`). The Keyboard tab does not offer it.
+//!
 //! The keys played (`KeyMap`) are the two layouts of the keyboard's file
 //! (`assets/controls/keyboard.json`, `controls::bindings`) as the player has changed them: a
 //! function's two keys are its key in each. The same file says which keys are fixed and cannot
-//! be given to a function: H and F1 (help), every F key (F2 drawer, F3 telemetry, F12
-//! screenshot), Tab (drawer) and Esc (quit; it also cancels a key capture). The telemetry
+//! be given to a function: H and F1 (help), 2 and 3 (the Controller tab, telemetry), every F
+//! key, Tab (drawer) and Esc (quit; it also cancels a key capture). The telemetry
 //! replay keys (Space, arrows, brackets, Home, End) are not remappable either, but a function
 //! may share them: while replaying they work the replay and the one-shot functions on them hold
 //! still (see `input`).
@@ -30,22 +33,87 @@ use serde_json::Value;
 /// Keys per function: one in each layout of the keyboard.
 pub const SLOTS: usize = LAYOUTS.len();
 
-/// One binding: a key, alone or with the command modifier held (`cmd_keys`).
+/// A key held with another that makes a binding of its own of the two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Modifier {
+    /// The command modifier (`cmd_keys`).
+    Cmd,
+    /// Either Alt key, on every platform.
+    Alt,
+}
+
+impl Modifier {
+    pub const ALL: [Modifier; 2] = [Modifier::Cmd, Modifier::Alt];
+
+    /// Its two keys here (left and right).
+    pub fn keys(self) -> [KeyCode; 2] {
+        match self {
+            Modifier::Cmd => cmd_keys(),
+            Modifier::Alt => [KeyCode::AltLeft, KeyCode::AltRight],
+        }
+    }
+
+    /// Whether one of its keys is held.
+    pub fn held(self, input: &ButtonInput<KeyCode>) -> bool {
+        input.any_pressed(self.keys())
+    }
+
+    /// Its name here: "Cmd" or "Ctrl", "Option" or "Alt".
+    fn name(self) -> &'static str {
+        match self {
+            Modifier::Cmd => cmd_name(),
+            Modifier::Alt if Platform::here() == Platform::Apple => "Option",
+            Modifier::Alt => "Alt",
+        }
+    }
+
+    /// What a file has before the key's name.
+    fn prefix(self) -> &'static str {
+        match self {
+            Modifier::Cmd => "Mod+",
+            Modifier::Alt => "Alt+",
+        }
+    }
+
+    /// Whether `k` can be held with it: no Ctrl or Cmd key, on any platform, and with Alt no
+    /// Alt key either.
+    fn takes(self, k: KeyCode) -> bool {
+        !is_cmd_key_any(k) && (self == Modifier::Cmd || !Modifier::Alt.keys().contains(&k))
+    }
+}
+
+/// One binding: a key, alone or with a modifier held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Bind {
     pub key: KeyCode,
-    pub cmd: bool,
+    pub with: Option<Modifier>,
 }
 
 impl Bind {
     /// The key alone.
     pub const fn key(key: KeyCode) -> Bind {
-        Bind { key, cmd: false }
+        Bind { key, with: None }
     }
 
     /// The key with the command modifier.
     pub const fn cmd(key: KeyCode) -> Bind {
-        Bind { key, cmd: true }
+        Bind {
+            key,
+            with: Some(Modifier::Cmd),
+        }
+    }
+
+    /// The key with Alt.
+    pub const fn alt(key: KeyCode) -> Bind {
+        Bind {
+            key,
+            with: Some(Modifier::Alt),
+        }
+    }
+
+    /// Whether it can be written in a file and read again.
+    fn is_sound(self) -> bool {
+        bind_name(self).is_some() && self.with.is_none_or(|m| m.takes(self.key))
     }
 }
 
@@ -154,7 +222,7 @@ pub fn is_cmd_key(k: KeyCode) -> bool {
 
 /// Whether the command modifier is held.
 pub fn cmd_held(input: &ButtonInput<KeyCode>) -> bool {
-    input.any_pressed(cmd_keys())
+    Modifier::Cmd.held(input)
 }
 
 /// How many functions the keyboard offers for change.
@@ -232,10 +300,10 @@ impl Function {
     }
 }
 
-/// Keys that belong to the game and cannot be given to a function: help (H, F1), every
-/// F key, the drawer (Tab) and Esc (the file's `reserved` keys, and those `fixed` for a
+/// Keys that belong to the game and cannot be given to a function: help (H, F1), 2 and 3,
+/// every F key, the drawer (Tab) and Esc (the file's `reserved` keys, and those `fixed` for a
 /// function that acts always).
-pub fn is_fixed(k: KeyCode) -> bool {
+pub fn is_fixed(k: impl Into<Bind>) -> bool {
     bindings::keyboard().keeps(k)
 }
 
@@ -461,20 +529,21 @@ pub fn parse_key(s: &str) -> Option<KeyCode> {
     NAMED.iter().copied().find(|k| format!("{k:?}") == s)
 }
 
-/// The prefix of a binding with the command modifier in a file.
-const MOD: &str = "Mod+";
-
-/// A binding's name in a file: the key's name, `"Mod+"` before it with the
-/// command modifier.
+/// A binding's name in a file: the key's name, `"Mod+"` before it with the command modifier,
+/// `"Alt+"` with Alt.
 pub fn bind_name(b: Bind) -> Option<String> {
-    key_name(b.key).map(|n| if b.cmd { format!("{MOD}{n}") } else { n })
+    let before = b.with.map_or("", Modifier::prefix);
+    key_name(b.key).map(|n| format!("{before}{n}"))
 }
 
 pub fn parse_bind(s: &str) -> Option<Bind> {
-    match s.strip_prefix(MOD) {
-        Some(n) => parse_key(n).filter(|k| !is_cmd_key_any(*k)).map(Bind::cmd),
-        None => parse_key(s).map(Bind::key),
+    for m in Modifier::ALL {
+        if let Some(n) = s.strip_prefix(m.prefix()) {
+            let key = parse_key(n).filter(|k| m.takes(*k))?;
+            return Some(Bind { key, with: Some(m) });
+        }
     }
+    parse_key(s).map(Bind::key)
 }
 
 /// A Ctrl or Cmd (Super) key, on any platform (no binding puts the modifier on one).
@@ -486,23 +555,22 @@ fn is_cmd_key_any(k: KeyCode) -> bool {
     )
 }
 
-/// A binding's keycap label: the key's (`cap_label`), "Cmd+" or "Ctrl+" before it with
-/// the command modifier.
+/// A binding's keycap label: the key's (`cap_label`), its modifier before it ("Cmd+" or
+/// "Ctrl+", "Option+" or "Alt+").
 pub fn bind_cap(b: Bind) -> String {
-    with_cmd(b, cap_label(b.key))
+    with_modifier(b, cap_label(b.key))
 }
 
-/// A binding's name for a sentence: the key's (`text_label`), "Cmd+" or "Ctrl+" before
-/// it with the command modifier.
+/// A binding's name for a sentence: the key's (`text_label`), its modifier before it as in
+/// `bind_cap`.
 pub fn bind_text(b: Bind) -> String {
-    with_cmd(b, text_label(b.key))
+    with_modifier(b, text_label(b.key))
 }
 
-fn with_cmd(b: Bind, s: String) -> String {
-    if b.cmd {
-        format!("{}+{s}", cmd_name())
-    } else {
-        s
+fn with_modifier(b: Bind, s: String) -> String {
+    match b.with {
+        Some(m) => format!("{}+{s}", m.name()),
+        None => s,
     }
 }
 
@@ -618,9 +686,9 @@ pub fn fixed_first(f: Function) -> String {
 /// Why a key cannot be given to a function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// H, F1, every F key, Tab, Esc (with the command modifier too): no function's
+    /// H, F1, 2, 3, every F key, Tab, Esc (with a modifier too): no function's
     /// (`Bindings::keeps`).
-    Fixed(KeyCode),
+    Fixed(Bind),
     /// Fixed for a function that acts when the one it was to be given to does: the globe's keys,
     /// for the screenshot (`Bindings::holder`).
     Held {
@@ -638,8 +706,8 @@ impl Refusal {
     pub fn message(self) -> String {
         match self {
             Refusal::Fixed(k) => match bindings::keyboard().always_fixed(k) {
-                Some(f) => format!("{} is fixed ({})", text_label(k), f.def().title),
-                None => format!("{} is kept free", text_label(k)),
+                Some(f) => format!("{} is fixed ({})", bind_text(k), f.def().title),
+                None => format!("{} is kept free", bind_text(k)),
             },
             Refusal::Held { key, by, to } => {
                 let whose = if by.def().when.globe {
@@ -747,23 +815,27 @@ impl KeyMap {
         self.layouts.iter().rposition(|l| l.key(a).is_some())
     }
 
-    /// Whether the modifier state lets binding `b` act: with the command modifier held
-    /// for a `cmd` binding; for a plain one, unless the modifier is held and some function
-    /// has the same key with it (so Cmd-R does not also fire R).
+    /// Whether the modifier state lets binding `b` act: one with a modifier, while that is
+    /// held; a plain one, unless a modifier is held with which the same key is some function's
+    /// (so Cmd-R does not also fire R) or the game's own (Alt-Enter is not also Enter).
     fn modifier_fits(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
-        let held = self.cmd_down(input);
-        if b.cmd {
-            held
-        } else {
-            !(held && self.owner(Bind::cmd(b.key)).is_some())
+        if let Some(m) = b.with {
+            return self.modifier_down(input, m);
         }
+        let taken = Modifier::ALL.into_iter().any(|m| {
+            let with = Bind {
+                key: b.key,
+                with: Some(m),
+            };
+            self.modifier_down(input, m) && self.owner(with).is_some()
+        });
+        !taken && !bindings::keyboard().is_a_chord(b.key, |m| m.held(input))
     }
 
-    /// Whether the command modifier is held as a modifier: a Ctrl or Cmd key that is bound
-    /// on its own to a function (a Ctrl handbrake) does not count, so holding it does not
-    /// turn R into Ctrl-R.
-    fn cmd_down(&self, input: &ButtonInput<KeyCode>) -> bool {
-        cmd_keys()
+    /// Whether `m` is held as a modifier: a Ctrl, Cmd or Alt key that is bound on its own to a
+    /// function (a Ctrl handbrake) does not count, so holding it does not turn R into Ctrl-R.
+    fn modifier_down(&self, input: &ButtonInput<KeyCode>, m: Modifier) -> bool {
+        m.keys()
             .into_iter()
             .any(|k| input.pressed(k) && self.owner(k).is_none())
     }
@@ -787,7 +859,9 @@ impl KeyMap {
     fn fires(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
         input.just_pressed(b.key)
             && self.modifier_fits(input, b)
-            && !(!b.cmd && EDIT_KEYS.contains(&b.key) && self.cmd_down(input))
+            && !(b.with.is_none()
+                && EDIT_KEYS.contains(&b.key)
+                && self.modifier_down(input, Modifier::Cmd))
     }
 
     /// Any of the function's keys pressed this frame (`fires`; `skip`: keys that do not
@@ -854,7 +928,7 @@ impl KeyMap {
     ) -> Result<Outcome, Refusal> {
         let k = k.into();
         Self::allowed(k, a)?;
-        if bind_name(k).is_none() || k.cmd && is_cmd_key_any(k.key) {
+        if !k.is_sound() {
             return Err(Refusal::Unnamed);
         }
         match self.owner(k) {
@@ -882,7 +956,7 @@ impl KeyMap {
     ) -> Result<(), Refusal> {
         let k = k.into();
         Self::allowed(k, a)?;
-        if bind_name(k).is_none() || k.cmd && is_cmd_key_any(k.key) {
+        if !k.is_sound() {
             return Err(Refusal::Unnamed);
         }
         if let Some((o, i)) = self.owner(k).filter(|(o, _)| *o != a) {
@@ -898,8 +972,8 @@ impl KeyMap {
     /// Whether the game's own keys leave `k` to `a` (`Bindings::refuses`).
     fn allowed(k: Bind, a: Function) -> Result<(), Refusal> {
         let keyboard = bindings::keyboard();
-        if keyboard.keeps(k.key) {
-            return Err(Refusal::Fixed(k.key));
+        if keyboard.keeps(k) {
+            return Err(Refusal::Fixed(k));
         }
         match keyboard.holder(k, a) {
             Some(by) => Err(Refusal::Held {
@@ -980,7 +1054,7 @@ impl KeyMap {
             let mut out = [None; SLOTS];
             for (i, x) in arr.iter().enumerate() {
                 let k = parse_bind(x.as_str()?)?;
-                if is_fixed(k.key) {
+                if is_fixed(k) {
                     return None;
                 }
                 out[i] = Some(k);
@@ -1099,7 +1173,7 @@ mod tests {
         }
         // Every action once, no binding twice, no fixed key.
         let mut all: Vec<Bind> = OFFERED.iter().flat_map(|&a| m.bound(a)).collect();
-        assert!(all.iter().all(|k| !is_fixed(k.key)));
+        assert!(all.iter().all(|k| !is_fixed(*k)));
         let n = all.len();
         all.sort();
         all.dedup();
@@ -1182,7 +1256,8 @@ mod tests {
             K::End,
         ];
         for &k in NAMED {
-            let kept = function_key(k) || [K::KeyH, K::Tab, K::Escape].contains(&k);
+            let own = [K::KeyH, K::Tab, K::Escape, K::Digit2, K::Digit3];
+            let kept = function_key(k) || own.contains(&k);
             assert_eq!(is_fixed(k), kept, "{k:?}");
             assert_eq!(is_replay_key(k), REPLAY.contains(&k), "{k:?}");
         }
@@ -1214,6 +1289,23 @@ mod tests {
         assert_eq!(parse_bind("KeyR"), Some(Bind::key(K::KeyR)));
         assert_eq!(parse_bind("Mod+ControlLeft"), None);
         assert_eq!(parse_bind("Mod+Bogus"), None);
+        // Alt, either of its keys, as a file has it and as the player reads it.
+        assert_eq!(bind_name(Bind::alt(K::Enter)).as_deref(), Some("Alt+Enter"));
+        assert_eq!(parse_bind("Alt+Enter"), Some(Bind::alt(K::Enter)));
+        for none in [
+            "Alt+AltRight",
+            "Alt+ControlLeft",
+            "Alt+Mod+KeyR",
+            "Alt+Bogus",
+        ] {
+            assert_eq!(parse_bind(none), None, "{none}");
+        }
+        let alt = if Platform::here() == Platform::Apple {
+            "Option"
+        } else {
+            "Alt"
+        };
+        assert_eq!(bind_text(Bind::alt(K::Enter)), format!("{alt}+Enter"));
     }
 
     /// The command modifier, its name and the copy key on each platform, by argument.
@@ -1337,7 +1429,7 @@ mod tests {
         );
         assert_eq!(
             m.assign(Function::Camera, 1, Bind::cmd(K::Tab)),
-            Err(Refusal::Fixed(K::Tab))
+            Err(Refusal::Fixed(Bind::cmd(K::Tab)))
         );
         assert_eq!(
             m.assign(Function::Body, 1, Bind::cmd(K::ControlLeft)),
@@ -1486,8 +1578,9 @@ mod tests {
             K::Tab,
             K::Escape,
         ] {
-            assert_eq!(m.assign(Function::Camera, 0, k), Err(Refusal::Fixed(k)));
-            assert_eq!(m.take_over(Function::Camera, 0, k), Err(Refusal::Fixed(k)));
+            let fixed = Refusal::Fixed(k.into());
+            assert_eq!(m.assign(Function::Camera, 0, k), Err(fixed));
+            assert_eq!(m.take_over(Function::Camera, 0, k), Err(fixed));
         }
         // The globe's keys are the screenshot's no more than H is: it is taken there too. The
         // camera, which the globe has none of, may have them.
@@ -1519,7 +1612,7 @@ mod tests {
             (K::F1, "F1 is fixed (help)"),
             (K::F24, "F24 is kept free"),
         ] {
-            assert_eq!(Refusal::Fixed(k).message(), said);
+            assert_eq!(Refusal::Fixed(k.into()).message(), said);
         }
         let mut other = m.clone();
         let bound = other.assign(Function::Camera, 1, K::Home);

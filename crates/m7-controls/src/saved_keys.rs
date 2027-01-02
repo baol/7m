@@ -8,8 +8,9 @@
 
 use super::bindings;
 use super::figures::KEYBOARD;
+use super::own_keys::Taken;
 use super::settings;
-use crate::keymap::{bind_text, is_fixed, parse_bind, Bind, KeyMap, OFFERED};
+use crate::keymap::{bind_text, parse_bind, Bind, KeyMap, OFFERED};
 use m7_files::paths;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -26,18 +27,18 @@ fn with_section(config: &Path) -> Option<(String, Map<String, Value>)> {
 }
 
 /// The keys of `section`, read as the game that saved them would have (`KeyMap::from_json`), and
-/// a line for each that cannot be played any more: a key of the globe's for the screenshot is
-/// left out, and the screenshot has the game's key if it had no other and that one is free.
-fn read(section: &Value) -> (KeyMap, Vec<String>) {
+/// a line for each that cannot be played any more: one that is the game's own by now (2, or a key
+/// of the globe's for the screenshot) is left out, and its function has the game's key if it had
+/// no other and that one is free. And the keys left out.
+fn read(section: &Value) -> (KeyMap, Vec<String>, Vec<Taken>) {
     let game = bindings::keyboard();
     let mut section = section.clone();
     let mut left_out = Vec::new();
     for f in OFFERED {
         let name = f.def().key;
-        // (One of the keys that belong to the game gives its function the game's, as ever.)
         let refused = |k: &Value| {
             let k = k.as_str().and_then(parse_bind)?;
-            (!is_fixed(k.key) && game.refuses(k, f)).then_some(k)
+            game.refuses(k, f).then_some(k)
         };
         let Some(keys) = section.get_mut(name).and_then(Value::as_array_mut) else {
             continue;
@@ -48,7 +49,7 @@ fn read(section: &Value) -> (KeyMap, Vec<String>) {
         }
         keys.retain(|k| refused(k).is_none());
         let none = keys.is_empty();
-        left_out.extend(out.into_iter().map(|k| (f, k)));
+        left_out.extend(out.into_iter().map(|key| Taken { key, from: f }));
         let has = |g: &str, k: Bind| {
             let keys = section.get(g).and_then(Value::as_array);
             let mut keys = keys.into_iter().flatten().filter_map(Value::as_str);
@@ -64,7 +65,7 @@ fn read(section: &Value) -> (KeyMap, Vec<String>) {
     }
     let mut keys = KeyMap::from_json(&section);
     let mut said = Vec::new();
-    for (f, k) in left_out {
+    for &Taken { key: k, from: f } in &left_out {
         said.push(format!(
             "controls.json: {} is another of the game's own keys and is left out for \"{}\", \
              which has: {}",
@@ -80,7 +81,12 @@ fn read(section: &Value) -> (KeyMap, Vec<String>) {
                 .into(),
         );
     }
-    (keys, said)
+    (keys, said, left_out)
+}
+
+/// The keys saved in `controls.json` under `config` that are the game's own by now.
+pub(super) fn taken(config: &Path) -> Vec<Taken> {
+    with_section(config).map_or(Vec::new(), |(_, root)| read(&root[SECTION]).2)
 }
 
 /// The keys still saved in `controls.json` under `config`, if there are any.
@@ -115,7 +121,7 @@ pub fn move_over(config: &Path) -> Vec<String> {
         Ok(copy) => copy,
         Err(e) => return vec![kept(e)],
     };
-    let (keys, mut said) = read(&root[SECTION]);
+    let (keys, mut said, _) = read(&root[SECTION]);
     let done = if has_keys {
         said.clear();
         format!(
@@ -260,7 +266,7 @@ mod tests {
         assert_eq!(own.settings.steer.return_speed, 2.0);
         assert_eq!(own.keys, Some(keys));
         let v: Value = serde_json::from_str(&text(&file)).unwrap();
-        assert_eq!((&v["name"], &v["revision"]), (&json!("Mine"), &json!(5)));
+        assert_eq!((&v["name"], &v["revision"]), (&json!("Mine"), &json!(6)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

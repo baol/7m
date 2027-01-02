@@ -9,7 +9,7 @@
 
 use super::bindings::{Bindings, Layout, RETIRED};
 use super::function::{Function, KEYBOARD_GROUPS};
-use crate::keymap::{bind_name, parse_bind, text_label, Bind, KeyMap};
+use crate::keymap::{bind_name, bind_text, parse_bind, text_label, Bind, KeyMap};
 use serde_json::{json, Value};
 
 /// The first `revision` whose player's files have the player's own layouts.
@@ -37,6 +37,34 @@ pub struct Changes {
     /// A sentence for each key that is the game's own now, and for each function there no
     /// longer is.
     pub left_out: Vec<String>,
+    /// The keys of the player's layouts among those.
+    pub taken: Vec<Taken>,
+}
+
+/// A key the player had given to a function that is the game's own now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Taken {
+    pub key: Bind,
+    pub from: Function,
+}
+
+impl Taken {
+    /// What the player is told of it, in two lines: whose it is in `game`, and what its function
+    /// has in `keys`, those played.
+    pub fn message(self, game: &Bindings, keys: &KeyMap) -> String {
+        let (key, from) = (bind_text(self.key), self.from.def().title);
+        let by = game.always_fixed(self.key);
+        let whose = match by.or_else(|| game.holder(self.key, self.from)) {
+            Some(f) => format!("the game's key for \"{}\"", f.def().title),
+            None => "kept free by the game".to_string(),
+        };
+        let now = if keys.count(self.from) > 0 {
+            format!("has {}", keys.label(self.from))
+        } else {
+            "has no key: set one in the Keyboard tab".to_string()
+        };
+        format!("{key} is now {whose}.\n\"{from}\" {now}.")
+    }
 }
 
 /// A key taken out of a player's file.
@@ -72,6 +100,10 @@ impl GameFile {
             for lost in self.leave_out(v) {
                 let (f, mut given) = (lost.function, Vec::new());
                 if let Some(name) = &lost.layout {
+                    changes.taken.push(Taken {
+                        key: lost.key,
+                        from: f,
+                    });
                     given = self.give(v, f, |l| l == name);
                     if !bound(&v["layouts"]).iter().any(|b| b.1 == f) {
                         given = self.give(v, f, |_| true);
@@ -464,7 +496,10 @@ mod tests {
             assert_eq!(keys.count(Function::CourseMap), map);
             assert_eq!(keys.count(Function::Lights), lights);
             assert_eq!(keys.binds(Function::Camera)[0], Some(K::KeyZ.into()));
-            assert_eq!((&v["revision"], &v["fixed"]), (&json!(5), &game.file["fixed"]));
+            assert_eq!(
+                (&v["revision"], &v["fixed"]),
+                (&json!(6), &game.file["fixed"])
+            );
         }
     }
 
@@ -519,7 +554,7 @@ mod tests {
         today.write(&mut mine, &keys);
 
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(6);
+            v["revision"] = json!(7);
             v["fixed"]["help"] = json!(["KeyH", "F1", "KeyZ"]);
         });
         let later = game(&later, None);
@@ -534,10 +569,22 @@ mod tests {
         let mut want = keys.clone();
         want.take_over(Function::Camera, 0, K::KeyC).unwrap();
         assert_eq!(read(&v, &later), want);
-        assert_eq!(v["revision"], json!(6));
+        assert_eq!(v["revision"], json!(7));
         let figures = |v: &Value| KeySettings::from_text("mine.json", &v.to_string()).unwrap();
         assert_eq!(figures(&v), figures(&mine));
         assert_eq!(figures(&v).steer.return_speed, 2.0);
+
+        // What the player is told: the key, whose it is now, and what the function has.
+        let told = |changes: &Changes, v: &Value| {
+            let keys = read(v, &later);
+            let told = changes
+                .taken
+                .iter()
+                .map(|t| t.message(&later.bindings, &keys));
+            told.collect::<Vec<_>>()
+        };
+        let now = "Z is now the game's key for \"help\".\n\"camera\" has";
+        assert_eq!(told(&changes, &v), [format!("{now} C.")]);
 
         // The game's C is the horn's, say: the camera has none.
         keys.take_over(Function::EngineSound, 1, K::KeyC).unwrap();
@@ -546,10 +593,12 @@ mod tests {
         let changes = later.bring_up(&mut v);
         assert_eq!(read(&v, &later).count(Function::Camera), 0);
         assert!(changes.left_out[0].ends_with("left out"), "{changes:?}");
+        let none = format!("{now} no key: set one in the Keyboard tab.");
+        assert_eq!(told(&changes, &v), [none]);
 
         // Written by that later game's day, it is the player's mistake.
         let mut v = mine.clone();
-        v["revision"] = json!(6);
+        v["revision"] = json!(7);
         assert_eq!(later.bring_up(&mut v), Changes::default());
         let text = v.to_string();
         let file = DeviceFile::open("mine.json", &text, "keyboard").unwrap();
@@ -561,7 +610,7 @@ mod tests {
     #[test]
     fn a_key_left_out_is_out_of_the_variants_too() {
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(6);
+            v["revision"] = json!(7);
             v["reserved"] = json!(["F4-F10", "F13-F35", "Semicolon"]);
         });
         for variant in [None, Some("web")] {

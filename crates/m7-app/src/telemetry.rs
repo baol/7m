@@ -1,4 +1,4 @@
-//! Telemetry panel (F3) and pause / replay (P).
+//! Telemetry panel (F3 or 3) and pause / replay (P).
 //!
 //! While live, every rendered frame (up to 60 Hz) is recorded into a 5-minute
 //! [`rewind::Ring`]. The panel, docked at the bottom of the window, plots the last
@@ -388,10 +388,10 @@ fn ground_there(
     }
 }
 
-/// F3 toggles the panel; while replaying: Space play / pause, Left / Right one frame
+/// F3 or 3 toggles the panel; while replaying: Space play / pause, Left / Right one frame
 /// (held: repeats), [ / ] previous / next slide, Up / Down play speed, Home / End.
 /// A replay key bound to the Pause action (Keyboard tab) pauses and resumes instead.
-fn replay_keys(
+pub(crate) fn replay_keys(
     input: Res<ButtonInput<KeyCode>>,
     capture: Res<UiCapture>,
     time: Res<Time>,

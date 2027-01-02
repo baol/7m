@@ -1295,16 +1295,19 @@ and checked by `m7-controls/src/bindings.rs`:
 | `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function, and so for `arrows`, where `globe` and `course_map` have no key: a browser keeps Cmd-G and Cmd-F |
 
 A key goes by its `KeyCode` name, `Mod+` before it for the command modifier (`Mod+KeyR`: Cmd-R
-or Ctrl-R), and is another key than the one without. A file is refused, with its line and field,
+or Ctrl-R), `Alt+` for either Alt key on every platform (`Alt+Enter`; Option on a Mac), and is another key than the one without.
+A key has one of the two or none. A file is refused, with its line and field,
 when it names a function or a key the game does not know; when one key gives two functions
 that can act at the same time (`Function::shares_a_control_with`: Space is the handbrake and
 the replay's play); when a layout has a key that is reserved, or fixed for a function that
-acts always (F1, Tab, Esc), with `Mod+` or without; when a function has two keys in one layout,
+acts always (F1, Tab, Esc), with a modifier or without; when a function has two keys in one layout,
 or is there twice (the line is the second one's); when a function that acts only while driving, or
 one that takes a position, is under `fixed`; when a variant, of this build or another, holds
 anything but `layouts` of the file's names; or when the throttle, the brake or a steering direction
-has no key in any layout. A fixed key counts with `Mod+` too, as the game acts on it then as well,
-so the screenshot has neither the globe's Home nor `Mod+Home`. A player's file is judged by the
+has no key in any layout. A fixed key counts with a modifier too, as the game acts on it then as well,
+so the screenshot has neither the globe's Home nor `Mod+Home`. The other way round a key fixed with a
+modifier for a function that acts always is that function's alone while the modifier is held, and free without it
+(`Bindings::is_a_chord`): Alt-Enter is full screen and no Enter, neither a card's, the globe's nor a layout's. A player's file is judged by the
 game's own fixed and reserved keys, whatever its own lists say, since the game acts on those, and its layouts are called `arrows` and `letters`
 (`Bindings::read_own`).
 
@@ -1338,7 +1341,9 @@ function no layout names gets the game's key if that key is free, else none; mis
 are the game's; a function the game no longer has is left out (`RETIRED` in
 `m7-controls/src/bindings.rs`: the name of one taken out of the table goes there); and in a file of an
 earlier revision a key the game has since fixed or reserved is left out, that one alone, its function getting the game's key if it is free. What was
-done is one line on the terminal, and the file is written back. Any other mistake refuses the
+done is one line on the terminal, and the file is written back. A key of the player's layouts that was taken
+is told in the game too, once, a message for each (`own_keys::Taken`, `controls::settings::news`, shown by `toasts::tell_news`
+when the help card is closed; not with a hidden window): that goes for every key a later revision takes, and nothing is to be added for it. Any other mistake refuses the
 file, figures and keys. That is what the revision is counted up for.
 
 Keys that an older game saved in `controls.json` under `"keyboard"` are moved once, at the start

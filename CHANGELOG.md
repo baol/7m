@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The controller page, the telemetry and full screen have keys that work on every keyboard**: 2, 3 and Alt-Enter (Option-Enter on a
+  Mac), beside F2, F3 and F11, which a Mac keeps for itself. 2 and 3 can no longer be given to something else in the Keyboard tab.
+- When an update takes a key you had set, the game says so once on the screen, with what your action has now.
 - **The Busa goes on: south along the lake, north to Sarche, and over Monte Bondone** (online since 1 January 2027). Both shore roads of Lake Garda reach the
   province's border, past Tempesta on the east side. The valley road goes by Dro and Pietramurata to Sarche and Lago di Toblino. East of it
   come the Cavedine valley and the whole of Monte Bondone, with its mountain road from the edge of Trento over the top.

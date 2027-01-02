@@ -51,7 +51,7 @@ pub enum K {
     /// The keys fixed for a function, as keycaps with "or" between them.
     Fixed(Function),
     /// The first of them alone, where the others are the same key elsewhere on the keyboard
-    /// (Enter, and the numpad's).
+    /// (Enter, and the numpad's) or too wide beside it (full screen's).
     OneFixed(Function),
 }
 use K::{Act, Cap, Fixed, OneFixed, Or, Pair, Word};
@@ -250,7 +250,7 @@ pub const PANELS: Section = Section {
             "copy where you are, then pin notes",
         ),
         Row {
-            keys: &[Fixed(Function::FullScreen)],
+            keys: &[OneFixed(Function::FullScreen)],
             what: "full screen / window",
             on: On::Quit,
         },
@@ -1576,7 +1576,10 @@ mod tests {
             [cap("X"), cap("M"), Item::Or, cap("E"), cap("Q")]
         );
         // Fixed keys stay as they are.
-        assert_eq!(expand(find("telemetry plots"), &m), [cap("F3")]);
+        assert_eq!(
+            expand(find("telemetry plots"), &m),
+            [cap("F3"), Item::Or, cap("3")]
+        );
         assert_eq!(
             expand(find("this help"), &m),
             [cap("H"), Item::Or, cap("F1")]

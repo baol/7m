@@ -18,7 +18,7 @@ stop lamps and turn signals.
 
 ![The SS113 coast road at Finale](docs/img/road.png)
 
-![Mid-drift on opposite lock, with the telemetry panel open (F3)](docs/img/drift.png)
+![Mid-drift on opposite lock, with the telemetry panel open (3 or F3)](docs/img/drift.png)
 
 ![The SS113 past Castel di Tusa](docs/img/tusa.png)
 
