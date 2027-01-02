@@ -504,6 +504,39 @@ pub struct WorldTerrain {
     /// The box holding every piece set (x0, x1, z0, z1, as `f64` bits; empty until one is):
     /// a query outside it, as most are, asks no lock.
     exact_box: [std::sync::atomic::AtomicU64; 4],
+    /// Which surface this is and how often a tile came or went: what `LAST` was found under.
+    made: u64,
+    changes: std::sync::atomic::AtomicU64,
+}
+
+/// The tile a thread's last question was answered by.
+struct Last {
+    made: u64,
+    changes: u64,
+    /// The cell's edges (`edges`).
+    edges: [[f64; 3]; 4],
+    tile: std::sync::Arc<Tile>,
+}
+
+thread_local! {
+    /// (A tile let go of stays in memory until this thread's next question.)
+    static LAST: std::cell::RefCell<Option<Last>> = const { std::cell::RefCell::new(None) };
+}
+
+/// So near an edge of its cell a point's cell is worked out [m]: far more than the rounding of either way.
+const NEAR_EDGE: f64 = 0.001;
+
+/// The edges of a cell with these corners, in order round it, as [a, b, c]: a x + b z + c is how far
+/// (x, z) is inside of it [m]. (A cell's edges are straight in the frame: `S2Frame::corners`.)
+fn edges(k: [[f64; 2]; 4]) -> [[f64; 3]; 4] {
+    let middle = [0, 1].map(|d| k.iter().map(|p| p[d]).sum::<f64>() / 4.0);
+    std::array::from_fn(|i| {
+        let (p, q) = (k[i], k[(i + 1) % 4]);
+        let l = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let (a, b) = ((p[1] - q[1]) / l, (q[0] - p[0]) / l);
+        let c = -(a * p[0] + b * p[1]);
+        if a * middle[0] + b * middle[1] + c < 0.0 { [-a, -b, -c] } else { [a, b, c] }
+    })
 }
 
 /// An exact piece of ground a brick carries: a terrain in its own metres, placed in the
@@ -542,12 +575,15 @@ pub const NO_GROUND: f64 = -10_000.0;
 
 impl WorldTerrain {
     pub fn new(frame: S2Frame) -> WorldTerrain {
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let side = |v: f64| std::sync::atomic::AtomicU64::new(v.to_bits());
         WorldTerrain {
             frame,
             tiles: Default::default(),
             exact: Default::default(),
             exact_box: [side(f64::INFINITY), side(f64::NEG_INFINITY), side(f64::INFINITY), side(f64::NEG_INFINITY)],
+            made: MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            changes: Default::default(),
         }
     }
 
@@ -586,11 +622,15 @@ impl WorldTerrain {
     }
 
     pub fn insert(&self, t: std::sync::Arc<Tile>) {
-        self.tiles.write().unwrap().insert((t.cell.i, t.cell.j), t);
+        let mut tiles = self.tiles.write().unwrap();
+        tiles.insert((t.cell.i, t.cell.j), t);
+        self.changes.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
 
     pub fn remove(&self, c: Cell) {
-        self.tiles.write().unwrap().remove(&(c.i, c.j));
+        let mut tiles = self.tiles.write().unwrap();
+        tiles.remove(&(c.i, c.j));
+        self.changes.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
 
     pub fn has(&self, c: Cell) -> bool {
@@ -606,6 +646,25 @@ impl WorldTerrain {
     pub fn tile_at(&self, x: f64, z: f64) -> Option<std::sync::Arc<Tile>> {
         let c = self.frame.cell(x, z, TILE_LEVEL);
         self.tiles.read().unwrap().get(&(c.i, c.j)).cloned()
+    }
+
+    /// `f` of the tile holding (x, z), as `tile_at` finds it. The physics asks some thousand times a
+    /// millisecond, nearly always in the tile of the last time: that one is kept for each thread and asked
+    /// first, without a lock, a count or the cell of the point.
+    #[inline]
+    fn in_tile<R>(&self, x: f64, z: f64, f: impl FnOnce(&Tile) -> R) -> Option<R> {
+        LAST.with(|last| {
+            let changes = self.changes.load(std::sync::atomic::Ordering::Acquire);
+            if let Some(l) = &*last.borrow() {
+                if l.made == self.made && l.changes == changes && l.edges.iter().all(|e| e[0] * x + e[1] * z + e[2] > NEAR_EDGE) {
+                    return Some(f(&l.tile));
+                }
+            }
+            let tile = self.tile_at(x, z)?;
+            let out = f(&tile);
+            *last.borrow_mut() = Some(Last { made: self.made, changes, edges: edges(self.frame.corners(tile.cell)), tile });
+            Some(out)
+        })
     }
 
     /// The tile cells within `r` of (x, z) (their bounding boxes).
@@ -634,14 +693,14 @@ impl m7_physics::Terrain for WorldTerrain {
             let [u, v] = e.own(x, z);
             return e.terrain.height(u, v) + e.lift;
         }
-        self.tile_at(x, z).map_or(NO_GROUND, |t| t.terrain.height(x, z))
+        self.in_tile(x, z, |t| t.terrain.height(x, z)).unwrap_or(NO_GROUND)
     }
     fn mu_scale(&self, x: f64, z: f64) -> f64 {
         if let Some(e) = self.exact_at(x, z) {
             let [u, v] = e.own(x, z);
             return e.terrain.mu_scale(u, v);
         }
-        self.tile_at(x, z).map_or(1.0, |t| t.terrain.mu_scale(x, z))
+        self.in_tile(x, z, |t| t.terrain.mu_scale(x, z)).unwrap_or(1.0)
     }
     /// A rectangle wholly on an exact piece: the piece's answer, raised; anywhere else none
     /// (the tiles say nothing of it).
@@ -655,27 +714,87 @@ impl m7_physics::Terrain for WorldTerrain {
             let [u, v] = e.own(x, z);
             return e.terrain.height_near(u, v, y - e.lift) + e.lift;
         }
-        self.tile_at(x, z).map_or(NO_GROUND, |t| t.terrain.height_near(x, z, y))
+        self.in_tile(x, z, |t| t.terrain.height_near(x, z, y)).unwrap_or(NO_GROUND)
     }
     fn mu_near(&self, x: f64, z: f64, y: f64) -> f64 {
         if let Some(e) = self.exact_at(x, z) {
             let [u, v] = e.own(x, z);
             return e.terrain.mu_near(u, v, y - e.lift);
         }
-        self.tile_at(x, z).map_or(1.0, |t| t.terrain.mu_near(x, z, y))
+        self.in_tile(x, z, |t| t.terrain.mu_near(x, z, y)).unwrap_or(1.0)
     }
     fn ground_near(&self, x: f64, z: f64, y: f64) -> m7_physics::Ground {
         if let Some(e) = self.exact_at(x, z) {
             let [u, v] = e.own(x, z);
             return e.terrain.ground_near(u, v, y - e.lift);
         }
-        self.tile_at(x, z).map_or(m7_physics::Ground::rigid(1.0), |t| t.terrain.ground_near(x, z, y))
+        self.in_tile(x, z, |t| t.terrain.ground_near(x, z, y)).unwrap_or(m7_physics::Ground::rigid(1.0))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tile kept from the last question is the one the cells give: at random, close to the cells' edges
+    /// and corners on both sides, with a tile gone and come back, and with two surfaces asked in turn.
+    #[test]
+    fn the_tile_kept_is_the_one_that_holds_the_point() {
+        use std::sync::Arc;
+        let g = m7_cells::geo::Tangent::new(40.63, 14.6);
+        let frame = S2Frame::of(&g);
+        let (t, other) = (WorldTerrain::new(frame), WorldTerrain::new(frame));
+        let scene = &crate::made::town().0;
+        let cells = frame.cells_in([-250.0, 250.0, -250.0, 250.0], TILE_LEVEL, 200.0);
+        assert!(cells.len() >= 4, "{} cells", cells.len());
+        let tile = |c: Cell| Arc::new(Tile { cell: c, scene: scene.clone(), terrain: SceneTerrain::new(scene) });
+        for &c in &cells {
+            t.insert(tile(c));
+        }
+        // (As many changes as the first has had: only whose tile it is tells the two apart.)
+        for _ in &cells {
+            other.insert(tile(cells[0]));
+        }
+        let same = |w: &WorldTerrain, p: [f64; 2]| {
+            let want = w.tile_at(p[0], p[1]).map(|t| t.cell);
+            assert_eq!(w.in_tile(p[0], p[1], |t| t.cell), want, "at {p:?}");
+            want.is_some()
+        };
+        let mut seed = 7u64;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let ask = |rnd: &mut dyn FnMut() -> f64| {
+            let mut held = 0;
+            for _ in 0..20_000 {
+                let p = [rnd() * 500.0 - 250.0, rnd() * 500.0 - 250.0];
+                held += same(&t, p) as usize;
+                same(&other, p);
+            }
+            for &c in &cells {
+                let k = frame.corners(c);
+                for i in 0..4 {
+                    let (a, b) = (k[i], k[(i + 1) % 4]);
+                    for _ in 0..200 {
+                        // (a part of the way along the edge, off it by 10 m down to a hundred thousandth of a millimetre)
+                        let (u, off) = (rnd(), 10f64.powf(1.0 - 9.0 * rnd()) * if rnd() < 0.5 { -1.0 } else { 1.0 });
+                        let n = [a[1] - b[1], b[0] - a[0]];
+                        let l = n[0].hypot(n[1]);
+                        held += same(&t, [0, 1].map(|d| a[d] + u * (b[d] - a[d]) + off * n[d] / l)) as usize;
+                        same(&other, [0, 1].map(|d| a[d] + u * (b[d] - a[d])));
+                    }
+                }
+            }
+            held
+        };
+        let all = ask(&mut rnd);
+        t.remove(cells[1]);
+        let less = ask(&mut rnd);
+        t.insert(tile(cells[1]));
+        assert!(all > 20_000 && less < all, "{all} then {less}");
+        ask(&mut rnd);
+    }
 
     /// An exact piece answers inside its box and the pieces' box grows with each set; a
     /// point outside every box is not a piece's (and asks no lock).

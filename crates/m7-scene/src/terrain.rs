@@ -488,6 +488,17 @@ impl Lateral {
     }
 }
 
+/// `Lateral::stone` at `t` between two samples of these surfaces.
+#[inline]
+fn stone_at(a: u8, b: u8, t: f64) -> f64 {
+    match (a == surf::STONE, b == surf::STONE) {
+        (true, true) => 1.0,
+        (false, false) => 0.0,
+        (true, false) => 1.0 - smoothstep(t),
+        (false, true) => smoothstep(t),
+    }
+}
+
 /// A structure on a ribbon, as the runtime sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gap {
@@ -2335,7 +2346,15 @@ impl SceneTerrain {
 
     /// Walk from segment `i` of road `ri` to the quad containing `p`; `limit` drops hits
     /// beyond the embankment reach.
-    fn walk(&self, ri: usize, mut i: usize, p: [f64; 2], limit: bool) -> Option<Hit> {
+    fn walk(&self, ri: usize, i: usize, p: [f64; 2], limit: bool) -> Option<Hit> {
+        let mut hit = self.walked(ri, i, p, limit)?;
+        hit.lat = self.lateral(ri, hit.seg, hit.t);
+        Some(hit)
+    }
+
+    /// `walk` without the cross-section there (`Hit::lat` is empty).
+    #[inline]
+    fn walked(&self, ri: usize, mut i: usize, p: [f64; 2], limit: bool) -> Option<Hit> {
         let r = &self.roads[ri];
         let last = r.segs.len() - 1;
         let mut dir = 0i32;
@@ -2431,16 +2450,18 @@ impl SceneTerrain {
             let (a, b) = (&r.samples[hit.seg], &r.samples[hit.seg + 1]);
             let l = |x: f64, y: f64| x + (y - x) * hit.t;
             let formation = l(a.hw[side], b.hw[side]) + l(a.verge, b.verge).max(l(a.kerb[side], b.kerb[side]));
-            let u1 = (l(r.lim[hit.seg][side], r.lim[hit.seg + 1][side]) - formation).max(2.0).min(BLEND1);
             let u = (d.abs() - formation).max(0.0);
-            // (hypot(u, 0) = u.)
-            let out = if hit.beyond == 0.0 { u } else { u.hypot(hit.beyond) } > u1;
+            let out = (u > 0.0 || hit.beyond != 0.0) && {
+                let u1 = (l(r.lim[hit.seg][side], r.lim[hit.seg + 1][side]) - formation).max(2.0).min(BLEND1);
+                // (hypot(u, 0) = u.)
+                let far = if hit.beyond == 0.0 { u } else { u.hypot(hit.beyond) };
+                far > u1
+            };
             let on_level = hit.gap != NO_GAP && d.abs() <= r.gaps[hit.gap as usize].half[(d >= 0.0) as usize];
             if out && !on_level {
                 return None;
             }
         }
-        hit.lat = self.lateral(ri, hit.seg, hit.t);
         Some(hit)
     }
 
@@ -2554,15 +2575,28 @@ impl SceneTerrain {
             flags: if t < 0.5 { a.flags } else { b.flags },
             pave: [l(a.kerb[0], b.kerb[0]), l(a.kerb[1], b.kerb[1])],
             surf: if t < 0.5 { a.surf } else { b.surf },
-            stone: match (a.surf == surf::STONE, b.surf == surf::STONE) {
-                (true, true) => 1.0,
-                (false, false) => 0.0,
-                (true, false) => 1.0 - smoothstep(t),
-                (false, true) => smoothstep(t),
-            },
+            stone: stone_at(a.surf, b.surf, t),
             lim: [l(r.lim[seg][0], r.lim[seg + 1][0]), l(r.lim[seg][1], r.lim[seg + 1][1])],
             hold: [l(r.hold[seg][0] as u8 as f64, r.hold[seg + 1][0] as u8 as f64), l(r.hold[seg][1] as u8 as f64, r.hold[seg + 1][1] as u8 as f64)],
             wallw: [l(r.wallw[seg][0] as f64, r.wallw[seg + 1][0] as f64), l(r.wallw[seg][1] as f64, r.wallw[seg + 1][1] as f64)],
+        }
+    }
+
+    /// Of `lateral` what the height on the formation is made of: the widths, the crossfall and the paving
+    /// (the rest is empty).
+    #[inline]
+    fn lateral_felt(&self, ri: usize, seg: usize, t: f64) -> Lateral {
+        let r = &self.roads[ri];
+        let (a, b) = (&r.samples[seg], &r.samples[seg + 1]);
+        let l = |x: f64, y: f64| x + (y - x) * t;
+        Lateral {
+            hw: [l(a.hw[0], b.hw[0]), l(a.hw[1], b.hw[1])],
+            verge: l(a.verge, b.verge),
+            crown: l(a.crown, b.crown),
+            slope: l(a.slope, b.slope),
+            pave: [l(a.kerb[0], b.kerb[0]), l(a.kerb[1], b.kerb[1])],
+            stone: stone_at(a.surf, b.surf, t),
+            ..Lateral::default()
         }
     }
 
@@ -3334,7 +3368,12 @@ impl SceneTerrain {
                 return up(self.xing_clip(self.natural(x, z), x, z, &[]));
             }
             let (ri, seg) = self.items[a];
-            let Some(h) = self.walk(ri as usize, seg as usize, [x, z], true) else { return up(self.xing_clip(self.natural(x, z), x, z, &[])) };
+            let Some(mut h) = self.walked(ri as usize, seg as usize, [x, z], true) else { return up(self.xing_clip(self.natural(x, z), x, z, &[])) };
+            // (on the formation of a plain road, most of what is asked, its surface is all there is to read)
+            h.lat = self.lateral_felt(h.road, h.seg, h.t);
+            if h.gap != NO_GAP || !Self::in_formation(&h) {
+                h.lat = self.lateral(h.road, h.seg, h.t);
+            }
             return self.single(&h, x, z, y, fill, rk);
         }
         let mut hits = [None; MAX_HITS];

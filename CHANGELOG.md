@@ -11,6 +11,8 @@
 - **Gamepad**: A shifts up, X down, B is the handbrake, RB and LB take the next and the previous car while the car stands. Both can be bound
   on a wheel.
 - When an update takes a key you had set, the game says so once on the screen, with what your action has now.
+- **The frame rate on the real roads is back** on graphics cards with a small window to the processor's memory: the distant ground
+  reaches the card a little at a time, as you arrive and as you drive on. Seen on Linux with an NVIDIA card, where the game ran at a quarter of its speed.
 - **The Busa goes on: south along the lake, north to Sarche, and over Monte Bondone** (online since 1 January 2027). Both shore roads of Lake Garda reach the
   province's border, past Tempesta on the east side. The valley road goes by Dro and Pietramurata to Sarche and Lago di Toblino. East of it
   come the Cavedine valley and the whole of Monte Bondone, with its mountain road from the edge of Trento over the top.

@@ -3651,7 +3651,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   percentile of 10 s windows, leaves out frames with streaming, a preset change, an
   unfocused or resized window, and stops at `medium` on a `high` adapter unless the
   median is under 60 fps. Chunk spawns are also capped at 100 k triangles a frame
-  (`stream::SPAWN_TRIS`, at least one chunk). Its steps were never saved
+  (`world_view::SPAWN_TRIS`, at least one chunk), and since 2027-01-02 the middle and far ground with them: handed over in
+  one frame it overfilled the graphics card's window for the processor, and on an RTX 3060 under Linux every later frame was slow
+  (standing at Cefalù on `low` at 1920x1080 27 fps, and 91 to 104 since). Why the driver stays slow after that is not known. The governor's steps were never saved
   (`graphics.json` is written only by the drawer row).
 - **The reference low end.** The target for `low` (2026-12-19) is the low-end
   reference machine: a Windows office computer about ten years old, an Intel processor
