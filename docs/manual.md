@@ -1272,8 +1272,8 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   Sound switch (**V**). **R** before the start line puts you back in the box: at no cost while
   the light is red, after green for a wait of 3 s. Over the start line before green the car is
   back in the box at once and stays off the road until 3 s after green, while the clock runs: a
-  card says `You may go in` 3 until green, then 3, 2, 1, and `crossed before green`. A pause
-  holds the light too.
+  card says `You may go in` 3 until green, then 3, 2, 1, and `crossed before green`. What does
+  nothing in the wait after a reset does nothing in this one. A pause holds the light too.
 - **The course appears when you start**: before the start only the box and the flag
   stand on the road. When you press the start, the START board rises beside the box and
   the rest of the course builds up from the box outward over the next second (the gates,
@@ -1380,7 +1380,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   heading along the run (on a divided road on the carriageway that goes the run's way, also when you strayed onto
   the other), stopped, and makes you wait **3 s**. In that time the car is off the road: you see the
   empty place where it comes back, and a card counts `Back on the road in` 3, 2, 1. The pedals, the
-  steering, the gears and R do nothing meanwhile, and a pause holds the count. Then the car stands there and you
+  steering, the gears, R and the buttons for another car (**RB**, **LB**, or a wheel's) do nothing meanwhile, and a pause holds the count. Then the car stands there and you
   drive off. The clock goes on all the while and nothing is added to it; beside it stands `resets 1`. Nor does a wrong turn: off
   the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
   you are back (or R puts you back, for the same wait), and the clock goes on. A run that finishes is a record

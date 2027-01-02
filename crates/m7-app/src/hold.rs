@@ -3,7 +3,7 @@
 //!
 //! The car is put down where it comes back (`Sim::teleport_level`), so the cameras show the place, and is then
 //! held there (`Sim::hold`): it takes no step, it touches nothing and nothing touches it, it is not drawn and not
-//! heard, and its pedals, steering, gears and the reset key do nothing. The simulation goes on, and a run's clock with it. At the end the
+//! heard, and its pedals, steering, gears, the reset key and a controller's or a wheel's buttons for another car do nothing. The simulation goes on, and a run's clock with it. At the end the
 //! car stands there, stopped (`Sim::tick`). The time is the simulation's, so a pause holds the count too. A car put
 //! down anywhere else (back to the start, a restart, a jump, another car) is held no longer.
 
