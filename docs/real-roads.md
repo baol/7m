@@ -273,8 +273,8 @@ facades where it ran into them. Houses are seated: the ground under a footprint,
 strip to the street and gaps under 6 m between two houses are cut to the street's level.
 The ground beside a street meets its edge (no bank over it, no shard where it passes the
 SS113 at another height); steps between roads and the village's cuts and fills of 1.5 m
-or more stand behind retaining walls. The headless street drives (78 drives, 11.8 km, then; on today's bricks, `village_near_a_place_every_street_both_ways` drives the streets
-round any place) were clean: no contact, no wheel off the paving, no underbody contact,
+or more stand behind retaining walls. The headless street drives (78 drives, 11.8 km, then; today a short list of streets is driven, `crates/m7-app/tests/street-drives.ron`)
+were clean: no contact, no wheel off the paving, no underbody contact,
 every metre of every village street driven (no exemptions). Where a hairpin is tighter than the car's turning circle (12.4 m kerb to
 kerb) the test driver turns the way a driver does: it stops, plans a sequence of
 reversing and forward arcs on the scene's paving and obstacles (a hybrid A* over the
@@ -600,9 +600,9 @@ from the bypass). Two switches of the area (`spec::Area`), by the owner's choice
   cut (465 m). This departs from the map on purpose; the bake reports it.
 
 The bake has 242 street ribbons (15.8 km; with Riva's centre alone 106, 6.9 km). The street
-drives (`village_near_a_place_every_street_both_ways`, every street within 800 m of the
-place, both ways, on the world's bake) are 247 of 260 clean (21 December 2026). The 13 that
-are not fall into five situations, open:
+drives (every street within 800 m of the
+place, both ways, on the world's bake) were 247 of 260 clean (21 December 2026). The 13 that
+were not fall into five situations, open:
 
 - A lane mapped as passing under a house (a short `tunnel=yes` piece) gets a road tunnel's
   entrance arch and walls standing in the lane (6 drives).

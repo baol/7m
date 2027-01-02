@@ -141,8 +141,8 @@ Packages:
   is then started by hand on main (Actions, ci, Run workflow), about $0.25. GitHub keeps
   10 GB of caches; one set of main's was 2.6 GB on 29 December 2026, and past the limit the ones read
   longest ago are removed first.
-  What it does not cover. The first three are in the fixed list before every push, and run on a Mac before the merge; the street drives and the web
-  build's link are in the daily full round; the rest is run by hand where a change touches it
+  What it does not cover. The first three are in the fixed list before every push, and run on a Mac before the merge; the web
+  build's link is in the daily full round; the rest is run by hand where a change touches it
   ([How to submit a pull request](submitting-a-pull-request.md)):
   - the tests whose exact values are of a Mac with Apple silicon. On Linux they compare within
     a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
@@ -171,10 +171,12 @@ Packages:
     | `loop_tests::the_trial_beside_the_carousel` | the Trial is quicker for no car; the 4x4 gets through | 11 min |
     | `loop_tests::the_bowls_berm_gives_a_car_back` | every car too fast into the bowl finishes its lap | 11 min |
     | `road_eval::road_setup_beats_default_on_the_road` | the road setup against the default on a made-up road | 8 min on the coast road it drove before; not timed since |
-  - the slow street drives of a place (`M7_WORLD=DIR VILLAGE_NEAR=PLACE cargo test --release
-    -p m7-app -- --ignored village::`): every street within `VILLAGE_RADIUS` m, 800 by default,
-    of the place of that name in the bricks at DIR, both ways; with `VILLAGE_ONLY=NAME` only
-    the drives whose name contains NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
+  - the street drives (`M7_WORLD=DIR cargo test --release -p m7-app -- --ignored --nocapture village::`): the few
+    streets of `crates/m7-app/tests/street-drives.ron`, each standing for one kind of difficulty, end to end both
+    ways on the bricks at DIR, which hold them all. Eleven streets took 3 min 44 s on a busy Mac (2 January 2027).
+    Run them when streets, walls, houses by the road or the ground under them changed. A new kind of difficulty adds a
+    line with a point on the street, no other street within 3 m, and what it stands for. With `VILLAGE_ONLY=NAME` only
+    the drives whose street or way (`+`, `-`) has NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
     on stderr. The driver's search for a way on ends after a number of poses
     (`LATTICE_POSES`, `STUCK_POSES` in `village.rs`), not after a time, so a drive ends the same
     whatever else the machine does. A failing run names each drive that is not clean, with what was wrong and where:
@@ -944,7 +946,7 @@ CAR=scheggia cargo run -p m7-physics --release --example report     # handling m
 passes before it goes up is shorter
 ([How to submit a pull request](submitting-a-pull-request.md)). It builds
 the workspace, then runs the self-test, then all tests with the web build beside them; with
-`VILLAGE_NEAR` (and `M7_WORLD`) set, the slow street drives of that place too. `M7_WORLD`
+`STREET_DRIVES=1` (and `M7_WORLD`) set, the street drives too. `M7_WORLD`
 holds for the whole round, so the tests that skip without bricks run as well. A compiler
 warning fails a step (`CARGO_BUILD_WARNINGS=deny`, cargo 1.97 or later; it builds nothing
 again). The web build has its own folder, `target/web`, because two cargos in one folder

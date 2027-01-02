@@ -50,7 +50,9 @@ Begin with the tests you think may fail: the ones the change touches, the checks
 
 The tests that read the real roads pass without doing anything when they have no scene bricks, on
 GitHub too. When you change the scene or the road view, run those it affects with
-`M7_WORLD=<folder of bricks>` set.
+`M7_WORLD=<folder of bricks>` set. When streets, walls, houses by the road or the ground under them changed, run the
+street drives once too, a short list of streets
+(`cargo test --release -p m7-app -- --ignored --nocapture village::`).
 
 ### Which tests to write, and which to keep
 

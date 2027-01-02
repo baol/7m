@@ -1,11 +1,11 @@
-//! Headless drives through a place's streets (`RoadKind::Street`), every one end to end in both
-//! directions: on the made-up town, and near any place of a folder of bricks. Each run uses
+//! Headless drives through streets (`RoadKind::Street`), each one end to end in both directions: all of
+//! the made-up town's, and in a folder of bricks the few of `tests/street-drives.ron`. Each run uses
 //! the game's own simulation loop (`Sim::tick`) with the scene's obstacles (buildings,
 //! walls, bollards) and checks every tick: no obstacle contact, no wheel off a paved surface
 //! (asphalt, paint, stone setts; a pavement counts as off), no underbody contact, no
 //! physics fault.
 //!
-//!     M7_WORLD=DIR VILLAGE_NEAR=PLACE cargo test --release -p m7-app village_near -- --ignored --nocapture
+//!     M7_WORLD=DIR cargo test --release -p m7-app village::village_the_streets -- --ignored --nocapture
 
 use crate::controls::shaping::RawInput;
 use crate::layout::Layout;
@@ -1051,8 +1051,8 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, name: &str, path: &Path, place:
     run
 }
 
-/// Every street of a scene, both ways.
-fn plans(road: &RoadScene) -> Vec<(String, Path)> {
+/// The streets of a scene that `keep` takes by their number, both ways, each drive named with what it says of the street.
+fn plans(road: &RoadScene, keep: &dyn Fn(usize) -> Option<String>) -> Vec<(String, Path)> {
     let t = &road.terrain;
     let sc = &road.scene;
     let mut out = Vec::new();
@@ -1060,6 +1060,7 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
         if r.kind != RoadKind::Street {
             continue;
         }
+        let Some(said) = keep(ri) else { continue };
         let (lo, hi) = open_range(t, ri, 3.0);
         if hi - lo < 6.0 {
             continue;
@@ -1229,20 +1230,20 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
             let (pts, w) = (pts[k0..k1].to_vec(), w[k0..k1].to_vec());
             let mut path = Path::with_widths(pts, w);
             path.gravel = gravel;
-            out.push((format!("{ri:3} {} {way} ({:.0} m)", r.name, hi - lo), path));
+            out.push((format!("{said}{ri:3} {} {way} ({:.0} m)", r.name, hi - lo), path));
         }
     }
     out
 }
 
-/// Every street drive of `road` whose path `keep` takes, run on as many threads as there are
+/// The drives of the streets of `road` that `keep` takes, run on as many threads as there are
 /// cores (up to 10). `VILLAGE_ONLY=NAME`: only those whose name contains NAME.
-fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync), place: &Where) -> Vec<Run> {
+fn run_all(road: &Arc<RoadScene>, keep: &dyn Fn(usize) -> Option<String>, place: &Where) -> Vec<Run> {
     let only = std::env::var("VILLAGE_ONLY").ok();
     let layout = Layout::road_scene(road);
-    let plans: Vec<(String, Path)> = plans(road)
+    let plans: Vec<(String, Path)> = plans(road, keep)
         .into_iter()
-        .filter(|(n, p)| only.as_ref().is_none_or(|o| n.contains(o)) && keep(p))
+        .filter(|(n, _)| only.as_ref().is_none_or(|o| n.contains(o)))
         .collect();
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -1257,7 +1258,7 @@ fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync), place: 
                     let Some((name, path)) = plans.get(k) else {
                         break;
                     };
-                    // (`VILLAGE_PROGRESS=1`: each drive's start and end on stderr)
+                    // (`VILLAGE_PROGRESS=1`: each drive's start and end, and what was wrong, on stderr)
                     let progress = std::env::var_os("VILLAGE_PROGRESS").is_some();
                     let t0 = std::time::Instant::now();
                     if progress {
@@ -1265,7 +1266,7 @@ fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync), place: 
                     }
                     let r = drive(road, &layout, name, path, place);
                     if progress {
-                        eprintln!("VILLAGE DONE {name} in {:.0} s", t0.elapsed().as_secs_f64());
+                        eprintln!("VILLAGE DONE {name} in {:.0} s: {}", t0.elapsed().as_secs_f64(), if r.clean() { "clean".into() } else { r.wrong.join("; ") });
                     }
                     out.lock().unwrap().push((k, r));
                 }
@@ -1520,7 +1521,7 @@ fn keyhole(
 #[test]
 fn village_made_up_every_street_both_ways() {
     let road = Arc::new(RoadScene::made(crate::made::town()));
-    let runs = run_all(&road, &|_| true, &|p| format!("({:.1}, {:.1})", p[0], p[1]));
+    let runs = run_all(&road, &|_| Some(String::new()), &|p| format!("({:.1}, {:.1})", p[0], p[1]));
     assert!(std::env::var_os("VILLAGE_ONLY").is_some() || runs.len() >= 14, "{} drives", runs.len());
     report(&runs);
 }
@@ -1553,33 +1554,106 @@ fn village_steps_a_second() {
     }
 }
 
-/// Every street near a place of a folder of bricks, end to end in both directions: the drives, in
-/// the brick that holds the place, whose path comes within `VILLAGE_RADIUS` metres (default 800) of
-/// it. `M7_WORLD`: the folder; `VILLAGE_NEAR`: the place's name, as the bricks have it.
+/// A street of `tests/street-drives.ron`.
+#[derive(serde::Deserialize)]
+struct Listed {
+    /// A point on it: latitude and longitude.
+    at: [f64; 2],
+    /// What it stands for.
+    why: String,
+}
+
+/// The few streets of the list, end to end in both directions, on the bricks of `M7_WORLD`: a car gets through each kind of
+/// difficulty a town's streets have, without a touch and without a wheel off the paving. A street of the list that is not
+/// driven both ways fails like one that is not clean.
 #[test]
-#[ignore = "needs a folder of bricks in $M7_WORLD and a place of it in $VILLAGE_NEAR; minutes"]
-fn village_near_a_place_every_street_both_ways() {
-    use crate::world_bricks::Bricks;
+#[ignore = "needs a folder of bricks in $M7_WORLD; minutes"]
+fn village_the_streets_of_the_list_both_ways() {
+    use crate::world_bricks::{Bricks, BRICK_LEVEL};
+    use m7_scene::s2cell::{latlon_of_xyz, xyz_of_latlon, Cell};
+    let list: Vec<Listed> =
+        ron::from_str(include_str!("../tests/street-drives.ron")).expect("street-drives.ron");
     let root = crate::world_store::folder().expect("a folder of bricks (M7_WORLD)");
-    let name = std::env::var("VILLAGE_NEAR").expect("a place's name (VILLAGE_NEAR)");
-    let radius: f64 = std::env::var("VILLAGE_RADIUS").map_or(800.0, |v| v.parse().expect("VILLAGE_RADIUS: metres"));
-    let place = crate::scene::listed(&root).unwrap_or_default().into_iter().find(|p| p.name == name);
-    let place = place.unwrap_or_else(|| panic!("no place {name:?} in {}", root.display()));
     let regions = Bricks::regions_uncached(&root).unwrap();
-    let b = regions.iter().find(|b| b.brick_cells().contains(&place.brick.id())).expect("the place's brick");
-    let full = b.full(place.brick).unwrap();
-    let road = Arc::new(RoadScene {
-        scene: full.scene.clone(),
-        terrain: Arc::new(m7_scene::SceneTerrain::new(&full.scene)),
-        parked: full.parked.clone(),
-    });
-    let c = b.frame.local_of(m7_scene::s2cell::xyz_of_latlon(place.at[0], place.at[1]));
-    let near = |p: &Path| p.pts.iter().any(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < radius);
-    let place = |p: [f64; 2]| {
-        let [lat, lon] = m7_scene::s2cell::latlon_of_xyz(b.frame.xyz(p[0], p[1]));
-        format!("{lat:.6}, {lon:.6}")
-    };
-    let runs = run_all(&road, &near, &place);
-    assert!(!runs.is_empty(), "no streets within {radius} m of {name}");
+    let all = std::env::var_os("VILLAGE_ONLY").is_none();
+    let mut by = std::collections::BTreeMap::<Cell, Vec<&Listed>>::new();
+    for p in &list {
+        by.entry(Cell::of_latlon(p.at[0], p.at[1], BRICK_LEVEL))
+            .or_default()
+            .push(p);
+    }
+    let mut runs = Vec::new();
+    for (brick, streets) in by {
+        let what = |p: &Listed| format!("{:.6}, {:.6} ({})", p.at[0], p.at[1], p.why);
+        let not_driven = |p: &Listed, why: String| Run {
+            name: what(p),
+            wrong: vec![why],
+            ..Run::default()
+        };
+        let Some(b) = regions
+            .iter()
+            .find(|b| b.brick_cells().contains(&brick.id()))
+        else {
+            runs.extend(
+                streets
+                    .iter()
+                    .map(|p| not_driven(p, format!("no brick {} in these bricks", brick.token()))),
+            );
+            continue;
+        };
+        let full = b.full(brick).unwrap();
+        let road = Arc::new(RoadScene {
+            scene: full.scene.clone(),
+            terrain: Arc::new(m7_scene::SceneTerrain::new(&full.scene)),
+            parked: full.parked.clone(),
+        });
+        let place = |p: [f64; 2]| {
+            let [lat, lon] = latlon_of_xyz(b.frame.xyz(p[0], p[1]));
+            format!("{lat:.6}, {lon:.6}")
+        };
+        let mut said = std::collections::BTreeMap::new();
+        for street in streets {
+            let p = b.frame.local_of(xyz_of_latlon(street.at[0], street.at[1]));
+            let near = |&ri: &usize| {
+                road.scene.roads[ri].kind == RoadKind::Street
+                    && road
+                        .terrain
+                        .nearest_on(ri, p[0], p[1])
+                        .is_some_and(|(s, _, _)| {
+                            let c = road.terrain.road_point(ri, s, 0.0).0;
+                            (c[0] - p[0]).hypot(c[1] - p[1]) < 3.0
+                        })
+            };
+            match (0..road.scene.roads.len()).filter(near).collect::<Vec<_>>()[..] {
+                [ri] => {
+                    if let Some(other) = said.insert(ri, street) {
+                        runs.push(not_driven(
+                            other,
+                            format!("the same street as {}", what(street)),
+                        ));
+                    }
+                }
+                ref n => runs.push(not_driven(
+                    street,
+                    format!("{} streets within 3 m of the point, not one", n.len()),
+                )),
+            }
+        }
+        let drives = run_all(&road, &|ri| said.get(&ri).map(|p| what(p) + ": "), &place);
+        for p in said.values().filter(|_| all) {
+            let n = drives
+                .iter()
+                .filter(|r| r.name.starts_with(&what(p)))
+                .count();
+            if n != 2 {
+                runs.push(not_driven(
+                    p,
+                    format!("{n} drives, not 2: under 12 m of it are open"),
+                ));
+            }
+        }
+        runs.extend(drives);
+    }
+    assert!(!runs.is_empty(), "no street was driven");
     report(&runs);
 }

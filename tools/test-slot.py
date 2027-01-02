@@ -29,7 +29,7 @@ class Scratch(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.dir = os.path.realpath(d.name)
-        self.env = {k: v for k, v in os.environ.items() if k not in ("M7_SLOT", "CARGO_TARGET_DIR", "VILLAGE_NEAR")}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("M7_SLOT", "CARGO_TARGET_DIR", "STREET_DRIVES")}
         self.env["M7_SLOTS"] = self.dir + "/slots"
         # (Every loop of the commands ends when this file goes, with the folder at the latest.)
         open(self.dir + "/lives", "w").close()
@@ -401,8 +401,10 @@ class FullRound(Scratch):
         code, said, _ = self.check(SELFTEST="FAILED")
         self.assertEqual((code, said.splitlines()[-1]), (1, "CHECK FAILED: selftest"))
 
-    def test_the_streets_of_a_place_are_driven_when_one_is_named(self):
-        code, said, asked = self.check(M7_WORLD=self.dir, VILLAGE_NEAR="somewhere")
+    def test_the_streets_of_the_list_are_driven_when_asked(self):
+        code, said, asked = self.check(M7_WORLD=self.dir, STREET_DRIVES="0")
+        self.assertEqual((code, "village" in asked), (0, False), said)
+        code, said, asked = self.check(M7_WORLD=self.dir, STREET_DRIVES="1")
         self.assertEqual(code, 0, said)
         self.assertTrue(asked["village"].startswith("test --release -p m7-app -- --ignored village:: |"), asked["village"])
 
