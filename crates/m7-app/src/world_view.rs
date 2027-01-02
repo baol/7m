@@ -19,7 +19,7 @@
 //!
 //! Mid and far meshes are rebuilt from the objects in memory when what covers them changes
 //! or the car has moved `REBUILD_MOVED`, their vertices lowered for the earth's curvature
-//! seen from the car. A chunk is
+//! seen from the car. They come a little a frame (`SPAWN_TRIS`), but a chunk is
 //! shown in the same frame as the mid mesh without its patch, so near and distant ground
 //! never overlap nor leave a gap; the skirts under every edge close the steps between
 //! resolutions.
@@ -47,7 +47,11 @@ pub const MID_SHOW: f64 = 5120.0;
 const REBUILD_MOVED: f64 = 400.0;
 /// Earth's radius with refraction.
 pub(crate) const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
-/// Chunk triangles handed to the graphics card in a frame at most (beyond the first chunk).
+/// Triangles of chunks and of the distant ground handed to the graphics card in a frame at most (beyond the first chunk, and
+/// by what one distant object has more; those whose neighbours nearer by came or went are made at once and count, but do not
+/// wait): 12 to 14 MB, at 40 bytes a corner and 48 with a picture on it. The engine's library hands them over in blocks of 64 MB and then 128 MB, in
+/// a window that is 256 MB on many cards: where the second does not fit, the card's driver was seen to take each later
+/// write many times as long, and the game ran at 27 frames a second instead of 91 to 104 (an RTX 3060 on Linux, `low`, 1920x1080, standing at Cefalù).
 const SPAWN_TRIS: usize = 100_000;
 const WORKERS: usize = 3;
 /// The sea surface reaches this far round the car [m] (as a road scene's sea plane, 60 km),
@@ -440,6 +444,9 @@ fn outdated(o: &Arc<MeshObject>, was: &Arc<MeshObject>, under: [&BTreeSet<ChunkK
 
 #[derive(Resource, Default)]
 pub struct WorldView {
+    /// (a test's: the triangles of a frame, in place of `SPAWN_TRIS`)
+    #[cfg(test)]
+    spawn_tris: Option<usize>,
     /// The pictures of the region shown last (kept while another scene is, the lot's say: the way back is short).
     pictures: Option<Arc<Pictures>>,
     /// The scene, whether its chunks are of the mid geometry, and what is put over its bricks
@@ -522,6 +529,14 @@ fn tried_out(f: &(u32, f64)) -> bool {
 }
 
 impl WorldView {
+    fn spawn_tris(&self) -> usize {
+        #[cfg(test)]
+        if let Some(n) = self.spawn_tris {
+            return n;
+        }
+        SPAWN_TRIS
+    }
+
     /// How many chunks are shown.
     pub fn shown(&self) -> usize {
         self.chunks.len()
@@ -611,6 +626,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         LACKING.store(false, Ordering::Relaxed);
         return;
     };
+    let most = wv.spawn_tris();
     let preset = crate::quality::current();
     let near = preset.level().near;
     let kind = kind_of(preset);
@@ -706,7 +722,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     let mut budget = 0usize;
     while !wv.ready.is_empty() {
         let n: usize = wv.ready[0].3.as_ref().map_or(0, |l| l.iter().map(|x| x.2).sum());
-        if budget > 0 && budget + n > SPAWN_TRIS {
+        if budget > 0 && budget + n > most {
             break;
         }
         let (c, _, r, list) = wv.ready.remove(0);
@@ -819,6 +835,9 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
 
     // Mid objects: shown within `MID_SHOW`, without the patches under a chunk shown.
     let lower = |x: f64, z: f64| ((x - p[0]).powi(2) + (z - p[1]).powi(2)) / (2.0 * EARTH_R);
+    // (a little a frame, as the chunks, out of what these left of it; but not one whose neighbours nearer by came or went,
+    // which would lie over them or leave a gap)
+    let mut to_come = false;
     let mut shown_mids = BTreeSet::new();
     for o in &pictures.of_level(crate::world_bake::MID_LEVEL) {
         let key = (o.cell.i, o.cell.j);
@@ -830,8 +849,16 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         if !wv.mids.get(&key).is_none_or(|m| outdated(o, &m.of, [&m.under, &under], m.car, p)) {
             continue;
         }
+        // (a new one that has chunks over it already does not wait: the far patch under them would show)
+        if budget >= most && wv.mids.get(&key).map_or(under.is_empty(), |m| m.under == under) {
+            to_come = true;
+            continue;
+        }
         let keep = |id: u64| Cell::from_id(id).is_none_or(|c| !under.contains(&(c.i, c.j)));
-        let mesh = mesh_of(o, 0, &keep, Some(&lower)).map(|(m, _, bb)| (meshes.add(m), bb));
+        let mesh = mesh_of(o, 0, &keep, Some(&lower)).map(|(m, n, bb)| {
+            budget += n;
+            (meshes.add(m), bb)
+        });
         let e = match (wv.mids.get(&key).map(|m| m.entity), mesh) {
             (Some(e), Some((mh, bb))) => {
                 commands.entity(e).insert((Mesh3d(mh), bb, Visibility::Inherited));
@@ -859,9 +886,15 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         if !wv.fars.get(&key).is_none_or(|f| outdated(o, &f.of, [&f.under, &under], f.car, p)) {
             continue;
         }
+        // (one that waits after a long jump keeps the curvature of where the car was for some frames)
+        if budget >= most && wv.fars.get(&key).is_none_or(|f| f.under == under) {
+            to_come = true;
+            continue;
+        }
         let keep = |id: u64| Cell::from_id(id).is_none_or(|c| !under.contains(&(c.i, c.j)));
         let (old_g, old_l) = wv.fars.get(&key).map_or((None, None), |f| (f.ground, f.lakes));
         let g = mesh_of(o, 0, &keep, Some(&lower));
+        budget += g.as_ref().map_or(0, |g| g.1);
         let ge = match (g, old_g) {
             (Some((m, _, bb)), Some(e)) => {
                 commands.entity(e).insert((Mesh3d(meshes.add(m)), bb, Visibility::Inherited));
@@ -875,7 +908,9 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             (None, None) => None,
         };
         let lakes = o.parts.iter().position(|q| q.group == crate::world_bake::LAKE_GROUP);
-        let le = match (lakes.and_then(|k| mesh_of(o, k, &|_| true, Some(&lower))), old_l) {
+        let lakes = lakes.and_then(|k| mesh_of(o, k, &|_| true, Some(&lower)));
+        budget += lakes.as_ref().map_or(0, |l| l.1);
+        let le = match (lakes, old_l) {
             (Some((m, _, bb)), Some(e)) => {
                 commands.entity(e).insert((Mesh3d(meshes.add(m)), bb));
                 Some(e)
@@ -934,7 +969,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     // the growing pauses, then no longer: it is asked for every `RETRY_EVERY` meanwhile)
     // (and one read under other overrides while it is read again, near and far)
     let waits = |k: ChunkKey| !wv.settled_chunk(&k) || wv.chunks.get(&k).is_some_and(earlier) && !wv.given_up(&k);
-    let waiting = wanted.iter().any(|c| waits((c.i, c.j))) || !pictures.there(p) || pictures.renewing() || sim.0.world_hold || !all_cut || !w.ready_near(p);
+    let waiting = wanted.iter().any(|c| waits((c.i, c.j))) || !pictures.there(p) || pictures.renewing() || sim.0.world_hold || !all_cut || to_come || !w.ready_near(p);
     SETTLED.store(!waiting, Ordering::Relaxed);
     let gone = |c: &Cell| !wv.chunks.contains_key(&(c.i, c.j)) && wv.given_up(&(c.i, c.j));
     let lacking = wanted.iter().any(gone) || w.lost(p, load, 1).is_some();
@@ -1153,6 +1188,80 @@ mod tests {
         w.init_resource::<Assets<Image>>();
         w.init_resource::<crate::setts_view::Look>();
         w.init_resource::<crate::replay::Rewind>();
+    }
+
+    /// The distant ground comes a little a frame, as it is first shown and as the car has driven `REBUILD_MOVED`, and is
+    /// waited for. All of it in one frame is more than a graphics card's window for the processor may hold, and the game
+    /// then ran at a quarter of its frame rate from there on.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_distant_ground_comes_a_little_a_frame() {
+        const WAIT_S: u64 = 120;
+        let root = crate::world_folders::country();
+        let mut w = World::new();
+        let mut sim = crate::road_bricks_tests::in_world(root, None);
+        sim.place(0, &crate::world_folders::VILLAGES[0].to_lowercase()).unwrap();
+        crate::lot_brick::tests::settle(&mut sim);
+        let world = sim.world.clone().unwrap();
+        let mut layout = world.layout();
+        seen(&mut w, sim);
+        w.resource_mut::<WorldView>().spawn_tris = Some(1);
+        let mut frame = |w: &mut World| {
+            let p = w.resource::<crate::SimRes>().0.ground_place();
+            world.pump(p, &mut layout);
+            w.run_system_cached(show).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        // What is shown of the distant ground: where the car was as each was made, and what it was made without.
+        let there = |w: &World| -> BTreeMap<(bool, ChunkKey), ([f64; 2], BTreeSet<ChunkKey>)> {
+            let wv = w.resource::<WorldView>();
+            let mids = wv.mids.iter().map(|(k, m)| ((true, *k), (m.car, m.under.clone())));
+            mids.chain(wv.fars.iter().map(|(k, f)| ((false, *k), (f.car, f.under.clone())))).collect()
+        };
+        for what in ["first shown", "driven on"] {
+            let (t0, mut frames, mut most) = (Instant::now(), 0, 0);
+            loop {
+                let before = there(&w);
+                // (taken before the frame: more may be read while it runs)
+                let read = w.resource::<WorldView>().pictures.as_ref().map(|b| b.of_level(crate::world_bake::MID_LEVEL)).unwrap_or_default();
+                frame(&mut w);
+                let now = there(&w);
+                // (one whose neighbours nearer by came or went is made with them: a middle one that is new, where there are any)
+                let alone = |k: &(bool, ChunkKey), n: &([f64; 2], BTreeSet<ChunkKey>)| !k.0 || n.1.is_empty();
+                let made = now.iter().filter(|(k, n)| before.get(k).map_or(alone(k, n), |b| b.0 != n.0 && b.1 == n.1)).count();
+                assert!(made <= 1, "{made} at once as they are {what}, in frame {frames}");
+                (frames, most) = (frames + 1, most + made);
+                let wv = w.resource::<WorldView>();
+                // (no ground twice and no gap: each leaves out just what is shown nearer by, and no chunk lies over far ground)
+                let (face, chunk) = (world.face, crate::world_bricks::CHUNK_LEVEL);
+                let cell = |level: u8, k: &ChunkKey| Cell { face, level, i: k.0, j: k.1 };
+                let inside = |of: Cell, level: u8, keys: Vec<ChunkKey>| keys.into_iter().filter(|k| of.contains(cell(level, k))).collect::<BTreeSet<_>>();
+                let (chunks, mids) = (wv.chunks.keys().copied().collect::<Vec<_>>(), wv.mids.keys().copied().collect::<Vec<_>>());
+                for (k, m) in &wv.mids {
+                    assert_eq!(m.under, inside(cell(crate::world_bake::MID_LEVEL, k), chunk, chunks.clone()), "middle ground {k:?}, {what}, frame {frames}");
+                }
+                for (k, f) in &wv.fars {
+                    assert_eq!(f.under, inside(cell(crate::world_bake::FAR_LEVEL, k), crate::world_bake::MID_LEVEL, mids.clone()), "far ground {k:?}, {what}, frame {frames}");
+                }
+                for o in read.iter().filter(|o| !wv.mids.contains_key(&(o.cell.i, o.cell.j))) {
+                    let over = inside(o.cell, chunk, chunks.clone());
+                    let p = w.resource::<crate::SimRes>().0.ground_place();
+                    assert!(over.is_empty() || crate::world_store::dist_to(&world.frame, o.cell, p) > MID_SHOW, "chunks over far ground, {what}, frame {frames}");
+                }
+                let all = wv.pictures.as_ref().is_some_and(|b| wv.fars.len() == b.of_level(crate::world_bake::FAR_LEVEL).len());
+                let fresh = now.values().all(|n| n.0[0].is_finite());
+                if settled() {
+                    assert!(all && fresh, "settled with distant ground still to come, {what}");
+                    break;
+                }
+                assert!(t0.elapsed().as_secs() < WAIT_S, "not all there, {what}");
+            }
+            assert!(most > 1, "only {most} as they are {what}: nothing is tested");
+            // (as if all had been made far from here)
+            let mut wv = w.resource_mut::<WorldView>();
+            wv.mids.values_mut().for_each(|m| m.car = [f64::INFINITY; 2]);
+            wv.fars.values_mut().for_each(|f| f.car = [f64::INFINITY; 2]);
+        }
     }
 
     /// How long a saved colour takes to show, near and far: printed, on a quiet machine, at Arco in a set of bricks at

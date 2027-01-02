@@ -484,7 +484,8 @@ Points that hold the design together:
   threads of their own while driving, more while a picture waits, round the places it is told every frame (`Pictures::tend`). `world_view` shows them and `globe_ahead`
   has them read before a jump; both ask for the store of a region (`brick_pictures::of`), so what one read the other has. When a
   view takes a region up, its first picture waits until what is seen from far round the car was read, or until some of it could
-  not be, which is asked for again; a run without a picture reads none of it.
+  not be, which is asked for again; a run without a picture reads none of it. What was read goes to the graphics card a little a
+  frame, with the chunks (`world_view::SPAWN_TRIS`), so the far ground may fill in over the first frames; a picture waits for all of it.
 - **The ground's colours by area reach the shading by the thread that builds.** `area_look` takes them from the places' files `overrides::Places` has
   read (`Areas`, the same for every region) and lays them in a region's metres (`AreaLook`). `brick_pictures` builds the near and the distant ground with it in force for
   their thread (`road_view::with_area_look`); there a place is asked once (`tint_at`), and `ground_colour` takes the code's colour, which decides, and the one shown. The lot and a scene of no set never enter that scope.
