@@ -29,6 +29,8 @@ pub enum Demo {
     Loop,
     /// The loop, the visit's summary.
     Summary,
+    /// A race under way, the car held off the road after a reset (`hold`). (From a race's ground: `--at`.)
+    Hold,
     /// "Who's driving?" open on "ANNA".
     Prompt,
     /// "Quit 7m?", the card Esc opens with nothing else open (`esc`): nothing of a run.
@@ -36,7 +38,7 @@ pub enum Demo {
 }
 
 /// The values `--results-demo` takes.
-pub const NAMES: [&str; 9] = [
+pub const NAMES: [&str; 10] = [
     "yard",
     "yard-clean",
     "yard-record",
@@ -44,12 +46,13 @@ pub const NAMES: [&str; 9] = [
     "yard-running",
     "loop",
     "summary",
+    "hold",
     "prompt",
     "quit",
 ];
 
 pub fn parse(s: &str) -> Option<Demo> {
-    const ALL: [Demo; 9] = [
+    const ALL: [Demo; 10] = [
         Demo::Yard,
         Demo::YardClean,
         Demo::YardRecord,
@@ -57,6 +60,7 @@ pub fn parse(s: &str) -> Option<Demo> {
         Demo::YardRunning,
         Demo::Loop,
         Demo::Summary,
+        Demo::Hold,
         Demo::Prompt,
         Demo::Quit,
     ];
@@ -100,6 +104,14 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
     runs.hud.clear();
     runs.session = None;
     runs.bests = Default::default();
+    if demo == Demo::Hold {
+        // (The race whose ground this is.)
+        let run = standing.filter(|r| runs.courses[r.0].place.is_race()).map(|(k, mut run)| {
+            (run.phase, run.road_resets) = (Phase::Running, 1);
+            (k, run)
+        });
+        return Staged { run, elapsed: 399.2, events: Vec::new() };
+    }
     let place = match demo {
         Demo::Loop | Demo::Summary => Place::Circuit,
         _ => Place::Yard,
@@ -126,7 +138,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
     runs.run = Some((k, Run::armed(&runs.courses[k], anna())));
     match demo {
         // (The prompt opens over the run as it stands in the box: nothing staged.)
-        Demo::Prompt | Demo::Quit => {}
+        Demo::Prompt | Demo::Quit | Demo::Hold => {}
         Demo::Yard | Demo::YardClean | Demo::YardRecord | Demo::YardNoTime => {
             seed(car, best(107.3, "Anna", "2026-12-17"));
             seed(other, best(99.0, "Anna", "2026-12-12"));
@@ -268,7 +280,7 @@ pub fn install(app: &mut App, demo: Demo) {
         Update,
         (move |mut runs: ResMut<Runs>,
                mut hud: ResMut<RunHud>,
-               sim: Res<crate::SimRes>,
+               mut sim: ResMut<crate::SimRes>,
                mut prompt: ResMut<crate::name_prompt::NamePrompt>,
                mut quit: ResMut<crate::esc::QuitCard>,
                mut flags: ResMut<crate::UiFlags>| {
@@ -286,6 +298,13 @@ pub fn install(app: &mut App, demo: Demo) {
             }
             if runs.courses.is_empty() {
                 return;
+            }
+            if demo == Demo::Hold {
+                // (Once the car is put down; held anew each frame, so the count stays.)
+                if sim.0.world_place.is_some() || staged.is_none() && runs.run.is_none() {
+                    return;
+                }
+                sim.0.hold(0, crate::hold::RESET);
             }
             let now = sim.0.ticks as f64 * crate::sim::DT;
             let first = staged.is_none();

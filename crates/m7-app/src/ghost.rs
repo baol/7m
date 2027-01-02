@@ -674,7 +674,9 @@ fn draw(
                 |v| v.chassis.p,
             );
             let far = (v.chassis.p.distance(own) - FADE[1]) / (FADE[0] - FADE[1]);
-            opacity = ghosts.skin.opacity * far.clamp(0.0, 1.0);
+            // (The player's own car off the road is not in its way.)
+            let far = if rewind.away(&sim.0, 0) { 1.0 } else { far.clamp(0.0, 1.0) };
+            opacity = ghosts.skin.opacity * far;
             shown.view = v;
         }
         let [r, g, b] = ghosts.skin.tint;

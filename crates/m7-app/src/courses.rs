@@ -41,8 +41,8 @@
 //!   `alt` is the same line turned round) ends the run. A line crossed the other way,
 //!   or jumped over between two observations (`JUMP`), counts for nothing. A split
 //!   missed (the car never crossed its line) costs no seconds and makes the run no
-//!   record, as a station missed whole makes a lap no time. Its one penalty is
-//!   `ROAD_RESET_S` per reset while the clock runs (`Run::road_reset`).
+//!   record, as a station missed whole makes a lap no time. A reset while the clock runs
+//!   adds no seconds: the car is held off the road (`hold::RESET`) and the clock goes on.
 
 use crate::circuit::{Circuit, Way};
 use crate::test_yard::Check;
@@ -63,9 +63,6 @@ pub const MISSED_S: f64 = 10.0;
 pub const OVER_S: f64 = 3.0;
 /// Penalty per reset (the R key) while the clock runs [s] (the owner's choice).
 pub const RESET_S: f64 = 5.0;
-/// Penalty per reset (the R key) on the coast road while the clock runs: the car is put
-/// back on the route and the run goes on [s] (the owner's choice).
-pub const ROAD_RESET_S: f64 = 10.0;
 /// The R key's safe spot (`Course::safe_spot`) is at least this far from a cone, a post,
 /// a tree's trunk, a rock or a parked car's body [m] (a choice).
 pub const RESET_CLEAR: f64 = 3.0;
@@ -693,7 +690,7 @@ pub struct Counts {
     pub over: u32,
     /// Resets (the R key) while the clock ran.
     pub resets: u32,
-    /// Resets on the coast road while the clock ran (back on the route).
+    /// Resets in a race while the clock ran: back on the route, for the wait alone (`hold::RESET`).
     pub road_resets: u32,
 }
 
@@ -704,7 +701,6 @@ impl Counts {
             + MISSED_S * self.missed as f64
             + OVER_S * self.over as f64
             + RESET_S * self.resets as f64
-            + ROAD_RESET_S * self.road_resets as f64
     }
 
     /// No penalty at all.
@@ -732,8 +728,6 @@ pub enum Penalty {
     Over,
     /// A reset (the R key) while the clock ran.
     Reset,
-    /// A reset on the coast road while the clock ran: back on the route.
-    RoadReset,
 }
 
 impl Penalty {
@@ -754,10 +748,6 @@ impl Penalty {
             },
             Penalty::Reset => Counts {
                 resets: 1,
-                ..Counts::default()
-            },
-            Penalty::RoadReset => Counts {
-                road_resets: 1,
                 ..Counts::default()
             },
         }
@@ -1029,15 +1019,13 @@ impl Run {
     }
 
     /// The car was put back on the route by the reset key on the coast road
-    /// (`course_run`): `ROAD_RESET_S` while the clock runs (its event, for the HUD's
-    /// pop-up), and the move is not a path (no line counts as crossed by it). The run
-    /// goes on.
-    pub fn road_reset(&mut self) -> Option<Event> {
+    /// (`course_run`): counted while the clock runs (whether it does), and the move is not
+    /// a path (no line counts as crossed by it). The run goes on.
+    pub fn road_reset(&mut self) -> bool {
         self.last = None;
-        (self.phase == Phase::Running).then(|| {
-            self.road_resets += 1;
-            Event::Penalty(Penalty::RoadReset)
-        })
+        let running = self.phase == Phase::Running;
+        self.road_resets += u32::from(running);
+        running
     }
 
     /// The running clock [s] (0 before the start).

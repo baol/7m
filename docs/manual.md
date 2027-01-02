@@ -1040,7 +1040,7 @@ is drawn only: the car passes through it.
 
 On the Scrub Loop, in the Test Yard and on the coast road (see
 [the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
-shows the clock, the penalties so far (on the coast road, only resets) and the next station,
+shows the clock, the penalties so far (on the coast road, how many resets) and the next station,
 challenge or split. Nothing is timed until you start a run: each place has a start box
 (on the coast road, on the forecourt of the restaurant on the beach at Lampare), and the run begins
 from there, under your name.
@@ -1321,8 +1321,8 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   orange when behind. Between splits it shows the next one and how far it is. Under the
   readout's lines, as in the yard and on the loop, `car best` (this car and set-up) and
   `record` (the course's best of every car) with the driver, the car and the day. The
-  finish shows as a line of the readout for 12 s: its time (with the resets' seconds,
-  and `resets 2 +20 s` when there were any) and **RECORD**, **PERSONAL
+  finish shows as a line of the readout for 12 s: its time (and
+  `resets 2` when there were any) and **RECORD**, **PERSONAL
   BEST**, **FIRST RECORD**, the difference to this set-up's record, or **NOT A RECORD**
   and why; there is no finish card on the coast road (a try of [a race of your own](#races-of-your-own) has one).
 
@@ -1366,19 +1366,23 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   why. R does not: with the clock going it puts the car back on the course where it was
   last on it (where it left the road, or the route in a town), in the right-hand lane
   heading along the run (on a divided road on the carriageway that goes the run's way, also when you strayed onto
-  the other), stopped, and adds **10 s** for each press, paused or not (a
-  `RESET +10 s` pop-up, and `resets 1` beside the clock, which shows the total). Nor does a wrong turn: off
+  the other), stopped, and makes you wait **3 s**. In that time the car is off the road: you see the
+  empty place where it comes back, and a card counts `Back on the road in` 3, 2, 1. The pedals, the
+  steering, the gears and R do nothing meanwhile, and a pause holds the count. Then the car stands there and you
+  drive off. The clock goes on all the while and nothing is added to it; beside it stands `resets 1`. Nor does a wrong turn: off
   the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
-  you are back (or R puts you back for 10 s), and the clock goes on. A run that finishes is a record
+  you are back (or R puts you back, for the same wait), and the clock goes on. A run that finishes is a record
   only with every split crossed (going round one is no time), without autodrive, with the
   car's setup unchanged all the way from the start line to the finish (changed and put
   back counts as changed), and with the clock not slowed:
   below 20 frames a second the game's time runs slower than real time, and a run that
   took more than 2 % or 3 s longer in real time than on the clock is shown but not kept.
   Pausing holds the clock; a replay does not change the run.
+  In earlier versions a reset added 10 s to the clock in the place of the wait: times from then, and
+  their ghosts, stay as they are, with those seconds in them.
 - **Records** are kept by driver and by car: for each course version, driver and car
-  set-up, the best run with its split times (each with the resets' seconds so far) and
-  its resets (counted in its time), the day, the game's version, the course
+  set-up, the best run with its split times and
+  its resets, the day, the game's version, the course
   version and the scene it was driven on. The set-up is what is fitted (engine, tyre
   set, who changes gear on la Piera), whether the input aid was on at any time of the
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
@@ -2324,7 +2328,7 @@ the file takes its own defaults. Going back to an earlier version and forward ag
 earlier version saves only its own keys, so the new settings are mapped afresh from them
 and both aid switches return to on.
 
-The force is zeroed while paused, under the help card, during a reset, when the window loses focus and if the
+The force is zeroed while paused, under the help card, during a reset and the wait after one in a race, when the window loses focus and if the
 frames stop. Each time, and at the start or when the wheel is plugged in, it comes back over a second.
 
 Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been

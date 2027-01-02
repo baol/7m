@@ -4,7 +4,7 @@
 
 use crate::cars::CarKind;
 use crate::course_run::{self, step, Runs};
-use crate::courses::{Phase, Place, ROAD_RESET_S};
+use crate::courses::{Phase, Place};
 use crate::races::{self, Loaded};
 use crate::road_course::{self, Resolved};
 use crate::scene::SceneId;
@@ -655,7 +655,7 @@ fn the_reset_key_knows_the_course_all_along_on_bricks() {
 /// The run's life on bricks: Go puts the car in the box from far off, the run waits for the
 /// start; armed and driven away, the restart key arms it again in the box though the box's
 /// ground had gone; the reset key under way, far off the road with the road's ground gone,
-/// brings the car back to where it left the course at 10 s, and the run goes on.
+/// brings the car back to where it left the course, held there, and the run goes on.
 #[test]
 fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     let Some(mut g) = bricks() else { return };
@@ -709,21 +709,27 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     g.settle();
     let run = &g.runs.run.as_ref().unwrap().1;
     assert_eq!((run.phase, run.t0), (Phase::Running, t0), "the run goes on");
-    assert_eq!(run.penalties(), ROAD_RESET_S);
+    assert_eq!((run.road_resets, run.penalties()), (1, 0.0));
+    // (Held from when it was put down.)
+    assert!(g.sim.held(0).is_some_and(|h| h.from >= g.sim.ticks.saturating_sub(1000)), "{:?}", g.sim.held(0));
     assert!(off(&g, lane.0) < 0.2, "{:?} for {:?}", g.at(), lane.0);
 
     // Back to the start while the car waits after R: it is moved, and the run ends.
+    // (The ground under the car is read: R moves it at once, and it waits for the road's.)
     g.go(&along(&[left.0, away], 5.0, 0.0), 0.05);
-    g.sim.advance(0.0, &Default::default());
+    g.read(away);
     g.sim.reset_in_place(0);
     g.t += 0.05;
     g.sim.ticks = (g.t / DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
     assert!(g.sim.world_place.is_some(), "the road's ground had gone");
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert_eq!((run.phase, run.road_resets), (Phase::Running, 2));
     g.sim.reset_to_start(0);
     g.settle();
     assert!(off(&g, r.box_at.0) < 0.2, "at the start");
     assert_ne!(g.phase(), Some(Phase::Running), "the run is over");
+    assert!(g.sim.held(0).is_none(), "and with it the wait");
 }
 
 /// A road's roughness other than as baked (`--road-roughness`, given to every tile as it is
@@ -971,7 +977,7 @@ fn own_carriageway(g: &Ground, c: &Resolved, at: ([f64; 2], [f64; 2])) -> Option
 }
 
 /// From behind every row of cones, by one way into the town or the other, the reset key puts the car back where it
-/// last was on the course: on a road's surface, facing along the run, which goes on at one reset's penalty.
+/// last was on the course: on a road's surface, facing along the run, which goes on with one reset counted.
 #[test]
 fn the_reset_key_brings_the_car_back_from_behind_every_row() {
     let Some(g) = bricks() else { return };
@@ -1056,6 +1062,8 @@ fn back_from_behind(mut g: Ground, way: usize, places: &[[f64; 2]]) -> (Vec<usiz
             g.settle();
             looked.push(k);
             let (at, to) = (g.at(), street.map_or(known, |l| l.0));
+            // (The wait is over before the next: the key does nothing in it.)
+            g.t += crate::hold::RESET.s;
             let nose = g.sim.cars[0].car.chassis_pose().rotation * Vector3::x();
             // (on another street of the course, that lane's way; else, at a corner the way of either street: of the line
             // within 12 m, a choice)

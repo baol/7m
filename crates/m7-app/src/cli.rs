@@ -864,8 +864,8 @@ pub static OPTIONS: &[Opt] = &[
         about: "A picture of the run's results without driving a run: the test yard's finish\n\
                 card (yard: with penalties; yard-clean; yard-record; yard-no-time), a yard run\n\
                 under way with its pop-ups (yard-running), the scrub loop's lap card, lap list\n\
-                and gap (loop), a visit's summary (summary), the name prompt (prompt), or the\n\
-                quit card (quit). Invented times; nothing is saved. Start in the place: --at yard-park or\n\
+                and gap (loop), a visit's summary (summary), the name prompt (prompt), the\n\
+                quit card (quit), or the count of a car held off the road (hold). Invented times; nothing is saved. Start in the place: --at yard-park or\n\
                 --at circuit.",
         values: || crate::results_demo::NAMES.join(", "),
         default: "",

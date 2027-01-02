@@ -526,7 +526,9 @@ fn smoke(
         *temp += (power / C_TREAD - *temp / TAU) * dt;
         *temp = temp.clamp(0.0, 600.0);
         let hot = ((*temp - SMOKE_DT) / 150.0).clamp(0.0, 1.0);
-        let intensity = hot * (power / 20_000.0).clamp(0.15, 1.0);
+        // (None where the car is held off the road, `hold`.)
+        let there = f32::from(u8::from(sim.0.held(0).is_none()));
+        let intensity = there * hot * (power / 20_000.0).clamp(0.15, 1.0);
         st.emit_acc[i] += intensity * 12.0 * dt;
         if st.emit_acc[i] >= 1.0 {
             st.emit_acc[i] -= 1.0;

@@ -279,4 +279,24 @@ mod tests {
         let apart = replayed(&text, Sim::new(), false).unwrap().apart.unwrap();
         assert!(apart < 0.2, "{apart}");
     }
+
+    /// A car held off the road in the recorded minute stands for that time in the replay too, whatever was pressed,
+    /// and goes on from there.
+    #[test]
+    fn a_hold_in_the_drive_is_one_in_the_replay() {
+        let mut sim = Sim::new();
+        let mut text = csv_header() + "\n";
+        let raw = RawInput { throttle: 0.5, direct_pedals: true, ..Default::default() };
+        for f in 0..390 {
+            if f == 120 {
+                sim.reset_in_place(0);
+                sim.hold(0, crate::hold::RESET);
+            }
+            text += &(recorded(&sim, &raw, [16.7, 1.0, 17.0]) + "\n");
+            sim.advance(1.0 / 60.0, &raw);
+        }
+        assert!(sim.held(0).is_none() && sim.cars[0].car.velocity().norm() > 2.0);
+        let apart = replayed(&text, Sim::new(), false).unwrap().apart.unwrap();
+        assert!(apart < 0.5, "{apart}");
+    }
 }

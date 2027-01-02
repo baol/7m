@@ -701,6 +701,7 @@ const ORDER: &[&str] = &[
     "missed_s",
     "never_came",
     "reset_s",
+    "reset_hold_s",
     "version",
     "for",
 ];

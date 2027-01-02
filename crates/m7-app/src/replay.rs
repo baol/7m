@@ -138,6 +138,14 @@ impl Rewind {
         self.shown().filter(|_| i == RECORDED_CAR)
     }
 
+    /// Whether car `i` is not there at the moment shown: held off the road (`hold`), now or where the replay stands.
+    pub fn away(&self, sim: &Sim, i: usize) -> bool {
+        match self.shown_of(i) {
+            Some(_) => sim.held_at(i, self.head.t),
+            None => sim.held(i).is_some(),
+        }
+    }
+
     /// Where the car shown is (world) and its velocity [m/s]: the replayed one's while
     /// replaying, else the live one's. What is drawn is kept round this place.
     pub fn place(&self, sim: &Sim) -> ([f64; 3], [f64; 3]) {
