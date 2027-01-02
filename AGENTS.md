@@ -138,7 +138,7 @@ scripts/slot.py small ./target/release/7m --selftest      # ends with SELFTEST P
 # The full round, once a day on main and before a release: the workspace's build and its tests, the
 # self-test (ends with SELFTEST PASSED) and the web build, no warnings allowed. Its last line is CHECK PASSED.
 scripts/check.sh
-M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives too: slow; when scene or road-view changes came in
+M7_WORLD=<bricks> STREET_DRIVES=1 scripts/check.sh    # the street drives too: only after a change named below
 ```
 
 - **Every build, test, render and bake goes through `scripts/slot.py`**, also those of the
@@ -170,13 +170,15 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   all: [`docs/submitting-a-pull-request.md`](docs/submitting-a-pull-request.md). Read it before you run
   tests for a change, and again before you push. Its commands go through `scripts/slot.py small` here
   (macOS and Linux; on Windows run them without it), but for `scripts/check.sh`, which asks for its own slot.
-- **The full round runs once a day on main**, when main has moved, and before every release;
-  with `M7_WORLD` and `VILLAGE_NEAR` when a change to the scene or the road view came in. The
+- **The full round runs once a day on main**, when main has moved, and before every release. The
   coordinating session starts it, and two days without one are the most. It finds what the
-  short check knowingly leaves out: that the web build links, and the slow street drives. A
+  short check knowingly leaves out: that the web build links. A
   failure is looked into before other work, and its fix goes up as a change of its own. A
   change that reaches everything, such as a new version of the engine, has a full round of
   its own before the push.
+- **The street drives are a short list** (`crates/m7-app/tests/street-drives.ron`), never all the streets of a
+  place. They run once, on the final code, when streets, walls, houses by the road or the ground under them
+  changed, not as a daily habit.
 - **A timing comparison is made once**, in an `alone` slot, not repeated in alternation.
 - **A change is what goes up for review**, not each step of the work. A plan whose steps
   land in one pull request ends each step with the targeted runs above (the step's own

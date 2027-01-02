@@ -1,0 +1,19 @@
+// The streets the street drives drive (`src/village.rs`), end to end both ways: a short list kept by hand, each one for
+// another kind of difficulty, every one clean when it joined. They run when streets, walls, houses by the road or the
+// ground under them changed.
+//
+// at: latitude and longitude of a point on the street, within 3 m of its middle line and of no other street's.
+// why: what it stands for, as seen there. Widths are the paving's, slopes the steepest 10 m.
+[
+    (at: (38.010038, 14.250294), why: "a hairpin the car takes in several moves, 2.3 m wide; it once ended 10 m short of the coast road"),
+    (at: (38.009404, 14.250318), why: "a lane in setts, 2.5 m at its narrowest"),
+    (at: (38.009050, 14.250485), why: "a lane in setts, 2.2 m at its narrowest, at 27 %; its end at the square was levelled"),
+    (at: (38.009347, 14.250868), why: "a street in setts at 35 %; its junction once stood 0.5 m over it"),
+    (at: (38.009373, 14.251121), why: "a street in setts along retaining walls"),
+    (at: (38.009934, 14.249849), why: "a street in setts that narrows from 5 m to 3 m beside walls"),
+    (at: (38.038355, 14.022397), why: "an old town's lane in setts with walls along it, 200 m"),
+    (at: (38.040290, 14.027804), why: "an ordinary wide street, 5.5 m of asphalt"),
+    (at: (45.912551, 10.911163), why: "a street at 26 % over a culvert"),
+    (at: (45.907108, 10.840830), why: "a street over a bridge"),
+    (at: (45.898028, 10.847692), why: "a street through a tunnel of 293 m; the point is in the tunnel"),
+]

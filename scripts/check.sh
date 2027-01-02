@@ -3,8 +3,8 @@
 # build, every test, the self-test, and the web build beside the tests. A warning fails a step.
 #
 #   scripts/check.sh
-#   M7_WORLD=BRICKS VILLAGE_NEAR=PLACE scripts/check.sh    the slow street drives too (after
-#                                                          scene or road-view changes)
+#   M7_WORLD=BRICKS STREET_DRIVES=1 scripts/check.sh    the street drives too: only when streets, walls, houses
+#                                                       by the road or the ground under them changed
 #
 # It takes one of the machine's two slots for full rounds and waits for it (scripts/slot.py).
 # Settings go to a scratch folder unless M7_HOME is set, and no window opens. The web build has a
@@ -93,10 +93,10 @@ finish web $web
 # (What the test that counts the physics' work could not do, which a passing step would keep to itself.)
 grep -o "step counts: .*" "$logs/test.log"
 
-if [ -n "${VILLAGE_NEAR:-}" ]; then
+if [ "${STREET_DRIVES:-}" = 1 ]; then
   begin village cargo test --release -p m7-app -- --ignored village::
   finish village $!
 else
-  echo "village: not run (VILLAGE_NEAR is not set)"
+  echo "village: not run (STREET_DRIVES is not 1)"
 fi
 result
