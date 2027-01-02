@@ -1,5 +1,5 @@
-//! The gamepad's page in the drawer's Controller tab: its thirteen figures (`figures::CONTROLLER`)
-//! as sliders beside the curves they make, each with a dot where the stick, the triggers and the
+//! The gamepad's page in the drawer's Controller tab: its figures (`figures::CONTROLLER`): thirteen
+//! sliders beside the curves they make, and the ticks for the help with slides. (How fast the help turns the wheel is set in the file alone.) Each curve has a dot where the stick, the triggers and the
 //! car's speed are now. The curves are the driving laws themselves (`shaping::gamepad`), so
 //! what is drawn is what is driven. A change goes into the hands at once and is saved as every
 //! figure's is (`drawer::figure_group`).
@@ -22,6 +22,11 @@ const SLIDER: f32 = 60.0;
 const FASTEST: f64 = 120.0;
 /// The room under and beside a plot for the names of its axes.
 const AXIS: f32 = 14.0;
+
+/// What the tick does, under it.
+const CATCHES: &str = "stick into the bend and throttle: the tail comes out and is held; \
+                       stick down as well: nose further in, up: further out; \
+                       stick let go: the car straightens; handbrake held: you turn round";
 
 fn small(t: impl Into<String>) -> egui::RichText {
     egui::RichText::new(t).size(12.0)
@@ -59,6 +64,22 @@ pub struct Done {
 impl Page<'_> {
     fn change(&mut self, i: usize, x: f64) {
         self.changed = Some(CONTROLLER.set(self.set, &[(i, x.round())]));
+    }
+
+    /// The figure `path` that is a yes or a no, as a box to tick.
+    fn tick(&mut self, ui: &mut egui::Ui, path: &str) {
+        let (_, i) = find(&format!("controller.{path}")).expect("a figure of the page");
+        let row = CONTROLLER.rows()[i];
+        let (x, game) = (CONTROLLER.value(self.set, i), CONTROLLER.game_value(i));
+        let label = small(on_page(row.label)).color(if x == game { TEXT } else { YELLOW });
+        let mut yes = x >= 0.5;
+        let r = ui.checkbox(&mut yes, label);
+        if r.changed() {
+            self.change(i, f64::from(u8::from(yes)));
+        }
+        if r.hovered() {
+            self.hovered = Some(i);
+        }
     }
 
     /// The slider of the figure `path`, its value box and its name on the page.
@@ -224,6 +245,16 @@ pub fn page(ui: &mut egui::Ui, w: &WheelState, sim: &mut Sim) -> Done {
     });
     let slider = |ui: &mut egui::Ui, path: &str| page.borrow_mut().slider(ui, path);
 
+    // (With the aids off it is seen and not in use, as the four sliders are with them on.)
+    ui.add_enabled_ui(on, |ui| {
+        page.borrow_mut().tick(ui, "steering.catches_slides");
+        ui.label(small(CATCHES).color(DIM));
+        let helps = page.borrow().set.controller.stick.catches >= 0.5;
+        ui.add_enabled_ui(helps, |ui| {
+            page.borrow_mut().tick(ui, "steering.eases_throttle")
+        });
+    });
+
     let halves = |f: &dyn Fn(f64) -> f64| {
         format!("half = {} %, 3/4 = {} %", percent(f(0.5)), percent(f(0.75)))
     };
@@ -342,7 +373,7 @@ pub fn page(ui: &mut egui::Ui, w: &WheelState, sim: &mut Sim) -> Done {
     );
     ui.label(
         small(
-            "Saved in controls/controller.json. A finger on the touch screen drives on these values too, but for the starts and the throttle's curve; \
+            "Saved in controls/controller.json. A finger on the touch screen drives on these values too, but for the starts, the throttle's curve and the help with slides; \
              with the aids on the last quarter of its steering goes past the best cornering. The \
          keyboard and the wheel have their own.",
         )
@@ -410,7 +441,10 @@ mod tests {
                     .collect();
             }
             // (One of the two steering curves at a time.)
-            let labels = CONTROLLER.rows().into_iter().map(|r| on_page(r.label));
+            // (And how fast the help turns the steering wheel, which is set in the file alone.)
+            let rows = CONTROLLER.rows().into_iter();
+            let rows = rows.filter(|r| r.path != "steering.help_turns");
+            let labels = rows.map(|r| on_page(r.label));
             let mut labels: Vec<_> = labels.collect();
             labels.remove(1);
             labels.sort();
@@ -421,6 +455,36 @@ mod tests {
             assert_eq!(sim.aids.traction, on);
         }
         assert_eq!(sim.cars[0].controller.hands().settings(), &set);
+    }
+
+    /// The ticks for slides turn their figures on and off; the game has the steering's set and the throttle's not. One that turns the other's figure
+    /// would take the throttle from a driver who asked for the steering's help alone.
+    #[test]
+    fn the_ticks_for_slides() {
+        let at = |name: &str| find(&format!("controller.steering.{name}")).unwrap();
+        let ((g, i), (_, gas)) = (at("catches_slides"), at("eases_throttle"));
+        assert_eq!((g.game_value(i), g.game_value(gas)), (1.0, 0.0));
+        let mut set = Settings::fixture();
+        for x in [1.0, 0.0] {
+            let mut page = Page {
+                set: &mut set,
+                hovered: None,
+                changed: None,
+            };
+            page.change(i, x);
+            assert_eq!(page.changed, Some(Ok(())));
+            assert_eq!(set.controller.stick.catches, x);
+            let mut page = Page {
+                set: &mut set,
+                hovered: None,
+                changed: None,
+            };
+            page.change(gas, 1.0 - x);
+            assert_eq!(
+                (set.controller.stick.catches, set.controller.stick.eases),
+                (x, 1.0 - x)
+            );
+        }
     }
 
     /// A change is a whole number; one past the other speed is not taken, and the next one that is

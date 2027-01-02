@@ -327,6 +327,10 @@ pub const GAMEPAD: Section = Section {
     note: None,
     rows: &[
         row(&[Word("left stick")], "steer; click: map"),
+        row(
+            &[Word("stick down / up")],
+            "in a slide, with aids: nose in / out",
+        ),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("A"), Cap("X")], "shift up / down"),
         row(&[Cap("B")], "handbrake"),
@@ -351,6 +355,10 @@ pub const IOS_PAD: Section = Section {
     note: None,
     rows: &[
         row(&[Word("left stick")], "steer; click: map"),
+        row(
+            &[Word("stick down / up")],
+            "in a slide, with aids: nose in / out",
+        ),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("A"), Cap("X")], "shift up / down"),
         row(&[Cap("B")], "handbrake"),

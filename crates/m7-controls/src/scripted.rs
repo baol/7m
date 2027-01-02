@@ -66,11 +66,28 @@ mod tests {
         wheelbase_m: 2.225,
         speed: 15.0,
         rear_alpha: 0.01,
+        tail_rate: 0.0,
+        tail_push: 0.0,
+        yaw_rate: 0.0,
+        rear_wheels: [[0.0, 0.5]; 2],
+        front_down: true,
         // (The wheels spin: the traction aid's ceiling comes down too.)
         rear_slip: 0.4,
         grip: Grip {
             best_g: 1.0,
             slip_deg: 2.0,
+            rear_deg: 5.0,
+            front_m: 1.1,
+            side: 35.0,
+            turns: 35.0,
+            slide_g: 0.9,
+            drive: crate::Drive {
+                holds: 0.0,
+                gives: [0.0; 11],
+                needs: 0.0,
+            },
+            drives_rear: true,
+            spins_s: 0.0,
             second_lock: 0.4,
         },
     };

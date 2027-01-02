@@ -274,6 +274,8 @@ pub(crate) struct Given {
     /// The travel left between what is ignored at rest and the end, the throttle's by its curve. (The
     /// laws are the shaping's.)
     pub steer: f64,
+    /// Where the steering stick is the other way, up 1, as it stands.
+    pub up: f64,
     pub throttle: f64,
     pub brake: f64,
     pub held: FunctionSet,
@@ -325,9 +327,17 @@ impl Given {
                 PadIn::Stick(_) | PadIn::Trigger(_) => {}
             }
         }
+        // (The left stick's alone: the right one's other way shifts.)
+        let up = live().find_map(|(i, f)| match i {
+            PadIn::Stick(GamepadAxis::LeftStickX) if *f == Function::Steer => {
+                pad.get(GamepadAxis::LeftStickY)
+            }
+            _ => None,
+        });
         Given {
             at,
             steer: feel.stick.travel(at[0]),
+            up: f64::from(up.unwrap_or(0.0)),
             throttle: feel.throttle.curved(feel.throttle.travel(at[1])),
             brake: feel.brake.travel(at[2]),
             held,

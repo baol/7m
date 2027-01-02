@@ -383,6 +383,17 @@ mod tests {
         assert_eq!(settings(), Settings::built_in());
     }
 
+    /// The help with slides as the game comes. It is on and the throttle is the driver's: so the game's drives at full throttle (`pad_drive_tests`) take it. Its
+    /// hands are at most 1.3 times the stick's half a turn in 0.23 s, to a whole degree a second. The factor was chosen in a drive, so quicker hands are a new
+    /// choice and not a change of a figure.
+    #[test]
+    fn the_games_help_with_slides() {
+        let game = Settings::built_in().controller.stick;
+        assert_eq!((game.catches, game.eases), (1.0, 0.0));
+        let most = (1.3 * 180.0 / 0.23_f64).ceil();
+        assert!(game.turns <= most, "{} of {most}", game.turns);
+    }
+
     /// The path of every value in `v` (`settings.brake.press_speed`), to `out`.
     fn fields(v: &Value, at: &str, out: &mut BTreeSet<String>) {
         match v.as_object() {

@@ -139,7 +139,7 @@ pub fn recorded(sim: &Sim, raw: &RawInput, cost: [f64; 3]) -> String {
     // (What is pressed while the car is held off the road does not reach it, `hold`.)
     let none = RawInput::default();
     let raw = if sim.held(0).is_some() { &none } else { raw };
-    let (row, pose) = (csv_row(sim, raw), last_drive::fields(sim));
+    let (row, pose) = (csv_row(sim, raw), last_drive::fields(sim, raw));
     format!("{row},{:.2},{:.2},{:.0},{pose}", cost[0], cost[1], cost[2])
 }
 

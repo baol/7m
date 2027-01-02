@@ -2259,12 +2259,12 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   of fixed keys those of the keyboard's file.
 - Input: keyboard and gamepad through an input-shaping layer (speed-sensitive steering
   rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback. The
-  gamepad's stick is a road-wheel angle, centred = wheels straight: with aids on its end is the angle of the car's
+  gamepad's stick is a road-wheel angle, centred = wheels straight but while a slide is held or caught (aids on, a tick on the page; the stick's up and down take the nose out and in there, and a second tick, unset, eases the throttle with it): with aids on its end is the angle of the car's
   best cornering at its speed, with aids off a share of full lock that falls with speed down to the car's top speed, and against a slide it reaches further by the
   tail's angle. The brake's trigger is the whole pedal; with aids on it stops short of a second
   locked wheel, in a bend without the one that hangs. See `car_grip.rs`, `m7-controls/src/shaping/gamepad.rs` and docs/manual.md, "Gamepad".
 - Setup drawer (egui), telemetry plots with a 5-minute replay, the drive recorder
-  (`telemetry.csv`; position, scene, road station / offset and contact force appended
+  (`telemetry.csv`; position, scene, road station / offset and contact force, the car's pose and how the gamepad helped appended
   after the physics columns, read by `7m --where`), and the optional control channel for
   `m7-mcp` and the tuning page in a browser (`control_web.rs`).
 - Setups: user files in the setups folder, plus built-in ones in the cars' folders

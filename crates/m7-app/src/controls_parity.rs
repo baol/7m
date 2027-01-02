@@ -126,6 +126,11 @@ fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
             wheelbase_m: car.wheelbase,
             speed: p.speed,
             rear_alpha: p.rear_alpha,
+            tail_rate: 0.0,
+            tail_push: 0.0,
+            yaw_rate: 0.0,
+            rear_wheels: [[0.0, 0.5]; 2],
+            front_down: true,
             rear_slip: p.rear_slip,
             grip: p.grip,
         };
@@ -505,6 +510,18 @@ const SPEEDS: [f64; 4] = [0.0, 10.0, 25.0, 45.0];
 const GRIP: Grip = Grip {
     best_g: 0.9,
     slip_deg: 2.5,
+    rear_deg: 5.0,
+    front_m: 1.1,
+    side: 35.0,
+    turns: 35.0,
+    slide_g: 0.9,
+    drive: crate::controls::Drive {
+        holds: 0.0,
+        gives: [0.0; 11],
+        needs: 0.0,
+    },
+    drives_rear: true,
+    spins_s: 0.0,
     second_lock: 0.4,
 };
 

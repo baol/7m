@@ -411,6 +411,7 @@ pub(crate) fn gather_input(
         live_pad = Some(given.at);
         if !key_left && !key_right {
             r.steer = given.steer;
+            r.up = given.up;
             r.analog_steer = true;
             asked.from.steer = Some(DeviceKind::Controller);
         }
@@ -2371,7 +2372,8 @@ mod tests {
     }
 
     /// What the gamepad gives the shaping: the travel left past what is ignored at the centre and at
-    /// rest, the throttle by its curve, a trigger near its end the whole of it.
+    /// rest, the throttle by its curve, a trigger near its end the whole of it; and where the steering stick is up or down, as it is. A steering key
+    /// takes the stick's place whole, its up and down too.
     #[test]
     fn a_gamepads_travel() {
         use crate::controls::Seat;
@@ -2399,6 +2401,20 @@ mod tests {
             let got = at(given[0], given[1], given[2]);
             let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-6;
             assert!(got.iter().zip(&want).all(near), "{given:?}: {got:?}");
+        }
+        for (key, want) in [(false, [0.5, -0.75]), (true, [-1.0, 0.0])] {
+            let mut e = w.entity_mut(pad);
+            let mut g = e.get_mut::<Gamepad>().unwrap();
+            g.analog_mut().set(GamepadAxis::LeftStickX, 0.525);
+            g.analog_mut().set(GamepadAxis::LeftStickY, -0.75);
+            if key {
+                w.resource_mut::<ButtonInput<KeyCode>>()
+                    .press(KeyCode::ArrowLeft);
+            }
+            run_input(&mut w);
+            let r = w.resource::<Seat>().frame().raw;
+            let off = (r.steer - want[0]).abs().max((r.up - want[1]).abs());
+            assert!(off < 1e-6, "key {key}: {} {}", r.steer, r.up);
         }
     }
 }
