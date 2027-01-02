@@ -152,6 +152,8 @@ mod input;
 // Controllers through GameController: the poller on iOS, its pure part tested everywhere.
 #[cfg(any(test, target_os = "ios"))]
 mod ios_pad;
+#[cfg(target_os = "ios")]
+mod ios_sound;
 mod junction_view;
 mod landing;
 mod landmark_models;

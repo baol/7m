@@ -1,0 +1,10 @@
+// A finger on the screen (`crates/m7-controls/src/shaping/touch.rs`). What is not here goes by the
+// gamepad's figures (`controller.json`).
+(
+    steering: (
+        // Aids on: the share of the finger's travel [%] that ends at the car's best cornering. The rest
+        // goes past it, to what the whole travel gives with the aids off. A choice by feel, after a
+        // drive on a phone in which the steering that stopped at the best cornering was too little.
+        limit_at: 75,
+    ),
+)

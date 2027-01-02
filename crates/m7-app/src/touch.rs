@@ -2,7 +2,7 @@
 //! finger holds which control, and what the fingers ask of the car this frame.
 //!
 //! Positions are logical points (on the iPad 1 pt = 2 px), origin top-left, y down.
-//! Steering goes through the stick law and the pedals through the analogue pedal path
+//! Steering goes through the finger's law (the stick's, and past the limit at its end) and the pedals through the analogue pedal path
 //! (`shaping`), the finger's travel as a stick's and a
 //! trigger's; its throttle is even.
 
@@ -15,6 +15,11 @@ use bevy::math::{Rect, Vec2};
 /// 220 pt, about 42 mm each way, felt right. (The mm figures here take the iPad Air
 /// 11-inch at Apple's published 264 pixels per inch, 2 pixels per point: 132 pt per inch.)
 pub const STEER_FULL_PT: f32 = 220.0;
+/// The same on a low screen (`TouchLayout::low`) [pt], where the thumb steers while its hand holds
+/// the phone at the end. Estimate, from the hand: such a thumb lands some 25 mm from the glass's
+/// edge (150 pt at the 153 points an inch of an 852 x 393 pt phone), and its pad, about 10 mm
+/// wide, is whole on the glass down to 5 mm from that edge (30 pt). Between the two are 120 pt, 20 mm.
+pub const LOW_STEER_FULL_PT: f32 = 120.0;
 /// Pedal width [pt]. Estimate: a thumb pad with room to slide, about 18.5 mm.
 pub const PEDAL_W: f32 = 96.0;
 /// Pedal height, the whole travel 0..1 [pt]. Estimate: a thumb's reach up the right edge
@@ -210,6 +215,15 @@ pub fn layout(screen: Vec2, insets: Insets, roof: bool) -> TouchLayout {
 }
 
 impl TouchLayout {
+    /// The finger's travel from where it landed to full lock [pt].
+    pub fn steer_full(&self) -> f32 {
+        if self.low {
+            LOW_STEER_FULL_PT
+        } else {
+            STEER_FULL_PT
+        }
+    }
+
     /// The left edge of the right hand's controls, ROOF left out [pt].
     pub fn controls_left(&self) -> f32 {
         self.handbrake.min.x
@@ -389,7 +403,8 @@ impl TouchControls {
         let travel = |f: &Finger, r: Rect| ((r.max.y - f.at.y) / r.height()).clamp(0.0, 1.0) as f64;
         let steer_f = self.newest(Control::Steer);
         TouchFrame {
-            steer: steer_f.map(|f| ((f.at.x - f.down.x) / STEER_FULL_PT).clamp(-1.0, 1.0) as f64),
+            steer: steer_f
+                .map(|f| ((f.at.x - f.down.x) / layout.steer_full()).clamp(-1.0, 1.0) as f64),
             steer_points: steer_f.map(|f| (f.down, f.at)),
             throttle: self
                 .newest(Control::Throttle)
@@ -436,6 +451,7 @@ pub fn apply_to_raw(f: &TouchFrame, r: &mut RawInput, keys_steer: bool, keys_ped
     if let (Some(s), false) = (f.steer, keys_steer) {
         r.steer = s;
         r.analog_steer = true;
+        r.finger = true;
         r.direct_steer = false;
         steered = true;
     }
@@ -1123,43 +1139,61 @@ pub(crate) mod tests {
     #[test]
     fn full_lock_fits_in_the_steering_area() {
         for s in [IPAD, Vec2::new(1133.0, 744.0), Vec2::new(1024.0, 768.0)] {
-            let st = layout(s, IPAD_LANDSCAPE_INSETS, false).steer;
+            let l = layout(s, IPAD_LANDSCAPE_INSETS, false);
+            let st = l.steer;
+            assert_eq!(l.steer_full(), STEER_FULL_PT, "{s}");
             assert!(st.width() >= 2.0 * STEER_FULL_PT, "{s}: {st:?}");
         }
     }
 
-    /// On a phone the steering area is narrower than the track, so a thumb leaves the area (and
-    /// keeps steering) before full lock. Full lock to the left needs the thumb down 220 pt or more
-    /// from the left edge of the glass. To the right it may slide over the handbrake: it goes on
-    /// steering and does not pull it. Full lock both ways without crossing it needs the thumb down
-    /// 220 pt or more short of it too: the phone's width has a strip for that, the small phone's
-    /// none, where the thumb always crosses it one way.
+    /// A thumb that holds the phone reaches full lock both ways from where it lands, 150 pt from the
+    /// edge of the glass (`LOW_STEER_FULL_PT`), on every phone: to the left with 30 pt of glass to
+    /// spare, to the right short of the handbrake.
     #[test]
     fn where_a_thumb_reaches_full_lock_on_a_phone() {
-        let strip = |(s, i): (Vec2, Insets)| {
+        const LANDS: f32 = 150.0;
+        const PAD: f32 = 30.0;
+        for (s, i) in PHONES {
             let l = layout(s, i, false);
-            assert!(l.steer.width() < 2.0 * STEER_FULL_PT, "{s}");
-            (l.steer.width(), l.controls_left() - 2.0 * STEER_FULL_PT)
-        };
-        assert_eq!(strip(PHONES[0]), (367.0, 49.0));
-        assert_eq!(strip(PHONES[1]), (407.0, 129.0));
-        assert_eq!(strip(PHONES[4]), (333.5, -77.0));
-        // The small phone: down 220 pt from the edge, to full lock left, then right over the
-        // handbrake.
-        let l = layout(PHONES[4].0, PHONES[4].1, false);
-        let y = l.handbrake.center().y;
-        let mut t = TouchControls::default();
-        t.event(1, Phase::Start, Vec2::new(220.0, y), &l, Gate::Drive);
-        for (x, steer) in [
-            (0.0, -1.0),
-            (l.handbrake.center().x, 179.0 / 220.0),
-            (440.0, 1.0),
-        ] {
-            t.event(1, Phase::Move, Vec2::new(x, y), &l, Gate::Drive);
-            let f = t.frame(&l);
-            assert!(close(f.steer, steer), "{x}: {f:?}");
-            assert!(!f.handbrake, "{x}");
+            let full = l.steer_full();
+            assert_eq!(full, LOW_STEER_FULL_PT, "{s}");
+            let y = l.handbrake.center().y;
+            let down = Vec2::new(LANDS, y);
+            assert_eq!(l.hit(down), Some(Control::Steer), "{s}");
+            let (left, right) = (LANDS - full, LANDS + full);
+            assert!(left >= PAD, "{s}: {left}");
+            assert!(right + PAD <= l.controls_left(), "{s}: {right}");
+            let mut t = TouchControls::default();
+            t.event(1, Phase::Start, down, &l, Gate::Drive);
+            for (x, steer) in [(left, -1.0), (LANDS + full / 2.0, 0.5), (right, 1.0)] {
+                t.event(1, Phase::Move, Vec2::new(x, y), &l, Gate::Drive);
+                let f = t.frame(&l);
+                assert!(close(f.steer, steer), "{s}, {x}: {f:?}");
+            }
         }
+        // The room for the landing: from the travel itself to as much short of the handbrake.
+        let room = |(s, i): (Vec2, Insets)| {
+            let l = layout(s, i, false);
+            (l.steer_full(), l.controls_left() - l.steer_full())
+        };
+        assert_eq!(room(PHONES[0]), (120.0, 369.0));
+        assert_eq!(room(PHONES[4]), (120.0, 243.0));
+    }
+
+    /// A thumb that lands far in and slides over the handbrake goes on steering and does not pull it.
+    #[test]
+    fn a_steering_thumb_over_the_handbrake_steers_on() {
+        let l = layout(PHONES[4].0, PHONES[4].1, false);
+        let at = l.handbrake.center();
+        let down = Vec2::new(l.steer.max.x - 10.0, at.y);
+        assert_eq!(l.hit(down), Some(Control::Steer));
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, down, &l, Gate::Drive);
+        t.event(1, Phase::Move, at, &l, Gate::Drive);
+        let f = t.frame(&l);
+        let steer = f64::from((at.x - down.x) / l.steer_full()).min(1.0);
+        assert!(steer > 0.0 && close(f.steer, steer), "{f:?}");
+        assert!(!f.handbrake);
     }
 
     #[test]
@@ -1499,7 +1533,7 @@ pub(crate) mod tests {
         };
         let mut r = RawInput::default();
         assert!(apply_to_raw(&f, &mut r, false, false));
-        assert_eq!((r.steer, r.analog_steer), (0.5, true));
+        assert_eq!((r.steer, r.analog_steer, r.finger), (0.5, true, true));
         assert_eq!(
             (r.throttle, r.brake, r.analog_pedals, r.handbrake),
             (0.6, 0.0, true, 1.0)
@@ -1556,7 +1590,11 @@ pub(crate) mod tests {
             ..Default::default()
         };
         assert!(apply_to_raw(&f, &mut r, false, false));
-        let want = RawInput { steer: -0.4, ..pad };
+        let want = RawInput {
+            steer: -0.4,
+            finger: true,
+            ..pad
+        };
         assert_eq!(r, want);
         // A pedal finger alone takes both pedals, the stick keeps steering.
         let mut r = pad;

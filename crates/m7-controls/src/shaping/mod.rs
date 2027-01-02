@@ -5,7 +5,7 @@
 //! is frame-rate independent and identical in the self-test.
 //!
 //! One file per kind of device, over one shared piece (`rate`). A kind does
-//! not use another and has its own figures, also where two are equal today (the
+//! not use another (but for a finger, which goes by the gamepad's law) and has its own figures, also where two are equal today (the
 //! handbrake's), so one is changed on its own. They meet here (`Hands::step`).
 //! The figures are data: each kind's are the `settings` of its device file, the traction aid's
 //! those of the aids' file, and everything here is given them (`Settings`; which are in use is
@@ -15,6 +15,7 @@ pub mod curve;
 pub mod gamepad;
 pub mod keyboard;
 pub mod rate;
+pub mod touch;
 pub mod traction;
 pub mod wheel;
 
@@ -42,6 +43,8 @@ pub struct RawInput {
     pub steer: f64,
     /// True when `steer` is a stick's travel (a gamepad's after its dead zone, or a finger's).
     pub analog_steer: bool,
+    /// True when that is a finger's on the screen, which steers by a law of its own (`touch`).
+    pub finger: bool,
     /// Pedal targets 0..1.
     pub throttle: f64,
     pub brake: f64,
@@ -64,8 +67,9 @@ pub struct Aids {
     /// Keyboard "throttle foot": a digital key cannot modulate, so when this is on the
     /// keyboard throttle target is eased back while the driven wheels spin up (what a
     /// driver's right foot does). Input side only; the physics never sees it. On a
-    /// gamepad and the touch screen the same switch ends the stick at the car's best cornering
-    /// and the brake's trigger just under a second locked wheel instead.
+    /// gamepad and the touch screen the same switch ends the brake's trigger just under a second
+    /// locked wheel instead, and the stick at the car's best cornering; a finger's steering gets
+    /// there earlier and goes on past it (`touch`).
     pub traction: bool,
 }
 
@@ -118,7 +122,13 @@ impl Hands {
         if raw.direct_steer {
             self.steer = wheel::wheel_steer(raw);
         } else if raw.analog_steer {
-            self.steer = stick_steer(self.steer, raw, aids, car, &set.controller, dt);
+            let k = &set.controller.stick;
+            let angle = if raw.finger {
+                touch::finger_angle(raw.steer, aids, car, k, &set.finger)
+            } else {
+                stick_angle(raw.steer, aids, car, k)
+            };
+            self.steer = hands_turn(self.steer, angle, car, dt);
         } else {
             let base = self.base_lock_deg;
             self.steer = key_steer(self.steer, raw, car, base, &set.keys, dt);

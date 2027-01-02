@@ -21,6 +21,7 @@ use super::figures::{Kind, GROUPS, KEYBOARD};
 use super::own_keys::News;
 use super::players::Players;
 use super::saved_keys;
+use super::shaping::touch::FingerLaw;
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
@@ -30,8 +31,8 @@ use m7_files::paths;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Every figure of the shaping: each kind of device's and the aids'. (The touch layer has none
-/// of its own: its steering and pedals drive on the controller's; its handbrake pressed with
+/// Every figure of the shaping: each kind of device's and the aids'. (The touch layer's
+/// steering and pedals drive on the controller's, but for the finger's one figure; its handbrake pressed with
 /// no pedal held follows the keyboard's rates, as any handbrake with no analogue pedals.)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -39,6 +40,8 @@ pub struct Settings {
     pub controller: ControllerSettings,
     pub wheel: WheelFeel,
     pub aids: AidSettings,
+    /// The same in every set: no player has a file of it, and no scripted driver has a finger.
+    pub finger: FingerLaw,
 }
 
 /// The frozen files, one of each kind: the game's as they were on 23 December 2026 (the controller's:
@@ -53,6 +56,7 @@ pub(super) const WHEEL_FIXTURE: &str =
     include_str!("../../../assets/controls/fixtures/wheel.json");
 pub(super) const AIDS_FIXTURE: &str =
     include_str!("../../../assets/controls/fixtures/aids.json");
+const FINGER_FIXTURE: &str = include_str!("../../../assets/controls/fixtures/touch.ron");
 
 /// The settings with the player's own files, put here once by `load_player`.
 static PLAYER: OnceLock<Settings> = OnceLock::new();
@@ -135,6 +139,7 @@ impl Settings {
             controller: *ControllerSettings::built_in(),
             wheel: *WheelFeel::built_in(),
             aids: *AidSettings::built_in(),
+            finger: *FingerLaw::built_in(),
         }
     }
 
@@ -155,6 +160,7 @@ impl Settings {
             )?,
             wheel: WheelFeel::from_text(&format!("{DIR}/wheel.json"), WHEEL_FIXTURE)?,
             aids: AidSettings::from_text(&format!("{DIR}/aids.json"), AIDS_FIXTURE)?,
+            finger: FingerLaw::of_file(&format!("{DIR}/touch.ron"), FINGER_FIXTURE),
         })
     }
 

@@ -1213,7 +1213,7 @@ every place, with `--ignored`; `M7_TILES=TOKEN,...` holds them to some bricks.
 
 ### The devices' figures
 
-Four files built into the game hold every figure of the input shaping, one to a line:
+Five files built into the game hold every figure of the input shaping, one to a line:
 
 | File | Holds | Read into |
 | --- | --- | --- |
@@ -1221,8 +1221,9 @@ Four files built into the game hold every figure of the input shaping, one to a 
 | `assets/controls/controller.json` | the values of the gamepad's page | `ControllerSettings`, `m7-controls/src/shaping/gamepad.rs` |
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
+| `assets/controls/touch.ron` | the share of a finger's travel that ends at the best cornering, with the aids on | `FingerLaw`, `touch.rs` |
 
-Each kind has one description, a `Kind` in `m7-controls/src/figures.rs` (`KEYBOARD`, `CONTROLLER`,
+Each kind of the first four has one description, a `Kind` in `m7-controls/src/figures.rs` (`KEYBOARD`, `CONTROLLER`,
 `WHEEL`, `AIDS`): its table of figures (each one's place in the file, label, unit, range,
 description and field), the pairs that stay in order, its files, its group's key and title, and
 where the drawer shows it. The files' reader and writer, the drawer's groups, the control
@@ -1230,7 +1231,7 @@ channel's `<kind>.<place>`, the saver and a test of the manual's tables walk the
 (`GROUPS`) and name none. A new figure is a field of the kind's struct, a row of its table and of
 the manual's, and a line in the game's file and the frozen one. Speeds are km/h in the files and
 m/s in the structs, rounded to six digits (`Figure::put`), so 169.2 km/h is 47 m/s to the bit. All
-four files are of the second form (`"format": 2`); one of the first is refused with a line that
+four are of the second form (`"format": 2`); one of the first is refused with a line that
 says so.
 
 The controller's file holds the values of the gamepad's page (`gamepad_page.rs`). What else the law goes by is a
@@ -1245,9 +1246,12 @@ locked beyond a slip of -0.25, the best cornering is taken as 98 % of the weaker
 
 The structs, in `crates/m7-controls/src/shaping/`, say each figure's unit; the manual says
 what each does ("The keyboard's feel", "The gamepad's page", "The wheel's feel",
-"The driving aids' figures"). The touch layer has no file: it goes through the stick's law
+"The driving aids' figures"). The touch layer goes through the stick's law
 and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
-keyboard's rates). The files are read through
+keyboard's rates). What a finger has of its own, the share of its travel that ends at the best cornering with the
+aids on, is in `assets/controls/touch.ron` (`FingerLaw`, `touch.rs` beside the others): the game's alone, in no
+list of kinds, so neither the drawer nor the channel shows it. A drive's recording says in its column `analog`
+what steered: 0 keys, 1 a gamepad, 2 a wheel, 3 a finger. The files are read through
 `m7-controls/src/device_file.rs` (their common header, a number by its place) over
 `data_file.rs`, so a mistake is named with the file, the line and the field. The response
 curves are the player's saved settings in `controls.json` and stay in `curve.rs`; what a wheel the
@@ -2754,6 +2758,10 @@ gamepad messages, so the rest of the game takes an iOS controller as any other. 
 the one dependency the iPad adds, `objc2-game-controller` 0.3, iOS only; it is built on
 `objc2` 0.6 and `objc2-foundation` 0.3, which the tree already compiles for iOS.
 
+The game sets no audio session category, so iOS uses the default one, which silent mode mutes. There is no documented way to
+read silent mode. `ios_sound.rs` reads the session's `isOutputMuted` (iOS 26) each time the touch menu opens and
+writes it to the log ("7m: iOS says the sound output is muted: ..."); whether it follows silent mode is not checked.
+
 Pictures of the iPad layout come from the Mac:
 
 ```sh
@@ -2772,7 +2780,8 @@ M7_SNAPSHOT_AT_FRAME=999999 ./target/release/7m --touch --size 1704x786 \
 `touch::layout` knows no device: where the handbrake does not fit over the shift buttons and the
 pedals under the corner buttons, the screen is low (`TouchLayout::low`): the handbrake goes beside the
 brake, and of the corner buttons the menu's alone is left; the menu has the others in a row
-(`touch_menu::quick_items`), which taps them for the driver (`TouchControls::tap`). The rest goes by `low` too:
+(`touch_menu::quick_items`), which taps them for the driver (`TouchControls::tap`). The thumb's travel to full
+lock is the phone's own too (`TouchLayout::steer_full`). The rest goes by `low` as well:
 
 - All that is said while driving is in `touch::top_strip`, drawn by `run_hud`: the car's figures (`gauge`), and
   the run's words, the toasts, the lever's new place and the arrows to the starts in `words_strip`. What is

@@ -2108,7 +2108,8 @@ puts all of them back.
 
 The values are saved half a second after the last change in `controller.json` in the folder `controls` beside
 `controls.json`; a reset keeps a copy of that file beside it. A thumb on the touch screen goes through the same steering and
-pedals, but for the starts and the throttle's curve, which a finger does not need. Its HANDBRAKE bar pressed with no pedal
+pedals, but for the starts and the throttle's curve, which a finger does not need, and the last quarter of its
+[steering](#touch-ipad) with the aids on, which goes past the best cornering. Its HANDBRAKE bar pressed with no pedal
 held moves at the keyboard's handbrake speeds.
 
 What an older version saved for the gamepad is not used.
@@ -2350,12 +2351,15 @@ sideways, has the same controls, some of them in other places ([On a phone](#on-
 - **Steering.** Put the left thumb down anywhere on the left half of the screen (below
   MENU and HELP) and slide it sideways. What counts is how far it has moved from where it
   landed, not where it is on the screen: 220 pt either way (about 42 mm on the 11-inch
-  iPad) is the whole stick, half of that half the stick. From there it goes as
-  [a gamepad's stick](#gamepad) does, with aids on and off. The
-  220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
+  iPad) is the whole travel. With the aids off it goes as [a gamepad's stick](#gamepad) does. With the aids
+  on, three quarters of the travel go to where the gamepad's whole stick ends, the car's best cornering at the
+  speed driven, and the last quarter goes past it, to what the whole travel gives with the aids off: that is
+  more than dry asphalt has grip for, and yours to judge. At walking pace three quarters are full lock already. The
+  220 pt was set from a drive on the iPad; a phone has [its own travel](#on-a-phone). A thumb put down closer than 220 pt to the left
   edge runs out of screen before full left lock: put it down a little way in from the
   edge. A soft horizontal track through the touch-down point shows the travel, from full
-  left lock to full right lock, with a tick at straight ahead and a dot that follows the
+  left lock to full right lock, with a tick at straight ahead, with the aids on a smaller
+  one each way at the best cornering, and a dot that follows the
   thumb sideways (and stops at the track's end past full lock). The track is drawn only
   within the steering half (near its edges, and on a very small window such as split
   view, part of it is cut off; steering still works). Lift the thumb and the steering
@@ -2401,7 +2405,9 @@ It opens on the current car. Its rows:
   touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (il Camoscio and la Gipippa), **Traction aid**, **Engine** (the cars with more than
-  one, as Z), **Sound** on / off (as V): each changes at once and the menu stays open.
+  one, as Z), **Sound** on / off (as V): each changes at once and the menu stays open. An iPhone in silent mode
+  plays none of the game's sound; the row then may still say ON, so it adds "not in silent mode" there
+  ([On a phone](#on-a-phone)).
 - **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
 
@@ -2428,11 +2434,11 @@ room for all of that one above the other. The controls work as on the iPad; this
   the pedal. HANDBRAKE stands alone beside BRAKE, level with its foot. They are drawn faintly, without
   outlines, and turn white under a finger. The pedals are as tall as on the iPad, or a little less on the
   lowest phones.
-- **Steering** takes the same 220 pt, for which a phone is narrow. Put the thumb down at least 220 pt from
-  the left edge for full lock to the left; 150 pt from the edge it runs out of screen at two thirds of the
-  way. To the right the thumb may slide over HANDBRAKE: it goes on steering and does not pull it. On a
-  screen of 852 x 393 pt a thumb put down between 220 and 269 pt reaches full lock both ways without
-  crossing it; on a small phone (667 x 375 pt) it always crosses it one way.
+- **Steering** takes 120 pt either way, about 20 mm: so far a thumb
+  sweeps while its hand holds the phone at the end. Put it down where it falls, some 25 mm (150 pt) from the left edge,
+  and it reaches full lock both ways. Nearer than 120 pt to the edge it runs out of screen before full left
+  lock. Far to the right it may slide over HANDBRAKE: it goes on steering and does not pull it. That
+  takes landing more than 369 pt from the left edge on a screen of 852 x 393 pt, 243 pt on a small one (667 x 375 pt).
 - **The menu's button**, three bars at the top left, is the only other button on the screen. The menu opens
   on a row with what the iPad has in its corners: **×** (back to driving, where the three bars were),
   **Reset**, **Camera**, **Replay** (and pause), **Help**, and the sunroof or the 4x4 lever on the cars that
@@ -2455,6 +2461,8 @@ room for all of that one above the other. The controls work as on the iPad; this
   tap anywhere else puts it away, and still works what it lands on; driving off puts it away too. It is there
   again when the car has moved and stands in the box; until then the menu's row starts the run. It does not
   come up while a summary or a finish card shows.
+- **No sound?** Look whether the iPhone is in silent mode: it silences the game, whatever **Sound** says in the menu. The row
+  says **silent mode** where the phone tells the game so.
 - **The replay bar** runs over the place of the pedals, which are hidden while paused, and the dials are back,
   small, over it.
 - **The help** shows the scene's credits on a page of their own: the first tap shows them, the next closes

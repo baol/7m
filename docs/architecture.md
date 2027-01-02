@@ -350,7 +350,7 @@ Points that hold the design together:
   back is `CarFeel`, once a frame, which the force feedback reads. The aids (`Sim::aids`)
   are the player's, for every car in the list. The shaping has one file per kind of device
   over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
-  no other kind and has its own figures, so one is changed on its own, and nothing in
+  no other kind (but for a finger on the screen, which goes by the gamepad's law) and has its own figures, so one is changed on its own, and nothing in
   `m7-controls` knows a car: what the gamepad's stick and brake need of its tyres and brakes comes as the
   numbers of a `Grip` in the `CarSide`, worked out by `car_grip.rs` beside `sim_car.rs`. The full lock the keys are calibrated on
   is la Scheggia's, a constant (`controls::shaping::BASE_LOCK_DEG`) that a test holds to her file.
@@ -369,7 +369,7 @@ Points that hold the design together:
   drive on (`Settings`, `Sim::with_settings`): `SimCar::new` hands them to the car's
   controller, which keeps them until it is given others, and the shaping functions take theirs as an argument;
   `input::gather_input` reads from the car's controller how far the pedal keys press. The
-  touch layer drives on the controller's. The runs that take pictures or measure and `--replay` take the
+  touch layer drives on the controller's, but for a finger's own figure (`assets/controls/touch.ron`). The runs that take pictures or measure and `--replay` take the
   game's files without the player's; the self-test, the tests' scripted drivers, `--where`
   and the model exports take a frozen copy
   (`assets/controls/fixtures/`, `Settings::fixture`), so their results do not move when the
